@@ -13,8 +13,8 @@ schema 5. Physical trade delivery and military combat are explicitly outside thi
 | Item | Value |
 |---|---|
 | Starting HEAD | `89b61e90e948aab52e762d7ed466052f38e6186f` |
-| Phase 5 implementation commit | `<phase5-implementation>` |
-| Final documentation commit | `<phase5-docs>` |
+| Phase 5 implementation commit | `d1571c307cf4d70e1114bbc233684c3575618bc0` |
+| Final documentation commit | the commit tagged `phase-5-final` |
 | Final HEAD | tag target of `phase-5-final` |
 | Tag | `phase-5-final` (annotated) |
 | Bundle | `E:\New Frontiers Backups\phase5\newfrontiers-phase5.bundle` |
