@@ -29,7 +29,7 @@ home:  server.overworld().getDataStorage()
 Contents (conceptual):
 
 ```
-schemaVersion: int (7)
+schemaVersion: int (8)
 settlements:   Map<UUID, SettlementRecord>
 npcs:          Map<UUID, NpcRecord>
 economies:     Map<UUID, SettlementEconomy>  (abstract ledger + rules)
@@ -47,6 +47,10 @@ networkConnections: Map<UUID, NetworkConnection>
 logisticsRequests:  Map<UUID, LogisticsRequest>
 infrastructureProjects: Map<UUID, InfrastructureProject>
 infrastructureRecords:  Map<UUID, InfrastructureRecord>
+railwayStations: Map<UUID, RailwayStation>
+railwayTrains:   Map<UUID, RailwayTrain>
+railwayAssignments: Map<UUID, RailwayAssignment>
+cargoManifests:  Map<UUID, CargoManifest>
 stations:      Map<UUID, StationRecord> (future)
 contracts:     Map<UUID, CargoContract> (future)
 relations:     future culture/settlement-level relations
@@ -165,12 +169,15 @@ Implemented load behaviour:
    preserves all Phase 3/4/5 state. Phase 6 records are validated per record.
 8. Version 6 → 7 adds empty `infrastructureProjects` and `infrastructureRecords` lists and preserves
    all Phase 3/4/5/6 state. Phase 7 records are validated per record.
-9. Version 0 has no migration path and is rejected rather than guessed.
-10. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3, 3→4, 4→5, 5→6 and 6→7.
-11. Before a migrated registry can be saved, `SettlementService` copies the original
+9. Version 7 → 8 adds empty `railwayStations`, `railwayTrains`, `railwayAssignments` and
+   `cargoManifests` lists and preserves all Phase 3/4/5/6/7 state. Phase 8 records are validated per
+   record.
+10. Version 0 has no migration path and is rejected rather than guessed.
+11. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3, 3→4, 4→5, 5→6, 6→7 and 7→8.
+12. Before a migrated registry can be saved, `SettlementService` copies the original
     `newfrontiers_world.dat` to a timestamped `.schema-<old>.bak-*` file. If the backup fails, writes
     are blocked and the original tag is preserved.
-12. The migrated structure is validated before acceptance. Migration is idempotent.
+13. The migrated structure is validated before acceptance. Migration is idempotent.
 
 Migrations are code, not datafixers: Minecraft's `DataFixTypes` does not know our schema.
 
@@ -471,4 +478,19 @@ Implemented and verified:
 8. 277 unit tests and 26 Minecraft GameTests; dedicated-server real construction of road/storage/workshop, restart persistence, and two client runs verified.
 
 Not implemented by design: bridges, tunnels, multi-segment roads, stations, railways, Create trains, physical remote material delivery, visible NPC builders, automatic repair, continuous damage scanning, upgrades, terrain flattening and a GUI.
+
+
+## 14. Phase 8 implementation status (PARTIALLY COMPLETE)
+
+Implemented:
+
+1. Schema 8 with railway station/train associations, assignments and physical cargo manifests; real schema 7 → 8 migration with backup.
+2. Live Create 6.0.10 train/station discovery and reversible schedule ownership behind an isolated reflective adapter.
+3. Station-to-waypoint validation, physical graph/port/trade prerequisites, bounded dispatcher state machine and package-based physical cargo staging.
+4. Delivery is recorded only after destination package contents verify the exact resource and quantity; no route/schedule/arrival alone is delivery.
+5. 294 unit tests and 29 GameTests; dedicated-server and client schema-8 load verified.
+
+Not verified: a real player-built Create track/station/train and an actual end-to-end train cargo delivery. The test world contains no such train/station, and automatic track/station/train construction is deliberately out of scope. The phase is therefore PARTIALLY COMPLETE.
+
+Not implemented: automatic railway construction, virtual trains, NPC conductors, train movement simulation, offline progress or fabricated cargo.
 

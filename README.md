@@ -5,6 +5,12 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
+> **Phase 8 status (PARTIALLY COMPLETE):** live Create 6.0.10 railway discovery, station/waypoint
+> association, schedule ownership, dispatcher state machine, physical package staging and
+> destination-content delivery verification are implemented behind an isolated adapter. A complete
+> real train cargo delivery is not verified because the test world has no player-built Create
+> train/track/station; automatic railway construction is out of scope.
+>
 > **Phase 7 status (COMPLETE):** data-driven autonomous infrastructure with deterministic needs,
 > deduplicated projects, bounded site selection, real local-container material accounting,
 > conflict-safe administrative workers, physically placed road/storage/workshop structures, full
@@ -177,6 +183,21 @@ until its physical structure, required container and functional blocks have been
 are administrative assignments; no visible NPC builder is simulated. See
 `docs/PHASE7_INFRASTRUCTURE.md`.
 
+Phase 8 adds:
+
+```text
+/newfrontiers railway train list|discover|inspect|register|release|validate ...
+/newfrontiers railway station list|discover|inspect|register|unregister|validate ...
+/newfrontiers railway route inspect <request>
+/newfrontiers railway dispatch list|inspect|create|poll|cancel ...
+/newfrontiers railway cargo list|inspect|stage|poll ...
+/newfrontiers railway reconcile <manifest>
+```
+
+Railway integration uses real Create trains/stations and real Create packages. A route or schedule is
+not a delivery; destination package contents are verified. A complete real train delivery is not
+verified in the current test environment. See `docs/PHASE8_ARCHITECTURE.md`.
+
 ## Required dependencies
 
 New Frontiers is **not supported as a standalone mod**. The supported profile requires:
@@ -216,6 +237,11 @@ Start with:
 - [`docs/PHASE7_INFRASTRUCTURE.md`](docs/PHASE7_INFRASTRUCTURE.md)
 - [`docs/PHASE7_TEST_MATRIX.md`](docs/PHASE7_TEST_MATRIX.md)
 - [`docs/PHASE7_REPORT.md`](docs/PHASE7_REPORT.md)
+- [`docs/research/PHASE8_CREATE_RAILWAY_API.md`](docs/research/PHASE8_CREATE_RAILWAY_API.md)
+- [`docs/PHASE8_ARCHITECTURE.md`](docs/PHASE8_ARCHITECTURE.md)
+- [`docs/PHASE8_PERSISTENCE.md`](docs/PHASE8_PERSISTENCE.md)
+- [`docs/PHASE8_TEST_PLAN.md`](docs/PHASE8_TEST_PLAN.md)
+- [`docs/PHASE8_FINAL_REPORT.md`](docs/PHASE8_FINAL_REPORT.md)
 
 The project-specific Design Bible is [`Designbible.md`](Designbible.md) (v0.1, Russian). It was read
 in full and is preserved unmodified.

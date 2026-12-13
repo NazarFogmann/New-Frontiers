@@ -171,3 +171,18 @@ Notes:
 | `phase7_final_check.log` | final-code records/projects/Phase 4/5/route check |
 | `phase7_client_final.log` | final-code client schema 7 load |
 
+
+### Phase 8
+
+| File | Command / environment |
+|---|---|
+| `phase8_test.log` | clean unit tests (294) |
+| `phase8_gametest.log` | GameTestServer (29/29) |
+| `phase8_build.log` | full build |
+| `phase8_server.log` | dedicated server, schema 7 → 8 migration, mandatory deps |
+| `phase8_railway_runtime.log` | railway discovery/association/route/regression commands |
+| `phase8_restart.log` | schema-8 restart/load persistence |
+| `phase8_restart_server.log` | restart dedicated-server startup log |
+| `phase8_client.log` | client schema 7 → 8 migration |
+| `phase8_client_current.log` | client schema 8 load |
+

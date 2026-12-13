@@ -1,11 +1,10 @@
 # Architecture
 
-**Status:** Phase 7 implementation (COMPLETE for Phase 7 scope). Persistent settlements, NPCs,
-schema-7 diplomacy/construction/farm/infrastructure state, political/cultural definitions and
-abstract stock exist. Symmetric relations, reputation, agreements, conflicts, alliances, bounded
-history, the transport-independent waypoint/logistics core, and autonomous physically verified
-infrastructure development are implemented. Railways, physical trade delivery, caravans and warfare
-remain design-only.
+**Status:** Phase 8 implementation (PARTIALLY COMPLETE). Persistent settlements, NPCs, schema-8
+diplomacy/construction/farm/infrastructure state, political/cultural definitions and abstract stock
+exist. Railway discovery, station/train association, schedule ownership, physical package staging and
+delivery verification boundaries are implemented. A real Create train/station/cargo delivery has not
+been demonstrated in this environment; see `docs/PHASE8_FINAL_REPORT.md`.
 
 ## 1. Architectural principles
 
@@ -383,6 +382,31 @@ decommissioning disables logical links and leaves blocks intact.
 Workers are administrative only; no NPC movement, carrying or visible building is simulated.
 Workshop production behaviour is not simulated. Bridges, tunnels, multi-segment roads, stations and
 railways are deferred. See `docs/PHASE7_INFRASTRUCTURE.md`.
+
+### 9.5 Phase 8 Create railway integration
+
+```text
+RailwayStation(associationId, settlement, waypoint, real Create station UUID, dimension/pos, role,
+               validation status)
+RailwayTrain(real Create train UUID, name, status, schedule ownership, original/installed NBT)
+CargoManifest(manifest, request, stations, ItemResource, requested/reserved/loaded/delivered,
+              physical cargo state, train, package address/order)
+RailwayAssignment(assignment, request, train, stations, manifest, dispatcher state)
+```
+
+The subsystem is isolated behind `CreateRailwayAdapter`; all Create 6.0.10 access is centralized in
+one reflective adapter. Real trains/stations are discovered from Create, associated with Phase 6
+waypoints, and validated against live state. Schedule changes are reversible and refuse to overwrite
+externally changed player schedules.
+
+Physical cargo is moved using real Create packages and package ports. Source items are extracted from
+a real container, placed in a Create package, inserted into a real station port, and moved by Create's
+mail transfer onto real train cargo. Delivery is recorded only after destination package contents
+match the requested resource and quantity; a train arrival or schedule acceptance is not delivery.
+
+The test environment contains no player-built Create train/track/station, so the mandatory real
+end-to-end cargo delivery is **NOT VERIFIED**. The phase is **PARTIALLY COMPLETE**; no virtual train or
+fabricated cargo is used.
 
 ## 10. Diplomacy
 

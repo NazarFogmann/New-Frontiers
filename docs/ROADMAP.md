@@ -219,21 +219,32 @@ Exit criteria met for the scoped catalog:
 
 ## Phase 8 — Create Railway Integration
 
-Goals:
+**Status: PARTIALLY COMPLETE**
 
-- isolated `RailwayService` adapter implementing the Phase 6 `TransportAdapter` boundary;
-- **Create read-only spike:** detect stations/trains and read schedules, validate assumptions from
-  `CREATE_INTEGRATION_RESEARCH.md` before write integration;
-- discover assembled trains, stations, schedules;
-- create/modify schedules through public classes;
-- physical loading/unloading (package and/or bulk model, decided by prototype);
-- freight contracts tied to real train UUIDs;
-- delivery verification from arrival + cargo evidence;
-- failure/timeout/reconciliation handling;
-- no Create → rail unavailable.
+Delivered:
 
-Exit criteria: all tests in `CREATE_INTEGRATION_RESEARCH.md` section 6 pass, including unloaded
-route, station unloaded, restart and no-Create fallback. No virtual train exists in code or data.
+- isolated reflective Create 6.0.10 railway adapter with live train/station discovery;
+- station-to-waypoint associations validated against real station UUID/dimension/position;
+- real train registration with original/installed schedule snapshots and ownership conflict refusal;
+- real railway graph and package-port prerequisite validation;
+- dispatcher/assignment state machine and persistent cargo manifests;
+- physical package staging from a real source `Container` into a real Create package port;
+- real Create mail-transfer polling and destination package verification;
+- delivery advanced to the logistics request only after physical destination contents match;
+- schema 8 with real 7 → 8 migration and backup;
+- commands, unit tests, GameTests, dedicated-server and client load verification.
+
+Not completed / not verified:
+
+- **No complete real end-to-end train cargo delivery was demonstrated.** The test world contains no
+  player-built Create track, station, assembled train or package ports, and automatic railway
+  construction is deliberately out of scope.
+- A real assembled train with a conductor, real Create schedule movement, and real mail-transfer
+  cargo delivery at a player-built station remain unverified.
+- No automatic track/station/train construction, NPC conductor, virtual train or simulated arrival.
+- No full restart-during-transit or player-modified-schedule live scenario.
+
+Phase 8 remains open for real-gameplay verification; Phase 9 must not start.
 
 ## Phase 9 — Background World Simulation & Optimization
 
