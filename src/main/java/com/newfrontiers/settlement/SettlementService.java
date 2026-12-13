@@ -1,6 +1,9 @@
 package com.newfrontiers.settlement;
 
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -9,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,6 +48,10 @@ public final class SettlementService {
         SettlementService service = new SettlementService(data);
         current = service;
 
+        if (data.wasMigrated()) {
+            backupMigratedFile(server, data);
+        }
+
         if (data.isReadOnly()) {
             LOGGER.error(
                     "Settlement registry loaded READ-ONLY (schema {}): {}",
@@ -51,16 +59,41 @@ public final class SettlementService {
                     data.loadError());
         } else {
             LOGGER.info(
-                    "Settlement registry ready: schema {}, {} settlement(s), {} quarantined",
+                    "Registry ready: schema {}, {} settlement(s), {} NPC(s), {} economy account(s), {} quarantined",
                     data.schemaVersion(),
                     data.settlementCount(),
+                    data.npcCount(),
+                    data.economies().size(),
                     data.rejectedCount());
         }
 
-        for (NewFrontiersWorldData.RejectedSettlement rejected : data.rejectedRecords()) {
-            LOGGER.warn("Quarantined settlement record: {}", rejected.reason());
+        for (NewFrontiersWorldData.RejectedRecord rejected : data.rejectedRecords()) {
+            LOGGER.warn("Quarantined world record: {}", rejected.reason());
         }
         return service;
+    }
+
+    private static void backupMigratedFile(MinecraftServer server, NewFrontiersWorldData data) {
+        Path source = server.getWorldPath(LevelResource.ROOT)
+                .resolve("data")
+                .resolve(NewFrontiersWorldData.DATA_NAME + ".dat");
+        if (!Files.exists(source)) {
+            LOGGER.warn("Migration backup skipped: {} does not exist", source);
+            return;
+        }
+        Path backup = source.resolveSibling(source.getFileName() + ".schema-" + data.migratedFromVersion()
+                + ".bak-" + System.currentTimeMillis());
+        try {
+            Files.copy(source, backup);
+            LOGGER.info("Migration backup written to {}", backup);
+        } catch (IOException e) {
+            data.blockWrites("migration backup failed: " + e.getMessage());
+            LOGGER.error("Could not write migration backup; registry is now read-only", e);
+        }
+    }
+
+    public NewFrontiersWorldData worldData() {
+        return data;
     }
 
     public static Optional<SettlementService> current() {

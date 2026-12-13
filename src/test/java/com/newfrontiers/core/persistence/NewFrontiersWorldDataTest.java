@@ -35,6 +35,8 @@ class NewFrontiersWorldDataTest {
             list.add(record.toTag());
         }
         root.put("settlements", list);
+        root.put("npcs", new ListTag());
+        root.put("economies", new ListTag());
         return root;
     }
 
@@ -54,7 +56,7 @@ class NewFrontiersWorldDataTest {
 
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(saved, null);
         assertTrue(loaded.isWritable());
-        assertEquals(1, loaded.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
         assertEquals(0, loaded.settlementCount());
         assertFalse(loaded.isDirty());
     }
@@ -197,7 +199,7 @@ class NewFrontiersWorldDataTest {
     @Test
     void futureSchemaIsReadOnlyAndNotDowngraded() throws Exception {
         CompoundTag root = rootWith(record("Future"));
-        root.putInt("schemaVersion", 2);
+        root.putInt("schemaVersion", 3);
         root.putString("marker", "must survive");
 
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
@@ -206,7 +208,7 @@ class NewFrontiersWorldDataTest {
         assertEquals(0, loaded.settlementCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(2, saved.getInt("schemaVersion"));
+        assertEquals(3, saved.getInt("schemaVersion"));
         assertEquals("must survive", saved.getString("marker"));
         assertEquals("must survive", loaded.save(new CompoundTag(), null).getString("marker"));
 
@@ -263,7 +265,7 @@ class NewFrontiersWorldDataTest {
         data.add(record("Versioned"));
         CompoundTag saved = data.save(new CompoundTag(), null);
         assertNotNull(saved);
-        assertEquals(1, saved.getInt("schemaVersion"));
+        assertEquals(2, saved.getInt("schemaVersion"));
     }
 
     @Test
@@ -296,9 +298,9 @@ class NewFrontiersWorldDataTest {
     @Test
     void loadReportsReadOnlySchema() {
         CompoundTag root = rootWith();
-        root.putInt("schemaVersion", 2);
+        root.putInt("schemaVersion", 3);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
-        assertEquals(2, loaded.schemaVersion());
+        assertEquals(3, loaded.schemaVersion());
         assertTrue(loaded.isReadOnly());
     }
 }

@@ -1,8 +1,8 @@
 # Architecture
 
-**Status:** Phase 1 implementation. The settlement registry, schema validation, scheduler skeleton
-and debug commands exist. NPC, economy, construction, logistics and diplomacy remain package
-placeholders with documented intent.
+**Status:** Phase 2 implementation. Persistent settlements, NPC records/projections, schema-2
+migration, abstract stock ledger and scheduler-driven production exist. Construction, diplomacy,
+logistics and warfare remain design-only.
 
 ## 1. Architectural principles
 
@@ -175,10 +175,21 @@ NpcRecord
 Rules:
 
 - One `NpcRecord` ↔ at most one active entity at a time.
-- Entity unload serializes any essential state back to the record and clears the link.
-- Entity load is idempotent: if the record already has a live entity, reuse it.
+- Entity unload leaves the record intact and keeps the entity UUID link; it never implies death.
+- Entity load is idempotent: the join guard links the existing entity or discards a duplicate.
 - Dead NPCs are marked dead; IDs are never reused.
 - Distant NPCs have no entity and no AI; they contribute to aggregates.
+
+### 5.1 Phase 2 implementation
+
+- `newfrontiers:npc` registered `NpcEntity extends PathfinderMob`.
+- The entity stores the NPC UUID in NBT, separate from the Minecraft entity UUID.
+- The entity is passive (no goals/combat/trading) and reuses a vanilla villager renderer placeholder.
+- `EntityJoinLevelEvent` accepts, links or cancels/discards the entity.
+- `LivingDeathEvent` marks the record dead and clears the link.
+- `NpcService.reconcile` scans loaded entities only, removes duplicates and never force-loads a chunk.
+- No automatic population activation exists in Phase 2; physical spawning is a debug command path.
+- Implementation details: `docs/NPC_SYSTEM.md`.
 
 ## 6. Culture and factions
 
@@ -205,20 +216,34 @@ multiple cultures. Relations exist at settlement, bloc and (optionally) culture 
 
 ```text
 PHYSICAL       real ItemStacks in loaded storage (inventories)
-RESERVED       physically present but promised to a project/contract
-VIRTUAL        accounting stock of an unloaded settlement
-IN_TRANSIT     loaded onto a physical or virtual carrier
-LOST           removed from accounting pending investigation
+RESERVED       abstract quantity promised but unavailable for spending
+ABSTRACT       numeric accounting balance of a settlement
+IN_TRANSIT     future transport state; not implemented in Phase 2
+LOST           future reconciliation state; not implemented in Phase 2
 ```
 
 Invariants:
 
-- Every transfer is a double-entry operation with a source and destination.
-- `PHYSICAL + VIRTUAL` totals are conserved except for explicit production/consumption/loss events.
-- Entering/leaving active mode reconciles physical containers against the ledger; discrepancies are
-  logged and resolved deterministically, never duplicated.
+- Every abstract transaction is atomic.
+- A failed transaction changes neither source nor destination.
+- `available = balance - reserved`; spending never drives it negative.
+- Physical stock is measured separately and never silently credited to the abstract ledger.
+- A physical↔abstract transfer bridge is **not implemented**; no duplication is possible because no
+  transfer occurs.
 
-### 7.2 Production and consumption
+### 7.2 Phase 2 implementation
+
+- `ItemResource` = item registry id + `DataComponentPatch`, serialised as NBT.
+- `StockLedger` per settlement: balances, reservations, bounded transaction-id history (256).
+- `StockEntry` and `PhysicalInventoryAdapter` model physical snapshots read-only.
+- `ProductionRule` + `ProductionEngine` implement atomic input consumption/output production.
+- `EconomyService` schedules enabled rules through `SimulationScheduler` with stable keys.
+- First rule run is one interval after session start; restart never replays downtime.
+- Default demonstration rules: 3 wheat → 1 bread every 200 ticks; 1 bread consumed every 400 ticks.
+
+Implementation and limitations: `docs/ECONOMY_AND_STOCK_LEDGER.md`.
+
+### 7.3 Future economy
 
 - Recipes: inputs, outputs, workstation, workers, duration, conditions.
 - Production integrates over elapsed **server** ticks, in bounded slices.

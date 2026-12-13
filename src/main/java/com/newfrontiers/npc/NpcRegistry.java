@@ -1,0 +1,34 @@
+package com.newfrontiers.npc;
+
+import com.newfrontiers.NewFrontiers;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+/** Entity registration for the Phase 2 physical NPC representation. */
+public final class NpcRegistry {
+    public static final DeferredRegister<EntityType<?>> ENTITY_TYPES =
+            DeferredRegister.create(Registries.ENTITY_TYPE, NewFrontiers.MODID);
+
+    public static final DeferredHolder<EntityType<?>, EntityType<NpcEntity>> NPC = ENTITY_TYPES.register(
+            "npc",
+            () -> EntityType.Builder.of(NpcEntity::new, MobCategory.CREATURE)
+                    .sized(0.6F, 1.95F)
+                    .eyeHeight(1.74F)
+                    .clientTrackingRange(10)
+                    .build(NewFrontiers.MODID + ":npc"));
+
+    private NpcRegistry() {
+    }
+
+    public static void onEntityAttributes(EntityAttributeCreationEvent event) {
+        event.put(NPC.get(), net.minecraft.world.entity.PathfinderMob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH, 20.0D)
+                .add(Attributes.MOVEMENT_SPEED, 0.25D)
+                .build());
+    }
+}

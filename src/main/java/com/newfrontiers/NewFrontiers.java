@@ -4,6 +4,8 @@ import com.newfrontiers.core.config.NewFrontiersConfig;
 import com.newfrontiers.core.commands.NewFrontiersCommands;
 import com.newfrontiers.core.server.ServerLifecycle;
 import com.newfrontiers.integration.IntegrationRegistry;
+import com.newfrontiers.npc.NpcRegistry;
+import com.newfrontiers.npc.NpcService;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -27,14 +29,19 @@ public final class NewFrontiers {
     public NewFrontiers(IEventBus modEventBus, ModContainer modContainer) {
         modContainer.registerConfig(ModConfig.Type.COMMON, NewFrontiersConfig.SPEC);
 
+        NpcRegistry.ENTITY_TYPES.register(modEventBus);
+        modEventBus.addListener(NpcRegistry::onEntityAttributes);
+
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStarting);
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStarted);
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStopping);
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStopped);
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerTick);
         NeoForge.EVENT_BUS.addListener(NewFrontiersCommands::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(NpcService::onEntityJoin);
+        NeoForge.EVENT_BUS.addListener(NpcService::onLivingDeath);
 
-        LOGGER.info("New Frontiers {} initialising (Phase 1 settlement foundation)", modVersion(modContainer));
+        LOGGER.info("New Frontiers {} initialising (Phase 2 NPC and economy foundation)", modVersion(modContainer));
     }
 
     private static String modVersion(ModContainer container) {

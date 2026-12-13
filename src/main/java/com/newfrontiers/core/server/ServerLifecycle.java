@@ -4,7 +4,9 @@ import com.newfrontiers.NewFrontiers;
 import com.newfrontiers.core.config.NewFrontiersConfig;
 import com.newfrontiers.core.simulation.SimulationClock;
 import com.newfrontiers.core.simulation.SimulationScheduler;
+import com.newfrontiers.economy.EconomyService;
 import com.newfrontiers.integration.IntegrationRegistry;
+import com.newfrontiers.npc.NpcService;
 import com.newfrontiers.settlement.SettlementService;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
@@ -38,9 +40,11 @@ public final class ServerLifecycle {
         scheduler = new SimulationScheduler(NewFrontiersConfig.SCHEDULER_MAX_QUEUE_SIZE.get());
 
         try {
-            SettlementService.load(event.getServer());
+            SettlementService settlements = SettlementService.load(event.getServer());
+            NpcService.load(settlements, event.getServer());
+            EconomyService.start(settlements, scheduler);
         } catch (RuntimeException e) {
-            NewFrontiers.LOGGER.error("Settlement registry could not be loaded; commands will be unavailable", e);
+            NewFrontiers.LOGGER.error("Settlement/NPC/economy services could not be loaded; commands may be unavailable", e);
         }
 
         if (NewFrontiersConfig.LOG_INTEGRATION_STATUS.get()) {
@@ -59,6 +63,8 @@ public final class ServerLifecycle {
 
     public static void onServerStopping(ServerStoppingEvent event) {
         SimulationClock.stop();
+        EconomyService.current().ifPresent(EconomyService::stop);
+        NpcService.clear();
         if (scheduler != null) {
             NewFrontiers.LOGGER.info("Stopping scheduler with {} pending task(s)", scheduler.pendingCount());
             scheduler.clear();

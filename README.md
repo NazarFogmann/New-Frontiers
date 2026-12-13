@@ -5,10 +5,9 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
-> **Phase 1 status:** persistent settlement foundation complete. Settlement records can be created,
-> listed, inspected and deleted through debug commands, survive server restarts, and do not require
-> loaded chunks. The simulation scheduler skeleton is in place. No NPC, economy, construction,
-> diplomacy or railway gameplay is implemented yet.
+> **Phase 2 status:** persistent NPC identity, physical NPC representation, schema-2 migration, and
+> the first abstract stock/production ledger are implemented. NPCs are passive; the physical stock
+> bridge, pricing, trade, construction, diplomacy and logistics are not implemented yet.
 
 ## Requirements
 
@@ -50,6 +49,26 @@ placeholder. Creation uses the command source's dimension and block position, st
 population `1`. Settlement data is stored in the overworld `SavedData`
 `world/data/newfrontiers_world.dat`.
 
+Phase 2 adds:
+
+```text
+/newfrontiers npc create <settlement-uuid> <name>
+/newfrontiers npc list <settlement-uuid>
+/newfrontiers npc inspect <npc-uuid>
+/newfrontiers npc spawn <npc-uuid>
+/newfrontiers npc reconcile <npc-uuid>
+/newfrontiers npc delete <npc-uuid>
+
+/newfrontiers stock list <settlement-uuid>
+/newfrontiers stock inspect <settlement-uuid> <resource-id>
+/newfrontiers stock add <settlement-uuid> <resource-id> <amount>
+/newfrontiers stock remove <settlement-uuid> <resource-id> <amount>
+/newfrontiers economy inspect <settlement-uuid>
+```
+
+`stock add/remove` are debug-only abstract-ledger operations; they never create or destroy physical
+items. Spawning requires the NPC's home chunk to be loaded and never force-loads a chunk.
+
 ## Optional mods
 
 Neither Create nor Superb Warfare is required.
@@ -74,6 +93,9 @@ Start with:
 - [`docs/ROADMAP.md`](docs/ROADMAP.md)
 - [`docs/PHASE_0_REPORT.md`](docs/PHASE_0_REPORT.md)
 - [`docs/PHASE_1_REPORT.md`](docs/PHASE_1_REPORT.md)
+- [`docs/PHASE_2_REPORT.md`](docs/PHASE_2_REPORT.md)
+- [`docs/NPC_SYSTEM.md`](docs/NPC_SYSTEM.md)
+- [`docs/ECONOMY_AND_STOCK_LEDGER.md`](docs/ECONOMY_AND_STOCK_LEDGER.md)
 
 The project-specific Design Bible is [`Designbible.md`](Designbible.md) (v0.1, Russian). It was read
 in full and is preserved unmodified.

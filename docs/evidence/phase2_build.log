@@ -1,0 +1,201 @@
+Reusing configuration cache.
+> Task :processTestResources NO-SOURCE
+> Task :jarJar NO-SOURCE
+> Task :generateModMetadata UP-TO-DATE
+> Task :createMinecraftArtifacts UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :compileJava
+> Task :classes
+> Task :compileTestJava UP-TO-DATE
+> Task :testClasses UP-TO-DATE
+> Task :jar
+> Task :assemble
+
+> Task :test
+
+NewFrontiersWorldDataMigrationTest > emptyV1MigratesToWritableV2WithEmptyRegistries() PASSED
+
+NewFrontiersWorldDataMigrationTest > multipleSettlementsKeepIdentityAndGetDefaultEconomies() PASSED
+
+NewFrontiersWorldDataMigrationTest > oneSettlementMigratesWithoutChangingFields() PASSED
+
+NewFrontiersWorldDataMigrationTest > malformedV1DoesNotBecomeAnEmptyV2World() PASSED
+
+NewFrontiersWorldDataMigrationTest > quarantineIsPreservedByMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > migratedV2RoundTripsWithoutRepeatingMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > invalidSettlementBecomesQuarantinedDuringMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > futureSchemaStillWinsOverMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > migrationIsIdempotentForExistingEconomyList() PASSED
+
+NewFrontiersWorldDataTest > unknownStageIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > malformedRecordIsQuarantinedAndPreserved() PASSED
+
+NewFrontiersWorldDataTest > futureSchemaIsReadOnlyAndNotDowngraded() PASSED
+
+NewFrontiersWorldDataTest > allStagesRoundTrip() PASSED
+
+NewFrontiersWorldDataTest > multipleSettlementsRoundTrip() PASSED
+
+NewFrontiersWorldDataTest > olderUnsupportedSchemaIsReadOnly() PASSED
+
+NewFrontiersWorldDataTest > loadReportsReadOnlySchema() PASSED
+
+NewFrontiersWorldDataTest > singleSettlementRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > schemaVersionIsPersisted() PASSED
+
+NewFrontiersWorldDataTest > malformedRootIsRejected() PASSED
+
+NewFrontiersWorldDataTest > updateUnknownIdIsRejected() PASSED
+
+NewFrontiersWorldDataTest > emptyWorldDataRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > rejectedRecordsSurviveMultipleSaves() PASSED
+
+NewFrontiersWorldDataTest > deletionRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > missingSchemaIsRejectedWithoutOverwrite() PASSED
+
+NewFrontiersWorldDataTest > addAndRemoveMarkDirty() PASSED
+
+NewFrontiersWorldDataTest > duplicateIdsAreQuarantined() PASSED
+
+NewFrontiersWorldDataTest > readOnlyDataIgnoresDirtyRequests() PASSED
+
+NewFrontiersWorldDataTest > duplicateAddIsRejected() PASSED
+
+NewFrontiersWorldDataTest > updateMarksDirtyAndRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > emptyWorldDataIsWritableSchemaOne() PASSED
+
+SimulationSchedulerTest > backwardsTickClampsWithoutReRunningTasks() PASSED
+
+SimulationSchedulerTest > uniqueKeyReplacesPendingTask() PASSED
+
+SimulationSchedulerTest > orderingIsDueThenPriorityThenSequence() PASSED
+
+SimulationSchedulerTest > nullTaskIsRejected() PASSED
+
+SimulationSchedulerTest > boundedQueueRejectsOverflow() PASSED
+
+SimulationSchedulerTest > uniqueReplacementWorksWhenQueueIsFull() PASSED
+
+SimulationSchedulerTest > failingTaskIsDiscardedAndDoesNotStopTheQueue() PASSED
+
+SimulationSchedulerTest > executionBudgetIsRespected() PASSED
+
+SimulationSchedulerTest > zeroBudgetExecutesNothing() PASSED
+
+SimulationSchedulerTest > runsTaskWhenDue() PASSED
+
+SimulationSchedulerTest > cancelledTaskDoesNotExecute() PASSED
+
+SimulationSchedulerTest > futureTaskDoesNotRunEarly() PASSED
+
+SimulationSchedulerTest > clearRemovesTasksAndPreventsCatchUp() PASSED
+
+ProductionRuleTest > economySerializationRoundTripsRulesAndLedger() PASSED
+
+ProductionRuleTest > ruleSerializationRoundTrips() PASSED
+
+ProductionRuleTest > invalidRulesAreRejected() PASSED
+
+ProductionRuleTest > engineDoesNotMutateOnInsufficientInput() PASSED
+
+ProductionRuleTest > defaultRulesAreStableAndBoundToSettlement() PASSED
+
+ProductionRuleTest > duplicateTransactionDoesNotDoubleProduce() PASSED
+
+ProductionRuleTest > engineConsumesInputsAndProducesOutputs() PASSED
+
+ProductionRuleTest > consumptionCannotBecomeNegative() PASSED
+
+ProductionRuleTest > disabledRuleDoesNothing() PASSED
+
+ProductionRuleTest > itemResourceIdentityIncludesComponentsAndSerialization() PASSED
+
+StockLedgerTest > failedTransactionChangesNothing() PASSED
+
+StockLedgerTest > abstractStockAddsRemovesAndRejectsInvalidQuantities() PASSED
+
+StockLedgerTest > repeatedTransactionIdIsIdempotent() PASSED
+
+StockLedgerTest > transactionWithRepeatedIdempotencySurvivesSerialization() PASSED
+
+StockLedgerTest > serializationPreservesBalancesReservationsAndTransactions() PASSED
+
+StockLedgerTest > reservedStockCannotBeConsumedByTransaction() PASSED
+
+StockLedgerTest > transactionCanOverlapInputAndOutputAndNeverGoNegative() PASSED
+
+StockLedgerTest > successfulTransactionMovesInputsToOutputs() PASSED
+
+StockLedgerTest > reservationsCannotExceedAvailableStock() PASSED
+
+StockLedgerTest > physicalEntriesRequireStorageAndSnapshotsAreImmutable() PASSED
+
+NpcRecordTest > missingNeedsUseInitialValues() PASSED
+
+NpcRecordTest > rejectsInvalidContentIdsAndProfession() PASSED
+
+NpcRecordTest > unknownLifeStateIsRejected() PASSED
+
+NpcRecordTest > createsValidRecordAndNormalisesFields() PASSED
+
+NpcRecordTest > serializesAllFieldsAndRoundTrips() PASSED
+
+NpcRecordTest > missingProfessionSerializesAsNone() PASSED
+
+NpcRecordTest > rejectsInvalidNames() PASSED
+
+NpcRecordTest > rejectsNegativeCreatedTick() PASSED
+
+NpcRecordTest > needsRejectOutOfRangeAndDecayWithinBounds() PASSED
+
+NpcRecordTest > dimensionAndPositionsRoundTripExactly() PASSED
+
+NpcRecordTest > npcAndEntityIdentitiesAreDistinct() PASSED
+
+SettlementRecordTest > copyRetainsValuesAndIdentity() PASSED
+
+SettlementRecordTest > rejectsInvalidContentIds() PASSED
+
+SettlementRecordTest > rejectsOverlongName() PASSED
+
+SettlementRecordTest > generatesDistinctUuids() PASSED
+
+SettlementRecordTest > malformedFieldTypeIsRejected() PASSED
+
+SettlementRecordTest > missingFieldIsRejected() PASSED
+
+SettlementRecordTest > stageUsesStableStringIdsAndRejectsUnknownValues() PASSED
+
+SettlementRecordTest > trimsName() PASSED
+
+SettlementRecordTest > dimensionRoundTrips() PASSED
+
+SettlementRecordTest > createsValidRecordAndNormalisesIds() PASSED
+
+SettlementRecordTest > blockPositionRoundTripsExactly() PASSED
+
+SettlementRecordTest > supportsExplicitUnassignedPlaceholder() PASSED
+
+SettlementRecordTest > rejectsBlankOrNullName() PASSED
+
+SettlementRecordTest > rejectsNegativeFoundedTick() PASSED
+
+SettlementRecordTest > rejectsControlCharactersInName() PASSED
+
+SettlementRecordTest > rejectsNegativePopulation() PASSED
+
+> Task :check
+> Task :build
+
+BUILD SUCCESSFUL in 3s
+7 actionable tasks: 3 executed, 4 up-to-date
+Configuration cache entry reused.

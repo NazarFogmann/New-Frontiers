@@ -28,6 +28,28 @@ These logs are the raw output of the commands reported in `../PHASE_0_REPORT.md`
 | `phase1_commands_final.log` | Final command responses (list/inspect/delete/invalid) |
 | `phase1_commands_optional.log` | Commands with optional mods present |
 
+### Phase 2
+
+| File | Command / environment |
+|---|---|
+| `phase2_build.log` | `gradlew.bat build --console=plain` |
+| `phase2_test.log` | `gradlew.bat cleanTest test --rerun-tasks --no-build-cache` (90 tests) |
+| `phase2_client.log` | Client launch with NPC entity/renderer |
+| `phase2_server1.log` | Real schema 1 → 2 migration of the Phase 1 world |
+| `phase2_runtime1.log` | NPC create/list/inspect/spawn/spawn-again and economy inspection |
+| `phase2_server2.log` | Restart with NPC/economy services |
+| `phase2_restart.log` | NPC restart/duplicate/reconcile checks |
+| `phase2_remaining.log` | Far-chunk spawn/unload, orphan entity, stock production |
+| `phase2_reload.log` | Far-chunk reload without duplication |
+| `phase2_offline.log` | Stock after real downtime and restart |
+| `phase2_offline_server.log` | Server log for offline check |
+| `phase2_death_duplicate.log` | Death state, no respawn, same-NPC-id duplicate injection |
+| `phase2_dead_restart.log` | Dead NPC remains dead after restart |
+| `phase2_server4.log` | Server log for death/duplicate test |
+| `phase2_server5.log` | Server log for dead-restart test |
+| `phase2_optional_server.log` | Create + Superb Warfare + KFF co-install |
+| `phase2_optional.log` | Commands with optional mods present |
+
 Notes:
 
 - Timestamps are local machine time.

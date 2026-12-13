@@ -1,8 +1,8 @@
 # Persistence and Simulation Design
 
-**Status:** Phase 1 implementation. The settlement registry (schema 1), validation/quarantine,
-read-only protection and the scheduler skeleton are implemented and tested. NPC/economy state is
-still design-only.
+**Status:** Phase 2 implementation. Schema 2 adds persistent NPCs and per-settlement economies. The
+settlement registry, migration, quarantine, read-only protection, scheduler and debug commands are
+implemented and tested.
 
 ## 1. Goals
 
@@ -28,15 +28,15 @@ home:  server.overworld().getDataStorage()
 Contents (conceptual):
 
 ```
-schemaVersion: int
+schemaVersion: int (2)
 settlements:   Map<UUID, SettlementRecord>
 npcs:          Map<UUID, NpcRecord>
-waypoints:     WaypointGraph
-stations:      Map<UUID, StationRecord>
-contracts:     Map<UUID, CargoContract>
-relations:     Map<RelationKey, Relation>
-diplomacyLog:  bounded list
-nextIds:       counters (if any non-UUID ids are used)
+economies:     Map<UUID, SettlementEconomy>  (abstract ledger + rules)
+waypoints:     WaypointGraph  (future)
+stations:      Map<UUID, StationRecord> (future)
+contracts:     Map<UUID, CargoContract> (future)
+relations:     Map<RelationKey, Relation> (future)
+diplomacyLog:  bounded list (future)
 ```
 
 Why the overworld: it is always present on a dedicated server, it is the dimension Create uses for
@@ -74,6 +74,35 @@ Settlement record keys:
 Records are immutable. The UUID is the stable identity; names are not unique. No live level, entity
 or block-entity reference is stored.
 
+### 2.2.1 NPC record (schema 2)
+
+| Key | Type | Validation |
+|---|---|---|
+| `id` | UUID | required, unique |
+| `settlementId` | UUID | required, settlement must exist |
+| `name` | string | trimmed, non-empty, max 64, no control chars |
+| `cultureId`, `factionId` | string | normalised resource locations |
+| `professionId` | string | empty = none; otherwise valid identifier |
+| `dimension` | string | dimension key |
+| `homePos`, `workplacePos` | long | exact BlockPos; workplace optional |
+| `needs` | compound | known need ids, integer ranges |
+| `lifeState` | string | `alive` / `dead`; unknown rejected |
+| `entityUuid` | UUID | optional physical link |
+| `createdTick` | long | non-negative session tick |
+
+Malformed NPCs and NPCs referencing an unknown settlement are quarantined.
+
+### 2.2.2 Settlement economy (schema 2)
+
+| Key | Type | Content |
+|---|---|---|
+| `settlementId` | UUID | owner |
+| `stock` | compound | abstract balances, reservations, bounded transaction ids |
+| `rules` | list | production/consumption rules |
+
+Missing economies are repaired with defaults and marked dirty. Malformed economies are quarantined.
+Physical stock is not persisted as a duplicate ledger; it is measured from real containers.
+
 ### 2.3 Identifiers
 
 | Entity | Identifier | Rules |
@@ -89,7 +118,7 @@ Create train UUIDs are stored as foreign keys only; New Frontiers never invents 
 ### 2.4 Schema versioning and migration
 
 ```
-root.schemaVersion = 1
+root.schemaVersion = 2
 ```
 
 Implemented load behaviour:
@@ -97,13 +126,17 @@ Implemented load behaviour:
 1. Read `schemaVersion`; a missing or non-int value is malformed and makes the registry read-only.
 2. A version greater than the current version is **never parsed or downgraded**. The registry becomes
    read-only, logs the exact version, and preserves the original NBT.
-3. An older version is passed through the migration chain. No version-0 format exists, so version 0
-   is rejected with a clear "no migration path" error; it is not guessed.
-4. `MIGRATIONS` is an explicit map from old version to a pure NBT transform. A 1→2 migration will be
-   registered there when schema 2 exists.
-5. If a future migration is implemented, the original file must be copied to a `.bak` file before the
-   migrated data can be saved. No migration is implemented in Phase 1.
-6. The migrated structure is validated before acceptance.
+3. Version 1 is migrated by a real deterministic transform: NPC list added empty; one default economy
+   (ledger + demonstration rules) created for each valid settlement; all settlements and quarantined
+   records preserved. Invalid settlements do not receive derived economies.
+4. Version 0 has no migration path and is rejected rather than guessed.
+5. `MIGRATIONS` is an explicit map from old version to a pure NBT transform; it currently contains
+   1→2.
+6. Before a migrated registry can be saved, `SettlementService` copies the original
+   `newfrontiers_world.dat` to a timestamped `.schema-1.bak-*` file. If the backup fails, writes are
+   blocked and the original tag is preserved.
+7. The migrated structure is validated before acceptance. Migration is idempotent: an existing
+   `npcs`/`economies` list is not duplicated.
 
 Migrations are code, not datafixers: Minecraft's `DataFixTypes` does not know our schema.
 
@@ -328,19 +361,24 @@ measured tick times, queue sizes, entity counts, memory and save/load duration.
 | Server crash mid-save | atomic temp-file write prevents partial file; last autosave wins |
 | Optional mod missing on load | integration unavailable; core continues |
 
-## 9. Phase 1 implementation status
+## 9. Phase 2 implementation status
 
 Implemented and verified:
 
-1. `NewFrontiersWorldData` with schema version 1 in overworld SavedData.
-2. `SettlementRecord` with UUID, name, culture, faction, dimension, centre, stage, population and
-   founded tick.
-3. `/newfrontiers settlement create|list|inspect|delete` debug commands with permission level 2.
-4. Creation/deletion/modification dirty tracking.
-5. Future schema refusal, read-only protection and original-NBT preservation.
-6. Per-record quarantine for malformed data, preserved across saves.
-7. Bounded scheduler with deterministic ordering, budget, cancellation and keyed replacement.
-8. Automated record, persistence and scheduler tests.
+1. Schema 2 with persistent `NpcRecord` and `SettlementEconomy` registries.
+2. Real 1→2 migration with pre-save file backup; Phase 1 settlements, fields and quarantine
+   preserved.
+3. NPC identity independent of entity UUID; explicit `alive`/`dead` state; needs; profession
+   placeholder.
+4. Physical `newfrontiers:npc` entity with persistent NPC UUID link, join guard and death handling.
+5. Idempotent spawn/reconcile, duplicate cancellation, loaded-only scans, no chunk force-loading.
+6. Runtime chunk-unload/reload test: record stayed alive, link retained, entity reloaded once.
+7. Abstract stock ledger with reservations, atomic transactions, idempotent transaction ids and
+   bounded history.
+8. Read-only physical inventory adapter; no physical↔abstract transfer bridge.
+9. Scheduler-driven production/consumption with stable keys, no offline catch-up.
+10. 90 automated tests and running-server command verification.
 
-Not implemented in Phase 1 (by design): NPCs, population/economy simulation, construction,
-diplomacy, logistics, chunk loading, or any settlement update task.
+Not implemented by design: automatic NPC activation, AI/pathfinding/combat/trading, population
+growth, full profession system, physical stock bridge, trade/prices, construction, diplomacy,
+logistics, chunk loading or trains.

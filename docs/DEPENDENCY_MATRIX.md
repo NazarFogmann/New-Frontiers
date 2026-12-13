@@ -109,6 +109,25 @@ were exercised.
 | 8 | Future-schema refusal runtime | **NOT VERIFIED** | automated NBT test only |
 | 9 | Scheduler with real settlement tasks | **NOT VERIFIED** | Phase 1 has no settlement task |
 
+## 4.2 Tested combinations (Phase 2)
+
+| # | Environment | Result | Log |
+|---|---|---|---|
+| 1 | Build + 90 automated tests | **PASS** | `evidence/build.log`, `evidence/phase2_test.log` |
+| 2 | Client launch with NPC entity/renderer | **PASS** | `evidence/phase2_client.log` |
+| 3 | Schema 1 → 2 migration on real Phase 1 world | **PASS** — 2 settlements, 2 economies, backup file | `evidence/phase2_server1.log` |
+| 4 | NPC create/list/inspect/spawn twice | **PASS** — one entity, idempotent spawn | `evidence/phase2_runtime1.log` |
+| 5 | Restart preserves NPC identity/link | **PASS** | `evidence/phase2_restart.log`, `evidence/phase2_offline.log` |
+| 6 | Far chunk unload/reload | **PASS** — entity count 2→1→2, record alive, same link | `evidence/phase2_remaining.log`, `evidence/phase2_reload.log` |
+| 7 | Orphan NPC entity without ID | **PASS** — discarded, count unchanged | `evidence/phase2_remaining.log` |
+| 8 | Same-ID duplicate injection | see `PHASE_2_REPORT.md` | `evidence/phase2_death_duplicate.log` |
+| 9 | Death state and no respawn | see `PHASE_2_REPORT.md` | `evidence/phase2_death_duplicate.log` |
+| 10 | Abstract stock + production | **PASS** — 12 wheat → 9 wheat + 1 bread | `evidence/phase2_remaining.log` |
+| 11 | No offline production | **PASS** — balances unchanged after downtime | `evidence/phase2_offline.log` |
+| 12 | Optional Create + SW + KFF co-install | **PASS (load + commands)** | `evidence/phase2_optional_server.log`, `evidence/phase2_optional.log` |
+| 13 | Physical inventory adapter with real stacks | **NOT VERIFIED** | no runtime inventory fixture |
+| 14 | Physical↔abstract transfer bridge | **NOT IMPLEMENTED** | deliberately absent |
+
 ## 5. Version policy
 
 - Pin exact versions in `gradle.properties` and in this matrix.

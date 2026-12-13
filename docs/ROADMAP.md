@@ -42,22 +42,23 @@ Exit criteria were met. See `docs/PHASE_1_REPORT.md`.
 
 ## Phase 2 — NPC & Economy
 
-Goals:
+**Status: COMPLETE (Phase 2 brief scope)**
 
-- `NpcRecord` identity, profession, employment, home/workplace;
-- active entity representation with idempotent spawn/despawn;
-- physical/abstract stock ledger with conservation invariants;
-- production and consumption recipes integrated over server ticks;
-- supply/demand pricing with deterministic, unit-tested formulas;
-- basic trade requests between settlements (no transport yet).
+Delivered:
 
-Exit criteria:
+- persistent `NpcRecord` identity, settlement association, life state, needs and profession placeholder;
+- `newfrontiers:npc` physical representation with NPC UUID link, idempotent spawn/reconcile and
+  duplicate handling;
+- schema 2 with a tested 1→2 migration and pre-save backup;
+- abstract stock ledger with reservations, atomic transactions and conservation tests;
+- read-only physical inventory adapter; no physical↔abstract bridge;
+- scheduler-driven production/consumption with no offline catch-up;
+- NPC/stock/economy commands;
+- restart, chunk-unload/reload, duplicate-spawn, orphan-entity, production and offline tests.
 
-- no NPC or item duplication across unload/reload;
-- unit tests cover conservation and price monotonicity;
-- an NPC can work and produce over time;
-- restart preserves population and stock.
-
+Deferred from the original roadmap sketch: supply/demand pricing, trade requests, and NPC work
+behaviour. These require the profession/employment systems and belong to a later increment; they were
+not part of the Phase 2 brief. See `docs/PHASE_2_REPORT.md`.
 ## Phase 3 — Factions & Cultures
 
 Goals:
