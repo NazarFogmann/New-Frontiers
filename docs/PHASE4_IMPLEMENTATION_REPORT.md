@@ -175,7 +175,7 @@ All Phase 4 work is bounded:
 
 | Item | Value |
 |---|---|
-| Phase 4 implementation commit | `<phase4-commit>` |
+| Phase 4 implementation commit | `c508981d90dd55d02f39721f7f41364cfae1e11c` |
 | Final HEAD | `<phase4-final-head>` |
 | Tag | `phase-4-final` (annotated object `<phase4-tag-object>`) |
 | Bundle | `E:\New Frontiers Backups\phase4\newfrontiers-phase4.bundle` |
