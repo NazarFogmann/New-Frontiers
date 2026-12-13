@@ -49,7 +49,9 @@ public final class ServerLifecycle {
             SettlementService settlements = SettlementService.load(event.getServer());
             NpcService.load(settlements, event.getServer());
             EconomyService.start(settlements, scheduler);
-            DiplomacyService.load(settlements);
+            DiplomacyService diplomacy = DiplomacyService.load(settlements)
+                    .withClock(() -> event.getServer().overworld().getGameTime());
+            diplomacy.scheduleExpirations(scheduler);
             ConstructionService.start(settlements, scheduler, event.getServer());
             FarmService.start(settlements, scheduler, event.getServer());
 
@@ -83,6 +85,7 @@ public final class ServerLifecycle {
         ConstructionService.current().ifPresent(ConstructionService::stop);
         EconomyService.current().ifPresent(EconomyService::stop);
         NpcService.clear();
+        DiplomacyService.current().ifPresent(DiplomacyService::stop);
         DiplomacyService.clear();
         if (scheduler != null) {
             NewFrontiers.LOGGER.info("Stopping scheduler with {} pending task(s)", scheduler.pendingCount());

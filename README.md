@@ -5,6 +5,11 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
+> **Phase 5 status (COMPLETE):** persistent diplomacy with symmetric relations, directional bloc
+> reputation, structured agreements, trade-treaty permissions, diplomatic conflicts, multilateral
+> alliances and bounded history. Schema 5 is live-migrated and verified. Physical trade delivery and
+> military combat are not implemented.
+>
 > **Phase 4 status (COMPLETE):** data-driven building definitions, bounded site selection,
 > needs-driven planning, persistent construction projects, staged physical construction from real
 > containers, schema 4, and four live-verified Create faction farms (NWU, European, Chinese, Soviet)
@@ -116,6 +121,20 @@ Phase 3 adds:
 
 Settlement creation now accepts only a culture and derives its bloc; the legacy
 `create <name> <culture> <faction>` form remains accepted but validates the explicit bloc.
+
+Phase 5 adds:
+
+```text
+/newfrontiers diplomacy reputation list|inspect|set|adjust ...
+/newfrontiers diplomacy agreement list|inspect|propose trade|propose alliance|accept|reject|terminate ...
+/newfrontiers diplomacy trade inspect|check ...
+/newfrontiers diplomacy conflict list|inspect|create|activate|ceasefire|resolve|terminate ...
+/newfrontiers diplomacy alliance list|inspect|join|leave|dissolve ...
+/newfrontiers diplomacy history [limit]
+```
+
+These are administrative diplomacy commands. Trade treaties are permission records only; no physical
+goods are moved. Conflicts are diplomatic states, not combat. See `docs/PHASE5_DIPLOMACY.md`.
 
 ## Required dependencies
 

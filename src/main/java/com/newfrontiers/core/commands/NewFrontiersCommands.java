@@ -1,5 +1,6 @@
 package com.newfrontiers.core.commands;
 
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -20,6 +21,16 @@ import com.newfrontiers.construction.FarmService;
 import com.newfrontiers.construction.ProjectStatus;
 import com.newfrontiers.construction.StructureBlueprint;
 import com.newfrontiers.construction.WorkerAssignment;
+import com.newfrontiers.diplomacy.AgreementStatus;
+import com.newfrontiers.diplomacy.AgreementTerms;
+import com.newfrontiers.diplomacy.AgreementType;
+import com.newfrontiers.diplomacy.ConflictType;
+import com.newfrontiers.diplomacy.DiplomacyScale;
+import com.newfrontiers.diplomacy.DiplomaticAgreement;
+import com.newfrontiers.diplomacy.DiplomaticConflict;
+import com.newfrontiers.diplomacy.DiplomaticEvent;
+import com.newfrontiers.diplomacy.ReputationScale;
+import com.newfrontiers.diplomacy.ReputationService;
 import com.newfrontiers.integration.IntegrationRegistry;
 import com.newfrontiers.npc.NpcDataException;
 import com.newfrontiers.npc.NpcRecord;
@@ -38,6 +49,7 @@ import com.newfrontiers.settlement.SettlementStage;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.ChatFormatting;
@@ -284,7 +296,127 @@ public final class NewFrontiersCommands {
                         .then(Commands.argument("a", ResourceLocationArgument.id())
                                 .then(Commands.argument("b", ResourceLocationArgument.id())
                                         .then(Commands.argument("delta", IntegerArgumentType.integer(-200, 200))
-                                                .executes(NewFrontiersCommands::adjustDiplomacy)))));
+                                                .executes(NewFrontiersCommands::adjustDiplomacy)))))
+                .then(reputationNode())
+                .then(agreementNode())
+                .then(tradeNode())
+                .then(conflictNode())
+                .then(allianceNode())
+                .then(historyNode());
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> reputationNode() {
+        return Commands.literal("reputation")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listReputation))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("from", ResourceLocationArgument.id())
+                                .then(Commands.argument("to", ResourceLocationArgument.id())
+                                        .executes(NewFrontiersCommands::inspectReputation))))
+                .then(Commands.literal("set")
+                        .then(Commands.argument("from", ResourceLocationArgument.id())
+                                .then(Commands.argument("to", ResourceLocationArgument.id())
+                                        .then(Commands.argument("value", IntegerArgumentType.integer(0, 100))
+                                                .executes(NewFrontiersCommands::setReputation)))))
+                .then(Commands.literal("adjust")
+                        .then(Commands.argument("from", ResourceLocationArgument.id())
+                                .then(Commands.argument("to", ResourceLocationArgument.id())
+                                        .then(Commands.argument("delta", IntegerArgumentType.integer(-100, 100))
+                                                .executes(NewFrontiersCommands::adjustReputation)))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> agreementNode() {
+        return Commands.literal("agreement")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listAgreements))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectAgreement)))
+                .then(Commands.literal("propose")
+                        .then(Commands.literal("trade")
+                                .then(Commands.argument("a", ResourceLocationArgument.id())
+                                        .then(Commands.argument("b", ResourceLocationArgument.id())
+                                                .executes(NewFrontiersCommands::proposeTrade)
+                                                .then(Commands.argument("hours", IntegerArgumentType.integer(1, 8760))
+                                                        .executes(NewFrontiersCommands::proposeTradeHours)))))
+                        .then(Commands.literal("alliance")
+                                .then(Commands.argument("a", ResourceLocationArgument.id())
+                                        .then(Commands.argument("b", ResourceLocationArgument.id())
+                                                .executes(NewFrontiersCommands::proposeAlliance)
+                                                .then(Commands.argument("open", BoolArgumentType.bool())
+                                                        .executes(NewFrontiersCommands::proposeAllianceOpen))))))
+                .then(Commands.literal("accept")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::acceptAgreement)))
+                .then(Commands.literal("reject")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::rejectAgreement)))
+                .then(Commands.literal("terminate")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::terminateAgreement)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> tradeNode() {
+        return Commands.literal("trade")
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("a", ResourceLocationArgument.id())
+                                .then(Commands.argument("b", ResourceLocationArgument.id())
+                                        .executes(NewFrontiersCommands::inspectTrade))))
+                .then(Commands.literal("check")
+                        .then(Commands.argument("a", ResourceLocationArgument.id())
+                                .then(Commands.argument("b", ResourceLocationArgument.id())
+                                        .then(Commands.argument("item", ResourceLocationArgument.id())
+                                                .executes(NewFrontiersCommands::checkTradeResource)))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> conflictNode() {
+        return Commands.literal("conflict")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listConflicts))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectConflict)))
+                .then(Commands.literal("create")
+                        .then(Commands.argument("type", StringArgumentType.word())
+                                .suggests(NewFrontiersCommands::suggestConflictTypes)
+                                .then(Commands.argument("initiator", ResourceLocationArgument.id())
+                                        .then(Commands.argument("other", ResourceLocationArgument.id())
+                                                .executes(NewFrontiersCommands::createConflict)))))
+                .then(Commands.literal("activate")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::activateConflict)))
+                .then(Commands.literal("ceasefire")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::ceasefireConflict)))
+                .then(Commands.literal("resolve")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::resolveConflict)))
+                .then(Commands.literal("terminate")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::terminateConflict)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> allianceNode() {
+        return Commands.literal("alliance")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listAlliances))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectAlliance)))
+                .then(Commands.literal("join")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .then(Commands.argument("bloc", ResourceLocationArgument.id())
+                                        .executes(NewFrontiersCommands::joinAlliance))))
+                .then(Commands.literal("leave")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .then(Commands.argument("bloc", ResourceLocationArgument.id())
+                                        .executes(NewFrontiersCommands::leaveAlliance))))
+                .then(Commands.literal("dissolve")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::dissolveAlliance)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> historyNode() {
+        return Commands.literal("history")
+                .executes(NewFrontiersCommands::listHistory)
+                .then(Commands.argument("limit", IntegerArgumentType.integer(1, 200))
+                        .executes(NewFrontiersCommands::listHistoryLimit));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> diagnosticsNode() {
@@ -1414,6 +1546,477 @@ public final class NewFrontiersCommands {
         return farms.size();
     }
 
+    private static int listReputation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<ReputationService.ReputationView> views = service.reputation().snapshot();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Directional reputation ("
+                + views.size() + " pairs):"), false);
+        for (ReputationService.ReputationView view : views) {
+            source.sendSuccess(() -> Component.literal(" - " + view.from() + " -> " + view.to()
+                    + " = " + view.value() + " (" + ReputationScale.category(view.value())
+                    + (view.stored() ? ", stored" : ", default") + ")"), false);
+        }
+        return views.size();
+    }
+
+    private static int inspectReputation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        ResourceLocation from = ResourceLocationArgument.getId(context, "from");
+        ResourceLocation to = ResourceLocationArgument.getId(context, "to");
+        int value = service.reputation().reputation(from, to);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Reputation " + from + " -> " + to), false);
+        sendDetail(source, "value", Integer.toString(value));
+        sendDetail(source, "category", ReputationScale.category(value).toString());
+        sendDetail(source, "stored", Boolean.toString(service.reputation().isStored(from, to)));
+        return 1;
+    }
+
+    private static int setReputation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        ResourceLocation from = ResourceLocationArgument.getId(context, "from");
+        ResourceLocation to = ResourceLocationArgument.getId(context, "to");
+        int value = IntegerArgumentType.getInteger(context, "value");
+        try {
+            ReputationService.Change change = service.reputation().set(from, to, value);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Reputation " + from + " -> " + to
+                    + " set from " + change.oldValue() + " to " + change.newValue())
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int adjustReputation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        ResourceLocation from = ResourceLocationArgument.getId(context, "from");
+        ResourceLocation to = ResourceLocationArgument.getId(context, "to");
+        int delta = IntegerArgumentType.getInteger(context, "delta");
+        try {
+            ReputationService.Change change = service.reputation().adjust(from, to, delta);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Reputation " + from + " -> " + to
+                    + " changed from " + change.oldValue() + " to " + change.newValue()
+                    + " (applied " + change.appliedDelta() + ")").withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listAgreements(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<DiplomaticAgreement> agreements = service.agreements().agreements();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Agreements (" + agreements.size() + "):"), false);
+        for (DiplomaticAgreement agreement : agreements) {
+            source.sendSuccess(() -> Component.literal(" - [" + agreement.id() + "] "
+                    + agreement.type() + " " + agreement.status() + " " + agreement.participants()
+                    + (agreement.expiresTick() > 0 ? " expires=" + agreement.expiresTick() : "")), false);
+        }
+        return agreements.size();
+    }
+
+    private static int inspectAgreement(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        DiplomaticAgreement agreement = service.agreements().agreement(id).orElse(null);
+        if (agreement == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown agreement: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Agreement " + agreement.id()), false);
+        sendDetail(source, "type", agreement.type().toString());
+        sendDetail(source, "status", agreement.status().toString());
+        sendDetail(source, "participants", agreement.participants().toString());
+        sendDetail(source, "proposedTick", Long.toString(agreement.proposedTick()));
+        sendDetail(source, "activatedTick", Long.toString(agreement.activatedTick()));
+        sendDetail(source, "expiresTick", Long.toString(agreement.expiresTick()));
+        sendDetail(source, "terminatedTick", Long.toString(agreement.terminatedTick()));
+        sendDetail(source, "allowed", agreement.terms().allowedList().toString());
+        sendDetail(source, "denied", agreement.terms().deniedList().toString());
+        sendDetail(source, "openToNewMembers", Boolean.toString(agreement.terms().openToNewMembers()));
+        sendDetail(source, "note", agreement.note());
+        return 1;
+    }
+
+    private static int proposeTrade(CommandContext<CommandSourceStack> context) {
+        return proposeTradeInternal(context, 0L);
+    }
+
+    private static int proposeTradeHours(CommandContext<CommandSourceStack> context) {
+        long hours = IntegerArgumentType.getInteger(context, "hours");
+        return proposeTradeInternal(context, hours * 72_000L);
+    }
+
+    private static int proposeTradeInternal(CommandContext<CommandSourceStack> context, long durationTicks) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        ResourceLocation a = ResourceLocationArgument.getId(context, "a");
+        ResourceLocation b = ResourceLocationArgument.getId(context, "b");
+        long expires = durationTicks <= 0 ? 0L : service.now() + durationTicks;
+        try {
+            DiplomaticAgreement agreement = service.agreements().proposeTrade(a, b,
+                    AgreementTerms.tradeAll(), expires);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Proposed trade treaty ["
+                    + agreement.id() + "] " + agreement.status()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Proposal failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int proposeAlliance(CommandContext<CommandSourceStack> context) {
+        return proposeAllianceInternal(context, false);
+    }
+
+    private static int proposeAllianceOpen(CommandContext<CommandSourceStack> context) {
+        return proposeAllianceInternal(context, BoolArgumentType.getBool(context, "open"));
+    }
+
+    private static int proposeAllianceInternal(CommandContext<CommandSourceStack> context, boolean open) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        ResourceLocation a = ResourceLocationArgument.getId(context, "a");
+        ResourceLocation b = ResourceLocationArgument.getId(context, "b");
+        try {
+            DiplomaticAgreement agreement = service.alliances().propose(Set.of(a, b), open, 0L);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Proposed alliance ["
+                    + agreement.id() + "] " + agreement.status()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Proposal failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int acceptAgreement(CommandContext<CommandSourceStack> context) {
+        return changeAgreement(context, "accept");
+    }
+
+    private static int rejectAgreement(CommandContext<CommandSourceStack> context) {
+        return changeAgreement(context, "reject");
+    }
+
+    private static int terminateAgreement(CommandContext<CommandSourceStack> context) {
+        return changeAgreement(context, "terminate");
+    }
+
+    private static int changeAgreement(CommandContext<CommandSourceStack> context, String action) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            DiplomaticAgreement agreement = switch (action) {
+                case "accept" -> service.agreements().accept(id);
+                case "reject" -> service.agreements().reject(id, "rejected by command");
+                case "terminate" -> service.agreements().terminate(id, "terminated by command");
+                default -> throw new SettlementDataException("unknown action " + action);
+            };
+            source.sendSuccess(() -> Component.literal(PREFIX + "Agreement " + id + " -> "
+                    + agreement.status()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int inspectTrade(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        ResourceLocation a = ResourceLocationArgument.getId(context, "a");
+        ResourceLocation b = ResourceLocationArgument.getId(context, "b");
+        Optional<DiplomaticAgreement> treaty = service.agreements().activeTradeBetween(a, b);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Trade treaty " + a + " <-> " + b
+                + ": " + (treaty.isPresent() ? "ACTIVE" : "NONE")), false);
+        treaty.ifPresent(agreement -> {
+            sendDetail(source, "id", agreement.id().toString());
+            sendDetail(source, "allowed", agreement.terms().allowedList().toString());
+            sendDetail(source, "denied", agreement.terms().deniedList().toString());
+            sendDetail(source, "expiresTick", Long.toString(agreement.expiresTick()));
+        });
+        return treaty.isPresent() ? 1 : 0;
+    }
+
+    private static int checkTradeResource(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        ResourceLocation a = ResourceLocationArgument.getId(context, "a");
+        ResourceLocation b = ResourceLocationArgument.getId(context, "b");
+        ResourceLocation item = ResourceLocationArgument.getId(context, "item");
+        ItemResource resource = ItemResource.of(item);
+        boolean allowed = service.agreements().tradeAllows(a, b, resource);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Trade " + resource + " " + a + " <-> " + b
+                + ": " + (allowed ? "PERMITTED" : "NOT PERMITTED"))
+                .withStyle(allowed ? ChatFormatting.GREEN : ChatFormatting.RED), false);
+        return allowed ? 1 : 0;
+    }
+
+    private static int listConflicts(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<DiplomaticConflict> conflicts = service.conflicts().conflicts();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Diplomatic conflicts (" + conflicts.size() + "):"), false);
+        for (DiplomaticConflict conflict : conflicts) {
+            source.sendSuccess(() -> Component.literal(" - [" + conflict.id() + "] "
+                    + conflict.type() + " " + conflict.status() + " initiator=" + conflict.initiator()
+                    + " participants=" + conflict.participants()), false);
+        }
+        return conflicts.size();
+    }
+
+    private static int inspectConflict(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        DiplomaticConflict conflict = service.conflicts().conflict(id).orElse(null);
+        if (conflict == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown conflict: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Conflict " + conflict.id()), false);
+        sendDetail(source, "type", conflict.type().toString());
+        sendDetail(source, "status", conflict.status().toString());
+        sendDetail(source, "initiator", conflict.initiator().toString());
+        sendDetail(source, "participants", conflict.participants().toString());
+        sendDetail(source, "createdTick", Long.toString(conflict.createdTick()));
+        sendDetail(source, "startedTick", Long.toString(conflict.startedTick()));
+        sendDetail(source, "endedTick", Long.toString(conflict.endedTick()));
+        sendDetail(source, "note", conflict.note());
+        return 1;
+    }
+
+    private static int createConflict(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        String typeName = StringArgumentType.getString(context, "type");
+        ConflictType type;
+        try {
+            type = ConflictType.valueOf(typeName.toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown conflict type: " + typeName));
+            return 0;
+        }
+        ResourceLocation initiator = ResourceLocationArgument.getId(context, "initiator");
+        ResourceLocation other = ResourceLocationArgument.getId(context, "other");
+        try {
+            DiplomaticConflict conflict = service.conflicts().create(type, initiator,
+                    Set.of(initiator, other), "created by command");
+            source.sendSuccess(() -> Component.literal(PREFIX + "Created conflict ["
+                    + conflict.id() + "] " + conflict.status()).withStyle(ChatFormatting.YELLOW), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Conflict create failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int activateConflict(CommandContext<CommandSourceStack> context) {
+        return changeConflict(context, "activate");
+    }
+
+    private static int ceasefireConflict(CommandContext<CommandSourceStack> context) {
+        return changeConflict(context, "ceasefire");
+    }
+
+    private static int resolveConflict(CommandContext<CommandSourceStack> context) {
+        return changeConflict(context, "resolve");
+    }
+
+    private static int terminateConflict(CommandContext<CommandSourceStack> context) {
+        return changeConflict(context, "terminate");
+    }
+
+    private static int changeConflict(CommandContext<CommandSourceStack> context, String action) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            DiplomaticConflict conflict = switch (action) {
+                case "activate" -> service.conflicts().activate(id);
+                case "ceasefire" -> service.conflicts().ceasefire(id, "ceasefire by command");
+                case "resolve" -> service.conflicts().resolve(id, "resolved by command");
+                case "terminate" -> service.conflicts().terminate(id, "terminated by command");
+                default -> throw new SettlementDataException("unknown action " + action);
+            };
+            source.sendSuccess(() -> Component.literal(PREFIX + "Conflict " + id + " -> "
+                    + conflict.status()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listAlliances(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<DiplomaticAgreement> alliances = service.alliances().alliances();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Alliances (" + alliances.size() + "):"), false);
+        for (DiplomaticAgreement alliance : alliances) {
+            source.sendSuccess(() -> Component.literal(" - [" + alliance.id() + "] "
+                    + alliance.participants() + " open=" + alliance.terms().openToNewMembers()), false);
+        }
+        return alliances.size();
+    }
+
+    private static int inspectAlliance(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        DiplomaticAgreement alliance = service.alliances().alliance(id).orElse(null);
+        if (alliance == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown alliance: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Alliance " + alliance.id()
+                + " status=" + alliance.status()), false);
+        sendDetail(source, "participants", alliance.participants().toString());
+        sendDetail(source, "openToNewMembers", Boolean.toString(alliance.terms().openToNewMembers()));
+        sendDetail(source, "activatedTick", Long.toString(alliance.activatedTick()));
+        return 1;
+    }
+
+    private static int joinAlliance(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        ResourceLocation bloc = ResourceLocationArgument.getId(context, "bloc");
+        try {
+            DiplomaticAgreement updated = service.alliances().join(id, bloc, "joined by command");
+            source.sendSuccess(() -> Component.literal(PREFIX + "Alliance " + id + " members "
+                    + updated.participants()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int leaveAlliance(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        ResourceLocation bloc = ResourceLocationArgument.getId(context, "bloc");
+        try {
+            DiplomaticAgreement updated = service.alliances().leave(id, bloc, "left by command");
+            source.sendSuccess(() -> Component.literal(PREFIX + "Alliance " + id + " -> "
+                    + updated.status() + " " + updated.participants()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int dissolveAlliance(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            DiplomaticAgreement dissolved = service.alliances().dissolve(id, "dissolved by command");
+            source.sendSuccess(() -> Component.literal(PREFIX + "Alliance " + id + " -> "
+                    + dissolved.status()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listHistory(CommandContext<CommandSourceStack> context) {
+        return listHistoryInternal(context, 20);
+    }
+
+    private static int listHistoryLimit(CommandContext<CommandSourceStack> context) {
+        return listHistoryInternal(context, IntegerArgumentType.getInteger(context, "limit"));
+    }
+
+    private static int listHistoryInternal(CommandContext<CommandSourceStack> context, int limit) {
+        CommandSourceStack source = context.getSource();
+        DiplomacyService service = diplomacyServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<DiplomaticEvent> events = service.history().recent(limit);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Diplomatic history (" + events.size()
+                + " of max 512):"), false);
+        for (DiplomaticEvent event : events) {
+            source.sendSuccess(() -> Component.literal(" - tick " + event.tick() + " " + event.type()
+                    + " " + event.subjectId() + " " + event.before() + " -> " + event.after()
+                    + (event.detail().isBlank() ? "" : " | " + event.detail())), false);
+        }
+        return events.size();
+    }
+
     private static int diagnosticsCultures(CommandContext<CommandSourceStack> context) {
         return printDiagnostics(context, "cultures", "culture");
     }
@@ -1489,6 +2092,14 @@ public final class NewFrontiersCommands {
             CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
         for (SettlementStage stage : SettlementStage.values()) {
             builder.suggest(stage.id());
+        }
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestConflictTypes(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        for (ConflictType type : ConflictType.values()) {
+            builder.suggest(type.name().toLowerCase(java.util.Locale.ROOT));
         }
         return builder.buildFuture();
     }

@@ -125,19 +125,24 @@ Exit criteria:
 
 ## Phase 5 — Diplomacy
 
-Goals:
+**Status: COMPLETE** (Phase 5 scope; physical trade and military combat excluded)
 
-- settlement/settlement, bloc/bloc and player/settlement relations on -100..+100;
-- relation components and event log;
-- trade agreements, alliances, passage rights, embargoes;
-- war causes, declarations, peace negotiations;
-- configurable thresholds.
+Delivered:
 
-Exit criteria:
+- symmetric bloc relations preserved from Phase 3, with documented categories and event history;
+- directional bloc-to-bloc reputation, independent from relations;
+- structured agreements: trade treaties and alliances, with explicit lifecycle and centralized validation;
+- trade-treaty resource permissions, expiry and termination, without physical trade;
+- persistent diplomatic conflicts with ceasefire/resolution and a documented -10 activation penalty;
+- multilateral alliances as the canonical agreement type, with join/leave/dissolution;
+- bounded diplomatic history (512 events);
+- schema 5 with real 4→5 migration and backup;
+- administrative commands for all Phase 5 objects;
+- unit tests, GameTests, dedicated-server and client verification.
 
-- war cannot be declared by a random threshold crossing alone;
-- treaties modify trade/route access;
-- diplomacy persists and is visible in the UI/command output.
+Explicitly not delivered in Phase 5: physical trade delivery, caravans, railway cargo, war
+simulation, troops, weapons, Superb Warfare combat integration, and player-facing diplomacy GUI.
+See `PHASE5_DIPLOMACY.md` and `PHASE5_TEST_MATRIX.md`.
 
 ## Phase 6 — Waypoint & Logistics Core
 

@@ -1,9 +1,9 @@
 # Architecture
 
-**Status:** Phase 4 implementation (PARTIALLY COMPLETE). Persistent settlements, NPCs, schema-4
-diplomacy/construction/farm state, political/cultural definitions and abstract stock exist. A
-bounded physical construction pipeline, five building definitions and three-bloc Create farm
-definitions are implemented. Roads, railways and warfare remain design-only.
+**Status:** Phase 5 implementation (COMPLETE). Persistent settlements, NPCs, schema-5 diplomacy,
+construction/farm state, political/cultural definitions and abstract stock exist. Symmetric bloc
+relations, directional reputation, agreements/trade permissions, conflicts, alliances and bounded
+history are implemented. Roads, railways, physical trade delivery and warfare remain design-only.
 
 ## 1. Architectural principles
 
@@ -363,22 +363,31 @@ stored world value wins over reloadable default
 Phase 3 implementation:
 
 - `DiplomacyService` reads/writes bloc relations; `NewFrontiersWorldData` persists explicit changes in
-  schema 3 `diplomacy` list.
+  the `diplomacy` list.
 - The initial three pairs default to neutral `0` because the Design Bible supplies no numeric
   initial values. These are technical defaults in `data/newfrontiers/diplomacy/defaults.json`.
 - Relations are symmetric; ordered pairs are canonicalised.
 - `/reload` does not overwrite changed world relations.
-- No war/peace/embargo/alliance mechanics yet.
-
-Documentation: `docs/DIPLOMACY_SYSTEM.md`.
+- No war/peace/embargo/alliance mechanics in Phase 3.
 
 Phase 4 implementation:
 
-- Schema 4 adds `projects`, `buildings`, `farms` and `workers` lists alongside schema 3 diplomacy.
+- Schema 4 adds `projects`, `buildings`, `farms` and `workers` lists alongside diplomacy.
 - Migration 3→4 preserves all Phase 3 data and adds empty construction/farm lists.
 - A real 3→4 migration writes a timestamped backup before the first save.
 - Future schemas remain read-only and are never downgraded.
-- See `docs/PHASE4_IMPLEMENTATION_REPORT.md` and `docs/PERSISTENCE_AND_SIMULATION.md`.
+
+Phase 5 implementation:
+
+- Schema 5 adds `reputation`, `agreements`, `conflicts` and bounded `diplomaticHistory`.
+- Relations remain the canonical symmetric pair state; reputation is a separate directional
+  `ReputationKey(from,to)` store.
+- Agreements cover trade treaties and multilateral alliances; conflicts are diplomatic states.
+- All transitions and thresholds are centralized in domain services.
+- Expiration is a bounded scheduler pass, not a per-tick scan.
+- Physical trade and military combat remain future phases.
+- See `docs/PHASE5_DIPLOMACY.md`, `docs/PHASE5_REPORT.md`, and
+  `docs/PERSISTENCE_AND_SIMULATION.md`.
 
 Components (trade, security, culture, territorial) are combined into the displayed value. Events
 modify components with reasons; a war declaration requires a casus belli record (for example
@@ -388,7 +397,7 @@ Thresholds are configuration, with the Design Bible defaults:
 
 | Range | Status |
 |---|---|
-| -100..-75 | War |
+| -100..-75 | War (future design; NOT Phase 5) |
 | -74..-40 | Hostility |
 | -39..-10 | Tension |
 | -9..+9 | Neutrality |

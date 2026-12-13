@@ -1,10 +1,12 @@
 # Diplomacy System
 
-**Status:** Implemented numeric bloc relations with persistence in Phase 3.
+**Status:** Phase 5 extends the Phase 3 relation model with directional reputation, agreements/trade
+permissions, conflicts, alliances and bounded history. See `PHASE5_DIPLOMACY.md` for the authoritative
+Phase 5 documentation.
 
 ## 1. Scope
 
-Implemented:
+Phase 3 base:
 
 - bilateral relations between political blocs;
 - range `-100..+100`;
@@ -14,8 +16,16 @@ Implemented:
 - read/set/adjust/snapshot API;
 - debug commands and diagnostics.
 
-Not implemented: war declarations, peace treaties, embargoes, alliances with gameplay effects,
-diplomatic AI, trade agreements or a GUI.
+Phase 5 additions:
+
+- directional bloc-to-bloc reputation;
+- trade treaties with resource permission queries;
+- diplomatic conflicts (not military wars);
+- multilateral alliances;
+- bounded diplomatic history and schema 5 persistence.
+
+Still not implemented: physical trade delivery, war combat, troops, embargoes with effects,
+diplomatic AI, caravans, railway cargo or a GUI.
 
 ## 2. Relation model
 

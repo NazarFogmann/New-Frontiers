@@ -124,3 +124,17 @@ Notes:
 | `phase4c_missing_kff.log` | missing Kotlin for Forge rejected |
 | `phase4c_client.log` | client with all mandatory deps; schema 4 world loaded |
 
+
+### Phase 5
+
+| File | Command / environment |
+|---|---|
+| `phase5_test.log` | clean unit tests (174) |
+| `phase5_gametest.log` | GameTestServer (11/11) |
+| `phase5_build.log` | full build |
+| `phase5_server1.log` | schema 4 → 5 migration; all mandatory deps |
+| `phase5_runtime.log` | relation/reputation/trade/conflict/alliance/history commands |
+| `phase5_server2.log` | restart with schema 5 |
+| `phase5_restart.log` | diplomacy and Phase 4 state after restart |
+| `phase5_client.log` | client schema 5 load with all mandatory deps |
+

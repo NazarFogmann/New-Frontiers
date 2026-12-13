@@ -5,6 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.newfrontiers.construction.BuildingInstance;
+import com.newfrontiers.construction.ConstructionProject;
+import com.newfrontiers.construction.FarmRecord;
+import com.newfrontiers.construction.ProjectStatus;
+import com.newfrontiers.construction.WorkerAssignment;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementStage;
 import com.newfrontiers.economy.ItemResource;
@@ -12,10 +17,12 @@ import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.npc.NpcLifeState;
 import com.newfrontiers.npc.NpcNeeds;
 import com.newfrontiers.npc.NpcRecord;
+import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.Test;
 
@@ -156,7 +163,7 @@ class NewFrontiersWorldDataMigrationTest {
     @Test
     void futureSchemaStillWinsOverMigration() {
         CompoundTag root = v1Root(settlement("Future"));
-        root.putInt("schemaVersion", 5);
+        root.putInt("schemaVersion", 6);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
 
         assertFalse(loaded.isWritable());
@@ -239,6 +246,60 @@ class NewFrontiersWorldDataMigrationTest {
         assertTrue(loaded.buildings().isEmpty());
         assertTrue(loaded.farms().isEmpty());
         assertTrue(loaded.workers().isEmpty());
+        assertTrue(loaded.isDirty());
+    }
+
+    @Test
+    void schema4MigratesTo5PreservingPhase4RecordsAndAddingDiplomacyState() throws Exception {
+        SettlementRecord settlement = settlement("Phase Four");
+        NpcRecord npc = new NpcRecord(UUID.randomUUID(), settlement.id(), "Worker",
+                "newfrontiers:north_american", "newfrontiers:new_world_union",
+                "newfrontiers:builder", Level.OVERWORLD, new BlockPos(1, 64, 2), null,
+                NpcNeeds.initial(), NpcLifeState.ALIVE, null, 5L);
+        ResourceLocation buildingId = ResourceLocation.parse("newfrontiers:nwu_frontier_farm");
+        ConstructionProject project = new ConstructionProject(UUID.randomUUID(), settlement.id(),
+                buildingId, Level.OVERWORLD, new BlockPos(8, 100, -4), new BlockPos(0, 100, -8),
+                ProjectStatus.COMPLETED, 124, Map.of(), Map.of(), 10L, 20L, "done", 80);
+        BuildingInstance building = new BuildingInstance(project.id(), settlement.id(), buildingId,
+                Level.OVERWORLD, project.origin(), 20L);
+        FarmRecord farm = new FarmRecord(project.id(), settlement.id(), buildingId,
+                Level.OVERWORLD, project.origin(), new BlockPos(9, 103, 0),
+                FarmRecord.FarmStatus.POWERED, Map.of(), 20L);
+        WorkerAssignment worker = new WorkerAssignment(UUID.randomUUID(), npc.id(), project.id(),
+                "builder", WorkerAssignment.Status.ASSIGNED, 20L);
+
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        data.add(settlement);
+        data.addNpc(npc);
+        data.setRelation(com.newfrontiers.politics.DiplomacyKey.of(
+                ResourceLocation.parse("newfrontiers:new_world_union"),
+                ResourceLocation.parse("newfrontiers:eastern_pact")), -15);
+        data.addProject(project);
+        data.addBuilding(building);
+        data.addFarm(farm);
+        data.addWorker(worker);
+        CompoundTag root = data.save(new CompoundTag(), null);
+        root.putInt("schemaVersion", 4);
+        root.remove("reputation");
+        root.remove("agreements");
+        root.remove("conflicts");
+        root.remove("diplomaticHistory");
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
+        assertTrue(loaded.wasMigrated());
+        assertEquals(4, loaded.migratedFromVersion());
+        assertEquals(settlement, loaded.get(settlement.id()).orElseThrow());
+        assertEquals(npc, loaded.npc(npc.id()).orElseThrow());
+        assertEquals(project, loaded.project(project.id()).orElseThrow());
+        assertEquals(1, loaded.buildings().size());
+        assertEquals(1, loaded.farms().size());
+        assertEquals(1, loaded.workers().size());
+        assertEquals(1, loaded.diplomacyRelations().size());
+        assertTrue(loaded.reputations().isEmpty());
+        assertTrue(loaded.agreements().isEmpty());
+        assertTrue(loaded.conflicts().isEmpty());
+        assertTrue(loaded.diplomaticHistory().isEmpty());
         assertTrue(loaded.isDirty());
     }
 

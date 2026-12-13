@@ -1,0 +1,412 @@
+Reusing configuration cache.
+> Task :processTestResources NO-SOURCE
+> Task :cleanTest
+> Task :generateModMetadata
+> Task :processResources
+
+> Task :createMinecraftArtifacts
+Loaded 145 artifacts from E:\New Frontiers\build\tmp\createMinecraftArtifacts\nfrt_artifact_manifest.properties
+[1m*** Started working on [4mdownloadJson[23;0m[23;0m
+ [1m[92mDONE [23;0m Completed [4mdownloadJson[23;0m in 0.02s
+[1m*** Started working on [4mdownloadClient[23;0m[23;0m
+[1m*** Started working on [4mdownloadServer[23;0m[23;0m
+[1m*** Started working on [4mdownloadClientMappings[23;0m[23;0m
+ [1m[92mDONE [23;0m Completed [4mdownloadClient[23;0m in 0.02s
+ [1m[92mDONE [23;0m Completed [4mdownloadClientMappings[23;0m in 0.02s
+ [1m[92mDONE [23;0m Completed [4mdownloadServer[23;0m in 0.02s
+[1m*** Started working on [4mmergeMappings[23;0m[23;0m
+[1m*** Started working on [4mstripClient[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mmergeMappings[23;0m in 0.00s
+ [1m[92mREUSE[23;0m Used cache of [4mstripClient[23;0m in 0.00s
+[1m*** Started working on [4mextractServer[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mextractServer[23;0m in 0.00s
+[1m*** Started working on [4mstripServer[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mstripServer[23;0m in 0.00s
+[1m*** Started working on [4mmerge[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mmerge[23;0m in 0.00s
+[1m*** Started working on [4mrename[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mrename[23;0m in 0.00s
+[1m*** Started working on [4mdecompile[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mdecompile[23;0m in 0.00s
+[1m*** Started working on [4minject[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4minject[23;0m in 0.00s
+[1m*** Started working on [4mpatch[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mpatch[23;0m in 0.00s
+[1m*** Started working on [4mapplyNeoforgePatches[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mapplyNeoforgePatches[23;0m in 0.00s
+[1m*** Started working on [4mtransformSources[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mtransformSources[23;0m in 0.00s
+[1m*** Started working on [4mrecompile[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mrecompile[23;0m in 0.00s
+[1m*** Started working on [4msourcesWithNeoForge[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4msourcesWithNeoForge[23;0m in 0.00s
+[1m*** Started working on [4mcompiledWithNeoForge[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4mcompiledWithNeoForge[23;0m in 0.00s
+[1m*** Started working on [4msourcesAndCompiledWithNeoForge[23;0m[23;0m
+ [1m[92mREUSE[23;0m Used cache of [4msourcesAndCompiledWithNeoForge[23;0m in 0.00s
+Total runtime: 1.08s
+
+
+> Task :compileJava
+Note: E:\New Frontiers\src\main\java\com\newfrontiers\construction\ServerConstructionWorld.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :classes
+> Task :compileTestJava
+> Task :testClasses
+
+> Task :test
+
+BuildingDefinitionLoaderTest > validSubsetFallbackKeepsParseableDefinitions() PASSED
+
+BuildingDefinitionLoaderTest > rejectsDeclaredMaterialsThatDoNotMatchStructure() PASSED
+
+BuildingDefinitionLoaderTest > duplicateIdIsRejectedAndPreviousRegistryRetained() PASSED
+
+BuildingDefinitionLoaderTest > rejectsUnknownCultureReference() PASSED
+
+BuildingDefinitionLoaderTest > loadsValidMinimalDefinition() PASSED
+
+BuildingDefinitionLoaderTest > loadsShippedDefinitionsAndFarms() PASSED
+
+BuildingDefinitionLoaderTest > rejectsMalformedJson() PASSED
+
+BuildingDefinitionTest > emptyCompatibilityMeansUniversal() PASSED
+
+BuildingDefinitionTest > rejectsEmptyStructureAndInvalidMaterials() PASSED
+
+BuildingDefinitionTest > blocOnlyCompatibilityAllowsAllMemberCultures() PASSED
+
+BuildingDefinitionTest > cultureAndBlocCompatibilityBothMustMatch() PASSED
+
+BuildingDefinitionTest > farmSpecIsOptionalAndDetected() PASSED
+
+BuildingInstanceTest > roundTripPreservesIdentityAndLocation() PASSED
+
+ConstructionProjectTest > negativeMaterialQuantityIsRejected() PASSED
+
+ConstructionProjectTest > duplicateMaterialEntriesAreRejected() PASSED
+
+ConstructionProjectTest > invalidTransitionIsRejected() PASSED
+
+ConstructionProjectTest > progressUpdateKeepsStatusAndMaterials() PASSED
+
+ConstructionProjectTest > roundTripPreservesProjectState() PASSED
+
+FarmRecordTest > outputPositionAndObservationRoundTrip() PASSED
+
+ProjectExecutorTest > restartRecoveryDoesNotDuplicateAlreadyPlacedBlocks() PASSED
+
+ProjectExecutorTest > inaccessibleMaterialStoreWaitsForMaterials() PASSED
+
+ProjectExecutorTest > completedProjectIsIdempotent() PASSED
+
+ProjectExecutorTest > insufficientMaterialsStopsWithoutFabrication() PASSED
+
+ProjectExecutorTest > cancelledProjectDoesNotAdvance() PASSED
+
+ProjectExecutorTest > farmWaterSourceIsPlacedAfterCompletionWithoutMaterialCost() PASSED
+
+ProjectExecutorTest > buildsToCompletionAndConsumesExactMaterials() PASSED
+
+ProjectExecutorTest > failedPlacementRefundsMaterial() PASSED
+
+ProjectExecutorTest > unloadedChunkPausesWithoutConsumption() PASSED
+
+ProjectExecutorTest > missingDefinitionPreservesProject() PASSED
+
+ProjectStatusTest > acceptsLifecycleTransitions() PASSED
+
+ProjectStatusTest > rejectsInvalidTransitions() PASSED
+
+ProjectStatusTest > terminalStatesAreRecognised() PASSED
+
+SettlementPlannerTest > allowsUnlimitedCategoriesUpToCapacity() PASSED
+
+SettlementPlannerTest > respectsStageAndCultureBlocCompatibility() PASSED
+
+SettlementPlannerTest > respectsActiveProjectCap() PASSED
+
+SettlementPlannerTest > skipsCreateBuildingsWhenCreateIsAbsent() PASSED
+
+SettlementPlannerTest > choosesHousingBeforeOtherCategories() PASSED
+
+SettlementPlannerTest > preventsDuplicateActiveAndUniqueCompletedBuildings() PASSED
+
+SiteSelectorTest > candidateBudgetBoundsTheSearch() PASSED
+
+SiteSelectorTest > rejectsHeightOutsideWorld() PASSED
+
+SiteSelectorTest > selectsFlatSupportedSite() PASSED
+
+SiteSelectorTest > rejectsObstructedFootprint() PASSED
+
+SiteSelectorTest > naturalPolicyAllowsSoftTerrainButNotSolidRock() PASSED
+
+SiteSelectorTest > respectsExistingOccupiedPosition() PASSED
+
+SiteSelectorTest > rankingIsDeterministic() PASSED
+
+SiteSelectorTest > rejectsSiteWithoutGroundSupport() PASSED
+
+SiteSelectorTest > rejectsUnloadedChunks() PASSED
+
+StructureBlueprintTest > rejectsOutOfBoundsAndOversizedStructures() PASSED
+
+StructureBlueprintTest > classifiesPlacementStates() PASSED
+
+StructureBlueprintTest > expandsBoxAndOrdersByLayerThenXThenZ() PASSED
+
+StructureBlueprintTest > laterOperationOverridesEarlierAtSamePosition() PASSED
+
+StructureBlueprintTest > hollowSkipsInterior() PASSED
+
+WorkerAssignmentTest > assignmentRoundTrips() PASSED
+
+DependencyMetadataTest > createSuperbWarfareAndKotlinAreRequired() PASSED
+
+NewFrontiersWorldDataMigrationTest > emptyV1MigratesToCurrentSchemaWithEmptyRegistries() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema2MigratesThrough3ToCurrentPreservingState() PASSED
+
+NewFrontiersWorldDataMigrationTest > multipleSettlementsKeepIdentityAndGetDefaultEconomies() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema3MigratesTo4PreservingDiplomacyAndAddingEmptyConstructionState() PASSED
+
+NewFrontiersWorldDataMigrationTest > oneSettlementMigratesWithoutChangingFields() PASSED
+
+NewFrontiersWorldDataMigrationTest > malformedV1DoesNotBecomeAnEmptyV2World() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema4MigratesTo5PreservingPhase4RecordsAndAddingDiplomacyState() PASSED
+
+NewFrontiersWorldDataMigrationTest > quarantineIsPreservedByMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > migratedV2RoundTripsWithoutRepeatingMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > invalidSettlementBecomesQuarantinedDuringMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > futureSchemaStillWinsOverMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > migrationIsIdempotentForExistingEconomyList() PASSED
+
+NewFrontiersWorldDataTest > unknownStageIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > malformedRecordIsQuarantinedAndPreserved() PASSED
+
+NewFrontiersWorldDataTest > futureSchemaIsReadOnlyAndNotDowngraded() PASSED
+
+NewFrontiersWorldDataTest > allStagesRoundTrip() PASSED
+
+NewFrontiersWorldDataTest > duplicateDiplomacyPairIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > multipleSettlementsRoundTrip() PASSED
+
+NewFrontiersWorldDataTest > diplomacyRelationRoundTripsAndRejectsOutOfRange() PASSED
+
+NewFrontiersWorldDataTest > olderUnsupportedSchemaIsReadOnly() PASSED
+
+NewFrontiersWorldDataTest > loadReportsReadOnlySchema() PASSED
+
+NewFrontiersWorldDataTest > singleSettlementRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > schemaVersionIsPersisted() PASSED
+
+NewFrontiersWorldDataTest > malformedRootIsRejected() PASSED
+
+NewFrontiersWorldDataTest > updateUnknownIdIsRejected() PASSED
+
+NewFrontiersWorldDataTest > emptyWorldDataRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > rejectedRecordsSurviveMultipleSaves() PASSED
+
+NewFrontiersWorldDataTest > deletionRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > backupFailureBlocksWritesAndPreservesData() PASSED
+
+NewFrontiersWorldDataTest > missingSchemaIsRejectedWithoutOverwrite() PASSED
+
+NewFrontiersWorldDataTest > addAndRemoveMarkDirty() PASSED
+
+NewFrontiersWorldDataTest > duplicateIdsAreQuarantined() PASSED
+
+NewFrontiersWorldDataTest > readOnlyDataIgnoresDirtyRequests() PASSED
+
+NewFrontiersWorldDataTest > duplicateAddIsRejected() PASSED
+
+NewFrontiersWorldDataTest > updateMarksDirtyAndRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > emptyWorldDataIsWritableSchemaOne() PASSED
+
+SettlementCascadeTest > deletingSettlementRemovesPhase4Records() PASSED
+
+WorkerPersistenceTest > workerAssignmentSurvivesSaveAndLoad() PASSED
+
+SimulationSchedulerTest > backwardsTickClampsWithoutReRunningTasks() PASSED
+
+SimulationSchedulerTest > uniqueKeyReplacesPendingTask() PASSED
+
+SimulationSchedulerTest > orderingIsDueThenPriorityThenSequence() PASSED
+
+SimulationSchedulerTest > nullTaskIsRejected() PASSED
+
+SimulationSchedulerTest > boundedQueueRejectsOverflow() PASSED
+
+SimulationSchedulerTest > uniqueReplacementWorksWhenQueueIsFull() PASSED
+
+SimulationSchedulerTest > failingTaskIsDiscardedAndDoesNotStopTheQueue() PASSED
+
+SimulationSchedulerTest > executionBudgetIsRespected() PASSED
+
+SimulationSchedulerTest > zeroBudgetExecutesNothing() PASSED
+
+SimulationSchedulerTest > runsTaskWhenDue() PASSED
+
+SimulationSchedulerTest > cancelledTaskDoesNotExecute() PASSED
+
+SimulationSchedulerTest > futureTaskDoesNotRunEarly() PASSED
+
+SimulationSchedulerTest > clearRemovesTasksAndPreventsCatchUp() PASSED
+
+DiplomacyDomainTest > reputationIsDirectionalAndIndependent() PASSED
+
+DiplomacyDomainTest > multilateralAllianceJoinLeaveAndDissolution() PASSED
+
+DiplomacyDomainTest > agreementThresholdsParticipantsAndDuplicatePrevention() PASSED
+
+DiplomacyDomainTest > relationCategoriesAndSymmetry() PASSED
+
+DiplomacyDomainTest > fullDiplomaticStateSurvivesSaveAndLoad() PASSED
+
+DiplomacyDomainTest > tradeTreatyLifecycleAndResourcePermission() PASSED
+
+DiplomacyDomainTest > conflictLifecycleAndAllianceInteraction() PASSED
+
+DiplomacyDomainTest > agreementExpiryIsBoundedAndPersisted() PASSED
+
+DiplomacyDomainTest > relationAdjustClampsAndRecordsHistory() PASSED
+
+DiplomacyDomainTest > historyIsBoundedAndDoesNotDeleteActiveState() PASSED
+
+DiplomacyPerformanceTest > boundedHistoryAndRepeatedAgreementChurnStayBounded() PASSED
+
+ProductionRuleTest > economySerializationRoundTripsRulesAndLedger() PASSED
+
+ProductionRuleTest > ruleSerializationRoundTrips() PASSED
+
+ProductionRuleTest > invalidRulesAreRejected() PASSED
+
+ProductionRuleTest > engineDoesNotMutateOnInsufficientInput() PASSED
+
+ProductionRuleTest > defaultRulesAreStableAndBoundToSettlement() PASSED
+
+ProductionRuleTest > duplicateTransactionDoesNotDoubleProduce() PASSED
+
+ProductionRuleTest > engineConsumesInputsAndProducesOutputs() PASSED
+
+ProductionRuleTest > consumptionCannotBecomeNegative() PASSED
+
+ProductionRuleTest > disabledRuleDoesNothing() PASSED
+
+ProductionRuleTest > itemResourceIdentityIncludesComponentsAndSerialization() PASSED
+
+StockLedgerTest > failedTransactionChangesNothing() PASSED
+
+StockLedgerTest > abstractStockAddsRemovesAndRejectsInvalidQuantities() PASSED
+
+StockLedgerTest > repeatedTransactionIdIsIdempotent() PASSED
+
+StockLedgerTest > transactionWithRepeatedIdempotencySurvivesSerialization() PASSED
+
+StockLedgerTest > serializationPreservesBalancesReservationsAndTransactions() PASSED
+
+StockLedgerTest > reservedStockCannotBeConsumedByTransaction() PASSED
+
+StockLedgerTest > transactionCanOverlapInputAndOutputAndNeverGoNegative() PASSED
+
+StockLedgerTest > successfulTransactionMovesInputsToOutputs() PASSED
+
+StockLedgerTest > reservationsCannotExceedAvailableStock() PASSED
+
+StockLedgerTest > physicalEntriesRequireStorageAndSnapshotsAreImmutable() PASSED
+
+NpcRecordTest > missingNeedsUseInitialValues() PASSED
+
+NpcRecordTest > rejectsInvalidContentIdsAndProfession() PASSED
+
+NpcRecordTest > unknownLifeStateIsRejected() PASSED
+
+NpcRecordTest > createsValidRecordAndNormalisesFields() PASSED
+
+NpcRecordTest > serializesAllFieldsAndRoundTrips() PASSED
+
+NpcRecordTest > missingProfessionSerializesAsNone() PASSED
+
+NpcRecordTest > rejectsInvalidNames() PASSED
+
+NpcRecordTest > rejectsNegativeCreatedTick() PASSED
+
+NpcRecordTest > needsRejectOutOfRangeAndDecayWithinBounds() PASSED
+
+NpcRecordTest > dimensionAndPositionsRoundTripExactly() PASSED
+
+NpcRecordTest > npcAndEntityIdentitiesAreDistinct() PASSED
+
+IdentityValidatorTest > reportsLegacyAliasContradictoryNpcAndUnknownDiplomacyReference() PASSED
+
+PoliticalDefinitionLoaderTest > duplicateDefinitionFileIsReported() PASSED
+
+PoliticalDefinitionLoaderTest > loadsShippedDefinitionsAndMembership() PASSED
+
+PoliticalDefinitionLoaderTest > missingRequiredCultureIsRejectedAndDoesNotPublish() PASSED
+
+PoliticalRegistryTest > validationRejectsMissingRequiredDefinitionsAndDuplicateMembership() PASSED
+
+PoliticalRegistryTest > validationAllowsFutureBlocsAndCultures() PASSED
+
+PoliticalRegistryTest > invalidInstallKeepsPreviousRegistry() PASSED
+
+PoliticalRegistryTest > builtInRegistryHasThreeBlocsAndFiveCultures() PASSED
+
+PoliticalRegistryTest > identityValidationRejectsContradictionsAndResolvesLegacyAlias() PASSED
+
+PoliticalRegistryTest > preferenceLookupIsDeterministicAndSafeForUnknowns() PASSED
+
+PoliticalRegistryTest > defaultRelationsAreSymmetricNeutralAndSameBlocAllied() PASSED
+
+SettlementRecordTest > copyRetainsValuesAndIdentity() PASSED
+
+SettlementRecordTest > rejectsInvalidContentIds() PASSED
+
+SettlementRecordTest > rejectsOverlongName() PASSED
+
+SettlementRecordTest > generatesDistinctUuids() PASSED
+
+SettlementRecordTest > malformedFieldTypeIsRejected() PASSED
+
+SettlementRecordTest > missingFieldIsRejected() PASSED
+
+SettlementRecordTest > stageUsesStableStringIdsAndRejectsUnknownValues() PASSED
+
+SettlementRecordTest > trimsName() PASSED
+
+SettlementRecordTest > dimensionRoundTrips() PASSED
+
+SettlementRecordTest > createsValidRecordAndNormalisesIds() PASSED
+
+SettlementRecordTest > blockPositionRoundTripsExactly() PASSED
+
+SettlementRecordTest > supportsExplicitUnassignedPlaceholder() PASSED
+
+SettlementRecordTest > rejectsBlankOrNullName() PASSED
+
+SettlementRecordTest > rejectsNegativeFoundedTick() PASSED
+
+SettlementRecordTest > rejectsControlCharactersInName() PASSED
+
+SettlementRecordTest > rejectsNegativePopulation() PASSED
+
+[Incubating] Problems report is available at: file:///E:/New%20Frontiers/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 5s
+7 actionable tasks: 7 executed
+Configuration cache entry reused.

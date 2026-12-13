@@ -6,6 +6,10 @@ import com.newfrontiers.construction.ConstructionDataException;
 import com.newfrontiers.construction.ConstructionProject;
 import com.newfrontiers.construction.FarmRecord;
 import com.newfrontiers.construction.WorkerAssignment;
+import com.newfrontiers.diplomacy.DiplomaticAgreement;
+import com.newfrontiers.diplomacy.DiplomaticConflict;
+import com.newfrontiers.diplomacy.DiplomaticEvent;
+import com.newfrontiers.diplomacy.ReputationKey;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.npc.NpcDataException;
 import com.newfrontiers.npc.NpcRecord;
@@ -32,7 +36,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Authoritative world registry, stored as a single {@link SavedData} in the overworld.
  *
- * <p>Phase 4 schema 4 adds building instances, construction projects, farms and worker assignments. The schema is
+ * <p>Phase 5 schema 5 adds directional reputation, agreements/trade treaties, diplomatic conflicts
+ * and bounded diplomatic history on top of Phase 4 construction, farms and diplomacy. The schema is
  * application-owned. A newer schema is never parsed, downgraded or overwritten; the data object
  * becomes read-only and preserves the original NBT. Individual malformed records are quarantined.
  * Version 1 data is migrated by a real deterministic transform, not by changing the version
@@ -40,7 +45,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 4;
+    public static final int CURRENT_SCHEMA_VERSION = 5;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
     private static final String TAG_SETTLEMENTS = "settlements";
@@ -51,6 +56,10 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_BUILDINGS = "buildings";
     private static final String TAG_FARMS = "farms";
     private static final String TAG_WORKERS = "workers";
+    private static final String TAG_REPUTATION = "reputation";
+    private static final String TAG_AGREEMENTS = "agreements";
+    private static final String TAG_CONFLICTS = "conflicts";
+    private static final String TAG_HISTORY = "diplomaticHistory";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -62,7 +71,8 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final Map<Integer, UnaryOperator<CompoundTag>> MIGRATIONS = Map.of(
             1, NewFrontiersWorldData::migrateV1ToV2,
             2, NewFrontiersWorldData::migrateV2ToV3,
-            3, NewFrontiersWorldData::migrateV3ToV4);
+            3, NewFrontiersWorldData::migrateV3ToV4,
+            4, NewFrontiersWorldData::migrateV4ToV5);
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -74,6 +84,10 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, BuildingInstance> buildings = new LinkedHashMap<>();
     private final Map<UUID, FarmRecord> farms = new LinkedHashMap<>();
     private final Map<UUID, WorkerAssignment> workers = new LinkedHashMap<>();
+    private final Map<ReputationKey, Integer> reputation = new LinkedHashMap<>();
+    private final Map<UUID, DiplomaticAgreement> agreements = new LinkedHashMap<>();
+    private final Map<UUID, DiplomaticConflict> conflicts = new LinkedHashMap<>();
+    private final List<DiplomaticEvent> diplomaticHistory = new ArrayList<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -160,6 +174,10 @@ public final class NewFrontiersWorldData extends SavedData {
         readBuildings(tag);
         readFarms(tag);
         readWorkers(tag);
+        readReputation(tag);
+        readAgreements(tag);
+        readConflicts(tag);
+        readDiplomaticHistory(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -366,6 +384,87 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    private void readReputation(CompoundTag tag) {
+        if (!(tag.get(TAG_REPUTATION) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                ResourceLocation from = ResourceLocation.tryParse(record.getString("from"));
+                ResourceLocation to = ResourceLocation.tryParse(record.getString("to"));
+                if (from == null || to == null) {
+                    throw new SettlementDataException("invalid reputation bloc id");
+                }
+                int value = record.getInt("value");
+                if (value < 0 || value > 100) {
+                    throw new SettlementDataException("reputation outside 0..100");
+                }
+                ReputationKey key = ReputationKey.of(from, to);
+                if (key.isSelf()) {
+                    throw new SettlementDataException("self reputation is implicit and not stored");
+                }
+                if (reputation.putIfAbsent(key, value) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate reputation key " + key.display()));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readAgreements(CompoundTag tag) {
+        if (!(tag.get(TAG_AGREEMENTS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                DiplomaticAgreement agreement = DiplomaticAgreement.fromTag(record);
+                if (agreements.putIfAbsent(agreement.id(), agreement) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate agreement id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readConflicts(CompoundTag tag) {
+        if (!(tag.get(TAG_CONFLICTS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                DiplomaticConflict conflict = DiplomaticConflict.fromTag(record);
+                if (conflicts.putIfAbsent(conflict.id(), conflict) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate conflict id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readDiplomaticHistory(CompoundTag tag) {
+        if (!(tag.get(TAG_HISTORY) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                diplomaticHistory.add(DiplomaticEvent.fromTag(record));
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+        int excess = diplomaticHistory.size() - 512;
+        if (excess > 0) {
+            diplomaticHistory.subList(0, excess).clear();
+        }
+    }
+
     private boolean repairMissingEconomies() {
         boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
@@ -452,6 +551,25 @@ public final class NewFrontiersWorldData extends SavedData {
             migrated.put(TAG_WORKERS, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 4);
+        return migrated;
+    }
+
+    /** Real 4→5 migration: preserve all Phase 4 state and add empty Phase 5 diplomacy structures. */
+    private static CompoundTag migrateV4ToV5(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (!migrated.contains(TAG_REPUTATION, Tag.TAG_LIST)) {
+            migrated.put(TAG_REPUTATION, new ListTag());
+        }
+        if (!migrated.contains(TAG_AGREEMENTS, Tag.TAG_LIST)) {
+            migrated.put(TAG_AGREEMENTS, new ListTag());
+        }
+        if (!migrated.contains(TAG_CONFLICTS, Tag.TAG_LIST)) {
+            migrated.put(TAG_CONFLICTS, new ListTag());
+        }
+        if (!migrated.contains(TAG_HISTORY, Tag.TAG_LIST)) {
+            migrated.put(TAG_HISTORY, new ListTag());
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 5);
         return migrated;
     }
 
@@ -560,6 +678,34 @@ public final class NewFrontiersWorldData extends SavedData {
             workerList.add(worker.toTag());
         }
         root.put(TAG_WORKERS, workerList);
+
+        ListTag reputationList = new ListTag();
+        for (Map.Entry<ReputationKey, Integer> entry : reputation.entrySet()) {
+            CompoundTag record = new CompoundTag();
+            record.putString("from", entry.getKey().from().toString());
+            record.putString("to", entry.getKey().to().toString());
+            record.putInt("value", entry.getValue());
+            reputationList.add(record);
+        }
+        root.put(TAG_REPUTATION, reputationList);
+
+        ListTag agreementList = new ListTag();
+        for (DiplomaticAgreement agreement : agreements.values()) {
+            agreementList.add(agreement.toTag());
+        }
+        root.put(TAG_AGREEMENTS, agreementList);
+
+        ListTag conflictList = new ListTag();
+        for (DiplomaticConflict conflict : conflicts.values()) {
+            conflictList.add(conflict.toTag());
+        }
+        root.put(TAG_CONFLICTS, conflictList);
+
+        ListTag historyList = new ListTag();
+        for (DiplomaticEvent event : diplomaticHistory) {
+            historyList.add(event.toTag());
+        }
+        root.put(TAG_HISTORY, historyList);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -731,6 +877,109 @@ public final class NewFrontiersWorldData extends SavedData {
             markDirty();
         }
         return Optional.ofNullable(removed);
+    }
+
+    public Optional<Integer> storedReputation(ReputationKey key) {
+        return key == null ? Optional.empty() : Optional.ofNullable(reputation.get(key));
+    }
+
+    public Map<ReputationKey, Integer> reputations() {
+        return Map.copyOf(reputation);
+    }
+
+    public void setReputation(ReputationKey key, int value) throws SettlementDataException {
+        ensureWritable();
+        if (key == null || key.isSelf()) {
+            throw new SettlementDataException("invalid reputation key");
+        }
+        if (value < 0 || value > 100) {
+            throw new SettlementDataException("reputation must be in [0, 100]");
+        }
+        reputation.put(key, value);
+        markDirty();
+    }
+
+    public Optional<DiplomaticAgreement> agreement(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(agreements.get(id));
+    }
+
+    public List<DiplomaticAgreement> agreements() {
+        return List.copyOf(agreements.values());
+    }
+
+    public void addAgreement(DiplomaticAgreement agreement) throws SettlementDataException {
+        ensureWritable();
+        if (agreement == null) {
+            throw new SettlementDataException("agreement must not be null");
+        }
+        if (agreements.putIfAbsent(agreement.id(), agreement) != null) {
+            throw new SettlementDataException("duplicate agreement id");
+        }
+        markDirty();
+    }
+
+    public void updateAgreement(DiplomaticAgreement agreement) throws SettlementDataException {
+        ensureWritable();
+        if (agreement == null || !agreements.containsKey(agreement.id())) {
+            throw new SettlementDataException("unknown agreement");
+        }
+        agreements.put(agreement.id(), agreement);
+        markDirty();
+    }
+
+    public Optional<DiplomaticConflict> conflict(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(conflicts.get(id));
+    }
+
+    public List<DiplomaticConflict> conflicts() {
+        return List.copyOf(conflicts.values());
+    }
+
+    public void addConflict(DiplomaticConflict conflict) throws SettlementDataException {
+        ensureWritable();
+        if (conflict == null) {
+            throw new SettlementDataException("conflict must not be null");
+        }
+        if (conflicts.putIfAbsent(conflict.id(), conflict) != null) {
+            throw new SettlementDataException("duplicate conflict id");
+        }
+        markDirty();
+    }
+
+    public void updateConflict(DiplomaticConflict conflict) throws SettlementDataException {
+        ensureWritable();
+        if (conflict == null || !conflicts.containsKey(conflict.id())) {
+            throw new SettlementDataException("unknown conflict");
+        }
+        conflicts.put(conflict.id(), conflict);
+        markDirty();
+    }
+
+    public List<DiplomaticEvent> diplomaticHistory() {
+        return List.copyOf(diplomaticHistory);
+    }
+
+    public void addDiplomaticEvent(DiplomaticEvent event, int maxEvents) {
+        if (event == null) {
+            return;
+        }
+        diplomaticHistory.add(event);
+        int bound = Math.max(1, maxEvents);
+        int excess = diplomaticHistory.size() - bound;
+        if (excess > 0) {
+            diplomaticHistory.subList(0, excess).clear();
+        }
+        markDirty();
+    }
+
+    public void pruneDiplomaticHistory(int maxEvents) throws SettlementDataException {
+        ensureWritable();
+        int bound = Math.max(1, maxEvents);
+        int excess = diplomaticHistory.size() - bound;
+        if (excess > 0) {
+            diplomaticHistory.subList(0, excess).clear();
+            markDirty();
+        }
     }
 
     public Optional<SettlementRecord> remove(UUID id) throws SettlementDataException {

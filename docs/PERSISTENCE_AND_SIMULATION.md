@@ -1,9 +1,9 @@
 # Persistence and Simulation Design
 
-**Status:** Phase 4 implementation. Schema 4 adds construction projects, building instances, farms
-and worker assignments. Political and cultural definitions are reloadable data and are not stored
-per record. The settlement/NPC/economy/scheduler foundations from Phases 1–3 remain implemented and
-tested.
+**Status:** Phase 5 implementation. Schema 5 adds directional reputation, agreements/trade terms,
+conflicts and bounded diplomatic history on top of Phase 4 construction and Phase 3 relations.
+Political and cultural definitions are reloadable data and are not stored per record. The
+settlement/NPC/economy/scheduler foundations from Phases 1–4 remain implemented and tested.
 
 ## 1. Goals
 
@@ -29,7 +29,7 @@ home:  server.overworld().getDataStorage()
 Contents (conceptual):
 
 ```
-schemaVersion: int (4)
+schemaVersion: int (5)
 settlements:   Map<UUID, SettlementRecord>
 npcs:          Map<UUID, NpcRecord>
 economies:     Map<UUID, SettlementEconomy>  (abstract ledger + rules)
@@ -38,11 +38,14 @@ projects:      Map<UUID, ConstructionProject>
 buildings:     Map<UUID, BuildingInstance>
 farms:         Map<UUID, FarmRecord>
 workers:       Map<UUID, WorkerAssignment>    (administrative only)
+reputation:    Map<ReputationKey, Integer>   (directional bloc-to-bloc)
+agreements:    Map<UUID, DiplomaticAgreement>
+conflicts:     Map<UUID, DiplomaticConflict>
+diplomaticHistory: bounded list (max 512)
 waypoints:     WaypointGraph  (future)
 stations:      Map<UUID, StationRecord> (future)
 contracts:     Map<UUID, CargoContract> (future)
 relations:     future culture/settlement-level relations
-diplomacyLog:  bounded list (future)
 ```
 
 Why the overworld: it is always present on a dedicated server, it is the dimension Create uses for
@@ -59,7 +62,7 @@ makes malformed-field diagnostics precise.
 
 | NBT key | Type | Meaning |
 |---|---|---|
-| `schemaVersion` | int | root schema, currently 1 |
+| `schemaVersion` | int | root schema, currently 5 |
 | `settlements` | list of compounds | accepted settlement records |
 | `rejected` | list of compounds | quarantined raw records + reason |
 
@@ -138,7 +141,7 @@ Create train UUIDs are stored as foreign keys only; New Frontiers never invents 
 ### 2.4 Schema versioning and migration
 
 ```
-root.schemaVersion = 4
+root.schemaVersion = 5
 ```
 
 Implemented load behaviour:
@@ -152,12 +155,14 @@ Implemented load behaviour:
 5. Version 3 → 4 adds empty `projects`, `buildings`, `farms` and `workers` lists and preserves all
    Phase 3 state, including diplomacy. Existing Phase 4 lists are accepted if present and validated
    per record.
-6. Version 0 has no migration path and is rejected rather than guessed.
-7. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3 and 3→4.
-7. Before a migrated registry can be saved, `SettlementService` copies the original
+6. Version 4 → 5 adds empty `reputation`, `agreements`, `conflicts` and `diplomaticHistory` lists and
+   preserves all Phase 3/4 state. Phase 5 records are validated per record.
+7. Version 0 has no migration path and is rejected rather than guessed.
+8. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3, 3→4 and 4→5.
+9. Before a migrated registry can be saved, `SettlementService` copies the original
    `newfrontiers_world.dat` to a timestamped `.schema-<old>.bak-*` file. If the backup fails, writes
    are blocked and the original tag is preserved.
-8. The migrated structure is validated before acceptance. Migration is idempotent.
+10. The migrated structure is validated before acceptance. Migration is idempotent.
 
 Migrations are code, not datafixers: Minecraft's `DataFixTypes` does not know our schema.
 
@@ -415,3 +420,17 @@ Implemented and verified:
 Not implemented by design: construction material refund on cancellation, NPC physical work,
 automatic water-channel construction, full economic planning, Create production claims without
 measured output.
+
+## 11. Phase 5 implementation status
+
+Implemented and verified:
+
+1. Schema 5 with directional reputation, agreements/trade terms, conflicts and bounded diplomatic history; real schema 4 → 5 migration with backup and Phase 3/4 data preservation.
+2. Relations remain the Phase 3 canonical symmetric bloc-pair state and are never duplicated by the reputation store.
+3. Agreement/conflict/alliance transitions are explicit and validated centrally; malformed records are quarantined.
+4. History is bounded to 512 events; active diplomacy state is stored separately and survives pruning.
+5. Expiration is a bounded scheduler pass, not a per-tick scan.
+6. 174 unit tests and 11 Minecraft GameTests; dedicated-server migration/commands/restart and client schema-5 load verified.
+
+Not implemented by design: physical trade delivery, stock transfers, caravans, railway cargo, war combat, troops, weapons, Superb Warfare combat integration, player-facing diplomacy GUI.
+
