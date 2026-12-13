@@ -153,7 +153,23 @@ Schema 2 `economies` list contains, per settlement:
 Missing economy entries are repaired with defaults and marked dirty; they are not silently ignored.
 Malformed economy records are quarantined.
 
-## 8. Known limitations
+## 8. Culture preference metadata (Phase 3)
+
+`CultureProfile` exposes integer preference weights in `[-100, 100]` for resource ids. They are
+metadata queried by future systems; Phase 3 does not use them in stock operations or production.
+
+```java
+int w = PoliticalRegistry.current().preferenceWeight(cultureId, resourceId); // 0 fallback
+boolean preferred = PoliticalRegistry.current().isPreferred(cultureId, resourceId);
+double normalized = PoliticalRegistry.current().normalizedPreference(cultureId, resourceId);
+```
+
+No preference changes production outcomes, creates ItemStacks, or alters balances. Definitions use
+actual vanilla item ids only; the current project has no custom goods registry. See
+`docs/CULTURAL_PROFILES.md` for the initial profiles and gaps (for example, rice/tea/silk/porcelain
+have no vanilla items and were not invented).
+
+## 9. Known limitations
 
 - No transactional physical↔abstract bridge.
 - No physical inventory command, UI or storage discovery.

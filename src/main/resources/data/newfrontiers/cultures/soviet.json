@@ -1,0 +1,13 @@
+{
+  "id": "newfrontiers:soviet",
+  "display_name": "Soviet",
+  "description": "Industrial towns, mines, factories, railway hubs, large stores, residential complexes and centralised planning.",
+  "bloc": "newfrontiers:eastern_pact",
+  "preferences": {
+    "minecraft:iron_ingot": 3,
+    "minecraft:coal": 3,
+    "minecraft:copper_ingot": 2
+  },
+  "source": "Design Bible v0.1 section 5.3; vanilla item ids only",
+  "version": 1
+}

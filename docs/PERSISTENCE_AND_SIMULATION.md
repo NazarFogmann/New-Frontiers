@@ -1,8 +1,8 @@
 # Persistence and Simulation Design
 
-**Status:** Phase 2 implementation. Schema 2 adds persistent NPCs and per-settlement economies. The
-settlement registry, migration, quarantine, read-only protection, scheduler and debug commands are
-implemented and tested.
+**Status:** Phase 3 implementation. Schema 3 adds persistent bloc-level diplomacy state. Political and
+cultural definitions are reloadable data and are not stored per record. The settlement/NPC/economy
+and scheduler foundations from Phases 1–2 remain implemented and tested.
 
 ## 1. Goals
 
@@ -28,14 +28,15 @@ home:  server.overworld().getDataStorage()
 Contents (conceptual):
 
 ```
-schemaVersion: int (2)
+schemaVersion: int (3)
 settlements:   Map<UUID, SettlementRecord>
 npcs:          Map<UUID, NpcRecord>
 economies:     Map<UUID, SettlementEconomy>  (abstract ledger + rules)
+diplomacy:     Map<DiplomacyKey, Integer>    (explicit world overrides only)
 waypoints:     WaypointGraph  (future)
 stations:      Map<UUID, StationRecord> (future)
 contracts:     Map<UUID, CargoContract> (future)
-relations:     Map<RelationKey, Relation> (future)
+relations:     future culture/settlement-level relations
 diplomacyLog:  bounded list (future)
 ```
 
@@ -103,6 +104,20 @@ Malformed NPCs and NPCs referencing an unknown settlement are quarantined.
 Missing economies are repaired with defaults and marked dirty. Malformed economies are quarantined.
 Physical stock is not persisted as a duplicate ledger; it is measured from real containers.
 
+### 2.2.3 Diplomacy state (schema 3)
+
+`diplomacy` is a list of explicit world overrides:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `a`, `b` | string | canonical bloc id pair |
+| `value` | int | `-100..100` |
+
+Only changed pairs are stored. Same-bloc relations are implicit `+100` and self-pairs are rejected.
+Data defaults live in reloadable definitions, not in world data. A reload therefore cannot overwrite
+changed world relations. Unknown bloc references and out-of-range values are quarantined/diagnosed
+without deleting the record.
+
 ### 2.3 Identifiers
 
 | Entity | Identifier | Rules |
@@ -118,7 +133,7 @@ Create train UUIDs are stored as foreign keys only; New Frontiers never invents 
 ### 2.4 Schema versioning and migration
 
 ```
-root.schemaVersion = 2
+root.schemaVersion = 3
 ```
 
 Implemented load behaviour:
@@ -126,17 +141,15 @@ Implemented load behaviour:
 1. Read `schemaVersion`; a missing or non-int value is malformed and makes the registry read-only.
 2. A version greater than the current version is **never parsed or downgraded**. The registry becomes
    read-only, logs the exact version, and preserves the original NBT.
-3. Version 1 is migrated by a real deterministic transform: NPC list added empty; one default economy
-   (ledger + demonstration rules) created for each valid settlement; all settlements and quarantined
-   records preserved. Invalid settlements do not receive derived economies.
-4. Version 0 has no migration path and is rejected rather than guessed.
-5. `MIGRATIONS` is an explicit map from old version to a pure NBT transform; it currently contains
-   1→2.
-6. Before a migrated registry can be saved, `SettlementService` copies the original
-   `newfrontiers_world.dat` to a timestamped `.schema-1.bak-*` file. If the backup fails, writes are
-   blocked and the original tag is preserved.
-7. The migrated structure is validated before acceptance. Migration is idempotent: an existing
-   `npcs`/`economies` list is not duplicated.
+3. Version 1 → 2 adds NPC/economy structures and preserves Phase 1 data.
+4. Version 2 → 3 adds an empty `diplomacy` list and preserves every settlement, NPC, economy, stock
+   balance, reservation, transaction id, production rule and quarantined record.
+5. Version 0 has no migration path and is rejected rather than guessed.
+6. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2 and 2→3.
+7. Before a migrated registry can be saved, `SettlementService` copies the original
+   `newfrontiers_world.dat` to a timestamped `.schema-<old>.bak-*` file. If the backup fails, writes
+   are blocked and the original tag is preserved.
+8. The migrated structure is validated before acceptance. Migration is idempotent.
 
 Migrations are code, not datafixers: Minecraft's `DataFixTypes` does not know our schema.
 
@@ -361,24 +374,18 @@ measured tick times, queue sizes, entity counts, memory and save/load duration.
 | Server crash mid-save | atomic temp-file write prevents partial file; last autosave wins |
 | Optional mod missing on load | integration unavailable; core continues |
 
-## 9. Phase 2 implementation status
+## 9. Phase 3 implementation status
 
 Implemented and verified:
 
-1. Schema 2 with persistent `NpcRecord` and `SettlementEconomy` registries.
-2. Real 1→2 migration with pre-save file backup; Phase 1 settlements, fields and quarantine
-   preserved.
-3. NPC identity independent of entity UUID; explicit `alive`/`dead` state; needs; profession
-   placeholder.
-4. Physical `newfrontiers:npc` entity with persistent NPC UUID link, join guard and death handling.
-5. Idempotent spawn/reconcile, duplicate cancellation, loaded-only scans, no chunk force-loading.
-6. Runtime chunk-unload/reload test: record stayed alive, link retained, entity reloaded once.
-7. Abstract stock ledger with reservations, atomic transactions, idempotent transaction ids and
-   bounded history.
-8. Read-only physical inventory adapter; no physical↔abstract transfer bridge.
-9. Scheduler-driven production/consumption with stable keys, no offline catch-up.
-10. 90 automated tests and running-server command verification.
+1. Schema 3 with explicit diplomacy world state; schema 2 → 3 migration preserving all Phase 2 data.
+2. Data-driven political blocs, cultural profiles and diplomacy defaults with validated atomic reload.
+3. Three blocs / five cultures with membership validation and legacy culture alias resolution.
+4. Settlement culture + bloc identity validation; creation derives bloc; NPC inheritance validated.
+5. Identity diagnostics and bloc/culture/diplomacy/identity commands.
+6. Culture preference metadata and safe lookup API; production behavior unchanged.
+7. Persistent symmetric bloc relations with defaults separate from world state.
+8. 104 automated tests (Phase 3 additions included) and real server migration/command/reload tests.
 
-Not implemented by design: automatic NPC activation, AI/pathfinding/combat/trading, population
-growth, full profession system, physical stock bridge, trade/prices, construction, diplomacy,
-logistics, chunk loading or trains.
+Not implemented by design: trade/pricing, war/peace, treaties with effects, culture conversion,
+construction, roads, logistics, warfare, optional-mod gameplay integrations.

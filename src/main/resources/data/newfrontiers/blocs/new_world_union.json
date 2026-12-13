@@ -1,0 +1,11 @@
+{
+  "id": "newfrontiers:new_world_union",
+  "display_name": "New World Union",
+  "description": "Frontier union of the North American and South American cultural branches.",
+  "cultures": [
+    "newfrontiers:north_american",
+    "newfrontiers:south_american"
+  ],
+  "source": "Design Bible v0.1 section 5.1",
+  "version": 1
+}

@@ -161,6 +161,7 @@ class SettlementRecordTest {
         SettlementRecord copy = record.copy();
         assertEquals(record, copy);
         assertTrue(record.sameIdentity(copy));
+        assertEquals(record.factionId(), record.blocId());
     }
 
     private static SettlementRecord withName(String name) {

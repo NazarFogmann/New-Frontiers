@@ -1,0 +1,20 @@
+{
+  "defaults": [
+    {
+      "a": "newfrontiers:new_world_union",
+      "b": "newfrontiers:european_colonial_league",
+      "value": 0
+    },
+    {
+      "a": "newfrontiers:new_world_union",
+      "b": "newfrontiers:eastern_pact",
+      "value": 0
+    },
+    {
+      "a": "newfrontiers:european_colonial_league",
+      "b": "newfrontiers:eastern_pact",
+      "value": 0
+    }
+  ],
+  "source": "Technical Phase 3 defaults; the Design Bible specifies no initial bloc values"
+}

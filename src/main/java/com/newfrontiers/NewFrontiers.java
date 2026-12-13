@@ -6,6 +6,7 @@ import com.newfrontiers.core.server.ServerLifecycle;
 import com.newfrontiers.integration.IntegrationRegistry;
 import com.newfrontiers.npc.NpcRegistry;
 import com.newfrontiers.npc.NpcService;
+import com.newfrontiers.politics.PoliticalReloadListener;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -40,6 +41,7 @@ public final class NewFrontiers {
         NeoForge.EVENT_BUS.addListener(NewFrontiersCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(NpcService::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(NpcService::onLivingDeath);
+        NeoForge.EVENT_BUS.addListener(PoliticalReloadListener::onAddReloadListener);
 
         LOGGER.info("New Frontiers {} initialising (Phase 2 NPC and economy foundation)", modVersion(modContainer));
     }

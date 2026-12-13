@@ -61,20 +61,23 @@ behaviour. These require the profession/employment systems and belong to a later
 not part of the Phase 2 brief. See `docs/PHASE_2_REPORT.md`.
 ## Phase 3 — Factions & Cultures
 
-Goals:
+**Status: COMPLETE**
 
-- three political blocs and five cultural branches as data;
-- `CultureProfile` JSON: names, building sets, goods, production preferences, initial relations;
-- cultural settlement identity and naming;
-- starting diplomatic relations between blocs/cultures;
-- content validation with clear diagnostics.
+Delivered:
 
-Exit criteria:
+- three political blocs and five distinct cultural profiles;
+- data-driven bloc/culture/diplomacy definitions with validated atomic reload;
+- explicit culture/bloc separation with Phase 2 `factionId` treated as the bloc id;
+- settlement creation derives bloc from culture; explicit legacy faction validated;
+- NPC creation inherits settlement culture/bloc;
+- identity validation and diagnostics (valid, legacy-resolved, unknown, contradictory, unresolved);
+- culture preference metadata and lookup API, without changing production/stock;
+- persistent bloc diplomacy with schema 3, symmetric relations and safe reload precedence;
+- administrative bloc/culture/diplomacy/identity/diagnostics commands;
+- real schema 2 → 3 migration with backup and Phase 2 data preservation.
 
-- all five cultures have distinct profiles and at least placeholder building/goods data;
-- Chinese and Soviet branches are independently configurable;
-- invalid content is rejected with file/line diagnostics, not a crash.
-
+Explicitly out of Phase 3: trade/pricing, war/peace mechanics, alliances with effects, culture
+conversion, immigration, construction, roads, railways, warfare. See `docs/PHASE_3_REPORT.md`.
 ## Phase 4 — Dynamic Settlements
 
 Goals:

@@ -1,0 +1,14 @@
+{
+  "id": "newfrontiers:european",
+  "display_name": "European",
+  "description": "Trading companies, colonial ports, forts, factories, metallurgy, textiles, glass, ceramics, tools and weapons.",
+  "bloc": "newfrontiers:european_colonial_league",
+  "preferences": {
+    "minecraft:iron_ingot": 3,
+    "minecraft:glass": 2,
+    "minecraft:brick": 2,
+    "minecraft:white_wool": 2
+  },
+  "source": "Design Bible v0.1 section 5.2; vanilla item ids only",
+  "version": 1
+}

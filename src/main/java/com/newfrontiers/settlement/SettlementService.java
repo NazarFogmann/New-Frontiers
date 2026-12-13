@@ -1,6 +1,7 @@
 package com.newfrontiers.settlement;
 
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import com.newfrontiers.politics.PoliticalRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +12,7 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
@@ -105,9 +107,28 @@ public final class SettlementService {
     }
 
     /**
+     * Creates a settlement by deriving the political bloc from the validated culture profile.
+     */
+    public SettlementRecord create(
+            String name,
+            String cultureId,
+            ResourceKey<Level> dimension,
+            BlockPos center,
+            long foundedTick) throws SettlementDataException {
+        ResourceLocation rawCulture = ResourceLocation.tryParse(ContentIds.normalize(cultureId));
+        if (rawCulture == null) {
+            throw new SettlementDataException("invalid culture id: " + cultureId);
+        }
+        var profile = PoliticalRegistry.current().culture(rawCulture)
+                .orElseThrow(() -> new SettlementDataException("unknown culture: " + cultureId));
+        return create(name, profile.id().toString(), profile.blocId().toString(), dimension, center, foundedTick);
+    }
+
+    /**
      * Creates and persists a new settlement.
      *
-     * @throws SettlementDataException if the registry is read-only or cannot accept the record
+     * @throws SettlementDataException if the registry is read-only, the identity is invalid, or the
+     *         record cannot be accepted
      * @throws IllegalArgumentException if any field is invalid
      */
     public SettlementRecord create(
@@ -117,6 +138,18 @@ public final class SettlementService {
             ResourceKey<Level> dimension,
             BlockPos center,
             long foundedTick) throws SettlementDataException {
+        ResourceLocation rawCulture = ResourceLocation.tryParse(ContentIds.normalize(cultureId));
+        ResourceLocation rawBloc = ResourceLocation.tryParse(ContentIds.normalize(factionId));
+        if (rawCulture == null || rawBloc == null) {
+            throw new SettlementDataException("invalid culture or bloc id");
+        }
+        PoliticalRegistry.IdentityResult identity =
+                PoliticalRegistry.current().validateIdentity(rawCulture, rawBloc);
+        if (!identity.isValid()) {
+            throw new SettlementDataException("invalid settlement identity: " + identity.status()
+                    + (identity.message().isBlank() ? "" : " (" + identity.message() + ")"));
+        }
+
         UUID id;
         do {
             id = UUID.randomUUID();
@@ -134,6 +167,29 @@ public final class SettlementService {
                 foundedTick);
         data.add(record);
         return record;
+    }
+
+    /**
+     * Changes a settlement culture and derives its bloc. The caller must ensure NPC identity
+     * consistency; Phase 3 command code rejects conversion when resident NPCs would become
+     * contradictory. The persistent UUID and all other fields are preserved.
+     */
+    public SettlementRecord setCulture(UUID settlementId, String newCulture)
+            throws SettlementDataException {
+        SettlementRecord record = data.get(settlementId)
+                .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+        ResourceLocation rawCulture = ResourceLocation.tryParse(ContentIds.normalize(newCulture));
+        if (rawCulture == null) {
+            throw new SettlementDataException("invalid culture id: " + newCulture);
+        }
+        var profile = PoliticalRegistry.current().culture(rawCulture)
+                .orElseThrow(() -> new SettlementDataException("unknown culture: " + newCulture));
+        SettlementRecord updated = record.withIdentity(profile.id().toString(), profile.blocId().toString());
+        if (updated.equals(record)) {
+            return record;
+        }
+        data.update(updated);
+        return updated;
     }
 
     public List<SettlementRecord> list() {

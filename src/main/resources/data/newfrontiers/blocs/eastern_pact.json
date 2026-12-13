@@ -1,0 +1,11 @@
+{
+  "id": "newfrontiers:eastern_pact",
+  "display_name": "Eastern Pact",
+  "description": "Political bloc shared by the distinct Chinese and Soviet cultural branches; not a single culture or state.",
+  "cultures": [
+    "newfrontiers:chinese",
+    "newfrontiers:soviet"
+  ],
+  "source": "Design Bible v0.1 section 5.3",
+  "version": 1
+}

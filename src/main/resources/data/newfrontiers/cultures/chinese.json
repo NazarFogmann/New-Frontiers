@@ -1,0 +1,12 @@
+{
+  "id": "newfrontiers:chinese",
+  "display_name": "Chinese",
+  "description": "Dense settlements, markets, rice, tea, silk, porcelain, paper, canals and specialised craft production.",
+  "bloc": "newfrontiers:eastern_pact",
+  "preferences": {
+    "minecraft:paper": 3,
+    "minecraft:book": 2
+  },
+  "source": "Design Bible v0.1 section 5.3; only matching vanilla item ids are listed",
+  "version": 1
+}

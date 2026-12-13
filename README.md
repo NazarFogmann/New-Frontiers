@@ -5,9 +5,9 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
-> **Phase 2 status:** persistent NPC identity, physical NPC representation, schema-2 migration, and
-> the first abstract stock/production ledger are implemented. NPCs are passive; the physical stock
-> bridge, pricing, trade, construction, diplomacy and logistics are not implemented yet.
+> **Phase 3 status:** political blocs, five cultural profiles, validated membership, data-driven
+> definitions with safe reload, settlement/NPC identity validation and persistent bloc diplomacy are
+> implemented. Preferences are metadata only; no trade/pricing/war mechanics exist.
 
 ## Requirements
 
@@ -69,6 +69,21 @@ Phase 2 adds:
 `stock add/remove` are debug-only abstract-ledger operations; they never create or destroy physical
 items. Spawning requires the NPC's home chunk to be loaded and never force-loads a chunk.
 
+Phase 3 adds:
+
+```text
+/newfrontiers bloc list|inspect <bloc-id>
+/newfrontiers culture list|inspect <culture-id>
+/newfrontiers diplomacy list|inspect|set|adjust ...
+/newfrontiers settlement identity <uuid>
+/newfrontiers settlement setculture <uuid> <culture>
+/newfrontiers npc identity <npc-uuid>
+/newfrontiers diagnostics cultures|blocs|diplomacy|all
+```
+
+Settlement creation now accepts only a culture and derives its bloc; the legacy
+`create <name> <culture> <faction>` form remains accepted but validates the explicit bloc.
+
 ## Optional mods
 
 Neither Create nor Superb Warfare is required.
@@ -96,6 +111,9 @@ Start with:
 - [`docs/PHASE_2_REPORT.md`](docs/PHASE_2_REPORT.md)
 - [`docs/NPC_SYSTEM.md`](docs/NPC_SYSTEM.md)
 - [`docs/ECONOMY_AND_STOCK_LEDGER.md`](docs/ECONOMY_AND_STOCK_LEDGER.md)
+- [`docs/POLITICAL_BLOCS.md`](docs/POLITICAL_BLOCS.md)
+- [`docs/CULTURAL_PROFILES.md`](docs/CULTURAL_PROFILES.md)
+- [`docs/DIPLOMACY_SYSTEM.md`](docs/DIPLOMACY_SYSTEM.md)
 
 The project-specific Design Bible is [`Designbible.md`](Designbible.md) (v0.1, Russian). It was read
 in full and is preserved unmodified.

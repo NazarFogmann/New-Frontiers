@@ -9,10 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementStage;
+import com.newfrontiers.politics.DiplomacyKey;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +39,7 @@ class NewFrontiersWorldDataTest {
         root.put("settlements", list);
         root.put("npcs", new ListTag());
         root.put("economies", new ListTag());
+        root.put("diplomacy", new ListTag());
         return root;
     }
 
@@ -199,7 +202,7 @@ class NewFrontiersWorldDataTest {
     @Test
     void futureSchemaIsReadOnlyAndNotDowngraded() throws Exception {
         CompoundTag root = rootWith(record("Future"));
-        root.putInt("schemaVersion", 3);
+        root.putInt("schemaVersion", 4);
         root.putString("marker", "must survive");
 
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
@@ -208,7 +211,7 @@ class NewFrontiersWorldDataTest {
         assertEquals(0, loaded.settlementCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(3, saved.getInt("schemaVersion"));
+        assertEquals(4, saved.getInt("schemaVersion"));
         assertEquals("must survive", saved.getString("marker"));
         assertEquals("must survive", loaded.save(new CompoundTag(), null).getString("marker"));
 
@@ -265,7 +268,7 @@ class NewFrontiersWorldDataTest {
         data.add(record("Versioned"));
         CompoundTag saved = data.save(new CompoundTag(), null);
         assertNotNull(saved);
-        assertEquals(2, saved.getInt("schemaVersion"));
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, saved.getInt("schemaVersion"));
     }
 
     @Test
@@ -298,9 +301,42 @@ class NewFrontiersWorldDataTest {
     @Test
     void loadReportsReadOnlySchema() {
         CompoundTag root = rootWith();
-        root.putInt("schemaVersion", 3);
+        root.putInt("schemaVersion", 4);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
-        assertEquals(3, loaded.schemaVersion());
+        assertEquals(4, loaded.schemaVersion());
         assertTrue(loaded.isReadOnly());
+    }
+
+    @Test
+    void diplomacyRelationRoundTripsAndRejectsOutOfRange() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        DiplomacyKey key = DiplomacyKey.of(
+                ResourceLocation.parse("newfrontiers:new_world_union"),
+                ResourceLocation.parse("newfrontiers:eastern_pact"));
+        data.setRelation(key, -37);
+        data.setDirty(false);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(data.save(new CompoundTag(), null), null);
+        assertEquals(-37, loaded.storedRelation(key).orElseThrow());
+        assertThrows(SettlementDataException.class, () -> loaded.setRelation(key, 101));
+        assertEquals(-37, loaded.storedRelation(key).orElseThrow());
+    }
+
+    @Test
+    void duplicateDiplomacyPairIsQuarantined() {
+        CompoundTag root = rootWith();
+        ListTag diplomacy = (ListTag) root.get("diplomacy");
+        CompoundTag relation = new CompoundTag();
+        relation.putString("a", "newfrontiers:new_world_union");
+        relation.putString("b", "newfrontiers:eastern_pact");
+        relation.putInt("value", 10);
+        diplomacy.add(relation);
+        CompoundTag duplicate = relation.copy();
+        duplicate.putInt("value", 20);
+        diplomacy.add(duplicate);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(1, loaded.diplomacyRelations().size());
+        assertEquals(1, loaded.rejectedCount());
     }
 }

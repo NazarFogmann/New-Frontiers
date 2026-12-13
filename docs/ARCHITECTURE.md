@@ -1,8 +1,8 @@
 # Architecture
 
-**Status:** Phase 2 implementation. Persistent settlements, NPC records/projections, schema-2
-migration, abstract stock ledger and scheduler-driven production exist. Construction, diplomacy,
-logistics and warfare remain design-only.
+**Status:** Phase 3 implementation. Persistent settlements, NPCs, schema-3 diplomacy, political/cultural
+definitions, abstract stock and scheduler-driven production exist. Construction, roads, railways and
+warfare remain design-only.
 
 ## 1. Architectural principles
 
@@ -195,8 +195,26 @@ Rules:
 
 ```text
 BlocId: NEW_WORLD_UNION, EUROPEAN_COLONIAL_LEAGUE, EASTERN_PACT
-CultureId: NORTH_AMERICAN, SOUTH_AMERICAN, EUROPEAN_COLONIAL, CHINESE, SOVIET
+CultureId: NORTH_AMERICAN, SOUTH_AMERICAN, EUROPEAN, CHINESE, SOVIET
 ```
+
+Phase 3 implementation:
+
+- `PoliticalRegistry` immutable registry loaded from `data/newfrontiers/blocs|cultures|diplomacy`.
+- Built-in canonical definitions remain as a startup fallback.
+- `CultureProfile` preferences are metadata (`[-100,100]` weights) and never mutate stock.
+- `PoliticalRegistry.validateIdentity` distinguishes valid, legacy-resolved, unknown culture,
+  unknown bloc, contradictory and unresolved identities.
+- Phase 2 `factionId` is formally the political bloc id; `blocId()` aliases are exposed without
+  changing the save key.
+- Legacy `newfrontiers:european_colonial` resolves to `newfrontiers:european` via an explicit alias;
+  records are not rewritten.
+- Reload builds/validates a candidate and publishes it atomically; invalid candidates preserve the
+  previous registry.
+- Settlement creation derives bloc from culture; explicit legacy faction input is still validated.
+- NPC creation inherits the settlement's resolved culture/bloc.
+
+Documentation: `docs/POLITICAL_BLOCS.md`, `docs/CULTURAL_PROFILES.md`.
 
 Data-driven `CultureProfile`:
 
@@ -323,9 +341,23 @@ DRAFT -> RESERVED -> LOADING -> IN_TRANSIT -> ARRIVED -> DELIVERED
 Relation model:
 
 ```text
-RelationKey(sourceType, sourceId, targetType, targetId)
-Relation(value -100..100, components, lastChangeTick, treatyRefs)
+DiplomacyKey(ordered blocA, blocB)
+-100..100
+same bloc -> implicit +100 (not stored)
+stored world value wins over reloadable default
 ```
+
+Phase 3 implementation:
+
+- `DiplomacyService` reads/writes bloc relations; `NewFrontiersWorldData` persists explicit changes in
+  schema 3 `diplomacy` list.
+- The initial three pairs default to neutral `0` because the Design Bible supplies no numeric
+  initial values. These are technical defaults in `data/newfrontiers/diplomacy/defaults.json`.
+- Relations are symmetric; ordered pairs are canonicalised.
+- `/reload` does not overwrite changed world relations.
+- No war/peace/embargo/alliance mechanics yet.
+
+Documentation: `docs/DIPLOMACY_SYSTEM.md`.
 
 Components (trade, security, culture, territorial) are combined into the displayed value. Events
 modify components with reasons; a war declaration requires a casus belli record (for example

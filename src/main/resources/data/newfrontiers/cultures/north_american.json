@@ -1,0 +1,15 @@
+{
+  "id": "newfrontiers:north_american",
+  "display_name": "North American",
+  "description": "Frontier towns, ranches, farms, lumber camps, mines, workshops, warehouses and railway depots with rapid settlement expansion.",
+  "bloc": "newfrontiers:new_world_union",
+  "preferences": {
+    "minecraft:wheat": 3,
+    "minecraft:oak_log": 2,
+    "minecraft:beef": 2,
+    "minecraft:iron_ingot": 2,
+    "minecraft:coal": 2
+  },
+  "source": "Design Bible v0.1 section 5.1; vanilla item ids only",
+  "version": 1
+}

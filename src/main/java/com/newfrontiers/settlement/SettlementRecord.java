@@ -189,4 +189,14 @@ public record SettlementRecord(
     public boolean sameIdentity(SettlementRecord other) {
         return other != null && Objects.equals(id, other.id);
     }
+
+    /** Phase 2 compatibility: the persisted {@code factionId} is the political bloc id. */
+    public String blocId() {
+        return factionId;
+    }
+
+    public SettlementRecord withIdentity(String newCultureId, String newBlocId) {
+        return new SettlementRecord(id, name, newCultureId, newBlocId, dimension, center, stage,
+                population, foundedTick);
+    }
 }

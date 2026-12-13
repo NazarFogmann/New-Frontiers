@@ -4,6 +4,7 @@ import com.newfrontiers.economy.EconomyDataException;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.npc.NpcDataException;
 import com.newfrontiers.npc.NpcRecord;
+import com.newfrontiers.politics.DiplomacyKey;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,7 +27,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Authoritative world registry, stored as a single {@link SavedData} in the overworld.
  *
- * <p>Phase 2 schema 2 adds persistent NPC records and per-settlement economies. The schema is
+ * <p>Phase 3 schema 3 adds persistent diplomacy state on top of Phase 2 NPCs and economies. The schema is
  * application-owned. A newer schema is never parsed, downgraded or overwritten; the data object
  * becomes read-only and preserves the original NBT. Individual malformed records are quarantined.
  * Version 1 data is migrated by a real deterministic transform, not by changing the version
@@ -33,12 +35,13 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 2;
+    public static final int CURRENT_SCHEMA_VERSION = 3;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
     private static final String TAG_SETTLEMENTS = "settlements";
     private static final String TAG_NPCS = "npcs";
     private static final String TAG_ECONOMIES = "economies";
+    private static final String TAG_DIPLOMACY = "diplomacy";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -48,13 +51,15 @@ public final class NewFrontiersWorldData extends SavedData {
      * NBT transform and is applied before any schema-2 record is parsed.
      */
     private static final Map<Integer, UnaryOperator<CompoundTag>> MIGRATIONS = Map.of(
-            1, NewFrontiersWorldData::migrateV1ToV2);
+            1, NewFrontiersWorldData::migrateV1ToV2,
+            2, NewFrontiersWorldData::migrateV2ToV3);
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
     private final Map<UUID, SettlementRecord> settlements = new LinkedHashMap<>();
     private final Map<UUID, NpcRecord> npcs = new LinkedHashMap<>();
     private final Map<UUID, SettlementEconomy> economies = new LinkedHashMap<>();
+    private final Map<DiplomacyKey, Integer> diplomacy = new LinkedHashMap<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -133,6 +138,7 @@ public final class NewFrontiersWorldData extends SavedData {
 
         readNpcs(tag);
         readEconomies(tag);
+        readDiplomacy(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -215,6 +221,38 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    private void readDiplomacy(CompoundTag tag) throws SettlementDataException {
+        if (!(tag.get(TAG_DIPLOMACY) instanceof ListTag relations)) {
+            throw new SettlementDataException("diplomacy list is missing or has the wrong type");
+        }
+        for (int index = 0; index < relations.size(); index++) {
+            if (!(relations.get(index) instanceof CompoundTag relation)) {
+                rejected.add(new RejectedRecord(new CompoundTag(), "diplomacy[" + index + "] is not a compound"));
+                continue;
+            }
+            try {
+                ResourceLocation a = ResourceLocation.tryParse(relation.getString("a"));
+                ResourceLocation b = ResourceLocation.tryParse(relation.getString("b"));
+                if (a == null || b == null) {
+                    throw new SettlementDataException("invalid diplomacy bloc id");
+                }
+                int value = relation.getInt("value");
+                if (value < -100 || value > 100) {
+                    throw new SettlementDataException("diplomacy value outside -100..100");
+                }
+                DiplomacyKey key = DiplomacyKey.of(a, b);
+                if (key.isSelfPair()) {
+                    throw new SettlementDataException("self-pair diplomacy relation is not stored");
+                }
+                if (diplomacy.putIfAbsent(key, value) != null) {
+                    rejected.add(new RejectedRecord(relation, "duplicate diplomacy pair " + key.display()));
+                }
+            } catch (RuntimeException | SettlementDataException e) {
+                rejected.add(new RejectedRecord(relation, e.getMessage()));
+            }
+        }
+    }
+
     private boolean repairMissingEconomies() {
         boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
@@ -271,7 +309,17 @@ public final class NewFrontiersWorldData extends SavedData {
             }
             migrated.put(TAG_ECONOMIES, economies);
         }
-        migrated.putInt(TAG_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION);
+        migrated.putInt(TAG_SCHEMA_VERSION, 2);
+        return migrated;
+    }
+
+    /** Real 2→3 migration: preserve NPC/economy/stock state and add empty diplomacy state. */
+    private static CompoundTag migrateV2ToV3(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (!migrated.contains(TAG_DIPLOMACY, Tag.TAG_LIST)) {
+            migrated.put(TAG_DIPLOMACY, new ListTag());
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 3);
         return migrated;
     }
 
@@ -347,6 +395,16 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         root.put(TAG_ECONOMIES, economyList);
 
+        ListTag diplomacyList = new ListTag();
+        for (Map.Entry<DiplomacyKey, Integer> entry : diplomacy.entrySet()) {
+            CompoundTag relation = new CompoundTag();
+            relation.putString("a", entry.getKey().first().toString());
+            relation.putString("b", entry.getKey().second().toString());
+            relation.putInt("value", entry.getValue());
+            diplomacyList.add(relation);
+        }
+        root.put(TAG_DIPLOMACY, diplomacyList);
+
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
             CompoundTag wrapper = new CompoundTag();
@@ -388,6 +446,26 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("settlement does not exist: " + record.id());
         }
         settlements.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<Integer> storedRelation(DiplomacyKey key) {
+        return key == null ? Optional.empty() : Optional.ofNullable(diplomacy.get(key));
+    }
+
+    public Map<DiplomacyKey, Integer> diplomacyRelations() {
+        return Map.copyOf(diplomacy);
+    }
+
+    public void setRelation(DiplomacyKey key, int value) throws SettlementDataException {
+        ensureWritable();
+        if (key == null || key.isSelfPair()) {
+            throw new SettlementDataException("invalid diplomacy pair");
+        }
+        if (value < -100 || value > 100) {
+            throw new SettlementDataException("diplomacy value must be in [-100, 100]");
+        }
+        diplomacy.put(key, value);
         markDirty();
     }
 

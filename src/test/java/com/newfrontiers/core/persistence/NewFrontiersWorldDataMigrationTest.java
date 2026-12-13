@@ -7,6 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementStage;
+import com.newfrontiers.economy.ItemResource;
+import com.newfrontiers.economy.SettlementEconomy;
+import com.newfrontiers.npc.NpcLifeState;
+import com.newfrontiers.npc.NpcNeeds;
+import com.newfrontiers.npc.NpcRecord;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -48,7 +53,7 @@ class NewFrontiersWorldDataMigrationTest {
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(v1Root(), null);
 
         assertTrue(loaded.isWritable());
-        assertEquals(2, loaded.schemaVersion());
+        assertEquals(3, loaded.schemaVersion());
         assertTrue(loaded.wasMigrated());
         assertEquals(1, loaded.migratedFromVersion());
         assertEquals(0, loaded.settlementCount());
@@ -118,11 +123,11 @@ class NewFrontiersWorldDataMigrationTest {
         SettlementRecord original = settlement("Stable");
         NewFrontiersWorldData first = NewFrontiersWorldData.load(v1Root(original), null);
         CompoundTag saved = first.save(new CompoundTag(), null);
-        assertEquals(2, saved.getInt("schemaVersion"));
+        assertEquals(3, saved.getInt("schemaVersion"));
 
         NewFrontiersWorldData second = NewFrontiersWorldData.load(saved, null);
         assertFalse(second.wasMigrated());
-        assertEquals(2, second.schemaVersion());
+        assertEquals(3, second.schemaVersion());
         assertEquals(1, second.settlementCount());
         assertEquals(original, second.get(original.id()).orElseThrow());
         assertEquals(1, second.economies().size());
@@ -151,12 +156,57 @@ class NewFrontiersWorldDataMigrationTest {
     @Test
     void futureSchemaStillWinsOverMigration() {
         CompoundTag root = v1Root(settlement("Future"));
-        root.putInt("schemaVersion", 3);
+        root.putInt("schemaVersion", 4);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
 
         assertFalse(loaded.isWritable());
         assertFalse(loaded.wasMigrated());
         assertTrue(loaded.loadError().contains("future schema"));
+    }
+
+    @Test
+    void schema2To3PreservesNpcEconomyStockAndQuarantine() throws Exception {
+        SettlementRecord settlement = settlement("Economy Town");
+        UUID settlementId = settlement.id();
+        NpcRecord npc = new NpcRecord(
+                UUID.randomUUID(), settlementId, "Worker", "north_american", "new_world_union",
+                "newfrontiers:farmer", Level.OVERWORLD, new BlockPos(1, 64, 2), null,
+                NpcNeeds.initial().with(com.newfrontiers.npc.NpcNeed.FOOD, 55),
+                NpcLifeState.ALIVE, UUID.randomUUID(), 777L);
+        SettlementEconomy economy = SettlementEconomy.createDefault(settlementId);
+        ItemResource wheat = ItemResource.parse("minecraft:wheat");
+        economy.ledger().add(wheat, 12);
+        economy.ledger().reserve(wheat, 3);
+        UUID transactionId = UUID.randomUUID();
+        economy.ledger().applyTransaction(transactionId,
+                java.util.Map.of(wheat, 2L),
+                java.util.Map.of(ItemResource.parse("minecraft:bread"), 1L));
+
+        CompoundTag root = new CompoundTag();
+        root.putInt("schemaVersion", 2);
+        ListTag settlements = new ListTag();
+        settlements.add(settlement.toTag());
+        root.put("settlements", settlements);
+        ListTag npcs = new ListTag();
+        npcs.add(npc.toTag());
+        root.put("npcs", npcs);
+        ListTag economies = new ListTag();
+        economies.add(economy.toTag());
+        root.put("economies", economies);
+        root.put("rejected", new ListTag());
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(3, loaded.schemaVersion());
+        assertTrue(loaded.wasMigrated());
+        assertEquals(2, loaded.migratedFromVersion());
+        assertEquals(settlement, loaded.get(settlementId).orElseThrow());
+        assertEquals(npc, loaded.npc(npc.id()).orElseThrow());
+        SettlementEconomy loadedEconomy = loaded.economy(settlementId).orElseThrow();
+        assertEquals(10, loadedEconomy.ledger().balance(wheat));
+        assertEquals(3, loadedEconomy.ledger().reserved(wheat));
+        assertEquals(1, loadedEconomy.ledger().balance(ItemResource.parse("minecraft:bread")));
+        assertEquals(0, loaded.diplomacyRelations().size());
+        assertTrue(loaded.isDirty());
     }
 
     @Test

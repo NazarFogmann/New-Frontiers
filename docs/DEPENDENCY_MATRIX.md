@@ -128,6 +128,21 @@ were exercised.
 | 13 | Physical inventory adapter with real stacks | **NOT VERIFIED** | no runtime inventory fixture |
 | 14 | Physical↔abstract transfer bridge | **NOT IMPLEMENTED** | deliberately absent |
 
+## 4.3 Tested combinations (Phase 3)
+
+| # | Environment | Result | Log |
+|---|---|---|---|
+| 1 | Build + 104 automated tests | **PASS** | `evidence/phase3_build.log`, `evidence/phase3_test.log` |
+| 2 | Client launch | **PASS** | `evidence/phase3_client.log` |
+| 3 | Real schema 2→3 migration | **PASS** — 2 settlements, 3 NPCs, 2 economies, backup | `evidence/phase3_server1.log` |
+| 4 | Bloc/culture definitions | **PASS** — 3/5 | `evidence/phase3_runtime.log` |
+| 5 | Settlement/NPC identity | **PASS** | `evidence/phase3_runtime.log`, `phase3_restart.log` |
+| 6 | Diplomacy set/adjust/reload | **PASS** — -25 → -15, persists reload/restart | `evidence/phase3_runtime.log`, `phase3_restart.log` |
+| 7 | Invalid data-pack reload | **PASS** — rejected, previous registry retained | `evidence/phase3_reload_invalid.log` |
+| 8 | Clean data-pack reload | **PASS** — 5 cultures, -15 relation | `evidence/phase3_reload_clean.log` |
+| 9 | Culture change with/without NPCs | **PASS** — rejected with NPC; succeeds without | `evidence/phase3_runtime.log`, `phase3_culture.log` |
+| 10 | Optional Create + SW + KFF | **PASS (load + commands)** | `evidence/phase3_optional_server.log` |
+
 ## 5. Version policy
 
 - Pin exact versions in `gradle.properties` and in this matrix.

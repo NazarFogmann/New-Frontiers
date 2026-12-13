@@ -1,6 +1,8 @@
 package com.newfrontiers.npc;
 
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import com.newfrontiers.politics.CultureProfile;
+import com.newfrontiers.politics.PoliticalRegistry;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
@@ -11,6 +13,7 @@ import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -73,12 +76,24 @@ public final class NpcService {
             long createdTick) throws NpcDataException, SettlementDataException {
         SettlementRecord settlement = settlements.get(settlementId)
                 .orElseThrow(() -> new NpcDataException("unknown settlement: " + settlementId));
+        ResourceLocation cultureId = ResourceLocation.tryParse(settlement.cultureId());
+        ResourceLocation blocId = ResourceLocation.tryParse(settlement.blocId());
+        if (cultureId == null || blocId == null) {
+            throw new NpcDataException("settlement has invalid culture/bloc identifiers");
+        }
+        CultureProfile profile = PoliticalRegistry.current().culture(cultureId)
+                .orElseThrow(() -> new NpcDataException("settlement culture is not defined: " + cultureId));
+        PoliticalRegistry.IdentityResult identity = PoliticalRegistry.current().validateIdentity(
+                profile.id(), blocId);
+        if (!identity.isValid()) {
+            throw new NpcDataException("settlement identity is unresolved: " + identity.message());
+        }
         NpcRecord record = new NpcRecord(
                 UUID.randomUUID(),
                 settlementId,
                 name,
-                settlement.cultureId(),
-                settlement.factionId(),
+                profile.id().toString(),
+                profile.blocId().toString(),
                 NpcRecord.NO_PROFESSION,
                 level.dimension(),
                 homePosition,

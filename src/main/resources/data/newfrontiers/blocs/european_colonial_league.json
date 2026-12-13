@@ -1,0 +1,10 @@
+{
+  "id": "newfrontiers:european_colonial_league",
+  "display_name": "European Colonial League",
+  "description": "Trading companies, fortified ports, colonial administration, metallurgy and military infrastructure.",
+  "cultures": [
+    "newfrontiers:european"
+  ],
+  "source": "Design Bible v0.1 section 5.2",
+  "version": 1
+}

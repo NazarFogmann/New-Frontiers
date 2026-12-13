@@ -7,6 +7,9 @@ import com.newfrontiers.core.simulation.SimulationScheduler;
 import com.newfrontiers.economy.EconomyService;
 import com.newfrontiers.integration.IntegrationRegistry;
 import com.newfrontiers.npc.NpcService;
+import com.newfrontiers.politics.DiplomacyService;
+import com.newfrontiers.politics.IdentityValidator;
+import com.newfrontiers.politics.PoliticalRegistry;
 import com.newfrontiers.settlement.SettlementService;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
@@ -43,6 +46,14 @@ public final class ServerLifecycle {
             SettlementService settlements = SettlementService.load(event.getServer());
             NpcService.load(settlements, event.getServer());
             EconomyService.start(settlements, scheduler);
+            DiplomacyService.load(settlements);
+
+            PoliticalRegistry registry = PoliticalRegistry.current();
+            NewFrontiers.LOGGER.info("Political registry: {} bloc(s), {} culture(s), {} default relation pair(s)",
+                    registry.blocs().size(), registry.cultures().size(), registry.defaultRelations().size());
+            for (var diagnostic : IdentityValidator.inspect(settlements.worldData(), registry)) {
+                NewFrontiers.LOGGER.warn("Identity diagnostic: {}", diagnostic);
+            }
         } catch (RuntimeException e) {
             NewFrontiers.LOGGER.error("Settlement/NPC/economy services could not be loaded; commands may be unavailable", e);
         }
@@ -65,6 +76,7 @@ public final class ServerLifecycle {
         SimulationClock.stop();
         EconomyService.current().ifPresent(EconomyService::stop);
         NpcService.clear();
+        DiplomacyService.clear();
         if (scheduler != null) {
             NewFrontiers.LOGGER.info("Stopping scheduler with {} pending task(s)", scheduler.pendingCount());
             scheduler.clear();

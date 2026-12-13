@@ -50,6 +50,23 @@ These logs are the raw output of the commands reported in `../PHASE_0_REPORT.md`
 | `phase2_optional_server.log` | Create + Superb Warfare + KFF co-install |
 | `phase2_optional.log` | Commands with optional mods present |
 
+### Phase 3
+
+| File | Command / environment |
+|---|---|
+| `phase3_build.log` | `gradlew.bat build` |
+| `phase3_test.log` | `cleanTest test --rerun-tasks --no-build-cache` (104 tests) |
+| `phase3_client.log` | Client launch |
+| `phase3_server1.log` | Real schema 2→3 migration and definitions |
+| `phase3_runtime.log` | Bloc/culture/diplomacy/identity/create commands + `/reload` |
+| `phase3_restart.log` | Restart persistence |
+| `phase3_server2.log` | Server log for restart/reload tests |
+| `phase3_reload_invalid.log` | Invalid data pack reload rejected |
+| `phase3_reload_clean.log` | Clean reload after pack removal |
+| `phase3_culture.log` | Successful setculture without resident NPC |
+| `phase3_optional_server.log` | Create + SW + KFF co-install |
+| `phase3_optional.log` | Commands with optional mods |
+
 Notes:
 
 - Timestamps are local machine time.

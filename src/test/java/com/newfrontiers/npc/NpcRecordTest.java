@@ -60,6 +60,7 @@ class NpcRecordTest {
         assertNotEquals(record.id(), record.entityUuid());
         assertNotEquals(record.id(), record.settlementId());
         assertTrue(record.hasEntityLink());
+        assertEquals(record.factionId(), record.blocId());
     }
 
     @Test

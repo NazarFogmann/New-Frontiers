@@ -101,6 +101,11 @@ public record NpcRecord(
         return lifeState == NpcLifeState.ALIVE;
     }
 
+    /** Phase 2 compatibility: the persisted {@code factionId} is the political bloc id. */
+    public String blocId() {
+        return factionId;
+    }
+
     public boolean hasEntityLink() {
         return entityUuid != null;
     }

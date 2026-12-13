@@ -1,0 +1,13 @@
+{
+  "id": "newfrontiers:south_american",
+  "display_name": "South American",
+  "description": "River ports, plantations, agricultural settlements, tropical goods, mountain mines, markets and processing workshops.",
+  "bloc": "newfrontiers:new_world_union",
+  "preferences": {
+    "minecraft:cocoa_beans": 3,
+    "minecraft:sugar": 3,
+    "minecraft:copper_ingot": 3
+  },
+  "source": "Design Bible v0.1 section 5.1; vanilla item ids only",
+  "version": 1
+}
