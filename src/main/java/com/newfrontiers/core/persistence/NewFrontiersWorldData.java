@@ -11,6 +11,8 @@ import com.newfrontiers.diplomacy.DiplomaticConflict;
 import com.newfrontiers.diplomacy.DiplomaticEvent;
 import com.newfrontiers.diplomacy.ReputationKey;
 import com.newfrontiers.economy.SettlementEconomy;
+import com.newfrontiers.infrastructure.InfrastructureProject;
+import com.newfrontiers.infrastructure.InfrastructureRecord;
 import com.newfrontiers.logistics.LogisticsRequest;
 import com.newfrontiers.logistics.NetworkConnection;
 import com.newfrontiers.logistics.Waypoint;
@@ -39,15 +41,15 @@ import org.slf4j.LoggerFactory;
 /**
  * Authoritative world registry, stored as a single {@link SavedData} in the overworld.
  *
- * <p>Phase 6 schema 6 adds logical waypoints, transport-independent network connections and
- * logistics requests on top of Phase 5 diplomacy. The schema is application-owned. A newer schema is
- * never parsed, downgraded or overwritten; the data object becomes read-only and preserves the
- * original NBT. Individual malformed records are quarantined. Version 1 data is migrated by a real
+ * <p>Phase 7 schema 7 adds persistent infrastructure projects and infrastructure records on top of
+ * the Phase 6 waypoint/logistics core. The schema is application-owned. A newer schema is never
+ * parsed, downgraded or overwritten; the data object becomes read-only and preserves the original
+ * NBT. Individual malformed records are quarantined. Version 1 data is migrated by a real
  * deterministic transform, not by changing the version number.</p>
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 6;
+    public static final int CURRENT_SCHEMA_VERSION = 7;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
     private static final String TAG_SETTLEMENTS = "settlements";
@@ -65,6 +67,8 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_WAYPOINTS = "waypoints";
     private static final String TAG_CONNECTIONS = "networkConnections";
     private static final String TAG_LOGISTICS = "logisticsRequests";
+    private static final String TAG_INFRASTRUCTURE_PROJECTS = "infrastructureProjects";
+    private static final String TAG_INFRASTRUCTURE_RECORDS = "infrastructureRecords";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -78,7 +82,8 @@ public final class NewFrontiersWorldData extends SavedData {
             2, NewFrontiersWorldData::migrateV2ToV3,
             3, NewFrontiersWorldData::migrateV3ToV4,
             4, NewFrontiersWorldData::migrateV4ToV5,
-            5, NewFrontiersWorldData::migrateV5ToV6);
+            5, NewFrontiersWorldData::migrateV5ToV6,
+            6, NewFrontiersWorldData::migrateV6ToV7);
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -97,6 +102,8 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, Waypoint> waypoints = new LinkedHashMap<>();
     private final Map<UUID, NetworkConnection> connections = new LinkedHashMap<>();
     private final Map<UUID, LogisticsRequest> logisticsRequests = new LinkedHashMap<>();
+    private final Map<UUID, InfrastructureProject> infrastructureProjects = new LinkedHashMap<>();
+    private final Map<UUID, InfrastructureRecord> infrastructureRecords = new LinkedHashMap<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -190,6 +197,8 @@ public final class NewFrontiersWorldData extends SavedData {
         readWaypoints(tag);
         readConnections(tag);
         readLogisticsRequests(tag);
+        readInfrastructureProjects(tag);
+        readInfrastructureRecords(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -200,7 +209,8 @@ public final class NewFrontiersWorldData extends SavedData {
         setDirty(migrated || repaired);
         LOGGER.info(
                 "Loaded New Frontiers world data: schema {}, {} settlement(s), {} NPC(s), {} economies, "
-                        + "{} waypoint(s), {} connection(s), {} logistics request(s), {} quarantined record(s){}",
+                        + "{} waypoint(s), {} connection(s), {} logistics request(s), {} infrastructure project(s), "
+                        + "{} infrastructure record(s), {} quarantined record(s){}",
                 schemaVersion,
                 settlements.size(),
                 npcs.size(),
@@ -208,6 +218,8 @@ public final class NewFrontiersWorldData extends SavedData {
                 waypoints.size(),
                 connections.size(),
                 logisticsRequests.size(),
+                infrastructureProjects.size(),
+                infrastructureRecords.size(),
                 rejected.size(),
                 migrated ? " (migrated from schema " + migratedFromVersion + ")" : "");
     }
@@ -566,6 +578,51 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    private void readInfrastructureProjects(CompoundTag tag) {
+        if (!(tag.get(TAG_INFRASTRUCTURE_PROJECTS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                InfrastructureProject project = InfrastructureProject.fromTag(record);
+                if (!settlements.containsKey(project.settlementId())) {
+                    rejected.add(new RejectedRecord(record,
+                            "infrastructure project references unknown settlement " + project.settlementId()));
+                    continue;
+                }
+                if (infrastructureProjects.putIfAbsent(project.id(), project) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate infrastructure project id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readInfrastructureRecords(CompoundTag tag) {
+        if (!(tag.get(TAG_INFRASTRUCTURE_RECORDS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                InfrastructureRecord infrastructure = InfrastructureRecord.fromTag(record);
+                if (!settlements.containsKey(infrastructure.settlementId())) {
+                    rejected.add(new RejectedRecord(record,
+                            "infrastructure record references unknown settlement "
+                                    + infrastructure.settlementId()));
+                    continue;
+                }
+                if (infrastructureRecords.putIfAbsent(infrastructure.id(), infrastructure) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate infrastructure record id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
     private boolean repairMissingEconomies() {
         boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
@@ -687,6 +744,19 @@ public final class NewFrontiersWorldData extends SavedData {
             migrated.put(TAG_LOGISTICS, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 6);
+        return migrated;
+    }
+
+    /** Real 6→7 migration: preserve all Phase 6 state and add empty infrastructure stores. */
+    private static CompoundTag migrateV6ToV7(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (!migrated.contains(TAG_INFRASTRUCTURE_PROJECTS, Tag.TAG_LIST)) {
+            migrated.put(TAG_INFRASTRUCTURE_PROJECTS, new ListTag());
+        }
+        if (!migrated.contains(TAG_INFRASTRUCTURE_RECORDS, Tag.TAG_LIST)) {
+            migrated.put(TAG_INFRASTRUCTURE_RECORDS, new ListTag());
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 7);
         return migrated;
     }
 
@@ -841,6 +911,18 @@ public final class NewFrontiersWorldData extends SavedData {
             logisticsList.add(request.toTag());
         }
         root.put(TAG_LOGISTICS, logisticsList);
+
+        ListTag infrastructureProjectList = new ListTag();
+        for (InfrastructureProject project : infrastructureProjects.values()) {
+            infrastructureProjectList.add(project.toTag());
+        }
+        root.put(TAG_INFRASTRUCTURE_PROJECTS, infrastructureProjectList);
+
+        ListTag infrastructureRecordList = new ListTag();
+        for (InfrastructureRecord record : infrastructureRecords.values()) {
+            infrastructureRecordList.add(record.toTag());
+        }
+        root.put(TAG_INFRASTRUCTURE_RECORDS, infrastructureRecordList);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -1271,6 +1353,100 @@ public final class NewFrontiersWorldData extends SavedData {
         return Optional.ofNullable(removed);
     }
 
+    public Optional<InfrastructureProject> infrastructureProject(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(infrastructureProjects.get(id));
+    }
+
+    public List<InfrastructureProject> infrastructureProjects() {
+        return List.copyOf(infrastructureProjects.values());
+    }
+
+    public void addInfrastructureProject(InfrastructureProject project) throws SettlementDataException {
+        ensureWritable();
+        if (project == null) {
+            throw new SettlementDataException("infrastructure project must not be null");
+        }
+        if (!settlements.containsKey(project.settlementId())) {
+            throw new SettlementDataException("infrastructure project references unknown settlement "
+                    + project.settlementId());
+        }
+        if (infrastructureProjects.putIfAbsent(project.id(), project) != null) {
+            throw new SettlementDataException("duplicate infrastructure project id");
+        }
+        markDirty();
+    }
+
+    public void updateInfrastructureProject(InfrastructureProject project) throws SettlementDataException {
+        ensureWritable();
+        if (project == null || !infrastructureProjects.containsKey(project.id())) {
+            throw new SettlementDataException("unknown infrastructure project");
+        }
+        if (!settlements.containsKey(project.settlementId())) {
+            throw new SettlementDataException("infrastructure project references unknown settlement "
+                    + project.settlementId());
+        }
+        infrastructureProjects.put(project.id(), project);
+        markDirty();
+    }
+
+    public Optional<InfrastructureProject> removeInfrastructureProject(UUID id)
+            throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        InfrastructureProject removed = infrastructureProjects.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<InfrastructureRecord> infrastructureRecord(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(infrastructureRecords.get(id));
+    }
+
+    public List<InfrastructureRecord> infrastructureRecords() {
+        return List.copyOf(infrastructureRecords.values());
+    }
+
+    public void addInfrastructureRecord(InfrastructureRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("infrastructure record must not be null");
+        }
+        if (!settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("infrastructure record references unknown settlement "
+                    + record.settlementId());
+        }
+        if (infrastructureRecords.putIfAbsent(record.id(), record) != null) {
+            throw new SettlementDataException("duplicate infrastructure record id");
+        }
+        markDirty();
+    }
+
+    public void updateInfrastructureRecord(InfrastructureRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !infrastructureRecords.containsKey(record.id())) {
+            throw new SettlementDataException("unknown infrastructure record");
+        }
+        infrastructureRecords.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<InfrastructureRecord> removeInfrastructureRecord(UUID id)
+            throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        InfrastructureRecord removed = infrastructureRecords.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
     public Optional<SettlementRecord> remove(UUID id) throws SettlementDataException {
         ensureWritable();
         if (id == null) {
@@ -1290,7 +1466,17 @@ public final class NewFrontiersWorldData extends SavedData {
             });
             buildings.values().removeIf(building -> building.settlementId().equals(id));
             farms.values().removeIf(farm -> farm.settlementId().equals(id));
+            java.util.Set<UUID> removedInfrastructureProjects = new java.util.LinkedHashSet<>();
+            infrastructureProjects.values().removeIf(project -> {
+                if (project.settlementId().equals(id)) {
+                    removedInfrastructureProjects.add(project.id());
+                    return true;
+                }
+                return false;
+            });
+            infrastructureRecords.values().removeIf(record -> record.settlementId().equals(id));
             workers.values().removeIf(worker -> removedProjects.contains(worker.projectId())
+                    || removedInfrastructureProjects.contains(worker.projectId())
                     || !npcs.containsKey(worker.npcId()));
             java.util.Set<UUID> removedWaypoints = new java.util.LinkedHashSet<>();
             waypoints.values().removeIf(waypoint -> {

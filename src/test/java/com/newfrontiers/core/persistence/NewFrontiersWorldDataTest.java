@@ -10,6 +10,12 @@ import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementStage;
 import com.newfrontiers.economy.ItemResource;
+import com.newfrontiers.infrastructure.InfrastructureCategory;
+import com.newfrontiers.infrastructure.InfrastructureProject;
+import com.newfrontiers.infrastructure.InfrastructureProjectStatus;
+import com.newfrontiers.infrastructure.InfrastructureRecord;
+import com.newfrontiers.infrastructure.InfrastructureStatus;
+import com.newfrontiers.infrastructure.InfrastructureValidationStatus;
 import com.newfrontiers.logistics.LogisticsRequest;
 import com.newfrontiers.logistics.LogisticsStatus;
 import com.newfrontiers.logistics.NetworkConnection;
@@ -18,6 +24,7 @@ import com.newfrontiers.logistics.Waypoint;
 import com.newfrontiers.logistics.WaypointCategory;
 import com.newfrontiers.politics.DiplomacyKey;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -211,7 +218,7 @@ class NewFrontiersWorldDataTest {
     @Test
     void futureSchemaIsReadOnlyAndNotDowngraded() throws Exception {
         CompoundTag root = rootWith(record("Future"));
-        root.putInt("schemaVersion", 7);
+        root.putInt("schemaVersion", 8);
         root.putString("marker", "must survive");
 
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
@@ -220,7 +227,7 @@ class NewFrontiersWorldDataTest {
         assertEquals(0, loaded.settlementCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(7, saved.getInt("schemaVersion"));
+        assertEquals(8, saved.getInt("schemaVersion"));
         assertEquals("must survive", saved.getString("marker"));
         assertEquals("must survive", loaded.save(new CompoundTag(), null).getString("marker"));
 
@@ -320,9 +327,9 @@ class NewFrontiersWorldDataTest {
     @Test
     void loadReportsReadOnlySchema() {
         CompoundTag root = rootWith();
-        root.putInt("schemaVersion", 7);
+        root.putInt("schemaVersion", 8);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
-        assertEquals(7, loaded.schemaVersion());
+        assertEquals(8, loaded.schemaVersion());
         assertTrue(loaded.isReadOnly());
     }
 
@@ -521,5 +528,86 @@ class NewFrontiersWorldDataTest {
         assertTrue(loaded.waypoints().isEmpty());
         assertEquals(1, loaded.rejectedCount());
         assertTrue(loaded.rejectedRecords().getFirst().reason().contains("unknown settlement"));
+    }
+
+    @Test
+    void infrastructureProjectAndRecordRoundTrip() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord settlement = record("Infrastructure Town");
+        data.add(settlement);
+        ResourceLocation definition = ResourceLocation.parse("newfrontiers:packed_road");
+        InfrastructureProject project = new InfrastructureProject(UUID.randomUUID(), settlement.id(),
+                definition, 1, InfrastructureCategory.ROAD, Level.OVERWORLD, new BlockPos(20, 70, -20),
+                new BlockPos(10, 70, -20), InfrastructureProjectStatus.IN_PROGRESS, 1, 1,
+                Map.of(ItemResource.parse("minecraft:gravel"), 21),
+                Map.of(ItemResource.parse("minecraft:gravel"), 1), 0, -1, null, 5L, 6L, 6L, "progress", 50);
+        data.addInfrastructureProject(project);
+        InfrastructureRecord infrastructure = new InfrastructureRecord(UUID.randomUUID(), settlement.id(),
+                definition, 1, InfrastructureCategory.ROAD, project.id(), Level.OVERWORLD,
+                project.origin(), new net.minecraft.core.Vec3i(3, 1, 7), InfrastructureStatus.OPERATIONAL,
+                InfrastructureValidationStatus.VALID, List.of(), null, 5L, 7L, 7L, "validated");
+        data.addInfrastructureRecord(infrastructure);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(data.save(new CompoundTag(), null), null);
+        assertEquals(project, loaded.infrastructureProject(project.id()).orElseThrow());
+        assertEquals(infrastructure, loaded.infrastructureRecord(infrastructure.id()).orElseThrow());
+        assertEquals(0, loaded.rejectedCount());
+    }
+
+    @Test
+    void duplicateInfrastructureIdsAreQuarantined() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord settlement = record("Infrastructure Duplicate");
+        data.add(settlement);
+        InfrastructureProject project = new InfrastructureProject(UUID.randomUUID(), settlement.id(),
+                ResourceLocation.parse("newfrontiers:storage_depot"), 1, InfrastructureCategory.STORAGE,
+                Level.OVERWORLD, null, null, InfrastructureProjectStatus.PROPOSED, 0, 0,
+                Map.of(ItemResource.parse("minecraft:oak_planks"), 25,
+                        ItemResource.parse("minecraft:barrel"), 1), Map.of(), 1, -1, null,
+                1L, 1L, 0L, "", 60);
+        data.addInfrastructureProject(project);
+        CompoundTag root = data.save(new CompoundTag(), null);
+        CompoundTag duplicate = project.toTag();
+        duplicate.putUUID("id", project.id());
+        ((ListTag) root.get("infrastructureProjects")).add(duplicate);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(1, loaded.infrastructureProjects().size());
+        assertEquals(1, loaded.rejectedCount());
+    }
+
+    @Test
+    void infrastructureProjectWithUnknownSettlementIsQuarantined() throws Exception {
+        CompoundTag root = rootWith(record("Infrastructure Reference"));
+        ListTag projects = new ListTag();
+        NewFrontiersWorldData source = NewFrontiersWorldData.empty();
+        SettlementRecord missing = record("Missing");
+        InfrastructureProject project = new InfrastructureProject(UUID.randomUUID(), missing.id(),
+                ResourceLocation.parse("newfrontiers:packed_road"), 1, InfrastructureCategory.ROAD,
+                Level.OVERWORLD, null, null, InfrastructureProjectStatus.PROPOSED, 0, 0,
+                Map.of(ItemResource.parse("minecraft:gravel"), 21), Map.of(), 0, -1, null,
+                1L, 1L, 0L, "", 50);
+        projects.add(project.toTag());
+        root.put("infrastructureProjects", projects);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertTrue(loaded.infrastructureProjects().isEmpty());
+        assertEquals(1, loaded.rejectedCount());
+    }
+
+    @Test
+    void malformedInfrastructureRecordIsQuarantined() throws Exception {
+        CompoundTag root = rootWith(record("Infrastructure Malformed"));
+        ListTag records = new ListTag();
+        CompoundTag malformed = new CompoundTag();
+        malformed.putString("definitionId", "newfrontiers:packed_road");
+        records.add(malformed);
+        root.put("infrastructureRecords", records);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertTrue(loaded.isWritable());
+        assertEquals(1, loaded.settlementCount());
+        assertTrue(loaded.infrastructureRecords().isEmpty());
+        assertEquals(1, loaded.rejectedCount());
     }
 }

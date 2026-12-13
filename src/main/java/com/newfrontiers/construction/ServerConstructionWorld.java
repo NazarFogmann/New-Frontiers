@@ -81,6 +81,27 @@ public final class ServerConstructionWorld implements ConstructionWorld {
     }
 
     @Override
+    public boolean matchesState(ResourceKey<Level> dimension, BlockPos pos, String expectedState) {
+        ServerLevel level = level(dimension);
+        if (level == null || pos == null || !level.isLoaded(pos) || expectedState == null) {
+            return false;
+        }
+        try {
+            BlockStateParser.BlockResult result = BlockStateParser.parseForBlock(
+                    level.holderLookup(Registries.BLOCK), expectedState, false);
+            if (result == null || result.blockState() == null) {
+                return false;
+            }
+            BlockState actual = level.getBlockState(pos);
+            BlockState expected = result.blockState();
+            return actual.getBlock() == expected.getBlock()
+                    && actual.getValues().equals(expected.getValues());
+        } catch (CommandSyntaxException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    @Override
     public boolean place(ResourceKey<Level> dimension, BlockPos pos, String blockState) {
         ServerLevel level = level(dimension);
         if (level == null || pos == null || !level.isLoaded(pos) || blockState == null) {

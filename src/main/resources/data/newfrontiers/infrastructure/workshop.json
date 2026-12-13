@@ -1,0 +1,31 @@
+{
+  "id": "newfrontiers:workshop",
+  "display_name": "Workshop",
+  "description": "A small stone workshop with a crafting table and furnace. Production behaviour is not simulated in Phase 7.",
+  "category": "PRODUCTION",
+  "stage": "village",
+  "cultures": [],
+  "blocs": [],
+  "placement_policy": "AIR_ONLY",
+  "rotation": "NONE",
+  "max_per_settlement": 1,
+  "min_workers": 1,
+  "priority": 70,
+  "purpose": "physical production shelter",
+  "waypoint_category": "PRODUCTION",
+  "waypoint_offsets": [[1, 1, 1]],
+  "functional_offsets": [[2, 1, 1]],
+  "version": 1,
+  "source": "Phase 7 autonomous infrastructure catalog",
+  "structure": {
+    "size": [3, 3, 3],
+    "operations": [
+      {"from": [0, 0, 0], "to": [2, 0, 2], "block": "minecraft:stone_bricks"},
+      {"from": [0, 1, 0], "to": [2, 1, 2], "hollow": true, "block": "minecraft:stone_bricks"},
+      {"from": [0, 2, 0], "to": [2, 2, 2], "block": "minecraft:stone_bricks"},
+      {"from": [1, 1, 0], "to": [1, 1, 0], "block": "minecraft:air"},
+      {"from": [1, 1, 1], "to": [1, 1, 1], "block": "minecraft:crafting_table"},
+      {"from": [2, 1, 1], "to": [2, 1, 1], "block": "minecraft:furnace"}
+    ]
+  }
+}

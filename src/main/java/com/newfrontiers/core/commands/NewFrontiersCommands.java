@@ -33,6 +33,16 @@ import com.newfrontiers.diplomacy.DiplomaticEvent;
 import com.newfrontiers.diplomacy.ReputationScale;
 import com.newfrontiers.diplomacy.ReputationService;
 import com.newfrontiers.integration.IntegrationRegistry;
+import com.newfrontiers.infrastructure.InfrastructureCategory;
+import com.newfrontiers.infrastructure.InfrastructureDefinition;
+import com.newfrontiers.infrastructure.InfrastructureNeed;
+import com.newfrontiers.infrastructure.InfrastructureNeeds;
+import com.newfrontiers.infrastructure.InfrastructureProject;
+import com.newfrontiers.infrastructure.InfrastructureProjectStatus;
+import com.newfrontiers.infrastructure.InfrastructureRecord;
+import com.newfrontiers.infrastructure.InfrastructureService;
+import com.newfrontiers.infrastructure.InfrastructureStatus;
+import com.newfrontiers.infrastructure.NeedStatus;
 import com.newfrontiers.logistics.LogisticsRequest;
 import com.newfrontiers.logistics.LogisticsService;
 import com.newfrontiers.logistics.NetworkConnection;
@@ -104,6 +114,7 @@ public final class NewFrontiersCommands {
                 .then(networkNode())
                 .then(routeNode())
                 .then(logisticsNode())
+                .then(infrastructureNode())
                 .then(diagnosticsNode()));
     }
 
@@ -545,6 +556,100 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("cancel")
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::cancelLogistics)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> infrastructureNode() {
+        return Commands.literal("infrastructure")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listInfrastructure))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectInfrastructure)))
+                .then(Commands.literal("validate")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::validateInfrastructure)))
+                .then(Commands.literal("decommission")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::decommissionInfrastructure)))
+                .then(Commands.literal("status").executes(NewFrontiersCommands::infrastructureStatus))
+                .then(definitionNode())
+                .then(needNode())
+                .then(projectNode())
+                .then(workerNode());
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> definitionNode() {
+        return Commands.literal("definition")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listInfrastructureDefinitions))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                                .suggests(NewFrontiersCommands::suggestInfrastructureDefinitions)
+                                .executes(NewFrontiersCommands::inspectInfrastructureDefinition)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> needNode() {
+        return Commands.literal("need")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listInfrastructureNeeds))
+                .then(Commands.literal("evaluate")
+                        .executes(NewFrontiersCommands::evaluateInfrastructureNeeds)
+                        .then(Commands.argument("limit", IntegerArgumentType.integer(0, 32))
+                                .executes(NewFrontiersCommands::evaluateInfrastructureNeedsLimit)))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("category", StringArgumentType.word())
+                                        .suggests(NewFrontiersCommands::suggestInfrastructureCategories)
+                                        .executes(NewFrontiersCommands::inspectInfrastructureNeed))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> projectNode() {
+        return Commands.literal("project")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listInfrastructureProjects))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestInfrastructureProjects)
+                                .executes(NewFrontiersCommands::inspectInfrastructureProject)))
+                .then(Commands.literal("create")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("definition", ResourceLocationArgument.id())
+                                        .suggests(NewFrontiersCommands::suggestInfrastructureDefinitions)
+                                        .executes(NewFrontiersCommands::createInfrastructureProject))))
+                .then(Commands.literal("approve")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::approveInfrastructureProject)))
+                .then(Commands.literal("pause")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::pauseInfrastructureProject)))
+                .then(Commands.literal("resume")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::resumeInfrastructureProject)))
+                .then(Commands.literal("cancel")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::cancelInfrastructureProject)))
+                .then(Commands.literal("retry")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::retryInfrastructureProject)))
+                .then(Commands.literal("advance")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::advanceInfrastructureProject)
+                                .then(Commands.argument("blocks", IntegerArgumentType.integer(1, 64))
+                                        .executes(NewFrontiersCommands::advanceInfrastructureProjectBlocks))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> workerNode() {
+        return Commands.literal("worker")
+                .then(Commands.literal("list")
+                        .then(Commands.argument("project", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::listInfrastructureWorkers)))
+                .then(Commands.literal("assign")
+                        .then(Commands.argument("project", UuidArgument.uuid())
+                                .then(Commands.argument("npc", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestNpcs)
+                                        .executes(NewFrontiersCommands::assignInfrastructureWorker))))
+                .then(Commands.literal("release")
+                        .then(Commands.argument("assignment", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::releaseInfrastructureWorker)));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> diagnosticsNode() {
@@ -2658,6 +2763,448 @@ public final class NewFrontiersCommands {
         }
     }
 
+    private static int listInfrastructure(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<InfrastructureRecord> records = service.records();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure records (" + records.size() + "):"),
+                false);
+        if (records.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (InfrastructureRecord record : records) {
+            source.sendSuccess(() -> Component.literal(" - [" + record.id() + "] "
+                    + record.definitionId() + " " + record.status() + " validation="
+                    + record.validationStatus() + " at " + record.dimension().location() + " "
+                    + record.origin().toShortString() + " settlement=" + record.settlementId()), false);
+        }
+        return records.size();
+    }
+
+    private static int inspectInfrastructure(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        InfrastructureRecord record = service.record(id).orElse(null);
+        if (record == null) {
+            source.sendFailure(Component.literal(PREFIX + "No infrastructure record with id " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure " + record.id()), false);
+        sendDetail(source, "definition", record.definitionId().toString());
+        sendDetail(source, "version", Integer.toString(record.definitionVersion()));
+        sendDetail(source, "category", record.category().id());
+        sendDetail(source, "project", record.projectId().toString());
+        sendDetail(source, "settlement", record.settlementId().toString());
+        sendDetail(source, "dimension", record.dimension().location().toString());
+        sendDetail(source, "origin", record.origin().toShortString());
+        sendDetail(source, "size", record.size().getX() + "x" + record.size().getY() + "x"
+                + record.size().getZ());
+        sendDetail(source, "status", record.status().name());
+        sendDetail(source, "validation", record.validationStatus().name());
+        sendDetail(source, "waypoints", record.waypointIds().toString());
+        sendDetail(source, "connection", record.connectionId() == null ? "<none>"
+                : record.connectionId().toString());
+        sendDetail(source, "completedTick", Long.toString(record.completedTick()));
+        sendDetail(source, "validatedTick", Long.toString(record.validatedTick()));
+        sendDetail(source, "message", record.message());
+        return 1;
+    }
+
+    private static int validateInfrastructure(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            InfrastructureRecord record = service.validateRecord(id);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure " + id + " -> "
+                    + record.status() + " (" + record.validationStatus() + "): " + record.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int decommissionInfrastructure(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            InfrastructureRecord record = service.decommissionRecord(id);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure " + id + " -> "
+                    + record.status() + "; physical blocks remain"), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int infrastructureStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<InfrastructureProject> projects = service.projects();
+        List<InfrastructureRecord> records = service.records();
+        List<InfrastructureNeed> needs = service.needs();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure status"), false);
+        sendDetail(source, "definitions", Integer.toString(service.registry().definitions().size()));
+        sendDetail(source, "needs", Integer.toString(needs.size()));
+        sendDetail(source, "actionableNeeds", Long.toString(needs.stream()
+                .filter(InfrastructureNeed::actionable).count()));
+        sendDetail(source, "projects", Integer.toString(projects.size()));
+        sendDetail(source, "activeProjects", Long.toString(projects.stream()
+                .filter(project -> !project.status().isTerminal()).count()));
+        sendDetail(source, "records", Integer.toString(records.size()));
+        sendDetail(source, "operationalRecords", Long.toString(records.stream()
+                .filter(record -> record.status() == InfrastructureStatus.OPERATIONAL).count()));
+        sendDetail(source, "damagedRecords", Long.toString(records.stream()
+                .filter(record -> record.status() == InfrastructureStatus.DAMAGED).count()));
+        return 1;
+    }
+
+    private static int listInfrastructureDefinitions(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<InfrastructureDefinition> definitions = service.registry().definitions();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure definitions ("
+                + definitions.size() + "):"), false);
+        for (InfrastructureDefinition definition : definitions) {
+            source.sendSuccess(() -> Component.literal(" - " + definition.id() + " "
+                    + definition.category().id() + " stage=" + definition.requiredStage().id()
+                    + " minWorkers=" + definition.minWorkers()
+                    + " maxPerSettlement=" + definition.maxPerSettlement()), false);
+        }
+        return definitions.size();
+    }
+
+    private static int inspectInfrastructureDefinition(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        ResourceLocation id = ResourceLocationArgument.getId(context, "id");
+        InfrastructureDefinition definition = service.registry().get(id).orElse(null);
+        if (definition == null) {
+            source.sendFailure(Component.literal(PREFIX + "No infrastructure definition " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + definition.displayName()), false);
+        sendDetail(source, "id", definition.id().toString());
+        sendDetail(source, "category", definition.category().id());
+        sendDetail(source, "stage", definition.requiredStage().id());
+        sendDetail(source, "rotation", definition.rotation());
+        sendDetail(source, "size", definition.size().getX() + "x" + definition.size().getY() + "x"
+                + definition.size().getZ());
+        sendDetail(source, "materials", definition.materials().toString());
+        sendDetail(source, "waypointCategory", definition.waypointCategory().id());
+        sendDetail(source, "waypointOffsets", definition.waypointOffsets().toString());
+        sendDetail(source, "networkMode", definition.networkMode() == null ? "<none>"
+                : definition.networkMode().toString());
+        sendDetail(source, "networkCost", Double.toString(definition.networkCost()));
+        sendDetail(source, "containerOffset", definition.containerOffset() == null ? "<none>"
+                : definition.containerOffset().toShortString());
+        sendDetail(source, "functionalOffsets", definition.functionalOffsets().toString());
+        sendDetail(source, "minWorkers", Integer.toString(definition.minWorkers()));
+        sendDetail(source, "version", Integer.toString(definition.version()));
+        sendDetail(source, "purpose", definition.purpose());
+        return 1;
+    }
+
+    private static int listInfrastructureNeeds(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<InfrastructureNeed> needs = service.needs();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure needs (" + needs.size() + "):"),
+                false);
+        if (needs.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (InfrastructureNeed need : needs) {
+            source.sendSuccess(() -> Component.literal(" - " + need.settlementId() + " "
+                    + need.category().id() + " " + need.status() + " priority=" + need.priority()
+                    + " " + need.reason() + (need.projectId() == null ? ""
+                            : " project=" + need.projectId())), false);
+        }
+        return needs.size();
+    }
+
+    private static int evaluateInfrastructureNeeds(CommandContext<CommandSourceStack> context) {
+        return evaluateInfrastructureNeedsInternal(context, 1);
+    }
+
+    private static int evaluateInfrastructureNeedsLimit(CommandContext<CommandSourceStack> context) {
+        return evaluateInfrastructureNeedsInternal(context,
+                IntegerArgumentType.getInteger(context, "limit"));
+    }
+
+    private static int evaluateInfrastructureNeedsInternal(CommandContext<CommandSourceStack> context,
+            int limit) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        int generated = service.generateNeedsOnce(limit);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Evaluated infrastructure needs; generated "
+                + generated + " project(s)"), false);
+        return generated;
+    }
+
+    private static int inspectInfrastructureNeed(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        InfrastructureCategory category;
+        try {
+            category = InfrastructureCategory.parse(StringArgumentType.getString(context, "category"));
+        } catch (IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+        InfrastructureNeed need = InfrastructureNeeds.find(service.needs(), settlement, category)
+                .orElse(null);
+        if (need == null) {
+            source.sendFailure(Component.literal(PREFIX + "No infrastructure need for " + settlement
+                    + " " + category.id()));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure need " + need.key()), false);
+        sendDetail(source, "status", need.status().name());
+        sendDetail(source, "priority", Integer.toString(need.priority()));
+        sendDetail(source, "reason", need.reason());
+        sendDetail(source, "definition", need.definitionId() == null ? "<none>"
+                : need.definitionId().toString());
+        sendDetail(source, "project", need.projectId() == null ? "<none>" : need.projectId().toString());
+        sendDetail(source, "detail", need.detail());
+        return 1;
+    }
+
+    private static int listInfrastructureProjects(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<InfrastructureProject> projects = service.projects();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure projects (" + projects.size()
+                + "):"), false);
+        if (projects.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (InfrastructureProject project : projects) {
+            source.sendSuccess(() -> Component.literal(" - [" + project.id() + "] "
+                    + project.definitionId() + " " + project.status() + " "
+                    + project.blockIndex() + "/" + project.requiredMaterials().size()
+                    + " settlement=" + project.settlementId()
+                    + (project.origin() == null ? " site=<none>"
+                            : " site=" + project.origin().toShortString())), false);
+        }
+        return projects.size();
+    }
+
+    private static int inspectInfrastructureProject(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        InfrastructureProject project = service.project(id).orElse(null);
+        if (project == null) {
+            source.sendFailure(Component.literal(PREFIX + "No infrastructure project with id " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure project " + project.id()), false);
+        sendDetail(source, "definition", project.definitionId().toString());
+        sendDetail(source, "version", Integer.toString(project.definitionVersion()));
+        sendDetail(source, "category", project.category().id());
+        sendDetail(source, "settlement", project.settlementId().toString());
+        sendDetail(source, "status", project.status().name());
+        sendDetail(source, "site", project.origin() == null ? "<none>"
+                : project.origin().toShortString());
+        sendDetail(source, "storage", project.storagePos() == null ? "<none>"
+                : project.storagePos().toShortString());
+        sendDetail(source, "blockIndex", Integer.toString(project.blockIndex()));
+        sendDetail(source, "placedBlocks", Integer.toString(project.placedBlocks()));
+        sendDetail(source, "requiredMaterials", project.requiredMaterials().toString());
+        sendDetail(source, "consumedMaterials", project.consumedMaterials().toString());
+        sendDetail(source, "requiredWorkers", Integer.toString(project.requiredWorkers()));
+        sendDetail(source, "workers", Integer.toString(service.workersForProject(id).size()));
+        sendDetail(source, "pendingIndex", Integer.toString(project.pendingIndex()));
+        sendDetail(source, "lastProcessedTick", Long.toString(project.lastProcessedTick()));
+        sendDetail(source, "message", project.message());
+        return 1;
+    }
+
+    private static int createInfrastructureProject(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        ResourceLocation definition = ResourceLocationArgument.getId(context, "definition");
+        try {
+            InfrastructureProject project = service.createProject(settlement, definition);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Created infrastructure project ["
+                            + project.id() + "] " + definition + " status=" + project.status()
+                            + (project.origin() == null ? " site=<none>"
+                                    : " site=" + project.origin().toShortString()))
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException | RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Infrastructure project create failed: "
+                    + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int approveInfrastructureProject(CommandContext<CommandSourceStack> context) {
+        return infrastructureProjectAction(context, InfrastructureProjectAction.APPROVE);
+    }
+
+    private static int pauseInfrastructureProject(CommandContext<CommandSourceStack> context) {
+        return infrastructureProjectAction(context, InfrastructureProjectAction.PAUSE);
+    }
+
+    private static int resumeInfrastructureProject(CommandContext<CommandSourceStack> context) {
+        return infrastructureProjectAction(context, InfrastructureProjectAction.RESUME);
+    }
+
+    private static int cancelInfrastructureProject(CommandContext<CommandSourceStack> context) {
+        return infrastructureProjectAction(context, InfrastructureProjectAction.CANCEL);
+    }
+
+    private static int retryInfrastructureProject(CommandContext<CommandSourceStack> context) {
+        return infrastructureProjectAction(context, InfrastructureProjectAction.RETRY);
+    }
+
+    private static int advanceInfrastructureProject(CommandContext<CommandSourceStack> context) {
+        return infrastructureProjectAction(context, InfrastructureProjectAction.ADVANCE);
+    }
+
+    private static int advanceInfrastructureProjectBlocks(CommandContext<CommandSourceStack> context) {
+        return infrastructureProjectAction(context, InfrastructureProjectAction.ADVANCE);
+    }
+
+    private static int infrastructureProjectAction(CommandContext<CommandSourceStack> context,
+            InfrastructureProjectAction action) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            int blocks = 4;
+            try {
+                blocks = IntegerArgumentType.getInteger(context, "blocks");
+            } catch (IllegalArgumentException ignored) {
+                // optional argument
+            }
+            final int advanceBlocks = blocks;
+            InfrastructureProject project = switch (action) {
+                case APPROVE -> service.approve(id);
+                case PAUSE -> service.pause(id);
+                case RESUME -> service.resume(id);
+                case CANCEL -> service.cancel(id);
+                case RETRY -> service.retry(id);
+                case ADVANCE -> service.advanceProject(id, advanceBlocks);
+            };
+            source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure project " + project.id()
+                    + " -> " + project.status() + " (" + project.message() + ")")
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException | RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Infrastructure project action failed: "
+                    + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listInfrastructureWorkers(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID project = UuidArgument.getUuid(context, "project");
+        List<WorkerAssignment> workers = service.workersForProject(project);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Infrastructure workers for " + project
+                + " (" + workers.size() + "):"), false);
+        if (workers.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (WorkerAssignment worker : workers) {
+            source.sendSuccess(() -> Component.literal(" - [" + worker.id() + "] npc="
+                    + worker.npcId() + " role=" + worker.role() + " status=" + worker.status()), false);
+        }
+        return workers.size();
+    }
+
+    private static int assignInfrastructureWorker(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID project = UuidArgument.getUuid(context, "project");
+        UUID npc = UuidArgument.getUuid(context, "npc");
+        try {
+            WorkerAssignment assignment = service.assignWorker(project, npc);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Assigned NPC " + npc + " to project "
+                    + project + " as " + assignment.id()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int releaseInfrastructureWorker(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        InfrastructureService service = infrastructureServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID assignmentId = UuidArgument.getUuid(context, "assignment");
+        try {
+            WorkerAssignment assignment = service.releaseWorker(assignmentId);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Released infrastructure worker "
+                    + assignment.id()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
     private static int diagnosticsCultures(CommandContext<CommandSourceStack> context) {
         return printDiagnostics(context, "cultures", "culture");
     }
@@ -2700,6 +3247,53 @@ public final class NewFrontiersCommands {
         Optional<DiplomacyService> service = DiplomacyService.current();
         if (service.isEmpty()) {
             source.sendFailure(Component.literal(PREFIX + "Diplomacy service is not loaded"));
+            return null;
+        }
+        return service.get();
+    }
+
+    private static CompletableFuture<Suggestions> suggestInfrastructureDefinitions(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        InfrastructureService.current().ifPresent(service -> {
+            for (InfrastructureDefinition definition : service.registry().definitions()) {
+                builder.suggest(definition.id().toString());
+            }
+        });
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestInfrastructureCategories(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        for (InfrastructureCategory category : InfrastructureCategory.values()) {
+            builder.suggest(category.id());
+        }
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestInfrastructureProjects(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        InfrastructureService.current().ifPresent(service -> {
+            for (InfrastructureProject project : service.projects()) {
+                builder.suggest(project.id().toString());
+            }
+        });
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestNpcs(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        SettlementService.current().ifPresent(service -> {
+            for (NpcRecord npc : service.worldData().npcs()) {
+                builder.suggest(npc.id().toString());
+            }
+        });
+        return builder.buildFuture();
+    }
+
+    private static InfrastructureService infrastructureServiceOrFail(CommandSourceStack source) {
+        Optional<InfrastructureService> service = InfrastructureService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Infrastructure service is not loaded"));
             return null;
         }
         return service.get();
@@ -2864,5 +3458,14 @@ public final class NewFrontiersCommands {
 
     private static void sendDetail(CommandSourceStack source, String key, String value) {
         source.sendSuccess(() -> Component.literal("  " + key + ": " + value), false);
+    }
+
+    private enum InfrastructureProjectAction {
+        APPROVE,
+        PAUSE,
+        RESUME,
+        CANCEL,
+        RETRY,
+        ADVANCE
     }
 }

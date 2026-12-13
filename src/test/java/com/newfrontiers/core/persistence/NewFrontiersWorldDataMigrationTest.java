@@ -23,6 +23,15 @@ import com.newfrontiers.diplomacy.ReputationKey;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementStage;
 import com.newfrontiers.economy.ItemResource;
+import com.newfrontiers.infrastructure.InfrastructureCategory;
+import com.newfrontiers.infrastructure.InfrastructureProject;
+import com.newfrontiers.infrastructure.InfrastructureProjectStatus;
+import com.newfrontiers.logistics.LogisticsRequest;
+import com.newfrontiers.logistics.LogisticsStatus;
+import com.newfrontiers.logistics.NetworkConnection;
+import com.newfrontiers.logistics.TransportModes;
+import com.newfrontiers.logistics.Waypoint;
+import com.newfrontiers.logistics.WaypointCategory;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.npc.NpcLifeState;
 import com.newfrontiers.npc.NpcNeeds;
@@ -174,7 +183,7 @@ class NewFrontiersWorldDataMigrationTest {
     @Test
     void futureSchemaStillWinsOverMigration() {
         CompoundTag root = v1Root(settlement("Future"));
-        root.putInt("schemaVersion", 7);
+        root.putInt("schemaVersion", 8);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
 
         assertFalse(loaded.isWritable());
@@ -351,6 +360,43 @@ class NewFrontiersWorldDataMigrationTest {
         assertTrue(loaded.waypoints().isEmpty());
         assertTrue(loaded.connections().isEmpty());
         assertTrue(loaded.logisticsRequests().isEmpty());
+        assertTrue(loaded.isDirty());
+    }
+
+    @Test
+    void schema6MigratesTo7PreservingPhase6StateAndAddingEmptyInfrastructureState() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord settlement = settlement("Phase Six");
+        data.add(settlement);
+        Waypoint a = new Waypoint(java.util.UUID.randomUUID(), "A", Level.OVERWORLD, new BlockPos(1, 64, 1),
+                settlement.id(), WaypointCategory.STORAGE, true, 1L, 1L, "");
+        Waypoint b = new Waypoint(java.util.UUID.randomUUID(), "B", Level.OVERWORLD, new BlockPos(9, 64, 1),
+                settlement.id(), WaypointCategory.PRODUCTION, true, 1L, 1L, "");
+        data.addWaypoint(a);
+        data.addWaypoint(b);
+        NetworkConnection connection = new NetworkConnection(java.util.UUID.randomUUID(), a.id(), b.id(),
+                TransportModes.ROAD, true, true, 4.0, 0, 0L, "", 2L);
+        data.addConnection(connection);
+        LogisticsRequest request = new LogisticsRequest(java.util.UUID.randomUUID(), a.id(), b.id(),
+                ItemResource.parse("minecraft:wheat"), 4, 0, 0, 0, "console", 2L, 2L,
+                LogisticsStatus.PENDING, 0, 0L, null, "");
+        data.addLogisticsRequest(request);
+
+        CompoundTag root = data.save(new CompoundTag(), null);
+        root.putInt("schemaVersion", 6);
+        root.remove("infrastructureProjects");
+        root.remove("infrastructureRecords");
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
+        assertTrue(loaded.wasMigrated());
+        assertEquals(6, loaded.migratedFromVersion());
+        assertEquals(a, loaded.waypoint(a.id()).orElseThrow());
+        assertEquals(b, loaded.waypoint(b.id()).orElseThrow());
+        assertEquals(connection, loaded.connection(connection.id()).orElseThrow());
+        assertEquals(request, loaded.logisticsRequest(request.id()).orElseThrow());
+        assertTrue(loaded.infrastructureProjects().isEmpty());
+        assertTrue(loaded.infrastructureRecords().isEmpty());
         assertTrue(loaded.isDirty());
     }
 

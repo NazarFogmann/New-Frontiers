@@ -1,0 +1,30 @@
+{
+  "id": "newfrontiers:storage_depot",
+  "display_name": "Storage Depot",
+  "description": "A small enclosed depot with a real barrel container.",
+  "category": "STORAGE",
+  "stage": "outpost",
+  "cultures": [],
+  "blocs": [],
+  "placement_policy": "AIR_ONLY",
+  "rotation": "NONE",
+  "max_per_settlement": 1,
+  "min_workers": 1,
+  "priority": 60,
+  "purpose": "local settlement storage",
+  "waypoint_category": "STORAGE",
+  "waypoint_offsets": [[1, 1, 1]],
+  "container_offset": [1, 1, 1],
+  "version": 1,
+  "source": "Phase 7 autonomous infrastructure catalog",
+  "structure": {
+    "size": [3, 3, 3],
+    "operations": [
+      {"from": [0, 0, 0], "to": [2, 0, 2], "block": "minecraft:oak_planks"},
+      {"from": [0, 1, 0], "to": [2, 1, 2], "hollow": true, "block": "minecraft:oak_planks"},
+      {"from": [0, 2, 0], "to": [2, 2, 2], "block": "minecraft:oak_planks"},
+      {"from": [1, 1, 0], "to": [1, 1, 0], "block": "minecraft:air"},
+      {"from": [1, 1, 1], "to": [1, 1, 1], "block": "minecraft:barrel"}
+    ]
+  }
+}

@@ -80,6 +80,28 @@ public final class NewFrontiersConfig {
             .comment("Maximum farms inspected per monitoring pass.")
             .defineInRange("farmMonitorMaxPerPass", 8, 1, 64);
 
+    // --- Phase 7 autonomous infrastructure -------------------------------------------------
+
+    public static final ModConfigSpec.IntValue INFRASTRUCTURE_INTERVAL_TICKS = BUILDER
+            .comment("Ticks between bounded infrastructure need/project passes.")
+            .defineInRange("infrastructureIntervalTicks", 40, 5, 2400);
+
+    public static final ModConfigSpec.IntValue INFRASTRUCTURE_NEEDS_PER_BATCH = BUILDER
+            .comment("Maximum actionable infrastructure needs converted into projects per pass.")
+            .defineInRange("infrastructureNeedsPerBatch", 2, 0, 32);
+
+    public static final ModConfigSpec.IntValue INFRASTRUCTURE_PROJECTS_PER_BATCH = BUILDER
+            .comment("Maximum infrastructure projects advanced per pass.")
+            .defineInRange("infrastructureProjectsPerBatch", 2, 1, 32);
+
+    public static final ModConfigSpec.IntValue INFRASTRUCTURE_BLOCKS_PER_BATCH = BUILDER
+            .comment("Maximum infrastructure block operations executed per project per pass.")
+            .defineInRange("infrastructureBlocksPerBatch", 4, 1, 128);
+
+    public static final ModConfigSpec.IntValue INFRASTRUCTURE_MAX_ACTIVE_PROJECTS = BUILDER
+            .comment("Maximum non-terminal infrastructure projects in the world.")
+            .defineInRange("infrastructureMaxActiveProjects", 8, 1, 128);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private NewFrontiersConfig() {

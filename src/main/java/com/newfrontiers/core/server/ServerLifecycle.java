@@ -9,6 +9,8 @@ import com.newfrontiers.core.simulation.SimulationClock;
 import com.newfrontiers.core.simulation.SimulationScheduler;
 import com.newfrontiers.economy.EconomyService;
 import com.newfrontiers.integration.IntegrationRegistry;
+import com.newfrontiers.infrastructure.InfrastructureReloadListener;
+import com.newfrontiers.infrastructure.InfrastructureService;
 import com.newfrontiers.logistics.LogisticsService;
 import com.newfrontiers.logistics.NetworkService;
 import com.newfrontiers.logistics.RouteService;
@@ -62,6 +64,9 @@ public final class ServerLifecycle {
             LogisticsService logistics = LogisticsService.load(settlements)
                     .withClock(() -> event.getServer().overworld().getGameTime());
             logistics.scheduleExpiry(scheduler);
+            InfrastructureService.start(settlements, scheduler, event.getServer(),
+                    WaypointService.current().orElseThrow(),
+                    NetworkService.current().orElseThrow());
             ConstructionService.start(settlements, scheduler, event.getServer());
             FarmService.start(settlements, scheduler, event.getServer());
 
@@ -95,6 +100,8 @@ public final class ServerLifecycle {
         ConstructionService.current().ifPresent(ConstructionService::stop);
         EconomyService.current().ifPresent(EconomyService::stop);
         NpcService.clear();
+        InfrastructureService.current().ifPresent(InfrastructureService::stop);
+        InfrastructureService.clear();
         LogisticsService.current().ifPresent(LogisticsService::stop);
         LogisticsService.clear();
         RouteService.clear();
@@ -113,6 +120,7 @@ public final class ServerLifecycle {
     public static void onServerStopped(ServerStoppedEvent event) {
         SettlementService.clear();
         BuildingReloadListener.clear();
+        InfrastructureReloadListener.clear();
         NewFrontiers.LOGGER.debug("New Frontiers detached from server.");
     }
 }

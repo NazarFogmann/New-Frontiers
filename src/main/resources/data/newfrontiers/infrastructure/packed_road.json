@@ -1,0 +1,27 @@
+{
+  "id": "newfrontiers:packed_road",
+  "display_name": "Packed Road",
+  "description": "A short gravel road segment connecting two nearby logical points.",
+  "category": "ROAD",
+  "stage": "camp",
+  "cultures": [],
+  "blocs": [],
+  "placement_policy": "AIR_ONLY",
+  "rotation": "NONE",
+  "max_per_settlement": 1,
+  "min_workers": 0,
+  "priority": 50,
+  "purpose": "local road access",
+  "waypoint_category": "TRANSPORT_INTERCHANGE",
+  "waypoint_offsets": [[0, 0, 0], [0, 0, 6]],
+  "network_mode": "newfrontiers:road",
+  "network_cost": 8.0,
+  "version": 1,
+  "source": "Phase 7 autonomous infrastructure catalog",
+  "structure": {
+    "size": [3, 1, 7],
+    "operations": [
+      {"from": [0, 0, 0], "to": [2, 0, 6], "block": "minecraft:gravel"}
+    ]
+  }
+}
