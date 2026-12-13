@@ -353,6 +353,10 @@ public final class InfrastructureGameTests {
                 .withLimits(8, 8, 1, 256);
         SettlementRecord settlement = service.data().settlements().stream().findFirst().orElse(null);
         if (settlement == null) {
+            settlement = settlements.create("InfraCommandTest", "north_american",
+                    helper.getLevel().dimension(), helper.absolutePos(new BlockPos(0, 0, 0)), 0L);
+        }
+        if (settlement == null) {
             helper.fail("command test needs at least one settlement");
             return;
         }
