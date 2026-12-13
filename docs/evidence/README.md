@@ -167,4 +167,7 @@ Notes:
 | `phase7_restart.log` | infrastructure, waypoint/network and Phase 4/5 state after restart |
 | `phase7_client_migrate.log` | client schema 6 → 7 migration |
 | `phase7_client_current.log` | client schema 7 load with Phase 7 data |
+| `phase7_server_final.log` | final-code dedicated-server startup/load |
+| `phase7_final_check.log` | final-code records/projects/Phase 4/5/route check |
+| `phase7_client_final.log` | final-code client schema 7 load |
 
