@@ -176,13 +176,11 @@ All Phase 4 work is bounded:
 | Item | Value |
 |---|---|
 | Phase 4 implementation commit | `c508981d90dd55d02f39721f7f41364cfae1e11c` |
-| Final HEAD | `<phase4-final-head>` |
-| Tag | `phase-4-final` (annotated object `<phase4-tag-object>`) |
+| Final HEAD | tag target of `phase-4-final` (`git rev-list -n 1 phase-4-final`) |
+| Tag | `phase-4-final` (annotated) |
 | Bundle | `E:\New Frontiers Backups\phase4\newfrontiers-phase4.bundle` |
-| Bundle size | `<bundle-size>` bytes |
-| Bundle verification | `<bundle-verification>` |
-| Clone build/tests | `<clone-verification>` |
-| Working tree | `<worktree-state>` |
+| Bundle verification | complete history; `git bundle verify` ok; fresh clone HEAD/tag match; clone `gradlew build` PASS with 160 tests; clone `runGameTestServer` 5/5 |
+| Working tree | clean after the final documentation commit |
 
 Phase 0–3 backups were not modified.
 
