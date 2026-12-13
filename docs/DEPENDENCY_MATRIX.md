@@ -95,6 +95,20 @@ Create. It was not modified.
 the integration status, and the server stopped without a crash. It does not mean gameplay features
 were exercised.
 
+## 4.1 Tested combinations (Phase 1)
+
+| # | Environment | Result | Log |
+|---|---|---|---|
+| 1 | `gradlew build` | **PASS** | `evidence/phase1_build.log` |
+| 2 | `gradlew test --rerun-tasks --no-build-cache` | **PASS** — 50 tests | `evidence/phase1_test.log` |
+| 3 | Client, no optional mods | **PASS** | `evidence/phase1_client_final.log` |
+| 4 | Dedicated server, no optional mods, create/list/inspect/delete | **PASS** | `evidence/phase1_server1.log`, `evidence/phase1_commands_run1.log` |
+| 5 | Server restart; settlements reload | **PASS** | `evidence/phase1_server2.log`, `evidence/phase1_commands_restart.log` |
+| 6 | Settlement at unloaded chunk (`execute if loaded` false) | **PASS** | same logs |
+| 7 | Server with Create + SW + KFF, commands | **PASS (load + commands)** | `evidence/phase1_server_optional.log` |
+| 8 | Future-schema refusal runtime | **NOT VERIFIED** | automated NBT test only |
+| 9 | Scheduler with real settlement tasks | **NOT VERIFIED** | Phase 1 has no settlement task |
+
 ## 5. Version policy
 
 - Pin exact versions in `gradle.properties` and in this matrix.

@@ -24,21 +24,21 @@ questions answered or explicitly blocked.
 
 ## Phase 1 — Settlement Prototype
 
-Goals:
+**Status: COMPLETE**
 
-- `NewFrontiersWorldData` (`SavedData`, schema v1) in the overworld;
-- `SettlementRecord` with UUID, name, culture/bloc placeholder, dimension, center, stage, population;
-- debug commands: create, list, inspect, delete (with confirmation);
-- load/save round-trip and restart test;
-- a minimal `SimulationScheduler` skeleton with a fixed budget (foundation, not full simulation);
-- no NPC entities, no economy, no construction.
+Delivered:
 
-Exit criteria:
+- `NewFrontiersWorldData` (`SavedData`, schema 1) in the overworld;
+- immutable `SettlementRecord` with UUID, name, culture, faction, dimension, exact centre, stage,
+  population and founded tick;
+- schema validation, per-record quarantine and read-only protection for future/malformed data;
+- debug commands: create, list, inspect, delete;
+- bounded `SimulationScheduler` skeleton with deterministic ordering, budget, cancellation and
+  keyed duplicate control;
+- automated record/persistence/scheduler tests;
+- dedicated-server restart and unloaded-chunk persistence verification.
 
-- settlement survives chunk unload and server restart;
-- unknown schema version refuses to load without corrupting the file;
-- two settlements can coexist;
-- test commands work on a dedicated server.
+Exit criteria were met. See `docs/PHASE_1_REPORT.md`.
 
 ## Phase 2 — NPC & Economy
 

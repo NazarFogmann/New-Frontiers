@@ -3,20 +3,25 @@ package com.newfrontiers.core.server;
 import com.newfrontiers.NewFrontiers;
 import com.newfrontiers.core.config.NewFrontiersConfig;
 import com.newfrontiers.core.simulation.SimulationClock;
+import com.newfrontiers.core.simulation.SimulationScheduler;
 import com.newfrontiers.integration.IntegrationRegistry;
+import com.newfrontiers.settlement.SettlementService;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
  * Server lifecycle glue for the common (logical server) side.
  *
- * <p>All world simulation in New Frontiers is server-authoritative. This class intentionally only
- * coordinates lifecycle bookkeeping; it performs no world access and no chunk loading.</p>
+ * <p>All world simulation in New Frontiers is server-authoritative. This class only coordinates
+ * lifecycle and the Phase 1 scheduler/registry; it performs no chunk loading.</p>
  */
 public final class ServerLifecycle {
+    private static SimulationScheduler scheduler;
+
     private ServerLifecycle() {
     }
 
@@ -30,18 +35,40 @@ public final class ServerLifecycle {
 
     public static void onServerStarted(ServerStartedEvent event) {
         SimulationClock.start(event.getServer());
+        scheduler = new SimulationScheduler(NewFrontiersConfig.SCHEDULER_MAX_QUEUE_SIZE.get());
+
+        try {
+            SettlementService.load(event.getServer());
+        } catch (RuntimeException e) {
+            NewFrontiers.LOGGER.error("Settlement registry could not be loaded; commands will be unavailable", e);
+        }
 
         if (NewFrontiersConfig.LOG_INTEGRATION_STATUS.get()) {
             IntegrationRegistry.logStatus(NewFrontiers.LOGGER);
         }
     }
 
+    public static void onServerTick(ServerTickEvent.Post event) {
+        SimulationClock.onServerTick(event);
+        if (scheduler == null) {
+            return;
+        }
+        long budgetNanos = NewFrontiersConfig.SCHEDULER_BUDGET_MICROS.get() * 1_000L;
+        scheduler.tick(SimulationClock.ticksThisSession(), budgetNanos);
+    }
+
     public static void onServerStopping(ServerStoppingEvent event) {
         SimulationClock.stop();
+        if (scheduler != null) {
+            NewFrontiers.LOGGER.info("Stopping scheduler with {} pending task(s)", scheduler.pendingCount());
+            scheduler.clear();
+            scheduler = null;
+        }
         NewFrontiers.LOGGER.info("New Frontiers simulation clock stopped; no offline progress will be applied.");
     }
 
     public static void onServerStopped(ServerStoppedEvent event) {
+        SettlementService.clear();
         NewFrontiers.LOGGER.debug("New Frontiers detached from server.");
     }
 }

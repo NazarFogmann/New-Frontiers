@@ -1,0 +1,15 @@
+RCON login: []
+> newfrontiers settlement list
+[New Frontiers] Settlements (2, schema 1):
+ - Alpha Settlement [247bf24b-7b60-4bc9-a3e7-19a3db4b4b96] camp pop=1 minecraft:overworld -80, 80, -16
+ - Far Settlement [332a866f-4f57-4b42-b32f-f92f39119dea] camp pop=1 minecraft:overworld 10000, 100, 10000
+
+> newfrontiers settlement create "Optional Test" european_colonial european_colonial_league
+[New Frontiers] Created settlement 'Optional Test' [cfdbaeef-2c48-4a2d-b17d-968bc7f377b1] at minecraft:overworld -80, 80, -16 (stage=camp, population=1)
+
+> newfrontiers settlement list
+[New Frontiers] Settlements (3, schema 1):
+ - Alpha Settlement [247bf24b-7b60-4bc9-a3e7-19a3db4b4b96] camp pop=1 minecraft:overworld -80, 80, -16
+ - Far Settlement [332a866f-4f57-4b42-b32f-f92f39119dea] camp pop=1 minecraft:overworld 10000, 100, 10000
+ - Optional Test [cfdbaeef-2c48-4a2d-b17d-968bc7f377b1] camp pop=1 minecraft:overworld -80, 80, -16
+

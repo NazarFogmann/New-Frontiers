@@ -1,0 +1,19 @@
+RCON login: []
+> newfrontiers settlement create "Alpha Settlement" north_american new_world_union
+[New Frontiers] Created settlement 'Alpha Settlement' [247bf24b-7b60-4bc9-a3e7-19a3db4b4b96] at minecraft:overworld -80, 80, -16 (stage=camp, population=1)
+
+> execute in minecraft:overworld positioned 10000 100 10000 run newfrontiers settlement create "Far Settlement" chinese eastern_pact
+[New Frontiers] Created settlement 'Far Settlement' [332a866f-4f57-4b42-b32f-f92f39119dea] at minecraft:overworld 10000, 100, 10000 (stage=camp, population=1)
+
+> execute in minecraft:overworld positioned -2500 70 1800 run newfrontiers settlement create "Delete Me" soviet eastern_pact
+[New Frontiers] Created settlement 'Delete Me' [5779b3b1-07dd-44c3-85e4-03f96dba762a] at minecraft:overworld -2500, 70, 1800 (stage=camp, population=1)
+
+> newfrontiers settlement list
+[New Frontiers] Settlements (3, schema 1):
+ - Alpha Settlement [247bf24b-7b60-4bc9-a3e7-19a3db4b4b96] camp pop=1 minecraft:overworld -80, 80, -16
+ - Delete Me [5779b3b1-07dd-44c3-85e4-03f96dba762a] camp pop=1 minecraft:overworld -2500, 70, 1800
+ - Far Settlement [332a866f-4f57-4b42-b32f-f92f39119dea] camp pop=1 minecraft:overworld 10000, 100, 10000
+
+> execute if loaded 10000 100 10000
+Test failed
+

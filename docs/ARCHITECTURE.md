@@ -1,7 +1,8 @@
 # Architecture
 
-**Status:** Phase 0 proposal. Only `core` and `integration` detection exist in code today; all
-other modules are package placeholders with documented intent.
+**Status:** Phase 1 implementation. The settlement registry, schema validation, scheduler skeleton
+and debug commands exist. NPC, economy, construction, logistics and diplomacy remain package
+placeholders with documented intent.
 
 ## 1. Architectural principles
 
@@ -16,7 +17,7 @@ other modules are package placeholders with documented intent.
 
 ## 2. Build structure
 
-Phase 0 uses **one Gradle module** with **package-level domain boundaries**:
+The project uses **one Gradle module** with **package-level domain boundaries**:
 
 ```
 com.newfrontiers
@@ -24,9 +25,9 @@ com.newfrontiers
 ├── core
 │   ├── config                   ModConfigSpec
 │   ├── server                   lifecycle glue
-│   ├── simulation               server-only clock (Phase 0)
-│   │   ├── scheduler            (Phase 9) budgeted world scheduler
-│   │   └── budget               (Phase 9) tick budget accounting
+│   ├── simulation               server-only clock (Phase 0/1)
+│   │   ├── scheduler            (Phase 1) bounded task queue
+│   │   └── budget               (Phase 9) profiling and budgets
 │   ├── persistence              (Phase 1) SavedData, schema, migrations
 │   ├── registry                 (later) deferred registers
 │   └── util                     pure helpers
@@ -61,12 +62,49 @@ the core.
 | Component | Responsibility |
 |---|---|
 | `NewFrontiers` | Mod entry, config registration, listener wiring |
-| `NewFrontiersConfig` | Diagnostic and integration switches (Phase 0) |
-| `ServerLifecycle` | Attach/detach logging, clock start/stop |
+| `NewFrontiersConfig` | Diagnostics, scheduler budget and queue bound |
+| `ServerLifecycle` | Attach/detach logging, clock, scheduler and registry lifecycle |
 | `SimulationClock` | Session tick counter; never wall-clock; resets on start |
-| `SimulationScheduler` (Phase 9) | Priority queues, due times, budgets, slices |
-| `PersistenceService` (Phase 1) | Load/save `SavedData`, schema migration, dirty tracking |
-| `ContentReloadListener` (Phase 3) | Parse JSON culture/building/goods definitions |
+| `SimulationScheduler` | Bounded, deterministic, cancellable one-shot task queue |
+| `NewFrontiersWorldData` | Overworld SavedData settlement registry, schema 1 |
+| `SettlementService` | Server-side facade, creation/deletion, dirty tracking |
+
+### 3.1 Implemented Phase 1 classes
+
+```
+com.newfrontiers.settlement
+  SettlementRecord          immutable record + NBT serialisation
+  SettlementStage           stable string ids, unknown values rejected
+  ContentIds                culture/faction identifier normalisation
+  SettlementDataException   checked persistence/validation failure
+  SettlementService         server-thread registry facade
+
+com.newfrontiers.core.persistence
+  NewFrontiersWorldData     SavedData schema 1, quarantine, read-only safety
+
+com.newfrontiers.core.simulation
+  SimulationScheduler       due/priority/sequence ordering, budget, keys
+
+com.newfrontiers.core.commands
+  NewFrontiersCommands      /newfrontiers settlement ...
+```
+
+The settlement registry is stored in `world/data/newfrontiers_world.dat` (overworld data storage).
+Records contain no live level, entity or block-entity references. Deletion removes exactly one
+UUID-keyed record.
+
+### 3.2 Scheduler semantics (implemented)
+
+- Tasks are session-relative `(dueTick, priority, sequence)`; lower priority number runs first.
+- `tick(currentTick, budgetNanos)` executes only due tasks and stops when the nanosecond budget is
+  exhausted. A zero budget executes nothing.
+- Runtime exceptions are caught, logged, counted and discarded; they do not stop other tasks.
+- The queue is bounded (`schedulerMaxQueueSize`, default 4096). Overflow throws
+  `RejectedExecutionException` instead of growing.
+- `scheduleUnique(..., key, ...)` replaces a pending task with the same key and removes the old
+  entry immediately.
+- `clear()` is called on server stop; a restart creates a fresh scheduler, so no offline catch-up.
+- The scheduler does not touch the world, spawn entities, or load chunks.
 
 Server lifecycle sequence for New Frontiers:
 

@@ -1,0 +1,20 @@
+RCON login: []
+> newfrontiers settlement list
+[New Frontiers] Settlements (2, schema 1):
+ - Alpha Settlement [247bf24b-7b60-4bc9-a3e7-19a3db4b4b96] camp pop=1 minecraft:overworld -80, 80, -16
+ - Far Settlement [332a866f-4f57-4b42-b32f-f92f39119dea] camp pop=1 minecraft:overworld 10000, 100, 10000
+
+> newfrontiers settlement inspect 332a866f-4f57-4b42-b32f-f92f39119dea
+[New Frontiers] Settlement 'Far Settlement'
+  id: 332a866f-4f57-4b42-b32f-f92f39119dea
+  culture: newfrontiers:chinese
+  faction: newfrontiers:eastern_pact
+  dimension: minecraft:overworld
+  center: 10000, 100, 10000
+  stage: camp (Expedition Camp)
+  population: 1
+  foundedTick: 61
+
+> execute if loaded 10000 100 10000
+Test failed
+

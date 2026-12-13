@@ -1,7 +1,8 @@
 # Persistence and Simulation Design
 
-**Status:** Phase 0 design. No settlement simulation is implemented yet. The only implemented
-component is the server-only `SimulationClock`.
+**Status:** Phase 1 implementation. The settlement registry (schema 1), validation/quarantine,
+read-only protection and the scheduler skeleton are implemented and tested. NPC/economy state is
+still design-only.
 
 ## 1. Goals
 
@@ -45,18 +46,33 @@ Why one registry initially: at 100 settlements, a compact record set is far smal
 data Minecraft already saves. Sharding into per-settlement `SavedData` files is a later optimization
 if profiling shows a load/save problem; it must not be added speculatively.
 
-### 2.2 Record design
+### 2.2 Record design (implemented)
 
-- Fixed, small header fields are stored directly in NBT.
-- Collections are stored as lists of compounds with a `formatVersion` per record type.
-- Item keys use `ResourceLocation` + data components where needed; quantities are `long`.
-- Positions are stored as dimension + block coordinates, never as chunk references.
-- No `ItemStack` is stored for abstract stock; abstract stock is item-id + count, materialized only
-  when physical storage is available.
+Phase 1 uses explicit NBT construction rather than Codecs. This keeps the schema easy to inspect and
+makes malformed-field diagnostics precise.
 
-Consider using Minecraft `Codec`s with `NbtOps` for record serialization. Benefits: validation,
-composable fields, easier tests. Costs: boilerplate. **Proposed:** Codecs for domain records,
-with an explicit envelope `schemaVersion` and migration functions.
+| NBT key | Type | Meaning |
+|---|---|---|
+| `schemaVersion` | int | root schema, currently 1 |
+| `settlements` | list of compounds | accepted settlement records |
+| `rejected` | list of compounds | quarantined raw records + reason |
+
+Settlement record keys:
+
+| Key | Type | Validation |
+|---|---|---|
+| `id` | int array (UUID) | required, unique |
+| `name` | string | trimmed, non-empty, max 64, no control characters |
+| `cultureId` | string | normalised resource location |
+| `factionId` | string | normalised resource location |
+| `dimension` | string | parseable resource location → dimension key |
+| `centerPos` | long | exact `BlockPos.asLong()` round-trip |
+| `stage` | string | explicit stage id; unknown rejected |
+| `population` | int | non-negative |
+| `foundedTick` | long | non-negative, session server tick at creation |
+
+Records are immutable. The UUID is the stable identity; names are not unique. No live level, entity
+or block-entity reference is stored.
 
 ### 2.3 Identifiers
 
@@ -76,28 +92,33 @@ Create train UUIDs are stored as foreign keys only; New Frontiers never invents 
 root.schemaVersion = 1
 ```
 
-On load:
+Implemented load behaviour:
 
-1. Read `schemaVersion`.
-2. If missing, treat as 0 and run the 0→1 migration.
-3. If greater than the current version, **do not load**: log an error, mark the world data
-   read-only/disabled, and leave the file untouched. Downgrading is not attempted.
-4. Run migrations in order, each a pure function on NBT plus a validation step.
-5. Before writing a migrated file, copy the original to `newfrontiers_world.nbt.bak-<version>-<time>`.
-6. Validate the migrated structure before accepting it.
+1. Read `schemaVersion`; a missing or non-int value is malformed and makes the registry read-only.
+2. A version greater than the current version is **never parsed or downgraded**. The registry becomes
+   read-only, logs the exact version, and preserves the original NBT.
+3. An older version is passed through the migration chain. No version-0 format exists, so version 0
+   is rejected with a clear "no migration path" error; it is not guessed.
+4. `MIGRATIONS` is an explicit map from old version to a pure NBT transform. A 1→2 migration will be
+   registered there when schema 2 exists.
+5. If a future migration is implemented, the original file must be copied to a `.bak` file before the
+   migrated data can be saved. No migration is implemented in Phase 1.
+6. The migrated structure is validated before acceptance.
 
 Migrations are code, not datafixers: Minecraft's `DataFixTypes` does not know our schema.
 
-### 2.5 Save flow and crash safety
+### 2.5 Save flow and crash safety (implemented)
 
-- All mutations occur on the server thread and call `setDirty()`.
+- All mutations occur on the server thread and mark the SavedData dirty.
 - NeoForge 21.1's `SavedData.save(File, Provider)` serializes on the server thread, then writes via
   `IOUtilities.withIOWorker(...)`, `writeNbtCompressed(...)`, a temporary file, `force(true)` and an
   atomic move. **VERIFIED source.**
 - A crash between saves loses at most the progress since the last autosave. That is acceptable and
   is not "offline progress"; the lost interval was online but unsaved.
-- On load, validate invariants. A corrupt settlement record is quarantined (kept in the file, marked
-  invalid, excluded from simulation) rather than deleted.
+- Read-only data ignores dirty requests and returns the preserved original tag from `save`, so an
+  unsupported future file is not replaced with an empty registry.
+- A malformed individual record is quarantined and re-saved verbatim (with its reason) so it is not
+  silently deleted. Other valid settlements remain available.
 - Never write world state from a non-server thread.
 
 ### 2.6 Data attachments
@@ -217,17 +238,21 @@ delivery cannot become "delivered".
 
 ## 5. Scheduler and budgets
 
-### 5.1 Structure
+### 5.1 Implemented structure
 
 ```
 SimulationScheduler
-  PriorityQueue<ScheduledTask>  (dueTick, priority, settlementId, task)
-  perSettlementNextTick map
-  budget per server tick (nanoseconds)
-  task slices
+  PriorityQueue<ScheduledTask>  (dueTick, priority, sequence)
+  Map<String, ScheduledTask>    optional duplicate-control keys
+  currentTick                   session-relative, supplied by SimulationClock
+  budget per server tick        nanoseconds, supplied by config
 ```
 
-Priorities (from the Design Bible):
+Tasks are one-shot in Phase 1. Future settlement updates will schedule themselves again after a
+successful run, using `scheduleUnique` with a stable key (for example a settlement UUID) so a
+settlement cannot accumulate duplicate pending updates.
+
+Priority numbers follow the Design Bible (lower runs first):
 
 1. Active-world safety/correctness.
 2. Active settlements and interactions near players.
@@ -237,15 +262,18 @@ Priorities (from the Design Bible):
 6. Distant route planning.
 7. Diplomacy and low-priority world events.
 
-### 5.2 Rules
+### 5.2 Implemented rules
 
-- No settlement is updated every tick by default.
-- Stagger settlement updates by a deterministic phase (hash of UUID) to avoid spikes.
-- Each update has a cost estimate; the scheduler stops when the budget is exhausted and resumes next
-  tick.
-- A task may be cancelled and rescheduled (route replanning, construction pause).
-- Queue size is bounded; overflow is logged and degrades to slower cadence, never unbounded growth.
-- Budgets are configuration values, set after profiling.
+- Ordering is deterministic: due tick, then priority, then insertion sequence.
+- Due tasks run only when `currentTick >= dueTick`.
+- The loop checks the nanosecond budget between tasks; zero budget executes nothing.
+- Runtime failures are logged, counted and discarded; other tasks still run.
+- A task may be cancelled before execution; cancellation is lazy except for keyed replacement,
+  which removes the pending entry immediately.
+- `scheduleUnique` replaces a pending task with the same key, providing duplicate control.
+- The queue is bounded by `schedulerMaxQueueSize`; overflow throws instead of growing.
+- `clear()` runs at server stop; a restart creates a new scheduler and loses pending tasks (no
+  offline catch-up).
 
 ### 5.3 Proposed initial budget (INFERRED, not validated)
 
@@ -257,7 +285,7 @@ Priorities (from the Design Bible):
 | Construction block placement | a few hundred blocks per tick, spread over time |
 | Active entities per settlement | bounded by player proximity and config |
 
-These are hypotheses for Phase 9 profiling. No performance claim is made in Phase 0.
+These are hypotheses for Phase 9 profiling. No performance claim is made in Phase 1.
 
 ## 6. Chunk loading policy
 
@@ -283,7 +311,7 @@ Design measures:
 - Save size and load time measured at each scale; shard only if needed.
 - Test scenarios must include many contracts and routes, not only settlements.
 
-No benchmark has been run in Phase 0. Targets and claims will be established in Phase 9 with
+No benchmark has been run in Phase 1. Targets and claims will be established in Phase 9 with
 measured tick times, queue sizes, entity counts, memory and save/load duration.
 
 ## 8. Failure modes and responses
@@ -300,12 +328,19 @@ measured tick times, queue sizes, entity counts, memory and save/load duration.
 | Server crash mid-save | atomic temp-file write prevents partial file; last autosave wins |
 | Optional mod missing on load | integration unavailable; core continues |
 
-## 9. What Phase 1 must implement (minimum)
+## 9. Phase 1 implementation status
 
-1. `NewFrontiersWorldData` with `schemaVersion = 1`.
-2. `SettlementRecord` with id, name, culture, bloc, dimension, center, stage, population.
-3. A debug command to create/list/inspect a settlement.
-4. Save/load round-trip test (game test or dedicated server restart).
-5. No economy, no NPC entities, no construction.
+Implemented and verified:
 
-This keeps the first playable increment small while proving the persistence foundation.
+1. `NewFrontiersWorldData` with schema version 1 in overworld SavedData.
+2. `SettlementRecord` with UUID, name, culture, faction, dimension, centre, stage, population and
+   founded tick.
+3. `/newfrontiers settlement create|list|inspect|delete` debug commands with permission level 2.
+4. Creation/deletion/modification dirty tracking.
+5. Future schema refusal, read-only protection and original-NBT preservation.
+6. Per-record quarantine for malformed data, preserved across saves.
+7. Bounded scheduler with deterministic ordering, budget, cancellation and keyed replacement.
+8. Automated record, persistence and scheduler tests.
+
+Not implemented in Phase 1 (by design): NPCs, population/economy simulation, construction,
+diplomacy, logistics, chunk loading, or any settlement update task.

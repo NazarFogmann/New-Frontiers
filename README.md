@@ -5,10 +5,10 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
-> **Phase 0 status:** research and foundation complete. The mod currently contains only a verified
-> entry point, configuration, server lifecycle hooks, a server-only simulation clock and optional
-> integration detection. No settlement, NPC, economy, construction, diplomacy or railway gameplay is
-> implemented yet.
+> **Phase 1 status:** persistent settlement foundation complete. Settlement records can be created,
+> listed, inspected and deleted through debug commands, survive server restarts, and do not require
+> loaded chunks. The simulation scheduler skeleton is in place. No NPC, economy, construction,
+> diplomacy or railway gameplay is implemented yet.
 
 ## Requirements
 
@@ -33,6 +33,23 @@ The mod jar is written to `build/libs/newfrontiers-0.1.0.jar`.
 The first server run creates `run/eula.txt`; set `eula=true` to accept Mojang's EULA. The `run/`
 directory is ignored by Git.
 
+## Debug commands
+
+Commands require permission level 2 (console/op).
+
+```text
+/newfrontiers settlement create <name> <culture> <faction>
+/newfrontiers settlement list
+/newfrontiers settlement inspect <uuid>
+/newfrontiers settlement delete <uuid>
+```
+
+Bare culture/faction values are normalised to the `newfrontiers` namespace, for example
+`north_american` → `newfrontiers:north_american`; `newfrontiers:unassigned` is the explicit
+placeholder. Creation uses the command source's dimension and block position, stage `camp` and
+population `1`. Settlement data is stored in the overworld `SavedData`
+`world/data/newfrontiers_world.dat`.
+
 ## Optional mods
 
 Neither Create nor Superb Warfare is required.
@@ -56,6 +73,7 @@ Start with:
 - [`docs/PERSISTENCE_AND_SIMULATION.md`](docs/PERSISTENCE_AND_SIMULATION.md)
 - [`docs/ROADMAP.md`](docs/ROADMAP.md)
 - [`docs/PHASE_0_REPORT.md`](docs/PHASE_0_REPORT.md)
+- [`docs/PHASE_1_REPORT.md`](docs/PHASE_1_REPORT.md)
 
 The project-specific Design Bible is [`Designbible.md`](Designbible.md) (v0.1, Russian). It was read
 in full and is preserved unmodified.

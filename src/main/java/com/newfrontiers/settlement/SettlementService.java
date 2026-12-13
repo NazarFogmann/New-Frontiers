@@ -1,0 +1,137 @@
+package com.newfrontiers.settlement;
+
+import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Server-side facade over the persistent settlement registry.
+ *
+ * <p>The service is created once when the server starts and cleared when it stops. All methods are
+ * expected to be called on the server thread. It never loads a chunk and never exposes mutable
+ * record objects.</p>
+ */
+public final class SettlementService {
+    public static final SettlementStage INITIAL_STAGE = SettlementStage.CAMP;
+    public static final int INITIAL_POPULATION = 1;
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(SettlementService.class);
+    private static final Comparator<SettlementRecord> DISPLAY_ORDER =
+            Comparator.comparing(SettlementRecord::name, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(record -> record.id().toString());
+
+    private static SettlementService current;
+
+    private final NewFrontiersWorldData data;
+
+    private SettlementService(NewFrontiersWorldData data) {
+        this.data = data;
+    }
+
+    /** Loads (or creates) the overworld registry and makes it the active service. */
+    public static SettlementService load(MinecraftServer server) {
+        NewFrontiersWorldData data = server.overworld()
+                .getDataStorage()
+                .computeIfAbsent(NewFrontiersWorldData.factory(), NewFrontiersWorldData.DATA_NAME);
+        SettlementService service = new SettlementService(data);
+        current = service;
+
+        if (data.isReadOnly()) {
+            LOGGER.error(
+                    "Settlement registry loaded READ-ONLY (schema {}): {}",
+                    data.schemaVersion(),
+                    data.loadError());
+        } else {
+            LOGGER.info(
+                    "Settlement registry ready: schema {}, {} settlement(s), {} quarantined",
+                    data.schemaVersion(),
+                    data.settlementCount(),
+                    data.rejectedCount());
+        }
+
+        for (NewFrontiersWorldData.RejectedSettlement rejected : data.rejectedRecords()) {
+            LOGGER.warn("Quarantined settlement record: {}", rejected.reason());
+        }
+        return service;
+    }
+
+    public static Optional<SettlementService> current() {
+        return Optional.ofNullable(current);
+    }
+
+    public static void clear() {
+        current = null;
+    }
+
+    /**
+     * Creates and persists a new settlement.
+     *
+     * @throws SettlementDataException if the registry is read-only or cannot accept the record
+     * @throws IllegalArgumentException if any field is invalid
+     */
+    public SettlementRecord create(
+            String name,
+            String cultureId,
+            String factionId,
+            ResourceKey<Level> dimension,
+            BlockPos center,
+            long foundedTick) throws SettlementDataException {
+        UUID id;
+        do {
+            id = UUID.randomUUID();
+        } while (data.get(id).isPresent());
+
+        SettlementRecord record = new SettlementRecord(
+                id,
+                name,
+                cultureId,
+                factionId,
+                dimension,
+                center,
+                INITIAL_STAGE,
+                INITIAL_POPULATION,
+                foundedTick);
+        data.add(record);
+        return record;
+    }
+
+    public List<SettlementRecord> list() {
+        return data.settlements().stream().sorted(DISPLAY_ORDER).toList();
+    }
+
+    public Optional<SettlementRecord> get(UUID id) {
+        return data.get(id);
+    }
+
+    public Optional<SettlementRecord> delete(UUID id) throws SettlementDataException {
+        return data.remove(id);
+    }
+
+    public int count() {
+        return data.settlementCount();
+    }
+
+    public int rejectedCount() {
+        return data.rejectedCount();
+    }
+
+    public int schemaVersion() {
+        return data.schemaVersion();
+    }
+
+    public boolean isWritable() {
+        return !data.isReadOnly();
+    }
+
+    public String loadError() {
+        return data.loadError();
+    }
+}

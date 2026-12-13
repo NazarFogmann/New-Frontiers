@@ -1,8 +1,8 @@
 package com.newfrontiers;
 
 import com.newfrontiers.core.config.NewFrontiersConfig;
+import com.newfrontiers.core.commands.NewFrontiersCommands;
 import com.newfrontiers.core.server.ServerLifecycle;
-import com.newfrontiers.core.simulation.SimulationClock;
 import com.newfrontiers.integration.IntegrationRegistry;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
@@ -31,9 +31,10 @@ public final class NewFrontiers {
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStarted);
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStopping);
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStopped);
-        NeoForge.EVENT_BUS.addListener(SimulationClock::onServerTick);
+        NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerTick);
+        NeoForge.EVENT_BUS.addListener(NewFrontiersCommands::onRegisterCommands);
 
-        LOGGER.info("New Frontiers {} initialising (Phase 0 foundation)", modVersion(modContainer));
+        LOGGER.info("New Frontiers {} initialising (Phase 1 settlement foundation)", modVersion(modContainer));
     }
 
     private static String modVersion(ModContainer container) {

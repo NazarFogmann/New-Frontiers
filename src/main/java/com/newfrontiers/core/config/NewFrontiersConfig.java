@@ -25,6 +25,15 @@ public final class NewFrontiersConfig {
             .comment("Logs a low-frequency heartbeat from the server-only simulation clock.")
             .define("logSimulationClock", false);
 
+    public static final ModConfigSpec.IntValue SCHEDULER_BUDGET_MICROS = BUILDER
+            .comment("Maximum time per server tick spent running scheduled simulation tasks, in microseconds.",
+                    "Zero disables task execution. This is a safety budget, not a performance claim.")
+            .defineInRange("schedulerBudgetMicros", 2000, 0, 20_000);
+
+    public static final ModConfigSpec.IntValue SCHEDULER_MAX_QUEUE_SIZE = BUILDER
+            .comment("Upper bound on pending scheduled tasks. Scheduling fails rather than growing without limit.")
+            .defineInRange("schedulerMaxQueueSize", 4096, 16, 65_536);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private NewFrontiersConfig() {
