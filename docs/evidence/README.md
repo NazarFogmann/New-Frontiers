@@ -129,7 +129,7 @@ Notes:
 
 | File | Command / environment |
 |---|---|
-| `phase5_test.log` | clean unit tests (174) |
+| `phase5_test.log` | clean unit tests (175) |
 | `phase5_gametest.log` | GameTestServer (11/11) |
 | `phase5_build.log` | full build |
 | `phase5_server1.log` | schema 4 → 5 migration; all mandatory deps |
