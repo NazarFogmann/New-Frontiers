@@ -1,0 +1,100 @@
+Downloading https://services.gradle.org/distributions/gradle-9.2.1-bin.zip
+............10%.............20%.............30%.............40%.............50%.............60%.............70%.............80%.............90%.............100%
+
+Welcome to Gradle 9.2.1!
+
+Here are the highlights of this release:
+ - Windows ARM support
+ - Improved publishing APIs
+ - Better guidance for dependency verification failures
+
+For more details see https://docs.gradle.org/9.2.1/release-notes.html
+
+Starting a Gradle Daemon (subsequent builds will be faster)
+Calculating task graph as no cached configuration is available for tasks: build
+> Task :jarJar NO-SOURCE
+> Task :processTestResources NO-SOURCE
+> Task :generateModMetadata
+> Task :processResources
+
+> Task :createMinecraftArtifacts
+Loaded 145 artifacts from E:\New Frontiers\build\tmp\createMinecraftArtifacts\nfrt_artifact_manifest.properties
+[1m*** Started working on [4mdownloadJson[23;0m[23;0m
+  DL    https://piston-meta.mojang.com/mc/game/version_manifest_v2.json
+  DL    https://piston-meta.mojang.com/v1/packages/c3450e3aea95635510c29b470bb2b720023876e5/1.21.1.json
+ [1m[92mDONE [23;0m Completed [4mdownloadJson[23;0m in 1.63s
+[1m*** Started working on [4mdownloadServer[23;0m[23;0m
+[1m*** Started working on [4mdownloadClient[23;0m[23;0m
+[1m*** Started working on [4mdownloadClientMappings[23;0m[23;0m
+  DL    https://piston-data.mojang.com/v1/objects/59353fb40c36d304f2035d51e7d6e6baa98dc05c/server.jar
+  DL    https://piston-data.mojang.com/v1/objects/30c73b1c5da787909b2f73340419fdf13b9def88/client.jar
+  DL    https://piston-data.mojang.com/v1/objects/2244b6f072256667bcd9a73df124d6c58de77992/client.txt
+ [1m[92mDONE [23;0m Completed [4mdownloadClientMappings[23;0m in 10.62s
+[1m*** Started working on [4mmergeMappings[23;0m[23;0m
+ RUN   Running external tool net.neoforged.installertools:installertools:2.1.2:fatjar
+ [1m[92mDONE [23;0m Completed [4mmergeMappings[23;0m in 1.60s
+ [1m[92mDONE [23;0m Completed [4mdownloadClient[23;0m in 30.28s
+[1m*** Started working on [4mstripClient[23;0m[23;0m
+ [1m[92mDONE [23;0m Completed [4mstripClient[23;0m in 1.73s
+ [1m[92mDONE [23;0m Completed [4mdownloadServer[23;0m in 46.85s
+[1m*** Started working on [4mextractServer[23;0m[23;0m
+ RUN   Running external tool net.neoforged.installertools:installertools:2.1.2:fatjar
+ [1m[92mDONE [23;0m Completed [4mextractServer[23;0m in 0.32s
+[1m*** Started working on [4mstripServer[23;0m[23;0m
+ [1m[92mDONE [23;0m Completed [4mstripServer[23;0m in 1.14s
+[1m*** Started working on [4mmerge[23;0m[23;0m
+ RUN   Running external tool net.neoforged:mergetool:2.0.3:fatjar
+ [1m[92mDONE [23;0m Completed [4mmerge[23;0m in 2.50s
+[1m*** Started working on [4mrename[23;0m[23;0m
+ RUN   Running external tool net.neoforged:AutoRenamingTool:2.0.3:all
+ [1m[92mDONE [23;0m Completed [4mrename[23;0m in 3.44s
+[1m*** Started working on [4mdecompile[23;0m[23;0m
+ RUN   Running external tool org.vineflower:vineflower:1.10.1
+ [1m[92mDONE [23;0m Completed [4mdecompile[23;0m in 29.54s
+[1m*** Started working on [4minject[23;0m[23;0m
+ [1m[92mDONE [23;0m Completed [4minject[23;0m in 1.82s
+[1m*** Started working on [4mpatch[23;0m[23;0m
+ RUN   Running external tool io.codechicken:DiffPatch:2.0.0.36:all
+ [1m[92mDONE [23;0m Completed [4mpatch[23;0m in 2.69s
+[1m*** Started working on [4mapplyNeoforgePatches[23;0m[23;0m
+ RUN   Running external tool io.codechicken:DiffPatch:2.0.0.36:all
+ [1m[92mDONE [23;0m Completed [4mapplyNeoforgePatches[23;0m in 2.06s
+[1m*** Started working on [4mtransformSources[23;0m[23;0m
+ RUN   Running external tool net.neoforged.jst:jst-cli-bundle:2.0.11
+ [1m[92mDONE [23;0m Completed [4mtransformSources[23;0m in 8.63s
+[1m*** Started working on [4mrecompile[23;0m[23;0m
+ 110 items on the compile classpath
+ 0 items on the sourcepath
+[1m*** Started working on [4msourcesWithNeoForge[23;0m[23;0m
+ Compiling 5364 source files
+ [1m[92mDONE [23;0m Completed [4msourcesWithNeoForge[23;0m in 3.60s
+Copied 0 resource files
+ [1m[92mDONE [23;0m Completed [4mrecompile[23;0m in 27.32s
+[1m*** Started working on [4mcompiledWithNeoForge[23;0m[23;0m
+ [1m[92mDONE [23;0m Completed [4mcompiledWithNeoForge[23;0m in 4.25s
+[1m*** Started working on [4msourcesAndCompiledWithNeoForge[23;0m[23;0m
+ [1m[92mDONE [23;0m Completed [4msourcesAndCompiledWithNeoForge[23;0m in 2.11s
+Total runtime: 135.12s
+
+
+> Task :compileJava
+> Task :classes
+> Task :compileTestJava NO-SOURCE
+> Task :testClasses UP-TO-DATE
+> Task :test NO-SOURCE
+> Task :check UP-TO-DATE
+> Task :jar
+> Task :assemble
+> Task :build
+
+[Incubating] Problems report is available at: file:///E:/New%20Frontiers/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.2.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 5m 30s
+5 actionable tasks: 5 executed
+Configuration cache entry stored.

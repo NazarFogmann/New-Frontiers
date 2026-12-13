@@ -1,0 +1,116 @@
+# Dependency Matrix
+
+**Date:** 2026-12-13
+
+## 1. Required dependencies
+
+| Component | Version | Why | Status |
+|---|---|---|---|
+| Minecraft Java Edition | **1.21.1** | Immutable target | Fixed |
+| NeoForge | **21.1.268** (`[21.1.268,)` in metadata) | Mod loader / API | VERIFIED build + client + server |
+| Java | **21** (Temurin 21.0.12.1+1) | Language/runtime | VERIFIED |
+| Gradle Wrapper | **9.2.1** | Build | VERIFIED (`gradlew build`) |
+| ModDevGradle | **2.0.150** | NeoForge build plugin | VERIFIED |
+| Parchment | **2024.11.17** (MC 1.21.1) | Parameter names | VERIFIED (build) |
+
+No global Gradle installation is required. `JAVA_HOME` points at the JDK 21 installation.
+
+## 2. Optional integrations
+
+### 2.1 Create
+
+| Property | Value |
+|---|---|
+| Tested version | **6.0.10** (`create-1.21.1-6.0.10.jar`) |
+| Minecraft | 1.21.1 |
+| NeoForge requirement | `[21.1.219,)` (tested on 21.1.268) |
+| Declared range in New Frontiers | `[6.0.0,7.0.0)` (initial; verify at Phase 8) |
+| Required transitively | Flywheel, Ponder, Registrate — **jarJar-bundled inside Create** |
+| Licence | Code MIT; assets All Rights Reserved |
+| Core dependency? | **No** |
+| If missing | All railway freight unavailable; roads/caravans/economy continue |
+
+Tested: dedicated server with Create installed → `Create 6.0.10 initializing`, New Frontiers logged
+`Optional integration detected: create 6.0.10`, clean stop. **PASS (load only).**
+Physical train operation: **NOT VERIFIED**.
+
+### 2.2 Superb Warfare
+
+| Property | Value |
+|---|---|
+| Tested version | **0.8.9.2** hotfix (`superbwarfare-0.8.9.2-hotfix-mc1.21.1`) |
+| Minecraft | 1.21.1 |
+| NeoForge requirement | `[21.1.203,)` (tested on 21.1.268) |
+| Loader | `kotlinforforge`, `loaderVersion="[5.8.0,)"` |
+| External required | **Kotlin for Forge** (tested **5.13.0**) |
+| JarJar-bundled | SimpleBedrockModel 2.5.1.1, GeckoLib 4.7.5, Curios 9.2.0, Cloth Config 15.0.140, Flywheel 1.0.6, Ponder 1.0.87, Rhino 1.8.1-SNAPSHOT |
+| Declared range in New Frontiers | `[0.8.9,0.9.0)` (initial; verify at Phase 10) |
+| Licence | Code GPL-3.0 per README/metadata; assets ARR; repository also contains LGPL text (ambiguity) |
+| Core dependency? | **No** |
+| If missing | Military/vehicle features unavailable; settlements/diplomacy/economy continue |
+
+Tested: dedicated server with SW + KFF, and with SW + KFF + Create → loaded, integration detected,
+clean stop. **PASS (load only).** Weapons/vehicles/AI: **NOT VERIFIED**.
+
+### 2.3 Millénaire
+
+| Property | Value |
+|---|---|
+| Dependency | **None** |
+| Purpose | Design reference only |
+| Runtime use | Forbidden |
+| Code/assets reuse | Forbidden (no licence found) |
+
+## 3. Development and test environment
+
+| Tool | Version | Status |
+|---|---|---|
+| Git | 2.56.1.windows.1 | Installed, repository initialized |
+| JDK | Temurin 21.0.12.1+1 | Installed, `JAVA_HOME` set |
+| VS Code | installed | Available |
+| IntelliJ IDEA | not found | Not required |
+| Prism Launcher | installed; instance `1.21.1` on NeoForge **21.1.267** with Java 21 runtime | Available for manual play tests |
+| Dedicated test server | Gradle `runServer` (NeoForge 21.1.268) | Used for Phase 0 tests |
+| Dev client | Gradle `runClient` | Used for Phase 0 test |
+
+Prism's instance is separate from the dev environment. It currently contains client-side performance
+mods (Sodium, Iris, Lithium, FerriteCore, ImmediatelyFast, Distant Horizons, CreateSky) and no
+Create. It was not modified.
+
+## 4. Tested combinations (Phase 0)
+
+| # | Environment | Result | Log |
+|---|---|---|---|
+| 1 | `gradlew build` | **PASS** | build/console log |
+| 2 | Dedicated server, no optional mods | **PASS** | `logs/runserver.out` |
+| 3 | Client, no optional mods | **PASS** | `logs/runclient.out` |
+| 4 | Dedicated server + Create 6.0.10 | **PASS** (load) | `logs/runserver_create.out` |
+| 5 | Dedicated server + SW 0.8.9.2 + KFF 5.13.0 | **PASS** (load) | `logs/runserver_sw.out` |
+| 6 | Dedicated server + Create + SW + KFF | **PASS** (load) | `logs/runserver_all.out` |
+| 7 | Client + Create/SW | **NOT VERIFIED** | — |
+| 8 | Physical train / cargo | **NOT VERIFIED** | — |
+| 9 | Restart persistence with a train | **NOT VERIFIED** | — |
+
+"PASS (load)" means the game reached `Done (...)`, the mod list was correct, New Frontiers logged
+the integration status, and the server stopped without a crash. It does not mean gameplay features
+were exercised.
+
+## 5. Version policy
+
+- Pin exact versions in `gradle.properties` and in this matrix.
+- Update NeoForge only after re-running build + client + server tests.
+- Update Create only after re-running the Phase 8 integration suite.
+- Update Superb Warfare only after re-running the Phase 10 suite.
+- Never widen `minecraft_version_range` without re-verification.
+- Keep optional integration ranges narrow; fail closed (feature unavailable) on mismatch.
+- Record every upgrade in this document and in Git.
+
+## 6. Known conflict risks
+
+| Risk | Detail |
+|---|---|
+| Flywheel/Ponder duplication | Both Create and Superb Warfare jarJar Flywheel/Ponder. The dedicated-server co-install passed; a client co-install may still conflict. |
+| Kotlin for Forge version | SW requires KFF; other Kotlin mods may pin different versions. |
+| Create version drift | Train classes are public implementation, not a stable API. |
+| Optional mod missing on an existing world | Create data packs may log missing `create:dynamic_data`; harmless in the test, but world content may be affected. |
+| Java 21 only | No Java 17/22 support; the toolchain enforces 21. |

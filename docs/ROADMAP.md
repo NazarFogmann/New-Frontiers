@@ -1,0 +1,284 @@
+# Roadmap
+
+**Baseline:** Phase 0 complete (foundation only)
+**Target:** Minecraft 1.21.1, NeoForge 21.1.x, Java 21
+
+The phase order below preserves every established requirement. Two sequencing recommendations are
+explained in section 3; they change *when work starts*, not *what is delivered*.
+
+## Phase 0 — Research, Environment Setup & Technical Foundation
+
+**Status: COMPLETE**
+
+Delivered:
+
+- environment inspection and verified toolchain;
+- NeoForge 21.1.268 project, Gradle 9.2.1 wrapper, Java 21;
+- minimal mod entry point, config, server lifecycle, server-only clock, integration detection;
+- build, client, dedicated server, Create-present, SW-present and co-install load tests;
+- architecture, persistence, simulation, dependency and licensing documentation;
+- Git repository and verified bundle backup.
+
+Exit criteria: build and launch foundation verified; optional mods not required; all research
+questions answered or explicitly blocked.
+
+## Phase 1 — Settlement Prototype
+
+Goals:
+
+- `NewFrontiersWorldData` (`SavedData`, schema v1) in the overworld;
+- `SettlementRecord` with UUID, name, culture/bloc placeholder, dimension, center, stage, population;
+- debug commands: create, list, inspect, delete (with confirmation);
+- load/save round-trip and restart test;
+- a minimal `SimulationScheduler` skeleton with a fixed budget (foundation, not full simulation);
+- no NPC entities, no economy, no construction.
+
+Exit criteria:
+
+- settlement survives chunk unload and server restart;
+- unknown schema version refuses to load without corrupting the file;
+- two settlements can coexist;
+- test commands work on a dedicated server.
+
+## Phase 2 — NPC & Economy
+
+Goals:
+
+- `NpcRecord` identity, profession, employment, home/workplace;
+- active entity representation with idempotent spawn/despawn;
+- physical/abstract stock ledger with conservation invariants;
+- production and consumption recipes integrated over server ticks;
+- supply/demand pricing with deterministic, unit-tested formulas;
+- basic trade requests between settlements (no transport yet).
+
+Exit criteria:
+
+- no NPC or item duplication across unload/reload;
+- unit tests cover conservation and price monotonicity;
+- an NPC can work and produce over time;
+- restart preserves population and stock.
+
+## Phase 3 — Factions & Cultures
+
+Goals:
+
+- three political blocs and five cultural branches as data;
+- `CultureProfile` JSON: names, building sets, goods, production preferences, initial relations;
+- cultural settlement identity and naming;
+- starting diplomatic relations between blocs/cultures;
+- content validation with clear diagnostics.
+
+Exit criteria:
+
+- all five cultures have distinct profiles and at least placeholder building/goods data;
+- Chinese and Soviet branches are independently configurable;
+- invalid content is rejected with file/line diagnostics, not a crash.
+
+## Phase 4 — Dynamic Settlements
+
+Goals:
+
+- needs model (food, housing, materials, security, infrastructure);
+- project scoring and selection;
+- building definitions: `.nbt` structure + JSON metadata (costs, jobs, capacity, constraints);
+- site selection and terrain validation;
+- autonomous construction queue with material reservation and worker assignment;
+- staged block placement in bounded slices, with verification;
+- settlement stage promotion rules.
+
+Exit criteria:
+
+- a settlement selects and builds a building without player approval;
+- construction pauses/resumes safely across restarts;
+- no unbounded block placement in a single tick;
+- building definition validation covers missing files, bad NBT, impossible sites.
+
+## Phase 5 — Diplomacy
+
+Goals:
+
+- settlement/settlement, bloc/bloc and player/settlement relations on -100..+100;
+- relation components and event log;
+- trade agreements, alliances, passage rights, embargoes;
+- war causes, declarations, peace negotiations;
+- configurable thresholds.
+
+Exit criteria:
+
+- war cannot be declared by a random threshold crossing alone;
+- treaties modify trade/route access;
+- diplomacy persists and is visible in the UI/command output.
+
+## Phase 6 — Waypoint & Logistics Core
+
+Goals:
+
+- persistent waypoint graph (nodes, connections, transport masks, ownership, access);
+- road network physical construction representation;
+- railway network representation (separate edges);
+- stations linked to settlements and (optionally) Create station UUIDs;
+- route planning with cost, terrain, diplomacy and infrastructure state;
+- cargo requests and contracts with state machine;
+- road caravan logic (physical near, virtual distant);
+- **Create integration spike (read-only):** detect stations/trains, read schedules, validate
+  assumptions from `CREATE_INTEGRATION_RESEARCH.md`.
+
+Exit criteria:
+
+- a route can be planned, blocked and replanned;
+- a road caravan delivers in loaded and unloaded areas without duplication;
+- railway routes are represented but no virtual train exists;
+- the Create spike confirms or corrects the Phase 8 design.
+
+## Phase 7 — Autonomous Infrastructure
+
+Goals:
+
+- route corridor search and refinement;
+- autonomous road, bridge, tunnel and station construction;
+- material and worker allocation;
+- construction scheduling and maintenance/repair;
+- terrain-aware adaptation;
+- no player approval for projects.
+
+Exit criteria:
+
+- a settlement connects to a neighbor with a road autonomously;
+- a bridge/tunnel is planned and built in slices;
+- construction respects territory and diplomacy;
+- infrastructure degrades/repairs under defined rules.
+
+## Phase 8 — Create Railway Integration
+
+Goals:
+
+- isolated `RailwayService` adapter (no Create types in the core);
+- discover assembled trains, stations, schedules;
+- create/modify schedules through public classes;
+- physical loading/unloading (package and/or bulk model, decided by prototype);
+- freight contracts tied to real train UUIDs;
+- delivery verification from arrival + cargo evidence;
+- failure/timeout/reconciliation handling;
+- no Create → rail unavailable.
+
+Exit criteria: all tests in `CREATE_INTEGRATION_RESEARCH.md` section 6 pass, including unloaded
+route, station unloaded, restart and no-Create fallback. No virtual train exists in code or data.
+
+## Phase 9 — Background World Simulation & Optimization
+
+Goals:
+
+- full scheduler with priorities, budgets and cancellation;
+- active/background/dormant tiers;
+- transition protocol with ledger reconciliation;
+- virtual caravans and distant contracts;
+- scale tests at 10, 50 and 100 settlements, plus routes/contracts;
+- save/load optimization and sharding if measurements require it;
+- profiling reports and documented budgets.
+
+Exit criteria:
+
+- measured tick time, queue sizes, entity counts, memory, save/load times reported;
+- no offline progress after restart;
+- no permanent chunk loading;
+- no duplication in transition tests;
+- numeric budgets documented from measurements.
+
+## Phase 10 — Superb Warfare Integration
+
+Goals:
+
+- optional `MilitaryService` adapter;
+- garrison, equipment, ammunition, supply;
+- armed NPCs and vehicles if control APIs allow;
+- damage/kill event attribution;
+- scoreboard team bridge for friend/foe;
+- military production and budget;
+- licensing decision recorded before any code-level integration.
+
+Exit criteria:
+
+- core works with SW absent;
+- SW present loads and military features activate;
+- combat tests pass within budget;
+- licence position is explicit and compliant.
+
+## Phase 11 — World Simulation & Expansion
+
+Goals:
+
+- more settlement types, building sets, goods and recipes;
+- migration, expansion, inter-settlement trade;
+- world events, conflicts and wars;
+- content-pack support and validation;
+- balance and large-scale tests;
+- save migration across versions.
+
+Exit criteria:
+
+- a long-running world remains stable and performant;
+- content packs can add cultures/buildings/goods without Java changes;
+- save migrations are tested.
+
+## 3. Recommended sequencing changes
+
+### 3.1 Start the scheduler in Phase 1, finish it in Phase 9
+
+**Recommendation:** implement a minimal `SimulationScheduler` in Phase 1 and use it for every
+periodic system from then on. Keep Phase 9 as hardening, scale and optimization.
+
+**Reason:** retrofitting event-driven scheduling after NPCs, economy, construction and logistics
+exist would require rewriting all update loops. The Design Bible explicitly requires bounded
+updates; starting with the scheduler avoids accumulating per-tick code.
+
+### 3.2 Add a read-only Create spike to Phase 6
+
+**Recommendation:** at the end of Phase 6, detect trains/stations and read schedules in a test world.
+Do not implement freight yet.
+
+**Reason:** Create has no formal API and no delivery events. Discovering a blocker early (for example
+cargo inventory initialisation) allows the logistics design to adapt before Phase 7/8 construction
+work depends on it.
+
+### 3.3 Keep Phase 9 after Phase 8 but design for scale from Phase 1
+
+**Recommendation:** do not defer the tier model and ledger invariants; they are architectural, not
+optimizations. Phase 9 measures and tunes them.
+
+**Reason:** 100-settlement support cannot be bolted on after the fact, but premature optimization is
+also harmful. The middle path is correct-by-design data structures plus measurement later.
+
+## 4. Cross-phase quality gates
+
+Every phase must produce:
+
+- a phase report with environment, commits, tests and honest PASS/FAIL/BLOCKED/NOT VERIFIED;
+- build + dedicated server + client verification where applicable;
+- updated documentation and dependency matrix;
+- a Git commit and backup;
+- no regression in optional-mod absence tests;
+- no unverified claim of gameplay success.
+
+## 5. Major dependencies between phases
+
+```
+1 Settlement
+  ├── 2 NPC & Economy
+  │     ├── 3 Cultures
+  │     │     └── 4 Dynamic Settlements
+  │     └── 5 Diplomacy
+  ├── 6 Waypoint & Logistics ── 7 Infrastructure ── 8 Create Rail
+  └── 9 Background Simulation (hardening) ── 10 Military ── 11 Expansion
+```
+
+Phase 4 depends on building definitions and economy; Phase 8 depends on stations from Phase 6/7 and
+on the Create spike. Phase 10 depends on the licensing decision.
+
+## 6. Not planned for any phase without explicit approval
+
+- virtual trains or timer-based rail delivery;
+- permanent chunk loading for settlements;
+- offline simulation;
+- mandatory Create or Superb Warfare;
+- copying Millénaire code/assets;
+- weakening the five-culture/three-bloc model.

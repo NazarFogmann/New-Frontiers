@@ -1,0 +1,61 @@
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_name}"
+authors="New Frontiers contributors"
+description='''
+An independent settlement, civilization, economy, diplomacy and logistics simulation mod.
+
+Settlements develop autonomously, build their own infrastructure and trade across a
+waypoint network. Railway freight is carried only by real Create trains, and only while
+the server is running.
+
+Create and Superb Warfare are optional integrations. Neither is required for the core mod
+to load.
+'''
+
+# ---------------------------------------------------------------------------
+# Required dependencies
+# ---------------------------------------------------------------------------
+
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="[${neo_version},)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+# ---------------------------------------------------------------------------
+# Optional integrations
+#
+# These entries make NeoForge aware of the tested version ranges and load order, but
+# do not make the mods required. The core never links against their classes at load
+# time; integration code is isolated and gated on ModList.isLoaded(...).
+# ---------------------------------------------------------------------------
+
+[[dependencies.${mod_id}]]
+    modId="create"
+    type="optional"
+    reason="Required only for physical railway freight. Without Create, rail transport is unavailable by design."
+    versionRange="${create_version_range}"
+    ordering="AFTER"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="superbwarfare"
+    type="optional"
+    reason="Optional military/vehicle integration. Core settlements and economy work without it."
+    versionRange="${superbwarfare_version_range}"
+    ordering="AFTER"
+    side="BOTH"
