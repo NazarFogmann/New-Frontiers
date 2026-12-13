@@ -29,7 +29,7 @@ home:  server.overworld().getDataStorage()
 Contents (conceptual):
 
 ```
-schemaVersion: int (8)
+schemaVersion: int (9)
 settlements:   Map<UUID, SettlementRecord>
 npcs:          Map<UUID, NpcRecord>
 economies:     Map<UUID, SettlementEconomy>  (abstract ledger + rules)
@@ -51,6 +51,11 @@ railwayStations: Map<UUID, RailwayStation>
 railwayTrains:   Map<UUID, RailwayTrain>
 railwayAssignments: Map<UUID, RailwayAssignment>
 cargoManifests:  Map<UUID, CargoManifest>
+railwayRoutes:   Map<UUID, RailwayRouteDecision>
+railwaySegments: Map<UUID, RailwaySegment>
+railwayConstruction: Map<UUID, RailwayConstructionProject>
+railwayFunding: Map<UUID, RailwayFundingReservation>
+railwayCrews:    Map<UUID, RailwayCrew>
 stations:      Map<UUID, StationRecord> (future)
 contracts:     Map<UUID, CargoContract> (future)
 relations:     future culture/settlement-level relations
@@ -172,8 +177,11 @@ Implemented load behaviour:
 9. Version 7 → 8 adds empty `railwayStations`, `railwayTrains`, `railwayAssignments` and
    `cargoManifests` lists and preserves all Phase 3/4/5/6/7 state. Phase 8 records are validated per
    record.
-10. Version 0 has no migration path and is rejected rather than guessed.
-11. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3, 3→4, 4→5, 5→6, 6→7 and 7→8.
+10. Version 8 → 9 adds empty `railwayRoutes`, `railwaySegments`, `railwayConstruction`,
+    `railwayFunding` and `railwayCrews` lists and preserves all Phase 3–8 state. Phase 8 expansion
+    records are validated per record.
+11. Version 0 has no migration path and is rejected rather than guessed.
+12. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3, 3→4, 4→5, 5→6, 6→7, 7→8 and 8→9.
 12. Before a migrated registry can be saved, `SettlementService` copies the original
     `newfrontiers_world.dat` to a timestamped `.schema-<old>.bak-*` file. If the backup fails, writes
     are blocked and the original tag is preserved.
@@ -484,13 +492,16 @@ Not implemented by design: bridges, tunnels, multi-segment roads, stations, rail
 
 Implemented:
 
-1. Schema 8 with railway station/train associations, assignments and physical cargo manifests; real schema 7 → 8 migration with backup.
-2. Live Create 6.0.10 train/station discovery and reversible schedule ownership behind an isolated reflective adapter.
-3. Station-to-waypoint validation, physical graph/port/trade prerequisites, bounded dispatcher state machine and package-based physical cargo staging.
-4. Delivery is recorded only after destination package contents verify the exact resource and quantity; no route/schedule/arrival alone is delivery.
-5. 294 unit tests and 29 GameTests; dedicated-server and client schema-8 load verified.
+1. Schema 9 with route decisions, segments, construction projects, crews, funding reservations and all earlier railway/cargo records; real 7→8 and 8→9 migrations with backups.
+2. Bounded terrain-aware route planning (surface, detour, bridge, tunnel, mixed), explicit short-bridge zero-cost policy, inspectable resource cost model and provenance checks.
+3. Atomic funding reservations and consumption through the existing stock ledger; no fabricated balances.
+4. Persistent NPC construction crews and progressive real Create track placement with pending-operation recovery and track-graph verification.
+5. Real station/package-port construction with the isolated reflective adapter.
+6. Real rolling-stock assembly from bogeys, train casing, controls, a live Blaze Burner conductor, a cargo barrel and real Super Glue.
+7. Real Create schedule installation/start, real train movement, real package loading/unloading and verified destination delivery.
+8. 317 unit tests and 31 required GameTests. Required GameTests verify autonomous construction of real track and a complete physical 4-stone delivery.
 
-Not verified: a real player-built Create track/station/train and an actual end-to-end train cargo delivery. The test world contains no such train/station, and automatic track/station/train construction is deliberately out of scope. The phase is therefore PARTIALLY COMPLETE.
+Remaining gaps: automatic curved/Bezier track placement, a broader wagon/preset catalog, automatic station surveying and a dedicated-server manual delivery. The phase remains PARTIALLY COMPLETE until those expansion criteria are verified.
 
-Not implemented: automatic railway construction, virtual trains, NPC conductors, train movement simulation, offline progress or fabricated cargo.
+Not implemented: virtual trains, fabricated cargo, offline progress or simulated arrivals.
 

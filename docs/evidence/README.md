@@ -186,3 +186,16 @@ Notes:
 | `phase8_client.log` | client schema 7 → 8 migration |
 | `phase8_client_current.log` | client schema 8 load |
 
+
+### Phase 8 expansion (schema 9)
+
+| File | Command / environment |
+|---|---|
+| `phase8_test.log` | unit tests (317) |
+| `phase8_gametest.log` | required GameTestServer (31/31), including real delivery and autonomous construction |
+| `phase8_server.log` | dedicated server schema 9 load, mandatory dependencies |
+| `phase8_server_commands.log` | railway discovery/construction/crew/infrastructure/diplomacy commands |
+| `phase8_client_schema9.log` | client schema 9 load |
+| `phase8_assembly_exp.log` | successful real Create assembly/delivery development log |
+| `phase8_build.log` | full build |
+

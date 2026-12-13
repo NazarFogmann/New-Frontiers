@@ -1,0 +1,72 @@
+[New Frontiers] Discovered Create trains (1):
+ - [822ac220-a498-45d1-bee9-464d9328a6f7] Unnamed Train carriages=1 conductor=true station=8ead447f-4a40-4e54-a1d3-2711fc5c63fd graph=317a6f06-3275-4dbd-ada4-0d8f78018944
+
+[New Frontiers] Discovered Create stations (62):
+ - [081cb26d-08f7-4b1c-83f5-04847b3ac5df] Source minecraft:overworld 3628793, -58, 4565663 ports=1 graph=0b8416d3-f79e-4e4c-a153-31dd99ece0d6
+ - [0e7eb3ed-67b2-48df-9d22-4e93cba1f725] Source minecraft:overworld 2368988, -58, -4242612 ports=1 graph=317a6f06-3275-4dbd-ada4-0d8f78018944
+ - [0fdddf2a-5750-45d3-af06-28dcfbe5d409] Assembly Source minecraft:overworld 702788, -58, -6744870 ports=0 graph=7bd75a21-a824-42ca-b251-b613c83ce8cd
+ - [1251a433-3964-4e03-bbae-76dd7951e4b6] Assembly Source minecraft:overworld -8122653, -58, 4050635 ports=0 graph=b42b742e-4a39-476c-a5e4-16959392ddd0
+ - [1c1860ce-7e0e-4a30-8901-ff250a71703d] Source minecraft:overworld 6957900, -58, -14638622 ports=1 graph=300752df-18bc-4a04-9304-1e0319397829
+ - [1c844fbf-ea98-4c09-b286-405a2ab8f9c3] Destination minecraft:overworld 2499250, -58, 8902414 ports=1 graph=f5914c94-1a24-450c-a2f5-be6c09562832
+ - [1ff0704d-5f85-4ebb-93e5-90ba1d25cc00] Destination minecraft:overworld -7270693, -58, 7601997 ports=1 graph=956149ed-6e1f-467f-a34b-f26f06320d42
+ - [2825fb39-65a2-425c-8b8e-ca7fac622b55] Assembly Source minecraft:overworld 3576272, -58, -5548488 ports=0 graph=14bf39c0-dfdb-4f6d-a503-c815510d5279
+ - [3047303f-c66e-456c-8c74-b7fec415e2c7] Destination minecraft:overworld 6957912, -58, -14638622 ports=1 graph=300752df-18bc-4a04-9304-1e0319397829
+ - [312c80bf-fac0-4819-a146-e3dcfdf094cb] Destination minecraft:overworld -9512328, -58, 9530478 ports=1 graph=8adf44ae-c107-4249-8c21-d131f7a505a1
+ - [33981254-0484-4c23-baf7-5270e44bffc6] Assembly Source minecraft:overworld -7040323, -58, -7291977 ports=0 graph=fad65d1b-b740-451b-80c0-20930c088b22
+ - [3bf74af2-dab9-44b1-8649-7f11c416549c] Assembly Source minecraft:overworld -3522848, -58, -5861827 ports=0 graph=4fb97c04-3b7f-47b2-8b1c-278e5d06f184
+ - [3c568678-4512-4e7a-92a4-3b7255349cc7] Destination minecraft:overworld -5227580, -58, 11993926 ports=1 graph=78d5e3f3-6c0c-4abf-b631-1f52a6b03b68
+ - [3c69fc27-4db4-4afc-8da3-4f766d3599de] Source minecraft:overworld 3548013, -58, -4771177 ports=1 graph=aa5b2608-be13-420f-b290-568f3bc136a8
+ - [40ad2325-74f0-4bc0-ae38-d5aaa507fcfc] Source minecraft:overworld 2851296, -58, 1019702 ports=1 graph=41945d3b-97b7-4e74-83de-40515bca2c5e
+ - [41aeb214-656b-46f5-a389-6714a0fc8349] Assembly Source minecraft:overworld -8625779, -58, -14142286 ports=0 graph=9ecfd2d9-be95-45c6-b210-1cb9ff305e0e
+ - [43ef9429-2217-4234-9168-2efe16618581] Destination minecraft:overworld 3847408, -58, 11983915 ports=1 graph=86a87b96-4a72-4dee-b2ce-34b5a74f7e2e
+ - [46b57c5a-5bdc-48a3-9248-3d9541038e83] Source minecraft:overworld -812690, -58, -10970972 ports=1 graph=b925833f-af57-450e-b922-25da927a45f8
+ - [4843ae08-761d-449b-9b06-3d1254ac46e6] Source minecraft:overworld -1881399, -58, 10820125 ports=1 graph=f7aa6f60-7056-4395-b217-4d00e706081f
+ - [4a6f202e-04d4-4b96-aba3-d247bff95d46] Destination minecraft:overworld -9276846, -58, 12918388 ports=0 graph=ecdaa638-d819-4f27-982e-2d5c68624c98
+ - [50193ba9-e505-4e28-a6cd-f8435d12ecbb] Destination minecraft:overworld 1062067, -58, -8216896 ports=1 graph=43889b5f-91d7-41d8-a597-39a0bc1ed3f2
+ - [51c42603-7eb5-4bee-a414-f0a01d770af0] Assembly Source minecraft:overworld 6845756, -58, -4578847 ports=0 graph=7c6aec3c-f9f0-4e62-bdee-8412408663d8
+ - [5f16e9b3-3c3d-4d53-85ae-83c2bad09e77] Destination minecraft:overworld 3628805, -58, 4565663 ports=1 graph=0b8416d3-f79e-4e4c-a153-31dd99ece0d6
+ - [6f6917cd-78cf-402a-97d6-8732a8c7f42e] Assembly Source minecraft:overworld -7926596, -58, -12724495 ports=0 graph=01b2bae8-3e63-421a-b5ad-2019ec3b60ae
+ - [6f69535f-8b18-42ca-acd3-3803f18f1075] Destination minecraft:overworld -8075507, -58, -2934664 ports=1 graph=4429416d-b48d-463e-9d85-68ff9c51610c
+ - [723e6430-1192-44a1-8a24-98d64874f02e] Source minecraft:overworld -8075519, -58, -2934664 ports=1 graph=4429416d-b48d-463e-9d85-68ff9c51610c
+ - [7700460b-b79f-4d5e-b8cc-250634414808] Destination minecraft:overworld 605353, -58, 13595843 ports=1 graph=8ec0b894-a373-4941-8600-04d1d9fbe8ed
+ - [7d2b61e8-04b8-431d-be1f-8e534841afac] Source mi
+necraft:overworld -9512340, -58, 9530478 ports=1 graph=8adf44ae-c107-4249-8c21-d131f7a505a1
+ - [7db8fa48-8d53-4039-9ad9-3f8a9ff0698c] Destination minecraft:overworld -1881387, -58, 10820125 ports=1 graph=f7aa6f60-7056-4395-b217-4d00e706081f
+ - [81a7f147-edfe-490a-950d-3dffbd6ae370] Source minecraft:overworld 2499235, -58, 8902414 ports=1 graph=f5914c94-1a24-450c-a2f5-be6c09562832
+ - [88bb5855-d15f-4755-99b8-9189279785da] Destination minecraft:overworld 3548028, -58, -4771177 ports=1 graph=aa5b2608-be13-420f-b290-568f3bc136a8
+ - [8ead447f-4a40-4e54-a1d3-2711fc5c63fd] Destination minecraft:overworld 2369000, -58, -4242612 ports=1 graph=317a6f06-3275-4dbd-ada4-0d8f78018944
+ - [94991c60-f10b-4316-afe2-55c2877c7a08] Assembly Source minecraft:overworld -2680559, -58, -3261887 ports=0 graph=f00e9787-93ef-48b4-abce-2be5a5f89903
+ - [960acba7-0c32-4a8c-9097-29aba32710f2] Assembly Source minecraft:overworld -3278078, -58, 7581966 ports=0 graph=3d348321-174d-47d1-87a4-879bae40ebf6
+ - [997d671b-3ace-486a-a4a8-3d25c6f718ad] Source minecraft:overworld -1753616, -58, -10777280 ports=1 graph=7fe59113-ca24-43cd-8bc5-948f44a583e1
+ - [9c3e3321-15f6-463b-bb18-8dced240f3b3] Track Station minecraft:overworld 11873575, -58, 1050535 ports=0 graph=1991421a-4a4d-4fb2-a3de-1c8fa036c74b
+ - [9df3238a-4fd8-410e-8c2d-5c4e716315a7] Assembly Source minecraft:overworld 6219229, -58, -1270339 ports=0 graph=efd69cfa-aac7-499f-a990-fd5a9f5f99b5
+ - [a16cea00-8efe-4b4d-9853-0dc80f323b58] Assembly Source minecraft:overworld 13556798, -58, 4093261 ports=0 graph=55ae18b4-c10e-4539-b7ed-9a3867f03d5b
+ - [a59a205a-32ab-4b13-b7a0-b09595b03ac1] Source minecraft:overworld 605338, -58, 13595843 ports=1 graph=8ec0b894-a373-4941-8600-04d1d9fbe8ed
+ - [ac209547-5c99-4720-a503-40cf74e8ddb5] Destination minecraft:overworld -12150019, -58, -4279622 ports=1 graph=2b25decd-9c61-4694-b822-fba04aae48d7
+ - [ac411550-00ee-49cd-adb3-fe381e50e650] Source minecraft:overworld 1062055, -58, -8216896 ports=1 graph=43889b5f-91d7-41d8-a597-39a0bc1ed3f2
+ - [b4fbfc3d-c8f5-4c89-907f-c10a123a4f2d] Source minecraft:overworld -3138888, -58, -10718299 ports=1 graph=368b9477-d8e7-4e8b-a01d-6f94372e2d79
+ - [b5ef290c-83a3-4340-8abf-237c16bdec79] Destination minecraft:overworld -1753604, -58, -10777280 ports=1 graph=7fe59113-ca24-43cd-8bc5-948f44a583e1
+ - [b6d10dfe-fb8f-4646-ab95-63159536f4b0] Source minecraft:overworld -7270705, -58, 7601997 ports=1 graph=956149ed-6e1f-467f-a34b-f26f06320d42
+ - [c0ee620f-c71f-490b-9952-085377566791] Source minecraft:overworld 6593072, -58, -2732702 ports=1 graph=e2b3795f-5d9d-4c8e-ad1e-8c48e933986e
+ - [c55f2cbc-0747-499f-8cb7-d1ccc9eaeaaa] Destination minecraft:overworld 6593084, -58, -2732702 ports=1 graph=e2b3795f-5d9d-4c8e-ad1e-8c48e933986e
+ - [c773e3b6-6b52-4227-9c1c-584dba349297] Destination minecraft:overworld 14746900, -58, 6583133 ports=1 graph=220ea340-cdc9-4930-b3fb-3e364af5f1c3
+ - [c7b5372b-43ed-42b9-ab9d-a49aa854941f] Assembly Source minecraft:overworld 9686829, -58, -9615000 ports=0 graph=ec6942de-5a00-4b2a-a665-f13d01f1ec39
+ - [c8aca906-8422-4a23-bb08-1593507944e4] Source minecraft:overworld 3847393, -58, 11983915 ports=1 graph=86a87b96-4a72-4dee-b2ce-34b5a74f7e2e
+ - [cb72d513-6a6e-4072-99df-6a884452fd05] Assembly Source minecraft:overworld 8561281, -58, 6600122 ports=0 graph=00e0cb4e-65d8-4c64-8c19-0772cd84ef87
+ - [ccbf5a53-c7e7-44e4-b230-3232cf91ba1f] Source minecraft:overworld -9276858, -58, 12918388 ports=0 graph=ecdaa638-d819-4f27-982e-2d5c68624c98
+ - [ce771c6d-d7bb-4f8a-be78-3a1b285ccff8] Source minecraft:overworld -12150034, -58, -4279622 ports=1 graph=2b25decd-9c61-4694-b822-fba04aae48d7
+ - [d8471009-7e05-428f-9240-bc3b9f52b8db] Source minecraft:overworld -5227592, -58, 11993926 ports=1 graph=78d5e3f3-6c0c-4abf-b631-1f52a6b03b68
+ - [dd1687ac-129f-418a-b87c-a16d25c2fd28] Destination minecraft:overworld 2851308, -58, 1019702 ports=1 graph=41945d3b-97b7-4e74-83de-40515bca2c5e
+ - [e58f68d9-d370-4a59-9fc3-32c5e5e89a14] Assembly Source minecraft:overworld -13487615, -58, -1269844 ports=0 graph=efe01704-574f-446c-9f3e-b91ce834100a
+ - [e82b22e9-ca9b-4e9
+9-9fdb-920ce8205c37] Destination minecraft:overworld -3138873, -58, -10718299 ports=1 graph=368b9477-d8e7-4e8b-a01d-6f94372e2d79
+ - [e8af4a97-b09c-4353-8ac1-ff137382342c] Assembly Source minecraft:overworld -12367491, -58, -13076080 ports=0 graph=fac8b56a-b4e7-4aae-91ed-0c4805ec43d7
+ - [e8fc3d9f-4f8c-43f3-a3d8-18c0d6030d08] Destination minecraft:overworld -812678, -58, -10970972 ports=1 graph=b925833f-af57-450e-b922-25da927a45f8
+ - [e995950d-a130-4659-b5b6-2131197b0c4c] Source minecraft:overworld 14746888, -58, 6583133 ports=1 graph=220ea340-cdc9-4930-b3fb-3e364af5f1c3
+ - [ec73d23f-a2e9-4712-b056-81f64fee2e21] Assembly Source minecraft:overworld 4888982, -58, -8902295 ports=0 graph=87c08b6f-b8bd-4aa3-a472-2d6cea799907
+ - [efa6d412-7cd9-4789-b9a4-5d8a54134726] Assembly Source minecraft:overworld -24876, -58, 10783055 ports=0 graph=7bad094b-01df-4a0e-93dc-b0f914608df4
+ - [fbe4177e-92b8-434b-bb97-7b2d3dcca74f] Assembly Source minecraft:overworld 6786466, -58, 14007815 ports=0 graph=82871ee1-bc59-4375-9eb6-514d536dcfae
+
+[New Frontiers] Railway construction projects (0):
+  <none>
+

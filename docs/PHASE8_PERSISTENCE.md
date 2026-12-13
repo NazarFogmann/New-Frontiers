@@ -1,114 +1,105 @@
-# Phase 8 — Railway Persistence
+# Phase 8 — Railway Persistence (Schema 9)
 
-**Schema:** 8 (`7 → 8` migration)
+**Schema:** `9` (`8 → 9` migration)
+**Preserves:** all Phase 3–8 settlement, economy, diplomacy, construction, farm, waypoint, network,
+logistics, infrastructure, railway station/train/assignment/cargo state.
 
-## Added persisted records
+## Added stores
 
-### `railwayStations`
+### `railwayRoutes`
 
-`RailwayStation`:
-- association UUID;
-- settlement UUID;
-- Phase 6 waypoint UUID;
-- real Create station UUID;
-- dimension and position;
-- role (`SOURCE`, `DESTINATION`, `BOTH`);
-- validation status (`VALID`, `INVALID`);
-- created/updated ticks and message.
+`RailwayRouteDecision`:
 
-Load validation:
-- settlement must exist;
-- waypoint must exist;
-- duplicate Create-station associations are quarantined;
-- duplicate association IDs are quarantined.
+- decision UUID, origin/destination waypoint UUIDs;
+- dimension and endpoint positions;
+- every evaluated candidate (kind, path, length, bridge/tunnel length, gradient, cost, feasibility,
+  reason);
+- selected candidate id and selected cost;
+- planner version, created tick, status and message.
 
-### `railwayTrains`
+Validation: origin/destination waypoints must exist; duplicate decision ids are quarantined.
 
-`RailwayTrain` keyed by the real Create train UUID:
-- name;
-- status (`AVAILABLE`, `ASSIGNED`, `UNAVAILABLE`);
-- schedule ownership flag;
-- original schedule NBT snapshot;
-- installed schedule NBT snapshot;
-- created/updated ticks and message.
+### `railwaySegments`
 
-Duplicate train UUIDs are quarantined. A train UUID is never synthesized.
+`RailwaySegment`:
 
-### `cargoManifests`
+- segment UUID, route decision UUID, source/destination waypoint UUIDs;
+- dimension, kind (`TRACK`, `BRIDGE`, `TUNNEL`, `MIXED`);
+- physical path, geometric length, bridge/tunnel lengths;
+- status, physical progress, timestamps and message.
 
-`CargoManifest`:
-- manifest UUID and request UUID;
-- source/destination station association UUIDs;
-- `ItemResource` (item id + component patch);
-- requested, reserved, loaded and delivered quantities;
-- `RailwayCargoState`;
-- train UUID;
-- package address and package order id;
+Validation: route decision and both waypoints must exist; malformed paths/negative progress are
+quarantined.
+
+### `railwayConstruction`
+
+`RailwayConstructionProject`:
+
+- project UUID, segment/decision/settlement UUIDs;
+- explicit lifecycle status;
+- crew UUID, cursor, placed count, total physical positions;
+- reservation UUID, estimated cost;
+- pending index and pending operation (crash journal);
 - timestamps and message.
 
-Load validation:
-- request must exist;
-- both station associations must exist;
-- duplicate manifest IDs are quarantined;
-- quantity invariants are validated by the record constructor.
+Validation: segment, settlement and route decision must exist; cursor/placed/pending invariants are
+enforced by the record constructor.
 
-### `railwayAssignments`
+### `railwayFunding`
 
-`RailwayAssignment`:
-- assignment UUID and request UUID;
-- train UUID (may be null while waiting);
-- source/destination station association UUIDs;
-- manifest UUID;
-- explicit assignment status;
+`RailwayFundingReservation`:
+
+- reservation UUID, project UUID, settlement UUID;
+- reserved and consumed `ItemResource` quantities;
+- status, timestamps and message.
+
+Validation: settlement and project must exist; consumed quantity never exceeds reserved; a `CONSUMED`
+reservation must equal the reserved amounts.
+
+### `railwayCrews`
+
+`RailwayCrew`:
+
+- crew UUID, name, settlement UUID, optional project UUID;
+- status, dimension, position, physical progress;
 - timestamps and message.
 
-Load validation:
-- request must exist;
-- manifest must exist;
-- both station associations must exist;
-- duplicate assignment IDs are quarantined.
+Validation: settlement must exist; a non-null project reference must exist; duplicate ids are
+quarantined.
 
-## Migration 7 → 8
+## Migration 8 → 9
 
-The migration is a pure NBT transform:
+Pure NBT transform:
 
 1. copy the original root;
-2. add empty `railwayStations`, `railwayTrains`, `cargoManifests` and `railwayAssignments`
-   lists when absent;
-3. set `schemaVersion = 8`.
+2. add empty `railwayRoutes`, `railwaySegments`, `railwayFunding`, `railwayCrews` and
+   `railwayConstruction` lists if absent;
+3. set `schemaVersion = 9`.
 
-It preserves every Phase 3/4/5/6/7 record, including settlements, NPCs, economies, stock,
-diplomacy, construction, farms, infrastructure projects/records, waypoints, network connections and
-logistics requests.
+The migration is idempotent. Existing Phase 8 station/train/assignment/manifest records and all earlier
+phase data are preserved. A migration backup is written before the first save; failure blocks writes
+and preserves the original tag.
 
-Migration is idempotent. A future schema remains read-only and is never downgraded. A migration
-backup is written before the first save; failure blocks writes and preserves the original tag.
+## Restart and recovery
 
-## Restart reconciliation
+- Route decisions, segments, projects, crews and reservations reload with the world.
+- A construction project's `pendingIndex`/`pendingOperation` is the journal. On restart,
+  `reconcile` inspects the physical track at the cursor: an existing track advances exactly once; a
+  missing track is retried; a mismatch marks `RECOVERY_REQUIRED`.
+- The crew cursor is never advanced beyond physically verified track.
+- A lost train/station is marked unavailable/invalid; it is never recreated as a virtual object.
+- A funding reservation remains open until consumed or released. A crash before payment leaves it
+  `RESERVED`; a crash during payment is detected by the ledger pre-check.
+- A package that is absent from source, train and destination becomes `RECOVERY_REQUIRED`; it is never
+  regenerated.
 
-- Railway associations are loaded from world data and compared with live Create state.
-- Missing trains/stations are marked `UNAVAILABLE`/`INVALID`, never recreated.
-- A train with a New Frontiers-owned schedule is checked against its installed schedule snapshot.
-  An externally changed schedule is preserved and blocks restoration.
-- Pending assignments/manifests remain persistent and visible; polling requires live train/station/
-  package evidence to advance.
-- A manifest whose package is absent from source port, train and destination port becomes
-  `RECOVERY_REQUIRED`; it is not retried by fabricating a package.
+## Quarantine
 
-## Crash windows
+Malformed records are rejected individually and preserved in the bounded rejected-record list. A
+future schema remains read-only and is never downgraded. Schema 0 remains unsupported.
 
-- Source extraction → package creation/insertion: items are restored on a handled failure. An
-  unrecoverable process crash between extraction and package insertion can lose items because the
-  source container write is physical; this is explicitly a recovery limitation, not a delivery.
-- Package insertion → manifest save: the manifest is created only after insertion succeeds; a crash
-  between insertion and manifest save can leave an unmanifested real package. Reconciliation cannot
-  identify it safely and does not fabricate a manifest.
-- Train cargo ↔ station transfer is executed by Create's real mail transfer. New Frontiers polls
-  state; it never duplicates package stacks.
-- Destination package presence alone is not delivery; contents/quantity verification is required
-  before the logistics request is advanced.
+## Evidence
 
-## Backup evidence
-
-- `run/phase4c/data/newfrontiers_world.dat.schema-7.bak-1797200909831` (dedicated server)
-- `run/saves/phase8-client-migrate/data/newfrontiers_world.dat.schema-7.bak-1797200984482` (client)
+- Unit tests: 317 tests, 0 failures.
+- GameTests: 30 required tests, including a real physical Create delivery.
+- Dedicated/server migration evidence is recorded under `docs/evidence/phase8_*`.

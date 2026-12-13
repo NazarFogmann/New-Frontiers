@@ -1,0 +1,128 @@
+package com.newfrontiers.railway;
+
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.IntBinaryOperator;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+
+/** Deterministic terrain fake used by railway planner unit tests. */
+final class FakeRailwayWorld implements RailwayWorld {
+    private final IntBinaryOperator elevation;
+    private final Set<Long> unloaded = new HashSet<>();
+    private final Set<Long> obstructed = new HashSet<>();
+    private final Set<Long> water = new HashSet<>();
+    private final Map<Long, String> blocks = new LinkedHashMap<>();
+    private final Set<Long> blockEntities = new HashSet<>();
+    private int minY = -64;
+    private int maxY = 320;
+
+    FakeRailwayWorld(IntBinaryOperator elevation) {
+        this.elevation = elevation;
+    }
+
+    FakeRailwayWorld flat(int y) {
+        return new FakeRailwayWorld((x, z) -> y);
+    }
+
+    FakeRailwayWorld unloaded(int x, int z) {
+        unloaded.add(key(x, z));
+        return this;
+    }
+
+    FakeRailwayWorld obstructed(int x, int z) {
+        obstructed.add(key(x, z));
+        return this;
+    }
+
+    FakeRailwayWorld water(int x, int z) {
+        water.add(key(x, z));
+        return this;
+    }
+
+    FakeRailwayWorld buildLimits(int min, int max) {
+        this.minY = min;
+        this.maxY = max;
+        return this;
+    }
+
+    private static long key(int x, int z) {
+        return (((long) x) << 32) ^ (z & 0xffffffffL);
+    }
+
+    @Override
+    public boolean isChunkLoaded(ResourceKey<Level> dimension, BlockPos pos) {
+        return !unloaded.contains(key(pos.getX(), pos.getZ()));
+    }
+
+    @Override
+    public TerrainSample sample(ResourceKey<Level> dimension, int x, int z) {
+        long key = key(x, z);
+        if (unloaded.contains(key)) {
+            return TerrainSample.unloaded(x, z);
+        }
+        return new TerrainSample(x, z, elevation.applyAsInt(x, z), water.contains(key),
+                obstructed.contains(key), true);
+    }
+
+    @Override
+    public int minBuildHeight(ResourceKey<Level> dimension) {
+        return minY;
+    }
+
+    @Override
+    public int maxBuildHeight(ResourceKey<Level> dimension) {
+        return maxY;
+    }
+
+    @Override
+    public String blockIdAt(ResourceKey<Level> dimension, BlockPos pos) {
+        long key = key(pos.getX(), pos.getZ());
+        if (unloaded.contains(key)) {
+            return "";
+        }
+        return blocks.getOrDefault(keyOf(pos), "minecraft:air");
+    }
+
+    @Override
+    public boolean isReplaceable(ResourceKey<Level> dimension, BlockPos pos) {
+        String id = blockIdAt(dimension, pos);
+        return id.equals("minecraft:air") || id.equals("minecraft:water")
+                || id.equals("minecraft:short_grass") || id.equals("minecraft:grass")
+                || id.equals("minecraft:fern") || id.equals("minecraft:oak_leaves");
+    }
+
+    @Override
+    public boolean place(ResourceKey<Level> dimension, BlockPos pos, String blockState) {
+        if (unloaded.contains(key(pos.getX(), pos.getZ())) || blockState == null) {
+            return false;
+        }
+        String id = blockState;
+        int bracket = id.indexOf('[');
+        if (bracket >= 0) {
+            id = id.substring(0, bracket);
+        }
+        blocks.put(keyOf(pos), id);
+        return true;
+    }
+
+    @Override
+    public boolean hasBlockEntity(ResourceKey<Level> dimension, BlockPos pos) {
+        return blockEntities.contains(keyOf(pos));
+    }
+
+    void blockEntityAt(BlockPos pos) {
+        blockEntities.add(keyOf(pos));
+    }
+
+    void setBlock(BlockPos pos, String id) {
+        blocks.put(keyOf(pos), id);
+    }
+
+    private static long keyOf(BlockPos pos) {
+        return (((long) pos.getX()) << 42) ^ (((long) pos.getY()) << 21) ^ (pos.getZ() & 0x1fffffL);
+    }
+}

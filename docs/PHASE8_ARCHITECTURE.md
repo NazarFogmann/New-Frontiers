@@ -1,131 +1,160 @@
-# Phase 8 — Create Railway Integration Architecture
+# Phase 8 — Autonomous Railway Architecture
 
 ## Status
 
-**Implemented boundary and state machine; real train/cargo delivery NOT VERIFIED.**
+**Verified scope:** real Create station construction, real train assembly, real schedule execution,
+real physical package cargo, verified destination delivery, and autonomous progressive construction of
+real track are implemented and verified in required Minecraft GameTests. Terrain planning, abstract
+funding and persistence are implemented. Automatic curved-track placement is not implemented; the
+physical builder supports straight axis-aligned routes.
 
-The subsystem discovers real Create state, associates real stations with New Frontiers waypoints,
-registers real trains with reversible schedule ownership, stages physical packages from real
-containers, and verifies destination package contents. It does not simulate trains, create track or
-stations, or mark a delivery complete without physical destination evidence.
-
-## Components
-
-### `CreateRailwayAdapter`
-
-Narrow interface over live Create state. Snapshots:
-
-- `TrainSnapshot`: id, name, current station, navigation destination/active, schedule presence/state,
-  conductor presence, carriage count, railway graph id, status.
-- `StationSnapshot`: id, name, dimension, position, graph id, connected-port count, present train.
-- `PortSnapshot`: station, port position, address, slot/package counts.
-- `PackageSnapshot`: address, order id, physical contents.
-
-Operations: schedule tag read/write, install a destination schedule, restore a captured schedule,
-read/insert packages into station ports, read packages from train cargo, run Create's mail transfer,
-and test train-at-station. All Create imports are confined to
-`com.newfrontiers.railway.create.CreateRailwayAdapterImpl`; reflection is centralized because Create
-is runtime-only.
-
-### `RailwayStationService`
-
-Persists associations between settlement/waypoint and a real Create station UUID. Validates:
-
-- settlement and waypoint exist;
-- real Create station exists;
-- station dimension/position match the waypoint;
-- no duplicate Create-station association;
-- revalidation marks stale/missing stations `INVALID` rather than recreating them;
-- unregister refuses when assignments/manifests still reference the station.
-
-### `RailwayTrainService`
-
-Registers real train UUIDs and persists a schedule ownership record:
-
-- captures the original Create schedule NBT on registration;
-- installs a destination schedule only for a train with a present conductor;
-- records the installed schedule NBT;
-- refuses to overwrite a schedule changed externally;
-- release restores the original schedule only if the live schedule still equals the installed
-  snapshot, otherwise it marks the train `UNAVAILABLE` and refuses to protect player data.
-
-### `RailwayRouteService`
-
-Validates an eligible logistics request against:
-
-- source/destination waypoint station associations;
-- real Create station existence;
-- same real railway graph;
-- connected package ports at both stations;
-- active trade treaty/resource permission for cross-bloc transfers;
-- an available registered train with a conductor, physically at the source station.
-
-No geometric proximity is treated as connectivity. No route is valid without real stations and a
-real train graph.
-
-### `RailwayCargoService`
-
-Physical package staging:
-
-1. validate request and real source/destination stations;
-2. require a real source `Container`;
-3. count matching `ItemStack`s by `ItemResource` identity (including components);
-4. extract exactly the requested quantity into physical stacks;
-5. create a real Create package with destination station address and a stable order id;
-6. insert it into a real connected station package port;
-7. restore the source items if creation/insertion fails.
-
-It never mutates abstract stock and never fabricates an item. Polling observes package location:
-
-- source port → `RESERVED`;
-- real train cargo → `LOADED`;
-- real destination package port with matching contents → `DELIVERED`;
-- package absent from all three → `RECOVERY_REQUIRED`.
-
-### `RailwayDeliveryVerifier`
-
-Requires the destination package to contain the exact requested resource quantity. Only then does it
-advance the assignment through arrival/unloading/verification and call
-`LogisticsService.recordPhysicalDelivery`, which updates the Phase 6 request. A schedule acceptance,
-route plan, train arrival or missing source package is not delivery evidence.
-
-### `RailwayDispatchService`
-
-Creates assignments only when route prerequisites and actually loaded packages are present:
-
-1. route assessment ready;
-2. a staged cargo manifest for the request;
-3. physical package observed on the real train;
-4. Create schedule installed;
-5. assignment `SCHEDULE_PENDING` → `IN_TRANSIT`.
-
-Polling checks real train presence/station arrival and delegates to the delivery verifier. Cancellation
-does not duplicate packages and attempts to release the train schedule.
-
-### Scheduler
-
-A unique bounded task polls at most four active assignments every 40 ticks. There is no per-tick
-train scan, no chunk force-loading, no offline movement and no replacement train simulator.
-
-## Data flow
+## 1. Layering
 
 ```
-Phase 6 request
-  → route/station/train validation
-  → real source Container
-  → real Create package
-  → real station package port
-  → Create runMailTransfer / real train cargo
-  → real destination station package port
-  → package contents verification
-  → Phase 6 request physical delivery record
+Phase 6 logistics request
+  └─ Phase 8 railway network / route decision
+       ├─ terrain planner (bounded samples, alternatives, costs)
+       ├─ economic funding (real production/stock, reservations, atomic payment)
+       ├─ progressive track construction (NPC crew cursor, physical blocks)
+       ├─ station + package-port construction (real Create station/postbox)
+       ├─ rolling stock assembly (real Create bogeys/controls/conductor/glue)
+       ├─ schedule ownership (real Create schedule NBT)
+       └─ physical cargo + destination verification
 ```
 
-## Explicit non-goals
+Phase 5 diplomacy/trade permissions and Phase 6 waypoints/requests remain authoritative. Phase 7
+infrastructure remains the settlement need/project foundation.
 
-- No track, station, train or package-port construction.
-- No NPC conductor or NPC railway operator.
-- No virtual train movement or arrival timer.
-- No abstract stock delivery.
-- No permanent chunk loading.
-- No Phase 9 background simulation.
+## 2. Terrain planner
+
+`RailwayRoutePlanner` samples real terrain through `RailwayWorld` with a hard sample budget. It never
+treats an unloaded sample as empty. Alternatives:
+
+- direct surface route;
+- perpendicular detours on both sides at configured offsets;
+- high viaduct profile (`maxSurface + 1`);
+- low tunnel profile (`minSurface + 1`);
+- mixed/median profile.
+
+For each candidate the planner chooses a rail elevation, counts bridge and tunnel spans from the
+actual surface, computes the maximum gradient, rejects unloaded/obstructed samples, and prices the
+route with `RailwayCostModel`. Candidate selection is deterministic: feasible first, then total
+resource cost, engineering kind, length and stable id.
+
+The **short-bridge policy** is explicit: `RailwayCostModel.bridgeCost(length)` returns zero for
+`0 < length < 100` and the configured bridge rule for `length >= 100`. Boundary tests cover 0, 99, 100,
+101 and scaling beyond 100.
+
+The physical builder places straight axis-aligned track only. A diagonal candidate is reported by the
+planner but cannot be built by the current track builder; this is a documented limitation, not a
+silent fallback.
+
+## 3. Economic model
+
+`RailwayCostModel` prices track, bridge, tunnel, station, junction, locomotive and wagon work in real
+New Frontiers `ItemResource` identities. Default prices are inspectable rules with a unit size and
+per-unit quantities:
+
+- track: iron ingots + andesite per 16 blocks;
+- short bridges: zero standard cost under 100 blocks;
+- long bridges: iron + stone bricks + planks per 8 blocks;
+- tunnels: iron + stone per 8 blocks;
+- stations, junctions, locomotives and wagons: fixed per-structure rules.
+
+`RailwayFundingService`:
+
+- derives producible resources from the settlement's enabled production rules;
+- treats current positive ledger balances as legitimate stock provenance;
+- refuses a cost if any required resource has no provenance;
+- reserves the full cost atomically in the existing `StockLedger`;
+- consumes reservations through `StockLedger.consumeReserved`, which reduces balance and reservation
+  together;
+- releases an open reservation on cancellation;
+- never invents stock or permits a negative balance.
+
+`RailwayFundingReservation` persists the reserved and consumed quantities and its status.
+
+## 4. Route decisions and segments
+
+`RailwayRouteDecision` persists every candidate, the selected candidate, the selected cost, planner
+version, timestamp, status and message. `RailwaySegment` persists the selected physical path, kind,
+bridge/tunnel lengths, status, physical progress and timestamps. A planned segment is never
+operational. `RailwayConstructionProject` and `RailwayCrew` persist the construction lifecycle and
+cursor.
+
+## 5. Progressive construction
+
+`RailwayTrackBuilder` places at most one planned position per call:
+
+1. verifies the chunk is loaded;
+2. verifies the geometry is straight and axis-aligned;
+3. refuses block entities or non-natural structures;
+4. prepares the surface base, bridge deck/supports or tunnel clearance;
+5. places a real `create:track` block with the correct shape;
+6. verifies the track block exists.
+
+`RailwayConstructionService` persists a pending operation before placement, clears it only after
+success, advances the project cursor and crew, and never advances past a failed block. The server
+scheduler advances at most one project by one block every 60 ticks and validates a completed project
+after a short delay. Unloaded chunks block the cursor; nothing is force-loaded.
+
+## 6. Station and rolling stock construction
+
+`RailwayRollingStockService.buildStation` places a real `create:track_station`, configures its target
+track and primary direction, names it, places a real postbox package port, sets the port address,
+attaches the port to the station, and registers the station-to-waypoint association.
+
+`buildTrain` places the initial locomotive preset:
+
+- two small bogeys on an east-west track;
+- a barrel for real cargo capacity;
+- forward and backward Train Controls;
+- a lit Blaze Burner conductor between them;
+- a real Super Glue entity spanning the carriage.
+
+It then calls Create's genuine station assembly, discovers the new train UUID, and registers schedule
+ownership.
+
+## 7. Schedule ownership
+
+`RailwayTrainService` captures the original Create schedule NBT on registration, persists the installed
+schedule, refuses to overwrite an externally changed schedule, and restores the original only when it
+is safe. `RailwayTrainService.applyDestination` installs a destination schedule and immediately calls
+`startCurrentInstruction` + `startNavigation`; a schedule that cannot path is rejected instead of being
+reported as in transit.
+
+## 8. Physical cargo
+
+Existing Phase 8 package staging is retained:
+
+1. extract real items from a real source `Container`;
+2. create a real Create package with destination address and order id;
+3. insert it into a real station package port;
+4. Create mail transfer moves it to real train cargo;
+5. the train moves on real Create track;
+6. destination mail transfer moves it into the real destination package port;
+7. destination package contents and quantity are verified before
+   `LogisticsService.recordPhysicalDelivery`.
+
+A schedule, arrival, or route is never delivery evidence by itself.
+
+## 9. Bounded operation
+
+- no permanent chunk tickets or force-loading;
+- no offline progress;
+- bounded terrain samples, candidates, construction steps, train polling and package polling;
+- one construction step per scheduler cycle;
+- no virtual trains or fabricated cargo;
+- reflection centralized and fail-closed.
+
+## 10. Explicit limitations
+
+- Automatic curved/Bezier track placement is not implemented; straight axis-aligned construction only.
+- The initial locomotive preset is narrow (east-west, one carriage); a broader preset catalog is
+  planned.
+- Automatic station surveying of terrain is not implemented; station positions are supplied by the
+  operator/administrator command.
+- NPC construction crews are persistent administrative/visible identities; they do not physically
+  carry every rail or place blocks through visible pathing.
+- A dedicated-server manual railway was not built; the physical delivery is verified by the required
+  GameTest in a real Minecraft server test world.

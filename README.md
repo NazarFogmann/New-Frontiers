@@ -5,11 +5,12 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
-> **Phase 8 status (PARTIALLY COMPLETE):** live Create 6.0.10 railway discovery, station/waypoint
-> association, schedule ownership, dispatcher state machine, physical package staging and
-> destination-content delivery verification are implemented behind an isolated adapter. A complete
-> real train cargo delivery is not verified because the test world has no player-built Create
-> train/track/station; automatic railway construction is out of scope.
+> **Phase 8 status (PARTIALLY COMPLETE):** terrain-aware route planning, abstract construction funding,
+> progressive real Create track construction, real station/rolling-stock assembly, real schedule
+> execution and verified physical package delivery are implemented. Required GameTests demonstrate a
+> complete real train delivery (4 stone, order 42) and autonomous construction of a real track segment.
+> Remaining gaps: automatic curved/Bezier track placement, a full wagon/preset catalog, automatic
+> station surveying, and a dedicated-server manual delivery. Schema 9 is migrated and verified.
 >
 > **Phase 7 status (COMPLETE):** data-driven autonomous infrastructure with deterministic needs,
 > deduplicated projects, bounded site selection, real local-container material accounting,
@@ -187,16 +188,21 @@ Phase 8 adds:
 
 ```text
 /newfrontiers railway train list|discover|inspect|register|release|validate ...
-/newfrontiers railway station list|discover|inspect|register|unregister|validate ...
+/newfrontiers railway station list|discover|inspect|register|unregister|validate|build ...
 /newfrontiers railway route inspect <request>
+/newfrontiers railway route plan <settlement> <source> <destination>
+/newfrontiers railway route decision <decision>
+/newfrontiers railway construction list|inspect|approve|fund|start|advance|validate|pause|resume|cancel|estimate ...
+/newfrontiers railway crew list|create|assign|release ...
+/newfrontiers railway rollingstock build <segment> <fromStart> <settlement> <name>
 /newfrontiers railway dispatch list|inspect|create|poll|cancel ...
 /newfrontiers railway cargo list|inspect|stage|poll ...
 /newfrontiers railway reconcile <manifest>
 ```
 
 Railway integration uses real Create trains/stations and real Create packages. A route or schedule is
-not a delivery; destination package contents are verified. A complete real train delivery is not
-verified in the current test environment. See `docs/PHASE8_ARCHITECTURE.md`.
+not a delivery; destination package contents are verified. Required GameTests demonstrate a complete
+real train delivery and autonomous construction of real track. See `docs/PHASE8_ARCHITECTURE.md`.
 
 ## Required dependencies
 

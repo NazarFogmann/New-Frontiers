@@ -223,28 +223,33 @@ Exit criteria met for the scoped catalog:
 
 Delivered:
 
-- isolated reflective Create 6.0.10 railway adapter with live train/station discovery;
-- station-to-waypoint associations validated against real station UUID/dimension/position;
-- real train registration with original/installed schedule snapshots and ownership conflict refusal;
-- real railway graph and package-port prerequisite validation;
-- dispatcher/assignment state machine and persistent cargo manifests;
-- physical package staging from a real source `Container` into a real Create package port;
-- real Create mail-transfer polling and destination package verification;
-- delivery advanced to the logistics request only after physical destination contents match;
-- schema 8 with real 7 → 8 migration and backup;
-- commands, unit tests, GameTests, dedicated-server and client load verification.
+- bounded terrain-aware route planning with direct, detour, bridge, tunnel and mixed alternatives;
+- explicit short-bridge zero-cost policy and inspectable resource cost model with provenance checks;
+- atomic funding reservations/consumption through the real stock ledger;
+- persistent route decisions, segments, construction projects, crews and funding reservations;
+- progressive real Create track placement with pending-operation recovery and graph verification;
+- real station and package-port construction;
+- real rolling-stock assembly from bogeys, controls, a Blaze Burner conductor, cargo barrel and glue;
+- real Create schedule installation/start, train movement, physical package loading/unloading and
+  verified destination delivery;
+- schema 9 with real 7→8 and 8→9 migrations and backups;
+- commands, 317 unit tests and 31 required GameTests.
+
+Verified by required Minecraft GameTests:
+
+- autonomous construction of a real track segment;
+- a complete physical delivery of 4 stone (order 42) from a source postbox to a destination postbox by
+  a genuine Create train.
 
 Not completed / not verified:
 
-- **No complete real end-to-end train cargo delivery was demonstrated.** The test world contains no
-  player-built Create track, station, assembled train or package ports, and automatic railway
-  construction is deliberately out of scope.
-- A real assembled train with a conductor, real Create schedule movement, and real mail-transfer
-  cargo delivery at a player-built station remain unverified.
-- No automatic track/station/train construction, NPC conductor, virtual train or simulated arrival.
-- No full restart-during-transit or player-modified-schedule live scenario.
+- automatic curved/Bezier track placement (physical builder is straight axis-aligned only);
+- a full wagon/preset catalog (initial locomotive preset only);
+- automatic station surveying from terrain (station positions are command-supplied);
+- a dedicated-server manual delivery (the required GameTest is the real-world delivery evidence);
+- restart-during-transit and live player schedule modification scenarios.
 
-Phase 8 remains open for real-gameplay verification; Phase 9 must not start.
+Phase 8 remains open for these expansion criteria; Phase 9 must not start.
 
 ## Phase 9 — Background World Simulation & Optimization
 

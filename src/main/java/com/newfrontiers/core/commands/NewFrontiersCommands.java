@@ -59,9 +59,22 @@ import com.newfrontiers.railway.CreateRailwayAdapter;
 import com.newfrontiers.railway.RailwayAssignment;
 import com.newfrontiers.railway.RailwayAssignmentStatus;
 import com.newfrontiers.railway.RailwayCargoState;
+import com.newfrontiers.railway.RailwayConstructionProject;
+import com.newfrontiers.railway.RailwayConstructionService;
+import com.newfrontiers.railway.RailwayConstructionStatus;
+import com.newfrontiers.railway.RailwayCostModel;
+import com.newfrontiers.railway.RailwayCrew;
+import com.newfrontiers.railway.RailwayCrewStatus;
 import com.newfrontiers.railway.RailwayDeliveryVerifier;
 import com.newfrontiers.railway.RailwayDispatchService;
+import com.newfrontiers.railway.RailwayFundingReservation;
+import com.newfrontiers.railway.RailwayFundingService;
+import com.newfrontiers.railway.RailwayRollingStockService;
+import com.newfrontiers.railway.RailwayRouteCandidate;
+import com.newfrontiers.railway.RailwayRouteDecision;
 import com.newfrontiers.railway.RailwayRouteService;
+import com.newfrontiers.railway.RailwaySegment;
+import com.newfrontiers.railway.RailwaySegmentKind;
 import com.newfrontiers.railway.RailwayService;
 import com.newfrontiers.railway.RailwayStation;
 import com.newfrontiers.railway.RailwayStationRole;
@@ -676,7 +689,73 @@ public final class NewFrontiersCommands {
                         .then(Commands.literal("inspect")
                                 .then(Commands.argument("request", UuidArgument.uuid())
                                         .suggests(NewFrontiersCommands::suggestLogisticsRequests)
-                                        .executes(NewFrontiersCommands::inspectRailwayRoute))))
+                                        .executes(NewFrontiersCommands::inspectRailwayRoute)))
+                        .then(Commands.literal("plan")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .then(Commands.argument("source", UuidArgument.uuid())
+                                                .suggests(NewFrontiersCommands::suggestWaypoints)
+                                                .then(Commands.argument("destination", UuidArgument.uuid())
+                                                        .suggests(NewFrontiersCommands::suggestWaypoints)
+                                                        .executes(NewFrontiersCommands::planRailwayRoute)))))
+                        .then(Commands.literal("decision")
+                                .then(Commands.argument("decision", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::inspectRailwayDecision))))
+                .then(Commands.literal("construction")
+                        .then(Commands.literal("list").executes(NewFrontiersCommands::listRailwayConstruction))
+                        .then(Commands.literal("inspect")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::inspectRailwayConstruction)))
+                        .then(Commands.literal("approve")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::approveRailwayConstruction)))
+                        .then(Commands.literal("fund")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::fundRailwayConstruction)))
+                        .then(Commands.literal("start")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::startRailwayConstruction)))
+                        .then(Commands.literal("advance")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .then(Commands.argument("steps", IntegerArgumentType.integer(1, 64))
+                                                .executes(NewFrontiersCommands::advanceRailwayConstruction))))
+                        .then(Commands.literal("validate")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::validateRailwayConstruction)))
+                        .then(Commands.literal("pause")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::pauseRailwayConstruction)))
+                        .then(Commands.literal("resume")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::resumeRailwayConstruction)))
+                        .then(Commands.literal("cancel")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::cancelRailwayConstruction)))
+                        .then(Commands.literal("estimate")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::estimateRailwayConstruction))))
+                .then(Commands.literal("crew")
+                        .then(Commands.literal("list").executes(NewFrontiersCommands::listRailwayCrews))
+                        .then(Commands.literal("create")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                .executes(NewFrontiersCommands::createRailwayCrew))))
+                        .then(Commands.literal("assign")
+                                .then(Commands.argument("project", UuidArgument.uuid())
+                                        .then(Commands.argument("crew", UuidArgument.uuid())
+                                                .executes(NewFrontiersCommands::assignRailwayCrew))))
+                        .then(Commands.literal("release")
+                                .then(Commands.argument("crew", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::releaseRailwayCrew))))
+                .then(Commands.literal("rollingstock")
+                        .then(Commands.literal("build")
+                                .then(Commands.argument("segment", UuidArgument.uuid())
+                                        .then(Commands.argument("fromStart", BoolArgumentType.bool())
+                                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                                        .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                                .executes(NewFrontiersCommands::buildRailwayRollingStock)))))))
                 .then(dispatchNode())
                 .then(cargoNode())
                 .then(Commands.literal("reconcile")
@@ -719,6 +798,22 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("unregister")
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::unregisterRailwayStation)))
+                .then(Commands.literal("build")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("waypoint", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestWaypoints)
+                                        .then(Commands.argument("x", IntegerArgumentType.integer())
+                                                .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                                .then(Commands.argument("trackX", IntegerArgumentType.integer())
+                                                                        .then(Commands.argument("trackY", IntegerArgumentType.integer())
+                                                                                .then(Commands.argument("trackZ", IntegerArgumentType.integer())
+                                                                                        .then(Commands.argument("portX", IntegerArgumentType.integer())
+                                                                                                .then(Commands.argument("portY", IntegerArgumentType.integer())
+                                                                                                        .then(Commands.argument("portZ", IntegerArgumentType.integer())
+                                                                                                                .then(Commands.argument("name", StringArgumentType.word())
+                                                                                                                        .executes(NewFrontiersCommands::buildRailwayStation))))))))))))))
                 .then(Commands.literal("validate")
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::validateRailwayStation)));
@@ -3807,6 +3902,369 @@ public final class NewFrontiersCommands {
             source.sendFailure(Component.literal(PREFIX + e.getMessage()));
             return 0;
         }
+    }
+
+    private static int planRailwayRoute(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        UUID from = UuidArgument.getUuid(context, "source");
+        UUID to = UuidArgument.getUuid(context, "destination");
+        try {
+            RailwayConstructionService.PlanResult result = service.construction().plan(settlement,
+                    from, to, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway route decision ["
+                    + result.decision().id() + "]: " + result.decision().message()), false);
+            result.decision().selected().ifPresent(candidate -> {
+                sendDetail(source, "selected", candidate.id());
+                sendDetail(source, "kind", candidate.kind().name());
+                sendDetail(source, "length", Integer.toString(candidate.length()));
+                sendDetail(source, "bridgeLength", Integer.toString(candidate.bridgeLength()));
+                sendDetail(source, "tunnelLength", Integer.toString(candidate.tunnelLength()));
+                sendDetail(source, "cost", candidate.cost().toString());
+                sendDetail(source, "shortBridgeZeroCost",
+                        Boolean.toString(candidate.bridgeLength() > 0
+                                && candidate.bridgeLength() < RailwayCostModel.SHORT_BRIDGE_LIMIT));
+            });
+            if (result.project() != null) {
+                sendDetail(source, "segment", result.segment().id().toString());
+                sendDetail(source, "project", result.project().id().toString());
+                sendDetail(source, "projectStatus", result.project().status().name());
+            } else {
+                source.sendFailure(Component.literal(PREFIX
+                        + "No feasible route; no construction project was created"));
+                return 0;
+            }
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int inspectRailwayDecision(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "decision");
+        RailwayRouteDecision decision = service.construction().decision(id).orElse(null);
+        if (decision == null) {
+            source.sendFailure(Component.literal(PREFIX + "Railway route decision not found: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway route decision " + id
+                + " status=" + decision.status()), false);
+        sendDetail(source, "origin", decision.originWaypointId().toString());
+        sendDetail(source, "destination", decision.destinationWaypointId().toString());
+        sendDetail(source, "selected", decision.selectedCandidateId());
+        sendDetail(source, "plannerVersion", Integer.toString(decision.plannerVersion()));
+        sendDetail(source, "message", decision.message());
+        for (RailwayRouteCandidate candidate : decision.candidates()) {
+            source.sendSuccess(() -> Component.literal(" - " + candidate.id() + " "
+                    + candidate.kind() + " len=" + candidate.length() + " bridge="
+                    + candidate.bridgeLength() + " tunnel=" + candidate.tunnelLength()
+                    + " cost=" + candidate.cost() + " feasible=" + candidate.feasible()
+                    + (candidate.feasible() ? "" : " reason=" + candidate.reason())), false);
+        }
+        return 1;
+    }
+
+    private static int listRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<RailwayConstructionProject> projects = service.construction().projects();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway construction projects ("
+                + projects.size() + "):"), false);
+        if (projects.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (RailwayConstructionProject project : projects) {
+            source.sendSuccess(() -> Component.literal(" - [" + project.id() + "] "
+                    + project.status() + " " + project.cursor() + "/" + project.total()
+                    + " cost=" + project.estimatedCost() + " crew=" + project.crewId()), false);
+        }
+        return projects.size();
+    }
+
+    private static int inspectRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "project");
+        RailwayConstructionProject project = service.construction().project(id).orElse(null);
+        if (project == null) {
+            source.sendFailure(Component.literal(PREFIX + "Railway construction project not found: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway construction " + id), false);
+        sendDetail(source, "status", project.status().name());
+        sendDetail(source, "segment", project.segmentId().toString());
+        sendDetail(source, "routeDecision", project.routeDecisionId().toString());
+        sendDetail(source, "settlement", project.settlementId().toString());
+        sendDetail(source, "cursor", project.cursor() + "/" + project.total());
+        sendDetail(source, "placed", Integer.toString(project.placed()));
+        sendDetail(source, "crew", String.valueOf(project.crewId()));
+        sendDetail(source, "reservation", String.valueOf(project.reservationId()));
+        sendDetail(source, "cost", project.estimatedCost().toString());
+        sendDetail(source, "pending", project.pendingIndex() + " " + project.pendingOperation());
+        sendDetail(source, "message", project.message());
+        service.construction().segment(project.segmentId()).ifPresent(segment -> {
+            sendDetail(source, "segmentKind", segment.kind().name());
+            sendDetail(source, "segmentStatus", segment.status().name());
+            sendDetail(source, "segmentLength", Integer.toString(segment.length()));
+            sendDetail(source, "segmentProgress", Integer.toString(segment.progress()));
+            sendDetail(source, "segmentPathStart", segment.path().isEmpty() ? ""
+                    : segment.path().getFirst().toShortString());
+            sendDetail(source, "segmentPathEnd", segment.path().isEmpty() ? ""
+                    : segment.path().getLast().toShortString());
+        });
+        return 1;
+    }
+
+    private static int approveRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        return updateRailwayConstruction(context, "approved", (service, id, tick) ->
+                service.construction().approve(id, tick));
+    }
+
+    private static int fundRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        return updateRailwayConstruction(context, "funded", (service, id, tick) ->
+                service.construction().fund(id, tick));
+    }
+
+    private static int startRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        return updateRailwayConstruction(context, "started", (service, id, tick) ->
+                service.construction().start(id, tick));
+    }
+
+    private static int validateRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        return updateRailwayConstruction(context, "validated", (service, id, tick) ->
+                service.construction().validate(id, tick));
+    }
+
+    private static int pauseRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        return updateRailwayConstruction(context, "paused", (service, id, tick) ->
+                service.construction().pause(id, tick));
+    }
+
+    private static int resumeRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        return updateRailwayConstruction(context, "resumed", (service, id, tick) ->
+                service.construction().resume(id, tick));
+    }
+
+    private static int cancelRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        return updateRailwayConstruction(context, "cancelled", (service, id, tick) ->
+                service.construction().cancel(id, tick));
+    }
+
+    @FunctionalInterface
+    private interface RailwayProjectAction {
+        RailwayConstructionProject apply(RailwayService service, UUID id, long tick) throws Exception;
+    }
+
+    private static int updateRailwayConstruction(CommandContext<CommandSourceStack> context,
+            String action, RailwayProjectAction operation) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "project");
+        try {
+            RailwayConstructionProject project = operation.apply(service, id, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway construction " + id + " "
+                    + action + " -> " + project.status() + ": " + project.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int advanceRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "project");
+        int steps = IntegerArgumentType.getInteger(context, "steps");
+        try {
+            RailwayConstructionService.AdvanceResult result = service.construction().advance(id,
+                    steps, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Advanced railway construction " + id
+                    + " by " + result.placedThisCall() + " -> " + result.project().status()
+                    + " " + result.project().cursor() + "/" + result.project().total()
+                    + ": " + result.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int estimateRailwayConstruction(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "project");
+        try {
+            RailwayFundingService.Estimate estimate = service.construction().estimate(id);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway construction estimate for "
+                    + id + " (fundable=" + estimate.fundable() + "): " + estimate.message()), false);
+            sendDetail(source, "cost", estimate.cost().toString());
+            sendDetail(source, "available", estimate.available().toString());
+            sendDetail(source, "missing", estimate.missing().toString());
+            sendDetail(source, "provenance", estimate.provenance().sources().toString());
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listRailwayCrews(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<RailwayCrew> crews = service.construction().crews();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway crews (" + crews.size() + "):"), false);
+        if (crews.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (RailwayCrew crew : crews) {
+            source.sendSuccess(() -> Component.literal(" - [" + crew.id() + "] " + crew.name() + " "
+                    + crew.status() + " project=" + crew.projectId() + " progress="
+                    + crew.progress() + " at=" + crew.position()), false);
+        }
+        return crews.size();
+    }
+
+    private static int createRailwayCrew(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        String name = StringArgumentType.getString(context, "name");
+        try {
+            var settlement = service.construction().data().get(settlementId)
+                    .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+            RailwayCrew crew = service.construction().createCrew(settlementId, name,
+                    settlement.dimension(), settlement.center(), tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Created railway crew [" + crew.id()
+                    + "] " + crew.name()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int assignRailwayCrew(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID project = UuidArgument.getUuid(context, "project");
+        UUID crew = UuidArgument.getUuid(context, "crew");
+        try {
+            RailwayCrew assigned = service.construction().assignCrew(project, crew, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Assigned crew " + crew + " to "
+                    + project + " status=" + assigned.status()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int releaseRailwayCrew(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID crew = UuidArgument.getUuid(context, "crew");
+        try {
+            service.construction().releaseCrew(crew, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Released railway crew " + crew), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int buildRailwayStation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        UUID waypointId = UuidArgument.getUuid(context, "waypoint");
+        BlockPos station = readPosition(context, "x", "y", "z");
+        BlockPos track = readPosition(context, "trackX", "trackY", "trackZ");
+        BlockPos port = readPosition(context, "portX", "portY", "portZ");
+        String name = StringArgumentType.getString(context, "name");
+        try {
+            RailwayRollingStockService.StationBuildResult result = service.rollingStock().buildStation(
+                    settlementId, waypointId, station, track, port, name, RailwayStationRole.BOTH,
+                    tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Built Create station [" + name + "] id="
+                    + result.snapshot().id() + " association=" + result.association().id()
+                    + " port=" + result.portPosition()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int buildRailwayRollingStock(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID segmentId = UuidArgument.getUuid(context, "segment");
+        boolean fromStart = BoolArgumentType.getBool(context, "fromStart");
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        String name = StringArgumentType.getString(context, "name");
+        try {
+            RailwayRollingStockService.TrainBuildResult result = service.rollingStock().buildTrain(
+                    segmentId, fromStart, settlementId, name, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Assembled real Create train ["
+                    + result.train().trainId() + "] at " + result.station().id() + " with "
+                    + result.placed().size() + " preset block(s)").withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static BlockPos readPosition(CommandContext<CommandSourceStack> context, String x,
+            String y, String z) {
+        return new BlockPos(IntegerArgumentType.getInteger(context, x),
+                IntegerArgumentType.getInteger(context, y),
+                IntegerArgumentType.getInteger(context, z));
     }
 
     private static int diagnosticsCultures(CommandContext<CommandSourceStack> context) {

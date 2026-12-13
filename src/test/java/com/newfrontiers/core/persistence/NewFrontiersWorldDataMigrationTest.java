@@ -181,9 +181,45 @@ class NewFrontiersWorldDataMigrationTest {
     }
 
     @Test
+    void schema8MigratesTo9PreservingRailwayStateAndAddingEmptyExpansionStores() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord settlement = settlement("Phase Eight");
+        data.add(settlement);
+        Waypoint a = new Waypoint(java.util.UUID.randomUUID(), "A", Level.OVERWORLD, new BlockPos(1, 64, 1),
+                settlement.id(), WaypointCategory.STORAGE, true, 1L, 1L, "");
+        Waypoint b = new Waypoint(java.util.UUID.randomUUID(), "B", Level.OVERWORLD, new BlockPos(9, 64, 1),
+                settlement.id(), WaypointCategory.PRODUCTION, true, 1L, 1L, "");
+        data.addWaypoint(a);
+        data.addWaypoint(b);
+        data.addRailwayStation(new com.newfrontiers.railway.RailwayStation(java.util.UUID.randomUUID(),
+                settlement.id(), a.id(), java.util.UUID.randomUUID(), Level.OVERWORLD, a.position(),
+                com.newfrontiers.railway.RailwayStationRole.SOURCE,
+                com.newfrontiers.railway.RailwayStationStatus.VALID, 1L, 1L, "test"));
+        CompoundTag root = data.save(new CompoundTag(), null);
+        root.putInt("schemaVersion", 8);
+        root.remove("railwayRoutes");
+        root.remove("railwaySegments");
+        root.remove("railwayFunding");
+        root.remove("railwayCrews");
+        root.remove("railwayConstruction");
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
+        assertTrue(loaded.wasMigrated());
+        assertEquals(8, loaded.migratedFromVersion());
+        assertEquals(settlement, loaded.get(settlement.id()).orElseThrow());
+        assertEquals(1, loaded.railwayStations().size());
+        assertTrue(loaded.railwayRouteDecisions().isEmpty());
+        assertTrue(loaded.railwaySegments().isEmpty());
+        assertTrue(loaded.railwayFundingReservations().isEmpty());
+        assertTrue(loaded.railwayCrews().isEmpty());
+        assertTrue(loaded.railwayConstructionProjects().isEmpty());
+    }
+
+    @Test
     void futureSchemaStillWinsOverMigration() {
         CompoundTag root = v1Root(settlement("Future"));
-        root.putInt("schemaVersion", 9);
+        root.putInt("schemaVersion", 10);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
 
         assertFalse(loaded.isWritable());

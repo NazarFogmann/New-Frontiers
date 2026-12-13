@@ -106,6 +106,36 @@ public final class StockLedger {
     }
 
     /**
+     * Atomically consumes a previously reserved quantity: the reservation and the balance are both
+     * reduced by the same amount. Fails without changing either when the reservation or balance is
+     * insufficient. This is the only supported path for turning a railway reservation into payment.
+     */
+    public void consumeReserved(ItemResource resource, long amount) throws EconomyDataException {
+        requireResource(resource);
+        requirePositive(amount);
+        long reservedCurrent = reserved(resource);
+        long balanceCurrent = balance(resource);
+        if (reservedCurrent < amount) {
+            throw new EconomyDataException("cannot consume more than reserved for " + resource);
+        }
+        if (balanceCurrent < amount) {
+            throw new EconomyDataException("cannot consume more than the balance for " + resource);
+        }
+        long balanceUpdated = balanceCurrent - amount;
+        if (balanceUpdated == 0L) {
+            balances.remove(resource);
+        } else {
+            balances.put(resource, balanceUpdated);
+        }
+        long reservedUpdated = reservedCurrent - amount;
+        if (reservedUpdated == 0L) {
+            reservations.remove(resource);
+        } else {
+            reservations.put(resource, reservedUpdated);
+        }
+    }
+
+    /**
      * Atomically applies a transaction. Inputs are checked against unreserved available balances;
      * outputs are credited only after every input check succeeds.
      */

@@ -1,92 +1,137 @@
 # Phase 8 — Create 6.0.10 Railway API Research
 
-**Artifact:** `run/mods/create-1.21.1-6.0.10.jar` (Create 6.0.10 for Minecraft 1.21.1)
-**Inspection method:** `jar tf` + `javap` against the installed jar.
-**Status:** integration boundary implemented; real end-to-end train delivery **NOT VERIFIED**.
+**Artifact:** `run/mods/create-1.21.1-6.0.10.jar`
+**Inspection:** `jar tf`, `javap -p/-c/-l`, Create source review, and live GameTest execution.
+**Status:** real station, train assembly, schedule, physical cargo transfer and delivery **VERIFIED** in a Minecraft GameTest server world.
 
-## 1. API surface actually used
+## 1. Integration boundary
 
-All Create references are confined to `com.newfrontiers.railway.create.CreateRailwayAdapterImpl`.
-Create is a runtime-only dependency and is not on the project compile classpath, so the adapter uses
-centralized reflection with explicit class/field/method names. Missing classes or methods fail closed;
-no Create class is loaded from the core package.
+Create is a runtime-only mandatory dependency and is not on the New Frontiers compile classpath. Every
+Create class, field and method is accessed through
+`com.newfrontiers.railway.create.CreateRailwayAdapterImpl` using centralized cached reflection. Missing
+symbols fail closed. No other package imports Create.
 
-| Concern | Create 6.0.10 symbol | Classification |
-|---|---|---|
-| Railway manager | `com.simibubi.create.Create.RAILWAYS` (`GlobalRailwayManager`) | internal/stable-enough singleton |
-| Trains | `GlobalRailwayManager.trains : Map<UUID, Train>` | internal |
-| Track graphs | `GlobalRailwayManager.trackNetworks : Map<UUID, TrackGraph>` | internal |
-| Stations | `TrackGraph.getPoints(EdgePointType.STATION)` → `Collection<GlobalStation>` | internal |
-| Station identity | `GlobalStation.id`, `name`, `blockEntityDimension`, `blockEntityPos` | internal persisted edge-point fields |
-| Station ports | `GlobalStation.connectedPorts : Map<BlockPos, GlobalPackagePort>` | internal |
-| Train identity | `Train.id`, `name` | internal persisted fields |
-| Train graph | `Train.graph` / `TrackGraph.id` | internal |
-| Train position/route | `Train.getCurrentStation()`, `Train.navigation.destination`, `Navigation.isActive()` | internal |
-| Train schedule | `Train.runtime`, `ScheduleRuntime.getSchedule/setSchedule/discardSchedule` | internal |
-| Schedule serialization | `Schedule.write(HolderLookup.Provider)`, `Schedule.fromTag(provider, tag)` | internal but durable NBT |
-| Destination instruction | `DestinationInstruction` + inherited `ScheduleDataEntry.setData(provider, tag)` | internal; text key `Text` |
-| Schedule entry | `ScheduleEntry(ScheduleInstruction, List<List<ScheduleWaitCondition>>)` | internal |
-| Schedule | `Schedule(List<ScheduleEntry>, boolean cyclic, int savedProgress)` | internal |
-| Conductor state | `Train.hasForwardConductor()`, `hasBackwardConductor()` | internal |
-| Package item | `PackageItem.containing(List<ItemStack>)`, `addAddress`, `setOrder`, `getAddress`, `getOrderId`, `getContents`, `isPackage` | internal |
-| Package port | `GlobalStation.connectedPorts`, `GlobalPackagePort.offlineBuffer`, `PackagePortBlockEntity.inventory` | internal |
-| Package transfer | `GlobalStation.runMailTransfer()` | internal |
-| Station assembly | `StationBlockEntity.assemble(UUID)` | internal, not used |
+## 2. Track and graph API
 
-## 2. Important observed behavior
+| Concern | Create 6.0.10 symbol |
+|---|---|
+| Railway manager | `Create.RAILWAYS` (`GlobalRailwayManager`) |
+| Live trains | `GlobalRailwayManager.trains : Map<UUID, Train>` |
+| Track graphs | `GlobalRailwayManager.trackNetworks : Map<UUID, TrackGraph>` |
+| Graph nodes | `TrackGraph.getNodes()` → `Set<TrackNodeLocation>` |
+| Node position | `TrackNodeLocation.getLocation()` → `Vec3` |
+| Graph stations | `TrackGraph.getPoints(EdgePointType.STATION)` |
+| Track block | `create:track[shape=xo|zo,waterlogged=false]` |
+| Track graph update | `TrackPropagator.onRailAdded(LevelAccessor, BlockPos, BlockState)` |
 
-- Trains are logical objects in `Create.RAILWAYS.trains`; carriage entities may be absent in unloaded
-  areas. The logical Train and graph persist independently.
-- `ScheduleRuntime.setSchedule` installs a schedule. `Schedule` is persisted as NBT via
-  `write(Provider)`. Ownership restoration is possible using a stored NBT snapshot.
-- A train schedule requires a present conductor in the normal Create flow
-  (`DestinationInstruction.start` reports a missing conductor and stops). New Frontiers therefore
-  refuses to install a schedule on a train without a present conductor; it does not fake one.
-- Stations are edge points inside track graphs, not a separate station registry. A station's real
-  identity is `GlobalStation.id`; its physical block position/dimension are persisted on the
-  edge point.
-- `GlobalStation.connectedPorts` contains the real package ports attached to a station. Each
-  `GlobalPackagePort` has an address and an offline buffer; a live Postbox/Frogport has a real
+A straight east-west track is placed as `create:track[shape=xo,waterlogged=false]`; north-south is
+`shape=zo`. The track block schedules a server tick which propagates the graph. The adapter verifies a
+real graph node near a position using `TrackGraph.getNodes()` and `TrackNodeLocation.getLocation()`
+(not the raw doubled coordinates of the `Vec3i` base class).
+
+## 3. Stations
+
+| Concern | Symbol |
+|---|---|
+| Station block | `create:track_station` |
+| Station block entity | `StationBlockEntity` |
+| Station edge point | `GlobalStation` (from `StationBlockEntity.getStation()`) |
+| Track target | `TrackTargetingBehaviour.targetTrack` (a **relative** offset from the station block) |
+| Primary direction | `TrackTargetingBehaviour.targetDirection` (`POSITIVE` / `NEGATIVE`) |
+| Edge point creation | `StationBlockEntity.tick()` → `edgePoint.tick()` → `createEdgePoint()` |
+| Station name | `StationBlockEntity.updateName(String)` |
+| Assembly info | `StationBlockEntity.refreshAssemblyInfo()` |
+| Real assembly | `StationBlockEntity.assemble(UUID)` |
+
+A station is only registered when its `edgePoint` has a valid track target and a server tick creates
+the `GlobalStation` edge point. The target track is stored as `trackPosition - stationPosition`; setting
+it to an absolute position silently points the station at the wrong place. The station edge point's
+primary direction determines which graph node is considered the approach side; a station at a
+dead-end can therefore be non-approachable from one direction. The working test uses a station block
+adjacent to the track, `POSITIVE` for the source and `NEGATIVE` for a destination approached from the
+west.
+
+## 4. Train assembly
+
+| Concern | Symbol |
+|---|---|
+| Carriage contraption | `CarriageContraption(Direction)` |
+| Carriage assembly | `CarriageContraption.assemble(Level, BlockPos)` |
+| Bogeys | `create:small_bogey[axis=x|z,waterlogged=false]` |
+| Carriage body | `create:railway_casing` (Train Casing) or any glued blocks |
+| Cargo container | `minecraft:barrel` / chest mounted in the carriage |
+| Train controls | `create:controls[facing=...,open=false,virtual=false,waterlogged=false]` |
+| Conductor | `create:blaze_burner[facing=...,blaze=kindled]` |
+| Carriage glue | `SuperGlueEntity` spanning the carriage blocks |
+| Train object | `Train(UUID, UUID, TrackGraph, List<Carriage>, List<Integer>, boolean, int)` |
+| Train registration | `GlobalRailwayManager.addTrain(Train)` |
+
+Critical findings from live assembly:
+
+1. **The frontmost bogey must be at the station.** `StationBlockEntity.assemble` refuses with
+   `train_assembly.frontmost_bogey_at_station` unless `bogeyLocations[0] == 0`. The first bogey is
+   therefore placed at the first track position beyond the station, and the second bogey at least three
+   positions later.
+2. **A multi-block carriage needs real glue.** Create's contraption search only propagates through a
+   bogey's sticky surfaces, explicit attachment checks, or Super Glue. Without a glue entity the search
+   captures only the first adjacent block. A real `SuperGlueEntity` covering the carriage body makes the
+   complete carriage assemble.
+3. **Conductors are real block conductors.** A lit `create:blaze_burner` (`blaze=kindled`) is a valid
+   conductor. `CarriageContraption.inControl` checks the block in front of the blaze for a Train Controls
+   block facing back toward the conductor. A blaze between a forward-facing and a backward-facing
+   controls block yields both forward and backward conductors and a double-ended train.
+4. **The train must be able to face the destination.** A single-ended train whose leading point faces
+   away from the destination cannot path to it. The working preset includes controls facing both
+   directions, making `Train.doubleEnded` true and allowing navigation in either direction.
+5. **A cargo container is required for package cargo.** `GlobalStation.runMailTransfer` inserts packages
+   into `Carriage.storage.getAllItems()`. A carriage without a mounted container has no cargo slots, so
+   the insertion fails silently. A barrel in the glued carriage provides real cargo capacity.
+
+## 5. Schedules
+
+| Concern | Symbol |
+|---|---|
+| Runtime | `Train.runtime` (`ScheduleRuntime`) |
+| Install | `ScheduleRuntime.setSchedule(Schedule, boolean)` |
+| Start instruction | `ScheduleRuntime.startCurrentInstruction(Level)` |
+| Navigation start | `Navigation.startNavigation(DiscoveredPath)` |
+| Serialization | `Schedule.write(Provider)` / `Schedule.fromTag(Provider, CompoundTag)` |
+| Destination instruction | `DestinationInstruction`, text key `Text` |
+| Matching | `GlobalStation.name.matches(filter)` on the train's graph |
+
+Installing a schedule is not enough. The working flow calls `startCurrentInstruction(level)` and then
+`Navigation.startNavigation(path)`. If the train cannot path to the destination, the path is null and
+New Frontiers refuses to report the assignment as in transit.
+
+## 6. Package ports
+
+| Concern | Symbol |
+|---|---|
+| Station ports | `GlobalStation.connectedPorts : Map<BlockPos, GlobalPackagePort>` |
+| Port block | `create:white_postbox` (or another package port) |
+| Port address | `PackagePortBlockEntity.addressFilter` / `GlobalPackagePort.address` |
+| Port inventory | `PackagePortBlockEntity.inventory` |
+| Attach | `StationBlockEntity.attachPackagePort(PackagePortBlockEntity)` |
+| Transfer | `GlobalStation.runMailTransfer()` |
+| Package | `PackageItem.containing/addAddress/setOrder/getAddress/getOrderId/getContents` |
+
+`runMailTransfer` is real physical transport:
+
+- packages in a station port whose address does **not** match the port address are inserted into the
+  train cargo;
+- packages in train cargo whose address matches a connected port are inserted into that port's
   inventory.
-- `GlobalStation.runMailTransfer` is Create's real package transfer:
-  - packages in a connected port whose address does **not** match the port are inserted into the
-    train's carriage cargo;
-  - packages in the train cargo whose address matches a connected port are inserted into that
-    port's inventory.
-  This is a genuine physical-item transfer mechanism, not an abstract stock operation.
-- Package identity is preserved by `PackageItem` contents and order data. `PackageItem.setOrder`
-  can attach a stable order id for manifest matching.
 
-## 3. Selected integration strategy
+The delivery test stages a real package of 4 stone into a source postbox, transfers it to the train,
+runs the schedule, arrives at the destination, and verifies the destination postbox contains the same
+package order and contents.
 
-1. Discover real trains/stations from live Create state, never invent IDs.
-2. Associate real station UUIDs with New Frontiers waypoints and validate station position/dimension.
-3. Register real train UUIDs and snapshot their original schedule before any modification.
-4. Use Create's package ports and `runMailTransfer` for physical cargo; create packages from real
-   source `Container` contents.
-5. Install a Create destination schedule only when a real train has a present conductor and the
-   source/destination stations are on the same track graph.
-6. Poll actual train/station/package state on a bounded server scheduler. Only verified destination
-   package contents advance the logistics request.
-7. Fail closed if a train/station/schedule/port disappears or a player changes a New Frontiers-owned
-   schedule.
-
-## 4. Version-specific risks and limitations
+## 7. Version-specific risks
 
 - Create exposes no stable public railway API; all access is internal and version-pinned to 6.0.10.
-- The reflection adapter validates symbols but cannot guarantee future Create versions. It is
-  centralized and must be revalidated against a new Create jar.
-- The adapter requires a present conductor for schedules. New Frontiers does not create or control a
-  conductor entity.
-- Automatic station/track/train construction is not implemented. A player or external setup must
-  provide genuine Create track, stations, train and package ports.
-- Package transfer is polled/bounded; it is not an event stream.
-- The real end-to-end gameplay scenario was not completed in this environment because the test
-  world contains no player-built Create train/station/track. Unit/GameTests use a fake adapter only
-  for isolated state-machine coverage; they are not evidence of real train movement or delivery.
-
-## 5. Persistence implication
-
-Real train/station UUIDs and schedule snapshots are persisted by New Frontiers in schema 8. On
-restart, the association is reconciled against live Create state; a missing train/station is marked
-invalid/unavailable rather than recreated. No fabricated train is ever saved or restored.
+- The adapter validates symbols but must be revalidated against a different Create jar.
+- Reflection is centralized and fail-closed.
+- Automatic curve placement is not implemented; the physical builder supports straight axis-aligned
+  track. Terrain planning still evaluates detours and reports them, but a diagonal detour is not
+  physically buildable by the current builder.
+- Chunk loading is never forced; unloaded construction stops and is retried.

@@ -9,11 +9,11 @@ Loaded 145 artifacts from E:\New Frontiers\build\tmp\createMinecraftArtifacts\nf
 [1m*** Started working on [4mdownloadJson[23;0m[23;0m
  [1m[92mDONE [23;0m Completed [4mdownloadJson[23;0m in 0.02s
 [1m*** Started working on [4mdownloadClientMappings[23;0m[23;0m
-[1m*** Started working on [4mdownloadClient[23;0m[23;0m
 [1m*** Started working on [4mdownloadServer[23;0m[23;0m
+[1m*** Started working on [4mdownloadClient[23;0m[23;0m
  [1m[92mDONE [23;0m Completed [4mdownloadClient[23;0m in 0.03s
- [1m[92mDONE [23;0m Completed [4mdownloadClientMappings[23;0m in 0.03s
  [1m[92mDONE [23;0m Completed [4mdownloadServer[23;0m in 0.03s
+ [1m[92mDONE [23;0m Completed [4mdownloadClientMappings[23;0m in 0.03s
 [1m*** Started working on [4mstripClient[23;0m[23;0m
 [1m*** Started working on [4mmergeMappings[23;0m[23;0m
  [1m[92mREUSE[23;0m Used cache of [4mstripClient[23;0m in 0.00s
@@ -44,11 +44,11 @@ Loaded 145 artifacts from E:\New Frontiers\build\tmp\createMinecraftArtifacts\nf
  [1m[92mREUSE[23;0m Used cache of [4mcompiledWithNeoForge[23;0m in 0.00s
 [1m*** Started working on [4msourcesAndCompiledWithNeoForge[23;0m[23;0m
  [1m[92mREUSE[23;0m Used cache of [4msourcesAndCompiledWithNeoForge[23;0m in 0.00s
-Total runtime: 1.21s
+Total runtime: 1.06s
 
 
 > Task :compileJava
-Note: E:\New Frontiers\src\main\java\com\newfrontiers\construction\ServerConstructionWorld.java uses or overrides a deprecated API.
+Note: Some input files use or override a deprecated API.
 Note: Recompile with -Xlint:deprecation for details.
 Note: E:\New Frontiers\src\main\java\com\newfrontiers\railway\create\CreateRailwayAdapterImpl.java uses unchecked or unsafe operations.
 Note: Recompile with -Xlint:unchecked for details.
@@ -188,6 +188,8 @@ NewFrontiersWorldDataMigrationTest > schema4MigratesTo5PreservingPhase4RecordsAn
 NewFrontiersWorldDataMigrationTest > quarantineIsPreservedByMigration() PASSED
 
 NewFrontiersWorldDataMigrationTest > migratedV2RoundTripsWithoutRepeatingMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema8MigratesTo9PreservingRailwayStateAndAddingEmptyExpansionStores() PASSED
 
 NewFrontiersWorldDataMigrationTest > invalidSettlementBecomesQuarantinedDuringMigration() PASSED
 
@@ -585,6 +587,24 @@ PoliticalRegistryTest > preferenceLookupIsDeterministicAndSafeForUnknowns() PASS
 
 PoliticalRegistryTest > defaultRelationsAreSymmetricNeutralAndSameBlocAllied() PASSED
 
+RailwayConstructionTest > unfundedProjectIsBlockedWithoutInventingResources() PASSED
+
+RailwayConstructionTest > crewCannotBeAssignedTwiceAndProjectNeedsCrewBeforeStart() PASSED
+
+RailwayConstructionTest > routeAndProjectRecordsRoundTripThroughWorldData() PASSED
+
+RailwayConstructionTest > failedCreateVerificationDoesNotClaimOperationalTrack() PASSED
+
+RailwayConstructionTest > unloadedChunkStopsProgressAtTheExactBlock() PASSED
+
+RailwayConstructionTest > cancellationReleasesOpenFundingButKeepsPhysicalTrack() PASSED
+
+RailwayConstructionTest > fullWorkflowPlacesRealTrackAndConsumesReservedEconomics() PASSED
+
+RailwayConstructionTest > planWithoutFeasibleTerrainCreatesDecisionButNoProject() PASSED
+
+RailwayConstructionTest > restartReconcilesAlreadyPlacedTrackWithoutDuplication() PASSED
+
 RailwayDomainTest > manifestRoundTripsThroughTag() PASSED
 
 RailwayDomainTest > cargoManifestValidatesQuantitiesAndTransitions() PASSED
@@ -594,6 +614,32 @@ RailwayDomainTest > manifestRejectsInvalidAccounting() PASSED
 RailwayDomainTest > assignmentStateMachineIsExplicit() PASSED
 
 RailwayDomainTest > stationAndTrainRoundTrip() PASSED
+
+RailwayFundingTest > releaseRestoresReservedBalanceWithoutChangingStock() PASSED
+
+RailwayFundingTest > reservationConsumptionAndDoubleSpendProtection() PASSED
+
+RailwayFundingTest > unavailableResourcesAreNotFabricated() PASSED
+
+RailwayPlannerTest > longMountainPrefersTunnelOverExpensiveViaduct() PASSED
+
+RailwayPlannerTest > unloadedTerrainIsNeverTreatedAsEmpty() PASSED
+
+RailwayPlannerTest > costUsesRealResourceIdentitiesAndScalesUp() PASSED
+
+RailwayPlannerTest > planningIsDeterministic() PASSED
+
+RailwayPlannerTest > flatTerrainSelectsBuildableSurfaceTrack() PASSED
+
+RailwayPlannerTest > provenanceRejectsUnavailableResources() PASSED
+
+RailwayPlannerTest > valleySelectsBridgeAndShortBridgeCostsNothing() PASSED
+
+RailwayPlannerTest > obstructionForcesDetour() PASSED
+
+RailwayPlannerTest > bridgeBoundaryPolicyIsExact() PASSED
+
+RailwayPlannerTest > routeRecordsRetainCandidatesAndRejectedReasons() PASSED
 
 RailwayStationRouteTest > stationBecomingMissingIsInvalidatedNotRecreated() PASSED
 
@@ -655,6 +701,6 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/9.2.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD SUCCESSFUL in 7s
+BUILD SUCCESSFUL in 6s
 7 actionable tasks: 7 executed
 Configuration cache entry stored.

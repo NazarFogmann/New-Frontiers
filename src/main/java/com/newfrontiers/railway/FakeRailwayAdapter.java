@@ -22,6 +22,8 @@ final class FakeRailwayAdapter implements CreateRailwayAdapter {
     final Map<UUID, List<PackageSnapshot>> trainPackages = new LinkedHashMap<>();
     final Map<UUID, UUID> currentStation = new LinkedHashMap<>();
     boolean available = true;
+    boolean trackGraphAvailable = true;
+    boolean assemblySucceeds = true;
     private PackageSnapshot pendingPackage;
 
     @Override
@@ -74,6 +76,11 @@ final class FakeRailwayAdapter implements CreateRailwayAdapter {
     public ScheduleApplyResult restoreSchedule(UUID trainId, CompoundTag schedule) {
         schedules.put(trainId, schedule == null ? new CompoundTag() : schedule.copy());
         return ScheduleApplyResult.applied("restored");
+    }
+
+    @Override
+    public boolean startSchedule(UUID trainId) {
+        return true;
     }
 
     @Override
@@ -134,6 +141,51 @@ final class FakeRailwayAdapter implements CreateRailwayAdapter {
     @Override
     public boolean trainAtStation(UUID trainId, UUID stationId) {
         return stationId.equals(currentStation.get(trainId));
+    }
+
+    @Override
+    public boolean trackGraphAt(ResourceKey<Level> dimension, BlockPos position) {
+        return trackGraphAvailable;
+    }
+
+    @Override
+    public boolean nameStationAt(ResourceKey<Level> dimension, BlockPos stationPosition, String name) {
+        return true;
+    }
+
+    @Override
+    public Optional<UUID> assembleTrainAt(ResourceKey<Level> dimension, BlockPos stationPosition,
+            UUID owner) {
+        if (!assemblySucceeds) {
+            return Optional.empty();
+        }
+        UUID trainId = UUID.randomUUID();
+        trains.put(trainId, new TrainSnapshot(trainId, "Assembled", null, null, false, false, "",
+                true, 1, null, "assembled"));
+        return Optional.of(trainId);
+    }
+
+    @Override
+    public boolean attachPackagePortAt(ResourceKey<Level> dimension, BlockPos stationPosition,
+            BlockPos portPosition) {
+        return true;
+    }
+
+    @Override
+    public boolean setPackagePortAddressAt(ResourceKey<Level> dimension, BlockPos portPosition,
+            String address) {
+        return true;
+    }
+
+    @Override
+    public boolean configureStationAt(ResourceKey<Level> dimension, BlockPos stationPosition,
+            BlockPos trackPosition, boolean primaryEast) {
+        return true;
+    }
+
+    @Override
+    public boolean glueArea(ResourceKey<Level> dimension, BlockPos first, BlockPos second) {
+        return true;
     }
 
     void movePackageToTrain(UUID stationId, BlockPos portPosition, UUID trainId) {

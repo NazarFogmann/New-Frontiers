@@ -25,12 +25,15 @@ public final class RailwayService {
     private final RailwayCargoService cargo;
     private final RailwayDeliveryVerifier verifier;
     private final RailwayDispatchService dispatches;
+    private final RailwayConstructionService construction;
+    private final RailwayRollingStockService rollingStock;
     private final SimulationScheduler scheduler;
     private boolean active = true;
 
     private RailwayService(CreateRailwayAdapter adapter, RailwayStationService stations,
             RailwayTrainService trains, RailwayRouteService routes, RailwayCargoService cargo,
             RailwayDeliveryVerifier verifier, RailwayDispatchService dispatches,
+            RailwayConstructionService construction, RailwayRollingStockService rollingStock,
             SimulationScheduler scheduler) {
         this.adapter = adapter;
         this.stations = stations;
@@ -39,6 +42,8 @@ public final class RailwayService {
         this.cargo = cargo;
         this.verifier = verifier;
         this.dispatches = dispatches;
+        this.construction = construction;
+        this.rollingStock = rollingStock;
         this.scheduler = scheduler;
     }
 
@@ -56,8 +61,17 @@ public final class RailwayService {
                 cargoService, logistics);
         RailwayDispatchService dispatchService = new RailwayDispatchService(settlements.worldData(), adapter,
                 routeService, cargoService, trainService, deliveryVerifier);
+        ServerRailwayWorld world = new ServerRailwayWorld(server);
+        RailwayCostModel costModel = RailwayCostModel.defaults();
+        RailwayFundingService funding = new RailwayFundingService(settlements.worldData(), costModel);
+        RailwayConstructionService constructionService = new RailwayConstructionService(
+                settlements.worldData(), world, funding, costModel,
+                RailwayRoutePlanner.Options.defaults(), adapter);
+        RailwayRollingStockService rollingStockService = new RailwayRollingStockService(
+                settlements.worldData(), world, adapter, stationService, trainService);
         RailwayService service = new RailwayService(adapter, stationService, trainService, routeService,
-                cargoService, deliveryVerifier, dispatchService, scheduler);
+                cargoService, deliveryVerifier, dispatchService, constructionService, rollingStockService,
+                scheduler);
         current = service;
         service.schedule();
         LOGGER.info("Railway service ready: Create available={}, {} station(s), {} train(s), "
@@ -87,6 +101,47 @@ public final class RailwayService {
             return;
         }
         scheduler.scheduleUnique(40L, 14, "railway:poll", this::poll);
+        scheduler.scheduleUnique(60L, 15, "railway:construction", this::advanceConstruction);
+    }
+
+    private void advanceConstruction() {
+        if (!active) {
+            return;
+        }
+        try {
+            long tick = scheduler == null ? 0L : scheduler.currentTick();
+            var validating = construction.projects().stream()
+                    .filter(project -> project.status()
+                            == RailwayConstructionStatus.VALIDATING)
+                    .filter(project -> project.updatedTick() + 20L <= tick)
+                    .sorted(Comparator.comparingLong(RailwayConstructionProject::updatedTick)
+                            .thenComparing(project -> project.id().toString()))
+                    .findFirst();
+            if (validating.isPresent()) {
+                try {
+                    construction.validate(validating.get().id(), tick);
+                } catch (Exception e) {
+                    LOGGER.error("Railway construction validation failed for {}",
+                            validating.get().id(), e);
+                }
+                return;
+            }
+            construction.projects().stream()
+                    .filter(project -> project.status()
+                            == RailwayConstructionStatus.IN_PROGRESS)
+                    .sorted(Comparator.comparingLong(RailwayConstructionProject::lastProcessedTick)
+                            .thenComparing(project -> project.id().toString()))
+                    .findFirst()
+                    .ifPresent(project -> {
+                        try {
+                            construction.advance(project.id(), 1, tick);
+                        } catch (Exception e) {
+                            LOGGER.error("Railway construction advance failed for {}", project.id(), e);
+                        }
+                    });
+        } finally {
+            scheduler.scheduleUnique(60L, 15, "railway:construction", this::advanceConstruction);
+        }
     }
 
     private void poll() {
@@ -140,5 +195,13 @@ public final class RailwayService {
 
     public RailwayDispatchService dispatches() {
         return dispatches;
+    }
+
+    public RailwayConstructionService construction() {
+        return construction;
+    }
+
+    public RailwayRollingStockService rollingStock() {
+        return rollingStock;
     }
 }

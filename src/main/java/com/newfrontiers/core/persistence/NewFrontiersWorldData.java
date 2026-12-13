@@ -19,6 +19,11 @@ import com.newfrontiers.logistics.Waypoint;
 import com.newfrontiers.npc.NpcDataException;
 import com.newfrontiers.railway.CargoManifest;
 import com.newfrontiers.railway.RailwayAssignment;
+import com.newfrontiers.railway.RailwayConstructionProject;
+import com.newfrontiers.railway.RailwayCrew;
+import com.newfrontiers.railway.RailwayFundingReservation;
+import com.newfrontiers.railway.RailwayRouteDecision;
+import com.newfrontiers.railway.RailwaySegment;
 import com.newfrontiers.railway.RailwayStation;
 import com.newfrontiers.railway.RailwayTrain;
 import com.newfrontiers.npc.NpcRecord;
@@ -53,7 +58,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 8;
+    public static final int CURRENT_SCHEMA_VERSION = 9;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
     private static final String TAG_SETTLEMENTS = "settlements";
@@ -77,6 +82,11 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_RAILWAY_TRAINS = "railwayTrains";
     private static final String TAG_RAILWAY_ASSIGNMENTS = "railwayAssignments";
     private static final String TAG_CARGO_MANIFESTS = "cargoManifests";
+    private static final String TAG_RAILWAY_ROUTES = "railwayRoutes";
+    private static final String TAG_RAILWAY_SEGMENTS = "railwaySegments";
+    private static final String TAG_RAILWAY_FUNDING = "railwayFunding";
+    private static final String TAG_RAILWAY_CREWS = "railwayCrews";
+    private static final String TAG_RAILWAY_CONSTRUCTION = "railwayConstruction";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -92,7 +102,8 @@ public final class NewFrontiersWorldData extends SavedData {
             4, NewFrontiersWorldData::migrateV4ToV5,
             5, NewFrontiersWorldData::migrateV5ToV6,
             6, NewFrontiersWorldData::migrateV6ToV7,
-            7, NewFrontiersWorldData::migrateV7ToV8);
+            7, NewFrontiersWorldData::migrateV7ToV8,
+            8, NewFrontiersWorldData::migrateV8ToV9);
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -117,6 +128,11 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, RailwayTrain> railwayTrains = new LinkedHashMap<>();
     private final Map<UUID, RailwayAssignment> railwayAssignments = new LinkedHashMap<>();
     private final Map<UUID, CargoManifest> cargoManifests = new LinkedHashMap<>();
+    private final Map<UUID, RailwayRouteDecision> railwayRouteDecisions = new LinkedHashMap<>();
+    private final Map<UUID, RailwaySegment> railwaySegments = new LinkedHashMap<>();
+    private final Map<UUID, RailwayFundingReservation> railwayFundingReservations = new LinkedHashMap<>();
+    private final Map<UUID, RailwayCrew> railwayCrews = new LinkedHashMap<>();
+    private final Map<UUID, RailwayConstructionProject> railwayConstructionProjects = new LinkedHashMap<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -216,6 +232,11 @@ public final class NewFrontiersWorldData extends SavedData {
         readRailwayTrains(tag);
         readCargoManifests(tag);
         readRailwayAssignments(tag);
+        readRailwayRouteDecisions(tag);
+        readRailwaySegments(tag);
+        readRailwayConstructionProjects(tag);
+        readRailwayFundingReservations(tag);
+        readRailwayCrews(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -228,7 +249,9 @@ public final class NewFrontiersWorldData extends SavedData {
                 "Loaded New Frontiers world data: schema {}, {} settlement(s), {} NPC(s), {} economies, "
                         + "{} waypoint(s), {} connection(s), {} logistics request(s), {} infrastructure project(s), "
                         + "{} infrastructure record(s), {} railway station(s), {} railway train(s), "
-                        + "{} assignment(s), {} manifest(s), {} quarantined record(s){}",
+                        + "{} assignment(s), {} manifest(s), {} route decision(s), {} segment(s), "
+                        + "{} construction project(s), {} funding reservation(s), {} crew(s), "
+                        + "{} quarantined record(s){}",
                 schemaVersion,
                 settlements.size(),
                 npcs.size(),
@@ -242,6 +265,11 @@ public final class NewFrontiersWorldData extends SavedData {
                 railwayTrains.size(),
                 railwayAssignments.size(),
                 cargoManifests.size(),
+                railwayRouteDecisions.size(),
+                railwaySegments.size(),
+                railwayConstructionProjects.size(),
+                railwayFundingReservations.size(),
+                railwayCrews.size(),
                 rejected.size(),
                 migrated ? " (migrated from schema " + migratedFromVersion + ")" : "");
     }
@@ -748,6 +776,134 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    private void readRailwayRouteDecisions(CompoundTag tag) {
+        if (!(tag.get(TAG_RAILWAY_ROUTES) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                RailwayRouteDecision decision = RailwayRouteDecision.fromTag(record);
+                if (!waypoints.containsKey(decision.originWaypointId())
+                        || !waypoints.containsKey(decision.destinationWaypointId())) {
+                    rejected.add(new RejectedRecord(record, "route decision references unknown waypoint"));
+                    continue;
+                }
+                if (railwayRouteDecisions.putIfAbsent(decision.id(), decision) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate railway route decision id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readRailwaySegments(CompoundTag tag) {
+        if (!(tag.get(TAG_RAILWAY_SEGMENTS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                RailwaySegment segment = RailwaySegment.fromTag(record);
+                if (!railwayRouteDecisions.containsKey(segment.routeDecisionId())) {
+                    rejected.add(new RejectedRecord(record, "railway segment references unknown decision"));
+                    continue;
+                }
+                if (!waypoints.containsKey(segment.sourceWaypointId())
+                        || !waypoints.containsKey(segment.destinationWaypointId())) {
+                    rejected.add(new RejectedRecord(record, "railway segment references unknown waypoint"));
+                    continue;
+                }
+                if (railwaySegments.putIfAbsent(segment.id(), segment) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate railway segment id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readRailwayConstructionProjects(CompoundTag tag) {
+        if (!(tag.get(TAG_RAILWAY_CONSTRUCTION) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                RailwayConstructionProject project = RailwayConstructionProject.fromTag(record);
+                if (!railwaySegments.containsKey(project.segmentId())) {
+                    rejected.add(new RejectedRecord(record, "construction project references unknown segment"));
+                    continue;
+                }
+                if (!settlements.containsKey(project.settlementId())) {
+                    rejected.add(new RejectedRecord(record, "construction project references unknown settlement"));
+                    continue;
+                }
+                if (!railwayRouteDecisions.containsKey(project.routeDecisionId())) {
+                    rejected.add(new RejectedRecord(record, "construction project references unknown decision"));
+                    continue;
+                }
+                if (railwayConstructionProjects.putIfAbsent(project.id(), project) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate construction project id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readRailwayFundingReservations(CompoundTag tag) {
+        if (!(tag.get(TAG_RAILWAY_FUNDING) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                RailwayFundingReservation reservation = RailwayFundingReservation.fromTag(record);
+                if (!settlements.containsKey(reservation.settlementId())) {
+                    rejected.add(new RejectedRecord(record, "funding reservation references unknown settlement"));
+                    continue;
+                }
+                if (!railwayConstructionProjects.containsKey(reservation.projectId())) {
+                    rejected.add(new RejectedRecord(record, "funding reservation references unknown project"));
+                    continue;
+                }
+                if (railwayFundingReservations.putIfAbsent(reservation.id(), reservation) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate funding reservation id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readRailwayCrews(CompoundTag tag) {
+        if (!(tag.get(TAG_RAILWAY_CREWS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                RailwayCrew crew = RailwayCrew.fromTag(record);
+                if (!settlements.containsKey(crew.settlementId())) {
+                    rejected.add(new RejectedRecord(record, "railway crew references unknown settlement"));
+                    continue;
+                }
+                if (crew.projectId() != null
+                        && !railwayConstructionProjects.containsKey(crew.projectId())) {
+                    rejected.add(new RejectedRecord(record, "railway crew references unknown project"));
+                    continue;
+                }
+                if (railwayCrews.putIfAbsent(crew.id(), crew) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate railway crew id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
     private boolean repairMissingEconomies() {
         boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
@@ -901,6 +1057,28 @@ public final class NewFrontiersWorldData extends SavedData {
             migrated.put(TAG_CARGO_MANIFESTS, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 8);
+        return migrated;
+    }
+
+    /** Real 8→9 migration: preserve all Phase 8 transport state and add empty expansion stores. */
+    private static CompoundTag migrateV8ToV9(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (!migrated.contains(TAG_RAILWAY_ROUTES, Tag.TAG_LIST)) {
+            migrated.put(TAG_RAILWAY_ROUTES, new ListTag());
+        }
+        if (!migrated.contains(TAG_RAILWAY_SEGMENTS, Tag.TAG_LIST)) {
+            migrated.put(TAG_RAILWAY_SEGMENTS, new ListTag());
+        }
+        if (!migrated.contains(TAG_RAILWAY_FUNDING, Tag.TAG_LIST)) {
+            migrated.put(TAG_RAILWAY_FUNDING, new ListTag());
+        }
+        if (!migrated.contains(TAG_RAILWAY_CREWS, Tag.TAG_LIST)) {
+            migrated.put(TAG_RAILWAY_CREWS, new ListTag());
+        }
+        if (!migrated.contains(TAG_RAILWAY_CONSTRUCTION, Tag.TAG_LIST)) {
+            migrated.put(TAG_RAILWAY_CONSTRUCTION, new ListTag());
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 9);
         return migrated;
     }
 
@@ -1091,6 +1269,36 @@ public final class NewFrontiersWorldData extends SavedData {
             assignmentList.add(assignment.toTag());
         }
         root.put(TAG_RAILWAY_ASSIGNMENTS, assignmentList);
+
+        ListTag routeList = new ListTag();
+        for (RailwayRouteDecision decision : railwayRouteDecisions.values()) {
+            routeList.add(decision.toTag());
+        }
+        root.put(TAG_RAILWAY_ROUTES, routeList);
+
+        ListTag segmentList = new ListTag();
+        for (RailwaySegment segment : railwaySegments.values()) {
+            segmentList.add(segment.toTag());
+        }
+        root.put(TAG_RAILWAY_SEGMENTS, segmentList);
+
+        ListTag fundingList = new ListTag();
+        for (RailwayFundingReservation reservation : railwayFundingReservations.values()) {
+            fundingList.add(reservation.toTag());
+        }
+        root.put(TAG_RAILWAY_FUNDING, fundingList);
+
+        ListTag crewList = new ListTag();
+        for (RailwayCrew crew : railwayCrews.values()) {
+            crewList.add(crew.toTag());
+        }
+        root.put(TAG_RAILWAY_CREWS, crewList);
+
+        ListTag constructionList = new ListTag();
+        for (RailwayConstructionProject project : railwayConstructionProjects.values()) {
+            constructionList.add(project.toTag());
+        }
+        root.put(TAG_RAILWAY_CONSTRUCTION, constructionList);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -1794,6 +2002,250 @@ public final class NewFrontiersWorldData extends SavedData {
         return Optional.ofNullable(removed);
     }
 
+    public Optional<RailwayRouteDecision> railwayRouteDecision(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(railwayRouteDecisions.get(id));
+    }
+
+    public List<RailwayRouteDecision> railwayRouteDecisions() {
+        return List.copyOf(railwayRouteDecisions.values());
+    }
+
+    public void addRailwayRouteDecision(RailwayRouteDecision decision) throws SettlementDataException {
+        ensureWritable();
+        if (decision == null) {
+            throw new SettlementDataException("railway route decision must not be null");
+        }
+        if (!waypoints.containsKey(decision.originWaypointId())
+                || !waypoints.containsKey(decision.destinationWaypointId())) {
+            throw new SettlementDataException("railway route decision references unknown waypoint");
+        }
+        if (railwayRouteDecisions.putIfAbsent(decision.id(), decision) != null) {
+            throw new SettlementDataException("duplicate railway route decision id");
+        }
+        markDirty();
+    }
+
+    public void updateRailwayRouteDecision(RailwayRouteDecision decision) throws SettlementDataException {
+        ensureWritable();
+        if (decision == null || !railwayRouteDecisions.containsKey(decision.id())) {
+            throw new SettlementDataException("unknown railway route decision");
+        }
+        railwayRouteDecisions.put(decision.id(), decision);
+        markDirty();
+    }
+
+    public Optional<RailwayRouteDecision> removeRailwayRouteDecision(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        if (railwaySegments.values().stream().anyMatch(segment -> segment.routeDecisionId().equals(id))) {
+            throw new SettlementDataException("route decision is still referenced by a segment");
+        }
+        RailwayRouteDecision removed = railwayRouteDecisions.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<RailwaySegment> railwaySegment(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(railwaySegments.get(id));
+    }
+
+    public List<RailwaySegment> railwaySegments() {
+        return List.copyOf(railwaySegments.values());
+    }
+
+    public void addRailwaySegment(RailwaySegment segment) throws SettlementDataException {
+        ensureWritable();
+        if (segment == null) {
+            throw new SettlementDataException("railway segment must not be null");
+        }
+        if (!railwayRouteDecisions.containsKey(segment.routeDecisionId())) {
+            throw new SettlementDataException("railway segment references unknown route decision");
+        }
+        if (!waypoints.containsKey(segment.sourceWaypointId())
+                || !waypoints.containsKey(segment.destinationWaypointId())) {
+            throw new SettlementDataException("railway segment references unknown waypoint");
+        }
+        if (railwaySegments.putIfAbsent(segment.id(), segment) != null) {
+            throw new SettlementDataException("duplicate railway segment id");
+        }
+        markDirty();
+    }
+
+    public void updateRailwaySegment(RailwaySegment segment) throws SettlementDataException {
+        ensureWritable();
+        if (segment == null || !railwaySegments.containsKey(segment.id())) {
+            throw new SettlementDataException("unknown railway segment");
+        }
+        railwaySegments.put(segment.id(), segment);
+        markDirty();
+    }
+
+    public Optional<RailwaySegment> removeRailwaySegment(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        if (railwayConstructionProjects.values().stream()
+                .anyMatch(project -> project.segmentId().equals(id))) {
+            throw new SettlementDataException("railway segment is still referenced by a construction project");
+        }
+        RailwaySegment removed = railwaySegments.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<RailwayFundingReservation> railwayFundingReservation(UUID id) {
+        return id == null ? Optional.empty()
+                : Optional.ofNullable(railwayFundingReservations.get(id));
+    }
+
+    public List<RailwayFundingReservation> railwayFundingReservations() {
+        return List.copyOf(railwayFundingReservations.values());
+    }
+
+    public void addRailwayFundingReservation(RailwayFundingReservation reservation)
+            throws SettlementDataException {
+        ensureWritable();
+        if (reservation == null) {
+            throw new SettlementDataException("railway funding reservation must not be null");
+        }
+        if (!settlements.containsKey(reservation.settlementId())) {
+            throw new SettlementDataException("railway funding reservation references unknown settlement");
+        }
+        if (!railwayConstructionProjects.containsKey(reservation.projectId())) {
+            throw new SettlementDataException("railway funding reservation references unknown project");
+        }
+        if (railwayFundingReservations.putIfAbsent(reservation.id(), reservation) != null) {
+            throw new SettlementDataException("duplicate railway funding reservation id");
+        }
+        markDirty();
+    }
+
+    public void updateRailwayFundingReservation(RailwayFundingReservation reservation)
+            throws SettlementDataException {
+        ensureWritable();
+        if (reservation == null || !railwayFundingReservations.containsKey(reservation.id())) {
+            throw new SettlementDataException("unknown railway funding reservation");
+        }
+        railwayFundingReservations.put(reservation.id(), reservation);
+        markDirty();
+    }
+
+    public Optional<RailwayFundingReservation> removeRailwayFundingReservation(UUID id)
+            throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        RailwayFundingReservation removed = railwayFundingReservations.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<RailwayCrew> railwayCrew(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(railwayCrews.get(id));
+    }
+
+    public List<RailwayCrew> railwayCrews() {
+        return List.copyOf(railwayCrews.values());
+    }
+
+    public void addRailwayCrew(RailwayCrew crew) throws SettlementDataException {
+        ensureWritable();
+        if (crew == null) {
+            throw new SettlementDataException("railway crew must not be null");
+        }
+        if (!settlements.containsKey(crew.settlementId())) {
+            throw new SettlementDataException("railway crew references unknown settlement");
+        }
+        if (railwayCrews.putIfAbsent(crew.id(), crew) != null) {
+            throw new SettlementDataException("duplicate railway crew id");
+        }
+        markDirty();
+    }
+
+    public void updateRailwayCrew(RailwayCrew crew) throws SettlementDataException {
+        ensureWritable();
+        if (crew == null || !railwayCrews.containsKey(crew.id())) {
+            throw new SettlementDataException("unknown railway crew");
+        }
+        railwayCrews.put(crew.id(), crew);
+        markDirty();
+    }
+
+    public Optional<RailwayCrew> removeRailwayCrew(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        RailwayCrew removed = railwayCrews.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<RailwayConstructionProject> railwayConstructionProject(UUID id) {
+        return id == null ? Optional.empty()
+                : Optional.ofNullable(railwayConstructionProjects.get(id));
+    }
+
+    public List<RailwayConstructionProject> railwayConstructionProjects() {
+        return List.copyOf(railwayConstructionProjects.values());
+    }
+
+    public void addRailwayConstructionProject(RailwayConstructionProject project)
+            throws SettlementDataException {
+        ensureWritable();
+        if (project == null) {
+            throw new SettlementDataException("railway construction project must not be null");
+        }
+        if (!railwaySegments.containsKey(project.segmentId())) {
+            throw new SettlementDataException("railway construction project references unknown segment");
+        }
+        if (!settlements.containsKey(project.settlementId())) {
+            throw new SettlementDataException("railway construction project references unknown settlement");
+        }
+        if (!railwayRouteDecisions.containsKey(project.routeDecisionId())) {
+            throw new SettlementDataException("railway construction project references unknown decision");
+        }
+        if (railwayConstructionProjects.putIfAbsent(project.id(), project) != null) {
+            throw new SettlementDataException("duplicate railway construction project id");
+        }
+        markDirty();
+    }
+
+    public void updateRailwayConstructionProject(RailwayConstructionProject project)
+            throws SettlementDataException {
+        ensureWritable();
+        if (project == null || !railwayConstructionProjects.containsKey(project.id())) {
+            throw new SettlementDataException("unknown railway construction project");
+        }
+        railwayConstructionProjects.put(project.id(), project);
+        markDirty();
+    }
+
+    public Optional<RailwayConstructionProject> removeRailwayConstructionProject(UUID id)
+            throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        RailwayConstructionProject removed = railwayConstructionProjects.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
     public Optional<SettlementRecord> remove(UUID id) throws SettlementDataException {
         ensureWritable();
         if (id == null) {
@@ -1852,6 +2304,33 @@ public final class NewFrontiersWorldData extends SavedData {
             logisticsRequests.values().removeIf(request ->
                     removedWaypoints.contains(request.sourceWaypoint())
                             || removedWaypoints.contains(request.destinationWaypoint()));
+            java.util.Set<UUID> removedConstructionProjects = new java.util.LinkedHashSet<>();
+            railwayConstructionProjects.values().removeIf(project -> {
+                if (project.settlementId().equals(id)) {
+                    removedConstructionProjects.add(project.id());
+                    return true;
+                }
+                return false;
+            });
+            railwayFundingReservations.values().removeIf(reservation ->
+                    removedConstructionProjects.contains(reservation.projectId()));
+            railwayCrews.values().removeIf(crew ->
+                    crew.settlementId().equals(id)
+                            || (crew.projectId() != null
+                                    && removedConstructionProjects.contains(crew.projectId())));
+            java.util.Set<UUID> removedRouteDecisions = new java.util.LinkedHashSet<>();
+            railwayRouteDecisions.values().removeIf(decision -> {
+                if (removedWaypoints.contains(decision.originWaypointId())
+                        || removedWaypoints.contains(decision.destinationWaypointId())) {
+                    removedRouteDecisions.add(decision.id());
+                    return true;
+                }
+                return false;
+            });
+            railwaySegments.values().removeIf(segment ->
+                    removedRouteDecisions.contains(segment.routeDecisionId())
+                            || removedWaypoints.contains(segment.sourceWaypointId())
+                            || removedWaypoints.contains(segment.destinationWaypointId()));
             markDirty();
         }
         return Optional.ofNullable(removed);

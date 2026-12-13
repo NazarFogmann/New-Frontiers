@@ -35,6 +35,9 @@ public interface CreateRailwayAdapter {
     /** Installs a one-destination Create schedule. */
     ScheduleApplyResult applyDestination(UUID trainId, String stationName);
 
+    /** Starts the current Create schedule instruction and navigation when a conductor is present. */
+    boolean startSchedule(UUID trainId);
+
     /** Restores a previously captured schedule tag, or clears it when the tag is empty. */
     ScheduleApplyResult restoreSchedule(UUID trainId, CompoundTag schedule);
 
@@ -57,6 +60,32 @@ public interface CreateRailwayAdapter {
     boolean runMailTransfer(UUID stationId);
 
     boolean trainAtStation(UUID trainId, UUID stationId);
+
+    /** True when a real Create track graph has a node near {@code position} in this dimension. */
+    boolean trackGraphAt(ResourceKey<Level> dimension, BlockPos position);
+
+    /** Renames the real Create station block entity at a position. */
+    boolean nameStationAt(ResourceKey<Level> dimension, BlockPos stationPosition, String name);
+
+    /**
+     * Runs Create's genuine station assembly and returns the UUID of a train that appeared as a
+     * result. Returns empty when Create did not produce a train.
+     */
+    Optional<UUID> assembleTrainAt(ResourceKey<Level> dimension, BlockPos stationPosition, UUID owner);
+
+    /** Attaches a real package port block entity to the station at this position. */
+    boolean attachPackagePortAt(ResourceKey<Level> dimension, BlockPos stationPosition,
+            BlockPos portPosition);
+
+    /** Sets a real package port address filter. */
+    boolean setPackagePortAddressAt(ResourceKey<Level> dimension, BlockPos portPosition, String address);
+
+    /** Configures a real station's track target and primary direction. */
+    boolean configureStationAt(ResourceKey<Level> dimension, BlockPos stationPosition,
+            BlockPos trackPosition, boolean primaryEast);
+
+    /** Places a real Create super-glue entity spanning two positions. */
+    boolean glueArea(ResourceKey<Level> dimension, BlockPos first, BlockPos second);
 
     record TrainSnapshot(
             UUID id,

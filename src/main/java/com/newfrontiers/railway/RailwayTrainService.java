@@ -64,6 +64,10 @@ public final class RailwayTrainService {
         if (!result.applied()) {
             throw new SettlementDataException("Create rejected the schedule: " + result.message());
         }
+        if (!adapter.startSchedule(trainId)) {
+            throw new SettlementDataException(
+                    "Create could not start the installed schedule; the train may lack a valid path");
+        }
         CompoundTag installed = adapter.scheduleTag(trainId);
         RailwayTrain assigned = train.withSchedule(true, original, installed, tick,
                         "destination schedule installed for " + stationName)
