@@ -54,6 +54,20 @@ import com.newfrontiers.logistics.TransportModes;
 import com.newfrontiers.logistics.Waypoint;
 import com.newfrontiers.logistics.WaypointCategory;
 import com.newfrontiers.logistics.WaypointService;
+import com.newfrontiers.railway.CargoManifest;
+import com.newfrontiers.railway.CreateRailwayAdapter;
+import com.newfrontiers.railway.RailwayAssignment;
+import com.newfrontiers.railway.RailwayAssignmentStatus;
+import com.newfrontiers.railway.RailwayCargoState;
+import com.newfrontiers.railway.RailwayDeliveryVerifier;
+import com.newfrontiers.railway.RailwayDispatchService;
+import com.newfrontiers.railway.RailwayRouteService;
+import com.newfrontiers.railway.RailwayService;
+import com.newfrontiers.railway.RailwayStation;
+import com.newfrontiers.railway.RailwayStationRole;
+import com.newfrontiers.railway.RailwayStationStatus;
+import com.newfrontiers.railway.RailwayTrain;
+import com.newfrontiers.railway.RailwayTrainStatus;
 import com.newfrontiers.npc.NpcDataException;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.npc.NpcService;
@@ -115,6 +129,7 @@ public final class NewFrontiersCommands {
                 .then(routeNode())
                 .then(logisticsNode())
                 .then(infrastructureNode())
+                .then(railwayNode())
                 .then(diagnosticsNode()));
     }
 
@@ -650,6 +665,100 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("release")
                         .then(Commands.argument("assignment", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::releaseInfrastructureWorker)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> railwayNode() {
+        return Commands.literal("railway")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(trainNode())
+                .then(stationNode())
+                .then(Commands.literal("route")
+                        .then(Commands.literal("inspect")
+                                .then(Commands.argument("request", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestLogisticsRequests)
+                                        .executes(NewFrontiersCommands::inspectRailwayRoute))))
+                .then(dispatchNode())
+                .then(cargoNode())
+                .then(Commands.literal("reconcile")
+                        .then(Commands.argument("manifest", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::reconcileRailwayManifest)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> trainNode() {
+        return Commands.literal("train")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listRailwayTrains))
+                .then(Commands.literal("discover").executes(NewFrontiersCommands::discoverRailwayTrains))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectRailwayTrain)))
+                .then(Commands.literal("register")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::registerRailwayTrain)))
+                .then(Commands.literal("release")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::releaseRailwayTrain)))
+                .then(Commands.literal("validate")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::validateRailwayTrain)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> stationNode() {
+        return Commands.literal("station")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listRailwayStations))
+                .then(Commands.literal("discover").executes(NewFrontiersCommands::discoverRailwayStations))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectRailwayStation)))
+                .then(Commands.literal("register")
+                        .then(Commands.argument("waypoint", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestWaypoints)
+                                .then(Commands.argument("station", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::registerRailwayStation)
+                                        .then(Commands.argument("role", StringArgumentType.word())
+                                                .executes(NewFrontiersCommands::registerRailwayStationRole)))))
+                .then(Commands.literal("unregister")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::unregisterRailwayStation)))
+                .then(Commands.literal("validate")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::validateRailwayStation)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> dispatchNode() {
+        return Commands.literal("dispatch")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listRailwayDispatches))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectRailwayDispatch)))
+                .then(Commands.literal("create")
+                        .then(Commands.argument("request", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestLogisticsRequests)
+                                .executes(NewFrontiersCommands::createRailwayDispatch)))
+                .then(Commands.literal("poll")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::pollRailwayDispatch)))
+                .then(Commands.literal("cancel")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::cancelRailwayDispatch)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> cargoNode() {
+        return Commands.literal("cargo")
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listRailwayCargo))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("manifest", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectRailwayCargo)))
+                .then(Commands.literal("stage")
+                        .then(Commands.argument("request", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestLogisticsRequests)
+                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("quantity", IntegerArgumentType.integer(1, 4096))
+                                                                .executes(NewFrontiersCommands::stageRailwayCargo)))))))
+                .then(Commands.literal("poll")
+                        .then(Commands.argument("manifest", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::pollRailwayCargo)));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> diagnosticsNode() {
@@ -3205,6 +3314,501 @@ public final class NewFrontiersCommands {
         }
     }
 
+    private static int listRailwayTrains(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<RailwayTrain> trains = service.trains().list();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Registered railway trains (" + trains.size() + "):"),
+                false);
+        if (trains.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (RailwayTrain train : trains) {
+            source.sendSuccess(() -> Component.literal(" - [" + train.trainId() + "] " + train.name()
+                    + " " + train.status() + " scheduleOwned=" + train.scheduleOwned()), false);
+        }
+        return trains.size();
+    }
+
+    private static int discoverRailwayTrains(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<CreateRailwayAdapter.TrainSnapshot> trains = service.adapter().trains();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Discovered Create trains (" + trains.size() + "):"),
+                false);
+        for (CreateRailwayAdapter.TrainSnapshot train : trains) {
+            source.sendSuccess(() -> Component.literal(" - [" + train.id() + "] " + train.name()
+                    + " carriages=" + train.carriageCount() + " conductor=" + train.hasConductor()
+                    + " station=" + train.currentStationId() + " graph=" + train.graphId()), false);
+        }
+        return trains.size();
+    }
+
+    private static int inspectRailwayTrain(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        RailwayTrain train = service.trains().get(id).orElse(null);
+        if (train == null) {
+            source.sendFailure(Component.literal(PREFIX + "Train is not registered: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway train " + train.trainId()), false);
+        sendDetail(source, "name", train.name());
+        sendDetail(source, "status", train.status().name());
+        sendDetail(source, "scheduleOwned", Boolean.toString(train.scheduleOwned()));
+        sendDetail(source, "originalSchedule", train.originalSchedule().toString());
+        sendDetail(source, "installedSchedule", train.installedSchedule().toString());
+        sendDetail(source, "createdTick", Long.toString(train.createdTick()));
+        sendDetail(source, "message", train.message());
+        service.adapter().train(id).ifPresent(snapshot -> {
+            sendDetail(source, "currentStation", String.valueOf(snapshot.currentStationId()));
+            sendDetail(source, "destination", String.valueOf(snapshot.navigationDestinationId()));
+            sendDetail(source, "navigationActive", Boolean.toString(snapshot.navigationActive()));
+            sendDetail(source, "hasConductor", Boolean.toString(snapshot.hasConductor()));
+            sendDetail(source, "scheduleState", snapshot.scheduleState());
+            sendDetail(source, "graph", String.valueOf(snapshot.graphId()));
+        });
+        return 1;
+    }
+
+    private static int registerRailwayTrain(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            RailwayTrain train = service.trains().register(id, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Registered train " + id + " status="
+                    + train.status() + " scheduleOwned=false").withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int releaseRailwayTrain(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            service.trains().release(id, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Released train " + id
+                    + "; original schedule restored when owned").withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int validateRailwayTrain(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            RailwayTrain train = service.trains().validate(id, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Train " + id + " -> " + train.status()
+                    + ": " + train.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listRailwayStations(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<RailwayStation> stations = service.stations().list();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway station associations ("
+                + stations.size() + "):"), false);
+        if (stations.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (RailwayStation station : stations) {
+            source.sendSuccess(() -> Component.literal(" - [" + station.id() + "] createStation="
+                    + station.createStationId() + " " + station.role() + " " + station.status()
+                    + " waypoint=" + station.waypointId()), false);
+        }
+        return stations.size();
+    }
+
+    private static int discoverRailwayStations(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<CreateRailwayAdapter.StationSnapshot> stations = service.adapter().stations();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Discovered Create stations ("
+                + stations.size() + "):"), false);
+        for (CreateRailwayAdapter.StationSnapshot station : stations) {
+            source.sendSuccess(() -> Component.literal(" - [" + station.id() + "] " + station.name()
+                    + " " + station.dimension().location() + " " + station.position().toShortString()
+                    + " ports=" + station.connectedPorts() + " graph=" + station.graphId()), false);
+        }
+        return stations.size();
+    }
+
+    private static int inspectRailwayStation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        RailwayStation station = service.stations().get(id).orElse(null);
+        if (station == null) {
+            source.sendFailure(Component.literal(PREFIX + "Railway station association not found: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway station " + station.id()), false);
+        sendDetail(source, "createStationId", station.createStationId().toString());
+        sendDetail(source, "settlement", station.settlementId().toString());
+        sendDetail(source, "waypoint", station.waypointId().toString());
+        sendDetail(source, "dimension", station.dimension().location().toString());
+        sendDetail(source, "position", station.position().toShortString());
+        sendDetail(source, "role", station.role().name());
+        sendDetail(source, "status", station.status().name());
+        sendDetail(source, "message", station.message());
+        service.adapter().station(station.createStationId()).ifPresent(snapshot -> {
+            sendDetail(source, "name", snapshot.name());
+            sendDetail(source, "ports", Integer.toString(snapshot.connectedPorts()));
+            sendDetail(source, "presentTrain", String.valueOf(snapshot.presentTrainId()));
+            sendDetail(source, "graph", String.valueOf(snapshot.graphId()));
+        });
+        return 1;
+    }
+
+    private static int registerRailwayStation(CommandContext<CommandSourceStack> context) {
+        return registerRailwayStationInternal(context, RailwayStationRole.BOTH);
+    }
+
+    private static int registerRailwayStationRole(CommandContext<CommandSourceStack> context) {
+        try {
+            return registerRailwayStationInternal(context,
+                    RailwayStationRole.parse(StringArgumentType.getString(context, "role")));
+        } catch (IllegalArgumentException e) {
+            context.getSource().sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int registerRailwayStationInternal(CommandContext<CommandSourceStack> context,
+            RailwayStationRole role) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID waypoint = UuidArgument.getUuid(context, "waypoint");
+        UUID station = UuidArgument.getUuid(context, "station");
+        try {
+            Waypoint waypointRecord = service.stations().waypoints().get(waypoint)
+                    .orElseThrow(() -> new SettlementDataException("waypoint not found: " + waypoint));
+            if (waypointRecord.settlementId() == null) {
+                throw new SettlementDataException("waypoint must reference a settlement");
+            }
+            RailwayStation record = service.stations().register(waypointRecord.settlementId(), waypoint,
+                    station, role, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Associated Create station " + station
+                    + " with waypoint " + waypoint + " as " + record.id()
+                    + " role=" + record.role()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int unregisterRailwayStation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            service.stations().unregister(id);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Unregistered railway station " + id), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int validateRailwayStation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            RailwayStation station = service.stations().validate(id, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway station " + id + " -> "
+                    + station.status() + ": " + station.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int inspectRailwayRoute(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID request = UuidArgument.getUuid(context, "request");
+        try {
+            RailwayRouteService.Assessment assessment = service.routes().assess(request);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway route for " + request + ": "
+                    + (assessment.feasible() ? "FEASIBLE" : "INVALID")
+                    + (assessment.trainReady() ? " (train ready)" : " (waiting/unavailable)")
+                    + " - " + assessment.reason()), false);
+            sendDetail(source, "sourceStation", String.valueOf(assessment.sourceStationId()));
+            sendDetail(source, "destinationStation", String.valueOf(assessment.destinationStationId()));
+            sendDetail(source, "train", String.valueOf(assessment.trainId()));
+            return assessment.feasible() ? 1 : 0;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listRailwayDispatches(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<RailwayAssignment> assignments = service.dispatches().list();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway assignments (" + assignments.size()
+                + "):"), false);
+        if (assignments.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (RailwayAssignment assignment : assignments) {
+            source.sendSuccess(() -> Component.literal(" - [" + assignment.id() + "] request="
+                    + assignment.requestId() + " " + assignment.status() + " train="
+                    + assignment.trainId() + " manifest=" + assignment.manifestId()), false);
+        }
+        return assignments.size();
+    }
+
+    private static int inspectRailwayDispatch(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        RailwayAssignment assignment = service.dispatches().get(id).orElse(null);
+        if (assignment == null) {
+            source.sendFailure(Component.literal(PREFIX + "Railway assignment not found: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway assignment " + id), false);
+        sendDetail(source, "request", assignment.requestId().toString());
+        sendDetail(source, "train", String.valueOf(assignment.trainId()));
+        sendDetail(source, "sourceStation", assignment.sourceStationId().toString());
+        sendDetail(source, "destinationStation", assignment.destinationStationId().toString());
+        sendDetail(source, "manifest", assignment.manifestId().toString());
+        sendDetail(source, "status", assignment.status().name());
+        sendDetail(source, "message", assignment.message());
+        return 1;
+    }
+
+    private static int createRailwayDispatch(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID request = UuidArgument.getUuid(context, "request");
+        try {
+            RailwayAssignment assignment = service.dispatches().create(request, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Created railway assignment "
+                    + assignment.id() + " status=" + assignment.status()).withStyle(ChatFormatting.GREEN),
+                    false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int pollRailwayDispatch(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            RailwayAssignment assignment = service.dispatches().poll(id, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway assignment " + id + " -> "
+                    + assignment.status() + ": " + assignment.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int cancelRailwayDispatch(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            RailwayAssignment assignment = service.dispatches().cancel(id, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway assignment " + id + " -> "
+                    + assignment.status()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listRailwayCargo(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<CargoManifest> manifests = service.cargo().manifests();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Cargo manifests (" + manifests.size() + "):"), false);
+        if (manifests.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (CargoManifest manifest : manifests) {
+            source.sendSuccess(() -> Component.literal(" - [" + manifest.id() + "] request="
+                    + manifest.requestId() + " " + manifest.state() + " loaded="
+                    + manifest.loadedQuantity() + "/" + manifest.requestedQuantity() + " delivered="
+                    + manifest.deliveredQuantity()), false);
+        }
+        return manifests.size();
+    }
+
+    private static int inspectRailwayCargo(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "manifest");
+        CargoManifest manifest = service.cargo().manifest(id);
+        if (manifest == null) {
+            source.sendFailure(Component.literal(PREFIX + "Cargo manifest not found: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Cargo manifest " + id), false);
+        sendDetail(source, "request", manifest.requestId().toString());
+        sendDetail(source, "sourceStation", manifest.sourceStationId().toString());
+        sendDetail(source, "destinationStation", manifest.destinationStationId().toString());
+        sendDetail(source, "resource", manifest.resource().toString());
+        sendDetail(source, "requested", Integer.toString(manifest.requestedQuantity()));
+        sendDetail(source, "reserved", Integer.toString(manifest.reservedQuantity()));
+        sendDetail(source, "loaded", Integer.toString(manifest.loadedQuantity()));
+        sendDetail(source, "delivered", Integer.toString(manifest.deliveredQuantity()));
+        sendDetail(source, "remaining", Integer.toString(manifest.remaining()));
+        sendDetail(source, "state", manifest.state().name());
+        sendDetail(source, "packageAddress", manifest.packageAddress());
+        sendDetail(source, "packageOrderId", Integer.toString(manifest.packageOrderId()));
+        sendDetail(source, "train", String.valueOf(manifest.trainId()));
+        sendDetail(source, "message", manifest.message());
+        return 1;
+    }
+
+    private static int stageRailwayCargo(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID request = UuidArgument.getUuid(context, "request");
+        BlockPos position = new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                IntegerArgumentType.getInteger(context, "y"),
+                IntegerArgumentType.getInteger(context, "z"));
+        int quantity = IntegerArgumentType.getInteger(context, "quantity");
+        try {
+            CargoManifest manifest = service.cargo().stage(request, position, quantity, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Staged physical cargo [" + manifest.id()
+                    + "] in source package port: " + quantity + "x " + manifest.resource()
+                    + " -> " + manifest.packageAddress()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int pollRailwayCargo(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "manifest");
+        try {
+            CargoManifest manifest = service.cargo().poll(id, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Cargo manifest " + id + " -> "
+                    + manifest.state() + " loaded=" + manifest.loadedQuantity() + " delivered="
+                    + manifest.deliveredQuantity() + ": " + manifest.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int reconcileRailwayManifest(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "manifest");
+        try {
+            CargoManifest manifest = service.cargo().poll(id, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Reconciled cargo manifest " + id + " -> "
+                    + manifest.state() + ": " + manifest.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
     private static int diagnosticsCultures(CommandContext<CommandSourceStack> context) {
         return printDiagnostics(context, "cultures", "culture");
     }
@@ -3297,6 +3901,29 @@ public final class NewFrontiersCommands {
             return null;
         }
         return service.get();
+    }
+
+    private static CompletableFuture<Suggestions> suggestLogisticsRequests(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        LogisticsService.current().ifPresent(service -> {
+            for (LogisticsRequest request : service.list()) {
+                builder.suggest(request.id().toString());
+            }
+        });
+        return builder.buildFuture();
+    }
+
+    private static RailwayService railwayServiceOrFail(CommandSourceStack source) {
+        Optional<RailwayService> service = RailwayService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Railway service is not loaded"));
+            return null;
+        }
+        return service.get();
+    }
+
+    private static long tick(CommandSourceStack source) {
+        return com.newfrontiers.core.simulation.SimulationClock.ticksThisSession();
     }
 
     private static CompletableFuture<Suggestions> suggestCultures(

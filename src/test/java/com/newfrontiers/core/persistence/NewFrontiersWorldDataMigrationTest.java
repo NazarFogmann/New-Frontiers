@@ -183,7 +183,7 @@ class NewFrontiersWorldDataMigrationTest {
     @Test
     void futureSchemaStillWinsOverMigration() {
         CompoundTag root = v1Root(settlement("Future"));
-        root.putInt("schemaVersion", 8);
+        root.putInt("schemaVersion", 9);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
 
         assertFalse(loaded.isWritable());
@@ -398,6 +398,43 @@ class NewFrontiersWorldDataMigrationTest {
         assertTrue(loaded.infrastructureProjects().isEmpty());
         assertTrue(loaded.infrastructureRecords().isEmpty());
         assertTrue(loaded.isDirty());
+    }
+
+    @Test
+    void schema7MigratesTo8PreservingPhase7StateAndAddingEmptyRailwayState() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord settlement = settlement("Phase Seven");
+        data.add(settlement);
+        Waypoint a = new Waypoint(java.util.UUID.randomUUID(), "A", Level.OVERWORLD, new BlockPos(1, 64, 1),
+                settlement.id(), WaypointCategory.STORAGE, true, 1L, 1L, "");
+        Waypoint b = new Waypoint(java.util.UUID.randomUUID(), "B", Level.OVERWORLD, new BlockPos(9, 64, 1),
+                settlement.id(), WaypointCategory.PRODUCTION, true, 1L, 1L, "");
+        data.addWaypoint(a);
+        data.addWaypoint(b);
+        data.addConnection(new NetworkConnection(java.util.UUID.randomUUID(), a.id(), b.id(),
+                TransportModes.ROAD, true, true, 1.0, 0, 0L, "", 1L));
+        data.addLogisticsRequest(new LogisticsRequest(java.util.UUID.randomUUID(), a.id(), b.id(),
+                ItemResource.parse("minecraft:wheat"), 2, 0, 0, 0, "console", 1L, 1L,
+                LogisticsStatus.PENDING, 0, 0L, null, ""));
+        CompoundTag root = data.save(new CompoundTag(), null);
+        root.putInt("schemaVersion", 7);
+        root.remove("railwayStations");
+        root.remove("railwayTrains");
+        root.remove("railwayAssignments");
+        root.remove("cargoManifests");
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
+        assertTrue(loaded.wasMigrated());
+        assertEquals(7, loaded.migratedFromVersion());
+        assertEquals(settlement, loaded.get(settlement.id()).orElseThrow());
+        assertEquals(a, loaded.waypoint(a.id()).orElseThrow());
+        assertEquals(1, loaded.connections().size());
+        assertEquals(1, loaded.logisticsRequests().size());
+        assertTrue(loaded.railwayStations().isEmpty());
+        assertTrue(loaded.railwayTrains().isEmpty());
+        assertTrue(loaded.railwayAssignments().isEmpty());
+        assertTrue(loaded.cargoManifests().isEmpty());
     }
 
     @Test

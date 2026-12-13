@@ -16,6 +16,15 @@ import com.newfrontiers.infrastructure.InfrastructureProjectStatus;
 import com.newfrontiers.infrastructure.InfrastructureRecord;
 import com.newfrontiers.infrastructure.InfrastructureStatus;
 import com.newfrontiers.infrastructure.InfrastructureValidationStatus;
+import com.newfrontiers.railway.CargoManifest;
+import com.newfrontiers.railway.RailwayAssignment;
+import com.newfrontiers.railway.RailwayAssignmentStatus;
+import com.newfrontiers.railway.RailwayCargoState;
+import com.newfrontiers.railway.RailwayStation;
+import com.newfrontiers.railway.RailwayStationRole;
+import com.newfrontiers.railway.RailwayStationStatus;
+import com.newfrontiers.railway.RailwayTrain;
+import com.newfrontiers.railway.RailwayTrainStatus;
 import com.newfrontiers.logistics.LogisticsRequest;
 import com.newfrontiers.logistics.LogisticsStatus;
 import com.newfrontiers.logistics.NetworkConnection;
@@ -218,7 +227,7 @@ class NewFrontiersWorldDataTest {
     @Test
     void futureSchemaIsReadOnlyAndNotDowngraded() throws Exception {
         CompoundTag root = rootWith(record("Future"));
-        root.putInt("schemaVersion", 8);
+        root.putInt("schemaVersion", 9);
         root.putString("marker", "must survive");
 
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
@@ -227,7 +236,7 @@ class NewFrontiersWorldDataTest {
         assertEquals(0, loaded.settlementCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(8, saved.getInt("schemaVersion"));
+        assertEquals(9, saved.getInt("schemaVersion"));
         assertEquals("must survive", saved.getString("marker"));
         assertEquals("must survive", loaded.save(new CompoundTag(), null).getString("marker"));
 
@@ -327,9 +336,9 @@ class NewFrontiersWorldDataTest {
     @Test
     void loadReportsReadOnlySchema() {
         CompoundTag root = rootWith();
-        root.putInt("schemaVersion", 8);
+        root.putInt("schemaVersion", 9);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
-        assertEquals(8, loaded.schemaVersion());
+        assertEquals(9, loaded.schemaVersion());
         assertTrue(loaded.isReadOnly());
     }
 
@@ -609,5 +618,49 @@ class NewFrontiersWorldDataTest {
         assertEquals(1, loaded.settlementCount());
         assertTrue(loaded.infrastructureRecords().isEmpty());
         assertEquals(1, loaded.rejectedCount());
+    }
+
+    @Test
+    void railwayAssociationsCargoAndAssignmentsRoundTrip() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord settlement = record("Railway Town");
+        data.add(settlement);
+        Waypoint source = new Waypoint(java.util.UUID.randomUUID(), "Source", Level.OVERWORLD,
+                new BlockPos(1, 64, 1), settlement.id(), WaypointCategory.STORAGE, true, 1L, 1L, "");
+        Waypoint destination = new Waypoint(java.util.UUID.randomUUID(), "Destination", Level.OVERWORLD,
+                new BlockPos(9, 64, 1), settlement.id(), WaypointCategory.PRODUCTION, true, 1L, 1L, "");
+        data.addWaypoint(source);
+        data.addWaypoint(destination);
+        LogisticsRequest request = new LogisticsRequest(java.util.UUID.randomUUID(), source.id(),
+                destination.id(), ItemResource.parse("minecraft:stone"), 4, 0, 0, 0, "console", 1L, 1L,
+                LogisticsStatus.PENDING, 0, 0L, null, "");
+        data.addLogisticsRequest(request);
+        RailwayStation sourceStation = new RailwayStation(java.util.UUID.randomUUID(), settlement.id(),
+                source.id(), java.util.UUID.randomUUID(), Level.OVERWORLD, source.position(),
+                RailwayStationRole.SOURCE, RailwayStationStatus.VALID, 1L, 1L, "");
+        RailwayStation destinationStation = new RailwayStation(java.util.UUID.randomUUID(), settlement.id(),
+                destination.id(), java.util.UUID.randomUUID(), Level.OVERWORLD, destination.position(),
+                RailwayStationRole.DESTINATION, RailwayStationStatus.VALID, 1L, 1L, "");
+        data.addRailwayStation(sourceStation);
+        data.addRailwayStation(destinationStation);
+        RailwayTrain train = new RailwayTrain(java.util.UUID.randomUUID(), "Train",
+                RailwayTrainStatus.AVAILABLE, false, new CompoundTag(), new CompoundTag(), 1L, 1L, "");
+        data.addRailwayTrain(train);
+        CargoManifest manifest = new CargoManifest(java.util.UUID.randomUUID(), request.id(),
+                sourceStation.id(), destinationStation.id(), ItemResource.parse("minecraft:stone"), 4, 4, 0,
+                0, RailwayCargoState.RESERVED, train.trainId(), "Destination", 11, 1L, 1L, "");
+        data.addCargoManifest(manifest);
+        RailwayAssignment assignment = new RailwayAssignment(java.util.UUID.randomUUID(), request.id(),
+                train.trainId(), sourceStation.id(), destinationStation.id(), manifest.id(),
+                RailwayAssignmentStatus.ELIGIBILITY_CHECK, 1L, 1L, "");
+        data.addRailwayAssignment(assignment);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(data.save(new CompoundTag(), null), null);
+        assertEquals(sourceStation, loaded.railwayStation(sourceStation.id()).orElseThrow());
+        assertEquals(destinationStation, loaded.railwayStation(destinationStation.id()).orElseThrow());
+        assertEquals(train, loaded.railwayTrain(train.trainId()).orElseThrow());
+        assertEquals(manifest, loaded.cargoManifest(manifest.id()).orElseThrow());
+        assertEquals(assignment, loaded.railwayAssignment(assignment.id()).orElseThrow());
+        assertEquals(0, loaded.rejectedCount());
     }
 }

@@ -15,6 +15,7 @@ import com.newfrontiers.logistics.LogisticsService;
 import com.newfrontiers.logistics.NetworkService;
 import com.newfrontiers.logistics.RouteService;
 import com.newfrontiers.logistics.WaypointService;
+import com.newfrontiers.railway.RailwayService;
 import com.newfrontiers.npc.NpcService;
 import com.newfrontiers.politics.DiplomacyService;
 import com.newfrontiers.politics.IdentityValidator;
@@ -64,6 +65,8 @@ public final class ServerLifecycle {
             LogisticsService logistics = LogisticsService.load(settlements)
                     .withClock(() -> event.getServer().overworld().getGameTime());
             logistics.scheduleExpiry(scheduler);
+            RailwayService.start(settlements, event.getServer(), WaypointService.current().orElseThrow(),
+                    logistics, scheduler);
             InfrastructureService.start(settlements, scheduler, event.getServer(),
                     WaypointService.current().orElseThrow(),
                     NetworkService.current().orElseThrow());
@@ -100,6 +103,8 @@ public final class ServerLifecycle {
         ConstructionService.current().ifPresent(ConstructionService::stop);
         EconomyService.current().ifPresent(EconomyService::stop);
         NpcService.clear();
+        RailwayService.current().ifPresent(RailwayService::stop);
+        RailwayService.clear();
         InfrastructureService.current().ifPresent(InfrastructureService::stop);
         InfrastructureService.clear();
         LogisticsService.current().ifPresent(LogisticsService::stop);

@@ -167,6 +167,31 @@ public final class LogisticsService {
         return cancelled;
     }
 
+    /**
+     * External physical transport verification hook. Only a transport integration that has checked a
+     * real destination inventory may call this. A logical route alone must never call it.
+     */
+    public LogisticsRequest recordPhysicalDelivery(UUID requestId, int dispatched, int delivered,
+            long tick, String evidence) throws SettlementDataException {
+        LogisticsRequest request = data.logisticsRequest(requestId)
+                .orElseThrow(() -> new SettlementDataException("unknown logistics request: " + requestId));
+        if (request.isTerminal()) {
+            throw new SettlementDataException("logistics request is already " + request.status());
+        }
+        if (request.status() == LogisticsStatus.PENDING) {
+            throw new SettlementDataException("logistics request has no route; plan it before physical dispatch");
+        }
+        if (request.status() == LogisticsStatus.ROUTE_AVAILABLE
+                || request.status() == LogisticsStatus.WAITING_FOR_CAPACITY) {
+            request = request.withStatus(LogisticsStatus.IN_TRANSIT, Math.max(tick, 0L),
+                    "physical railway transport started");
+        }
+        LogisticsRequest updated = request.withProgress(dispatched, delivered, Math.max(tick, 0L),
+                evidence == null || evidence.isBlank() ? "verified physical delivery" : evidence);
+        data.updateLogisticsRequest(updated);
+        return updated;
+    }
+
     /** Bounded expiry pass. Expired non-terminal requests fail; no delivery is fabricated. */
     public int expireDue(long now, int maxToProcess) throws SettlementDataException {
         int bounded = Math.max(1, maxToProcess);
