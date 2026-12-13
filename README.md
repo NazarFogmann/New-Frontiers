@@ -5,11 +5,11 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
-> **Phase 4 status (PARTIALLY COMPLETE):** database-driven building definitions, bounded site
-> selection, needs-driven planning, persistent construction projects, staged physical construction
-> from real containers, schema 4, and three-bloc Create farm definitions are implemented. Actual
-> Create production and non-zero farm transfers remain unverified. See
-> `docs/PHASE4_IMPLEMENTATION_REPORT.md`.
+> **Phase 4 status (COMPLETE):** data-driven building definitions, bounded site selection,
+> needs-driven planning, persistent construction projects, staged physical construction from real
+> containers, schema 4, and four live-verified Create faction farms (NWU, European, Chinese, Soviet)
+> under the required Create + Superb Warfare + KFF profile. See
+> `docs/PHASE4_COMPLETION_REPORT.md`.
 
 ## Requirements
 
@@ -117,16 +117,18 @@ Phase 3 adds:
 Settlement creation now accepts only a culture and derives its bloc; the legacy
 `create <name> <culture> <faction>` form remains accepted but validates the explicit bloc.
 
-## Optional mods
+## Required dependencies
 
-Neither Create nor Superb Warfare is required.
+New Frontiers is **not supported as a standalone mod**. The supported profile requires:
 
-- **Create 6.0.10** enables physical railway freight research/integration (Phase 8). Without it,
-  railway transport is unavailable by design; no virtual trains exist.
-- **Superb Warfare 0.8.9.2** (plus Kotlin for Forge) enables optional military integration (Phase 10).
-  Without it, all core systems continue.
+- **Create 6.0.10** for physical construction machinery and Create-powered faction farms.
+- **Superb Warfare 0.8.9.2** (`superbwarfare`) as a required project dependency. Phase 4 does not yet
+  implement Superb Warfare gameplay mechanics.
+- **Kotlin for Forge 5.13.0** (`kotlinforforge`) as the Kotlin language/runtime provider required by
+  the profile and by Superb Warfare. It is not a gameplay-content mod.
 
-Place optional jars in `run/mods/` for local testing. Do not commit mod jars.
+Place all three jars in `run/mods/` for local testing. Do not commit mod jars. NeoForge will refuse to
+load New Frontiers with a clear missing/unsupported mandatory dependency error if any is absent.
 
 ## Documentation
 

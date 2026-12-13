@@ -107,3 +107,20 @@ Notes:
   from `run/mods`.
 - The logs prove process startup/shutdown and mod loading. They do **not** prove physical train
   operation, cargo delivery or combat behaviour.
+
+### Phase 4 Completion Pass
+
+| File | Command / environment |
+|---|---|
+| `phase4c_test.log` | clean unit tests (160) |
+| `phase4c_gametest.log` | GameTestServer (7/7) |
+| `phase4c_build.log` | full build |
+| `phase4c_server1.log` | all mandatory deps; four farms built/operated/collected |
+| `phase4c_server2.log` | restart persistence |
+| `phase4c_farms.log` | four-farm command evidence |
+| `phase4c_restart.log` | four-farm restart evidence |
+| `phase4c_missing_create.log` | missing Create rejected |
+| `phase4c_missing_sw.log` | missing Superb Warfare rejected |
+| `phase4c_missing_kff.log` | missing Kotlin for Forge rejected |
+| `phase4c_client.log` | client with all mandatory deps; schema 4 world loaded |
+

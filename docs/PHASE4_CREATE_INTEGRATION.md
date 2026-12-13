@@ -4,11 +4,12 @@
 
 - Minecraft 1.21.1
 - NeoForge 21.1.268
-- Create **6.0.10**
-- Tested jar: `create-1.21.1-6.0.10.jar` (19,123,767 bytes), located in the local test cache and
-  removed from `run/mods` after verification.
+- Create **6.0.10**, required by the supported profile (`[6.0.10,6.1.0)`)
+- Superb Warfare **0.8.9.2** and Kotlin for Forge **5.13.0** are also required by the profile
+- Tested jar: `create-1.21.1-6.0.10.jar` (19,123,767 bytes)
 
-Create is optional. No Create class is a compile-time or runtime dependency of the core mod.
+Create is **required**. NeoForge refuses to load New Frontiers if it is missing. No Create class is a
+compile-time dependency of the core; construction uses registry ids and isolated adapters.
 
 ## Isolation
 
@@ -22,15 +23,11 @@ Create is optional. No Create class is a compile-time or runtime dependency of t
   `Float.NaN` and is reported as unknown power.
 - No Create addon is required.
 
-If Create is absent:
+If Create is absent (unsupported profile):
 
-- the mod loads normally;
-- ordinary (non-Create) buildings still plan, build and persist;
-- Create definitions remain in the registry but are **dependency-blocked**:
-  `building validate` reports every unregistered Create block/item;
-- the planner skips `requires_create` definitions;
-- explicit planning of a Create building is rejected with “requires Create, which is not installed”;
-- existing farm records report `UNAVAILABLE`, and no production is invented.
+- NeoForge aborts loading with a mandatory dependency error before the world starts;
+- the dependency gate is verified in `docs/evidence/phase4c_missing_create.log`;
+- there is no supported standalone fallback and no fake Create implementation.
 
 ## Create APIs inspected
 
@@ -111,31 +108,34 @@ If the destination is unavailable, the command fails and the source inventory is
 
 ## Verification performed
 
-With Create 6.0.10 installed:
+On a clean dedicated server with **Create 6.0.10 + Superb Warfare 0.8.9.2 + Kotlin for Forge
+5.13.0**, all four faction farms were built, powered, operated and collected:
 
-- the mod detected `create 6.0.10`;
-- `building validate newfrontiers:nwu_frontier_farm` → PASS;
-- the NWU farm was planned, built in staged steps and completed with exact material consumption;
-- real Create blocks were present;
-- the farm record was created and survived restart;
-- **autonomous survival power was verified**: the executor placed the `minecraft:water` source at the
-  farm's `water_source_offset`; the water wheel reported FlowScore `-1` and speed `-8`, and the
-  millstone reported speed `-8` — no creative motor;
-- **physical input was verified**: the blueprint placed the hopper and input chest; 16 wheat in the
-  input chest was moved by the hopper into the millstone, producing real `create:wheat_flour`;
-- `farm inspect` reported `OPERATIONAL` and measured `{create:wheat_flour=2}`;
-- `farm collect` moved exactly 2 real flour items into the settlement chest; the millstone output
-  became empty and the abstract stock ledger remained empty;
-- the farm record and monitoring recovered after restart.
+| Farm | Build | Power | Production | Collect | Restart |
+|---|---|---|---|---|---|
+| NWU `nwu_frontier_farm` | PASS — 124 blocks | water wheel/millstone | 2 flour + 1 seed | 3 items | PASS |
+| European `european_estate_farm` | PASS — 172 blocks | water wheel/millstone | 1 flour | 1 item | PASS |
+| Chinese `chinese_collective_farm` | PASS — 124 blocks | water wheel/millstone | 1 flour | 1 item | PASS |
+| Soviet `soviet_collective_farm` | PASS — 124 blocks | water wheel/millstone | 2 flour | 2 items | PASS |
 
-**Additional test-rig evidence:** before the water source was implemented, a creative motor drove the
-same millstone at speed 16 and produced flour/seeds. That proved the kinetic and monitoring path
-independently. The creative motor is not part of the farm definition and is not a survival claim.
+Each farm:
+
+- consumed exactly the material map from its physical storage chest;
+- received its executable water source and hopper/input chest from the blueprint;
+- reported `POWERED`, then `OPERATIONAL` when real output grew;
+- moved real items through `farm collect` into the settlement chest;
+- left the abstract stock ledger empty (no duplicate virtual credit);
+- survived a full server restart with the same output/input and no duplication.
+
+**Earlier test-rig evidence:** a creative motor drove the NWU millstone at speed 16 and produced
+flour/seeds before the water-source step was added. The creative motor is not part of any farm
+definition and is not a survival claim.
 
 Not verified:
 
-- construction and operation of the European, Chinese and Soviet farms in a live world;
-- a full crop-planting/harvesting chain around the input chest;
-- client + Create operation beyond world load and the owner's visual check.
+- a complete crop planting/growth/harvest cycle around the input chest (farm processes supplied
+  wheat);
+- client operation beyond world load and visual confirmation;
+- Superb Warfare gameplay integration (none exists in Phase 4).
 
-These are recorded as NOT VERIFIED, not PASS.
+These are recorded as limitations, not PASS.

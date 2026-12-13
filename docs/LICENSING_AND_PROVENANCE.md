@@ -24,9 +24,9 @@ Frontiers are not automatically covered by that template licence.
 | NeoForge | 21.1.268 | LGPL-2.1 (NeoForge code) | Build/runtime API | Dynamic linking; licence notice retained by NeoForge |
 | ModDevGradle / MDK | 2.0.150 / `6440947d` | MIT (template) | Build tooling | Template notice retained |
 | Parchment mappings | 2024.11.17 | Parchment project licence (verify before redistribution) | Development parameter names | Not shipped at runtime |
-| Create | 6.0.10 / `1526635f` | **Code MIT; assets All Rights Reserved** | Optional runtime mod, source research | Do not copy assets; code reuse must retain MIT notice; not bundled |
-| Superb Warfare | 0.8.9.2 / `e0c2b27f` | **Code GPL-3.0 (README/metadata); assets ARR; LGPL text also present** | Optional runtime mod, source research | **No code reuse or linking** without a licensing decision; not bundled |
-| Kotlin for Forge | 5.13.0 | LGPL-2.1-only | Test dependency for SW | Not bundled |
+| Create | 6.0.10 / `1526635f` | **Code MIT; assets All Rights Reserved** | Required runtime mod, source research | Do not copy assets; code reuse must retain MIT notice; not bundled |
+| Superb Warfare | 0.8.9.2 / `e0c2b27f` | **Code GPL-3.0 (README/metadata); assets ARR; LGPL text also present** | Required runtime mod, no Phase 4 gameplay integration | **No code reuse or linking**; not bundled |
+| Kotlin for Forge | 5.13.0 | LGPL-2.1-only | Required Kotlin runtime/provider for the supported profile and SW | Not bundled |
 | GeckoLib | 4.7.5 | (bundled inside SW) | Transitive via SW | Not separately distributed by us |
 | Curios | 9.2.0 | (bundled inside SW) | Transitive via SW | Not separately distributed by us |
 | SimpleBedrockModel | 2.5.1.1 | (bundled inside SW) | Transitive via SW | Not separately distributed by us |
@@ -66,7 +66,7 @@ Policy until clarified:
 1. Do not copy SW code or assets.
 2. Do not compile against SW classes in the core.
 3. Do not bundle the SW jar.
-4. Integrate only through optional, runtime-gated events/reflection.
+4. Integrate only through isolated, version-specific adapters where actual code integration exists.
 5. Before Phase 10 deep integration (vehicle control, AI), obtain written clarification from the
    author or make an explicit project-licensing decision (for example, a separate GPL-compatible
    adapter).
@@ -77,7 +77,7 @@ Policy until clarified:
 - We may reference public classes and call public methods; we may not copy models, textures, sounds
   or structure files.
 - If any Create code were copied (it is not), the MIT notice would have to be retained.
-- Create is an optional runtime dependency, not bundled.
+- Create is a required runtime dependency, not bundled.
 
 ### 4.3 Millénaire
 
@@ -109,5 +109,6 @@ Policy until clarified:
 - [ ] All third-party notices included in the jar or distribution.
 - [ ] No Mojang assets redistributed.
 - [ ] No Create/SW/Millénaire assets or code bundled.
-- [ ] Optional mods declared as optional, not required.
+- [ ] Create, Superb Warfare and Kotlin for Forge declared as required dependencies.
+- [ ] No third-party schematic included in the release; research-only file excluded.
 - [ ] Source and licence links present in the mod description/README.

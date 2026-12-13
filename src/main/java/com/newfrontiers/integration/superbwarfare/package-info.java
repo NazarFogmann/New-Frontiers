@@ -1,7 +1,7 @@
 /**
- * Superb Warfare integration (optional).
+ * Superb Warfare integration boundary.
  *
- * <p>Classes in this package must only be loaded when {@code superbwarfare} is present. Phase 0
- * contains no Superb Warfare classes; this package is a documented boundary for Phase 10.</p>
+ * <p>Superb Warfare is a required project dependency, but Phase 4 has no Superb Warfare gameplay
+ * integration. This package is a reserved boundary for a later phase.</p>
  */
 package com.newfrontiers.integration.superbwarfare;

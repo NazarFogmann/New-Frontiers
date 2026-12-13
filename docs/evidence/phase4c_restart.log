@@ -1,0 +1,46 @@
+﻿PHASE 4C RESTART PERSISTENCE
+[New Frontiers] Farm 1eb561fc-e58d-47f1-ba5b-0f6ef0632c1d status=POWERED
+  settlement: 2851c2e7-95f2-4d3b-b083-c25153e5186a
+  building: newfrontiers:nwu_frontier_farm
+  origin: 8, 100, -4
+  output: 9, 103, 0
+  observedOutput: {create:wheat_flour=23, minecraft:wheat_seeds=5}
+  checkedTick: 4
+
+[New Frontiers] Farm 619346c0-49d6-418d-8699-16d155bb6f44 status=POWERED
+  settlement: 480b751f-60d3-4de6-8ec4-334d021f4546
+  building: newfrontiers:european_estate_farm
+  origin: 108, 100, -4
+  output: 110, 103, 0
+  observedOutput: {create:wheat_flour=16, minecraft:wheat_seeds=1}
+  checkedTick: 5
+
+[New Frontiers] Farm 1acafcc6-5745-4840-ae78-96c0f3e7b316 status=OPERATIONAL
+  settlement: 85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65
+  building: newfrontiers:chinese_collective_farm
+  origin: 8, 100, 96
+  output: 11, 103, 100
+  observedOutput: {create:wheat_flour=8, minecraft:wheat_seeds=1}
+  checkedTick: 5
+
+[New Frontiers] Farm b851ee1b-0bbe-4996-abca-4a52cbe4b30c status=POWERED
+  settlement: ddce7e3e-e27e-402f-a90f-5af5f5f54624
+  building: newfrontiers:soviet_collective_farm
+  origin: 108, 100, 96
+  output: 113, 103, 100
+  observedOutput: {create:wheat_flour=4}
+  checkedTick: 5
+
+0, 100, -8 has the following block data: [{count: 2, Slot: 0b, id: "create:wheat_flour"}, {count: 1, Slot: 1b, id: "minecraft:wheat_seeds"}]
+
+100, 100, -6 has the following block data: [{count: 1, Slot: 0b, id: "create:wheat_flour"}]
+
+0, 100, 92 has the following block data: [{count: 1, Slot: 0b, id: "create:wheat_flour"}]
+
+100, 100, 92 has the following block data: [{count: 2, Slot: 0b, id: "create:wheat_flour"}]
+
+[New Frontiers] Construction projects: 4 (active 0)
+  COMPLETED: 4
+  buildings: 4
+  definitions: 5
+

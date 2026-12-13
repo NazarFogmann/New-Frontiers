@@ -2,13 +2,13 @@
 
 ## Functional limitations
 
-1. **Only the NWU farm was built and operated.** The European, Chinese and Soviet definitions
-   validate and are constructible in principle, but were not built or operated in a live world.
-2. **The full crop chain is not implemented.** The farm processes wheat supplied to its input chest;
-   there is no autonomous planting, growth or harvesting of crops around it.
-3. **Cultural variants are material palettes and compatibility, not unique geometry.** North/South
+1. **The full crop chain is not implemented.** All four farms process wheat supplied to their input
+   chest; there is no autonomous planting, growth or harvesting of crops around them.
+2. **Cultural variants are material palettes and compatibility, not unique geometry.** North/South
    American share one NWU farm definition; Chinese and Soviet each have a distinct structure but no
    additional sub-variants.
+3. **All four farms share one mechanical design.** This is deliberate: the stationary water wheel →
+   shaft → gearbox → millstone chain is proven, compact and compatible with staged construction.
 4. **Worker assignment is administrative only.** `WorkerAssignment` persists NPC/project/role, but
    no NPC carries materials, pathfinds to a site or performs construction. No such claim is made.
 5. **No construction refund on cancellation.** Already placed blocks remain; consumed materials are
@@ -28,11 +28,9 @@
 13. **No material quality/variant handling** beyond `ItemResource` components; buildings consume one
     item per block regardless of properties.
 14. **No abstract stock bridge.** Construction does not read or write the Phase 2 ledger.
-15. **Loading a Create world without Create can delete Create blocks.** During verification, the
-    dedicated server was started without Create to test dependency gating; Create blocks in loaded
-    chunks disappeared. This is a Minecraft/mod-data hazard, not New Frontiers fabricating or
-    deleting items, but it means a Create save must be backed up and should not be loaded without
-    Create if the structures must be preserved.
+15. **Loading a Create world without Create is unsupported and can delete Create blocks.** The
+    supported profile requires Create; NeoForge refuses to load New Frontiers without it. Do not
+    remove Create from a save that must preserve Create blocks.
 16. **Create can retain stale kinetic speed after a generator is removed.** A removed test motor left
     the network at speed 16 until the kinetic chain was rebuilt. `POWERED` therefore means “the
     millstone is rotating”, not “a valid water/fuel source exists”. Production still requires real
@@ -40,6 +38,8 @@
 17. **Farms only tick while their chunk is loaded.** New Frontiers never force-loads chunks, so an
     unloaded farm stops producing and is not counted. The acceptance observation used a temporary
     admin forceload to keep the test chunk ticking; that ticket was removed afterwards.
+18. **Superb Warfare has no Phase 4 gameplay integration.** It is a required dependency by product
+    decision; no weapons/vehicles/AI are added in Phase 4.
 
 ## Verification limitations
 

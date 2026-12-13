@@ -109,26 +109,29 @@ validated. It is never placed over an existing block and is not counted as a mat
 
 ## What was verified
 
-- All three bloc farm definitions load and validate with Create 6.0.10.
-- Without Create they are dependency-blocked and the planner skips them.
-- The NWU farm was planned, built in staged steps, completed and persisted on a real dedicated
-  server; all Create blocks were present and exact materials were consumed.
-- **Autonomous survival power was verified.** The executor placed the water source; the water wheel
-  reported FlowScore `-1` and speed `-8`, and the millstone had speed `-8`.
-- **Physical input was verified.** The blueprint placed the hopper and input chest; filling the
-  input chest with 16 wheat caused the hopper to feed the millstone, which produced real
-  `create:wheat_flour`.
-- `farm inspect` reported `OPERATIONAL` and measured the actual output inventory.
-- `farm collect` transferred exactly 2 real flour items to the settlement chest, emptied the
-  millstone output and left the abstract stock ledger empty.
-- The farm record and monitoring survived restart.
-- A creative-motor test rig also proved the kinetic path before the water source was added.
+On a clean dedicated server with Create 6.0.10 + Superb Warfare 0.8.9.2 + Kotlin for Forge 5.13.0:
+
+- All four farm definitions loaded and validated.
+- **New World Union** (`nwu_frontier_farm`): built at `8,100,-4`; 124 blocks; exact material
+  consumption; water wheel/millstone `POWERED`; hopper/input chest produced flour; collect moved
+  2 flour + 1 seeds; abstract ledger empty.
+- **European Colonial League** (`european_estate_farm`): built at `108,100,-4`; 172 blocks; exact
+  material consumption; water wheel/millstone `POWERED`; produced flour; collect moved 1 flour;
+  ledger empty.
+- **Chinese** (`chinese_collective_farm`): built at `8,100,96`; 124 blocks; exact consumption;
+  `POWERED`; produced flour; collect moved 1 flour; ledger empty.
+- **Soviet** (`soviet_collective_farm`): built at `108,100,96`; 124 blocks; exact consumption;
+  `POWERED`; produced 2 flour; collect moved 2 flour; ledger empty.
+- All four farms and their chests survived a full server restart; no duplication or loss.
+- No permanent chunk force-loading remains after the test (temporary admin forceload removed).
+
+Evidence: `docs/evidence/phase4c_farms.log`, `docs/evidence/phase4c_restart.log`,
+`docs/evidence/phase4c_server1.log`, `docs/evidence/phase4c_server2.log`.
 
 ## What was not verified
 
-- Construction and operation of the European, Chinese and Soviet farms in a live world.
-- South American/Chinese/Soviet cosmetic variants beyond the documented material palettes.
-- A full survival chain from planting/harvesting crops to filling the input chest; the input chest
-  is filled by the player/admin and the millstone performs the processing step.
+- A complete crop planting/growth/harvest cycle. The farms process wheat supplied to the input chest;
+  they do not plant or harvest the surrounding field automatically.
+- South American/Chinese/Soviet cosmetic sub-variants beyond the documented palettes.
 
-These remain acceptance gaps and are labelled NOT VERIFIED in the test matrix.
+These are recorded as limitations, not PASS.

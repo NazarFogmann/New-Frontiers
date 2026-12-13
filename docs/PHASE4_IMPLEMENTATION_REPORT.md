@@ -1,5 +1,8 @@
 # Phase 4 Implementation Report — Autonomous Settlements, Physical Construction & Factional Create Agriculture
 
+> **Historical baseline report.** It records the earlier Phase 4 stopping point. The completed,
+> verified Phase 4 release is documented in `docs/PHASE4_COMPLETION_REPORT.md`.
+
 **Date:** 2026-12-13
 **Starting HEAD:** `e6d462d19795902fca24e7fb6a7334038482094a`
 **Starting tag:** `phase-3-final`

@@ -189,6 +189,72 @@ public final class ConstructionGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 200, required = true)
+    public static void invalidSiteIsRejectedBySiteSelector(GameTestHelper helper) {
+        BlockPos groundRel = new BlockPos(1, 0, 1);
+        BlockPos obstructionRel = new BlockPos(1, 1, 1);
+        helper.setBlock(groundRel, Blocks.STONE);
+        helper.setBlock(obstructionRel, Blocks.STONE);
+        BlockPos center = helper.absolutePos(obstructionRel);
+        ServerConstructionWorld world = new ServerConstructionWorld(helper.getLevel().getServer());
+        SiteWorld siteWorld = new SiteWorld() {
+            @Override
+            public BlockKind kindAt(BlockPos pos) {
+                return world.kindAt(helper.getLevel().dimension(), pos);
+            }
+
+            @Override
+            public int minBuildHeight() {
+                return world.minBuildHeight(helper.getLevel().dimension());
+            }
+
+            @Override
+            public int maxBuildHeight() {
+                return world.maxBuildHeight(helper.getLevel().dimension());
+            }
+        };
+        var result = SiteSelector.select(center, new net.minecraft.core.Vec3i(1, 1, 1),
+                PlacementPolicy.AIR_ONLY,
+                new SiteSelector.Constraints(1, 1, 1, 0, 0, 0), siteWorld);
+        if (result.isPresent()) {
+            helper.fail("obstructed live site was accepted");
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 200, required = true)
+    public static void farProjectDoesNotLoadChunk(GameTestHelper helper) throws Exception {
+        BlockPos far = new BlockPos(10_000_000, 64, 10_000_000);
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        UUID settlementId = UUID.randomUUID();
+        data.add(new SettlementRecord(settlementId, "Far", "newfrontiers:north_american",
+                "newfrontiers:new_world_union", helper.getLevel().dimension(), far,
+                SettlementStage.CAMP, 1, 0));
+        ConstructionProject project = new ConstructionProject(UUID.randomUUID(), settlementId,
+                TEST_BUILDING, helper.getLevel().dimension(), far, far, ProjectStatus.READY, 0,
+                definition().materials(), Map.of(), 1L, 1L, "", 100);
+        data.addProject(project);
+        BuildingRegistry registry = BuildingRegistry.of(Map.of(TEST_BUILDING, definition()));
+        ServerConstructionWorld world = new ServerConstructionWorld(helper.getLevel().getServer());
+
+        if (world.isChunkLoaded(helper.getLevel().dimension(), far)) {
+            helper.fail("far chunk was unexpectedly loaded before the test");
+            return;
+        }
+        ProjectExecutor.StepResult result = new ProjectExecutor().step(
+                data, world, registry, project, 2L, 8);
+        if (result.completed() || !result.blocked()) {
+            helper.fail("project at an unloaded chunk should be blocked, not completed");
+            return;
+        }
+        if (world.isChunkLoaded(helper.getLevel().dimension(), far)) {
+            helper.fail("construction loaded a far chunk");
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 200, required = true)
     public static void constructionAdapterNeverForcesChunks(GameTestHelper helper) {
         ServerConstructionWorld world = new ServerConstructionWorld(helper.getLevel().getServer());
         BlockPos far = new BlockPos(10_000_000, 64, 10_000_000);

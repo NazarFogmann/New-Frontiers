@@ -15,44 +15,66 @@
 
 No global Gradle installation is required. `JAVA_HOME` points at the JDK 21 installation.
 
-## 2. Optional integrations
+## 2. Mandatory project dependencies
+
+New Frontiers is not supported as a standalone mod. The NeoForge metadata declares Create, Superb
+Warfare and Kotlin for Forge as **required**. Missing any of them produces a load-time mandatory
+dependency error; the core does not substitute fake implementations.
 
 ### 2.1 Create
 
 | Property | Value |
 |---|---|
-| Tested version | **6.0.10** (`create-1.21.1-6.0.10.jar`) |
+| Version | **6.0.10** (`create-1.21.1-6.0.10.jar`) |
+| Mod ID | `create` |
 | Minecraft | 1.21.1 |
 | NeoForge requirement | `[21.1.219,)` (tested on 21.1.268) |
-| Declared range in New Frontiers | `[6.0.0,7.0.0)` (initial; verify at Phase 8) |
-| Required transitively | Flywheel, Ponder, Registrate — **jarJar-bundled inside Create** |
-| Licence | Code MIT; assets All Rights Reserved |
-| Core dependency? | **No** |
-| If missing | All railway freight unavailable; roads/caravans/economy continue |
+| Declared range in New Frontiers | `[6.0.10,6.1.0)` |
+| Required transitively | Flywheel, Ponder, Registrate - jarJar-bundled inside Create |
+| Licence | Code MIT; assets All Rights Reserved (not bundled) |
+| Required? | **YES** |
+| Role | Physical construction machinery, kinetic farms, millstone processing |
 
-Tested: dedicated server with Create installed → `Create 6.0.10 initializing`, New Frontiers logged
-`Optional integration detected: create 6.0.10`, clean stop. **PASS (load only).**
-Physical train operation: **NOT VERIFIED**.
+Verified: dedicated server and client with Create 6.0.10; missing-Create launch rejected with
+`Mod ID: 'create', Expected range: '[6.0.10,6.1.0)'`, `Actual version: '[MISSING]'`.
+Physical construction and four farm definitions were exercised.
 
 ### 2.2 Superb Warfare
 
 | Property | Value |
 |---|---|
-| Tested version | **0.8.9.2** hotfix (`superbwarfare-0.8.9.2-hotfix-mc1.21.1`) |
+| Version | **0.8.9.2** hotfix (`superbwarfare-0.8.9.2-hotfix.jar`) |
+| Mod ID | `superbwarfare` |
 | Minecraft | 1.21.1 |
 | NeoForge requirement | `[21.1.203,)` (tested on 21.1.268) |
-| Loader | `kotlinforforge`, `loaderVersion="[5.8.0,)"` |
-| External required | **Kotlin for Forge** (tested **5.13.0**) |
+| Loader | `kotlinforforge`, loader `[5.8.0,)` |
+| Declared range in New Frontiers | `[0.8.9.2,0.9.0)` |
 | JarJar-bundled | SimpleBedrockModel 2.5.1.1, GeckoLib 4.7.5, Curios 9.2.0, Cloth Config 15.0.140, Flywheel 1.0.6, Ponder 1.0.87, Rhino 1.8.1-SNAPSHOT |
-| Declared range in New Frontiers | `[0.8.9,0.9.0)` (initial; verify at Phase 10) |
 | Licence | Code GPL-3.0 per README/metadata; assets ARR; repository also contains LGPL text (ambiguity) |
-| Core dependency? | **No** |
-| If missing | Military/vehicle features unavailable; settlements/diplomacy/economy continue |
+| Required? | **YES**, by project product decision |
+| Phase 4 gameplay integration | **NONE** - required dependency, but Phase 4 adds no weapons/vehicles/AI |
+| Role | Required supported-profile dependency; no code or asset reuse |
 
-Tested: dedicated server with SW + KFF, and with SW + KFF + Create → loaded, integration detected,
-clean stop. **PASS (load only).** Weapons/vehicles/AI: **NOT VERIFIED**.
+Verified: dedicated server and client with Superb Warfare 0.8.9.2 + KFF + Create. Missing-SW launch
+rejected with `Mod ID: 'superbwarfare', Expected range: '[0.8.9.2,0.9.0)'`. Gameplay integration is
+**NOT IMPLEMENTED** in Phase 4; this is stated explicitly, not inferred from the loaded-mod list.
 
-### 2.3 Millénaire
+### 2.3 Kotlin for Forge
+
+| Property | Value |
+|---|---|
+| Version | **5.13.0** (`kotlinforforge-5.13.0-all.jar`) |
+| Mod ID | `kotlinforforge` |
+| Role | Kotlin language/runtime provider required by the supported profile and by Superb Warfare |
+| Declared range in New Frontiers | `[5.13.0,6.0.0)` |
+| Licence | LGPL-2.1-only (not bundled) |
+| Required? | **YES** |
+| Gameplay content | None |
+
+Verified: detected as `kotlinforforge 5.13.0` in the all-mandatory server/client; missing-KFF launch
+rejected (also causing Superb Warfare to be unsupported, as expected by its loader requirement).
+
+### 2.4 Millenaire
 
 | Property | Value |
 |---|---|
@@ -143,6 +165,21 @@ were exercised.
 | 9 | Culture change with/without NPCs | **PASS** — rejected with NPC; succeeds without | `evidence/phase3_runtime.log`, `phase3_culture.log` |
 | 10 | Optional Create + SW + KFF | **PASS (load + commands)** | `evidence/phase3_optional_server.log` |
 
+## 4.4 Tested combinations (Phase 4 Completion Pass — required profile)
+
+| # | Environment | Result | Log |
+|---|---|---|---|
+| 1 | Clean unit tests | **PASS — 160 tests** | `evidence/phase4c_test.log` |
+| 2 | GameTestServer | **PASS — 6/6** | `evidence/phase4c_gametest.log` |
+| 3 | Full build | **PASS** | `evidence/phase4c_build.log` |
+| 4 | Dedicated server — Create 6.0.10 + SW 0.8.9.2 + KFF 5.13.0 | **PASS** | `evidence/phase4c_server1.log` |
+| 5 | Four farms built/operated/collected | **PASS** | `evidence/phase4c_farms.log` |
+| 6 | Four-farm restart persistence | **PASS** | `evidence/phase4c_restart.log` |
+| 7 | Client — Create + SW + KFF, schema 4 world | **PASS** | `evidence/phase4c_client.log` |
+| 8 | Missing Create | **PASS — load rejected** | `evidence/phase4c_missing_create.log` |
+| 9 | Missing Superb Warfare | **PASS — load rejected** | `evidence/phase4c_missing_sw.log` |
+| 10 | Missing Kotlin for Forge | **PASS — load rejected** | `evidence/phase4c_missing_kff.log` |
+
 ## 5. Version policy
 
 - Pin exact versions in `gradle.properties` and in this matrix.
@@ -150,15 +187,15 @@ were exercised.
 - Update Create only after re-running the Phase 8 integration suite.
 - Update Superb Warfare only after re-running the Phase 10 suite.
 - Never widen `minecraft_version_range` without re-verification.
-- Keep optional integration ranges narrow; fail closed (feature unavailable) on mismatch.
+- Keep required integration ranges narrow; reject unsupported versions at load time.
 - Record every upgrade in this document and in Git.
 
 ## 6. Known conflict risks
 
 | Risk | Detail |
 |---|---|
-| Flywheel/Ponder duplication | Both Create and Superb Warfare jarJar Flywheel/Ponder. The dedicated-server co-install passed; a client co-install may still conflict. |
+| Flywheel/Ponder duplication | Both Create and Superb Warfare jarJar Flywheel/Ponder. The dedicated server and client co-install with Create + SW + KFF passed. |
 | Kotlin for Forge version | SW requires KFF; other Kotlin mods may pin different versions. |
-| Create version drift | Train classes are public implementation, not a stable API. |
-| Optional mod missing on an existing world | Create data packs may log missing `create:dynamic_data`; harmless in the test, but world content may be affected. |
+| Create version drift | Kinetic internals are not a stable API; the reflective speed probe fails closed. |
+| Create missing on an existing world | Unsupported; NeoForge rejects the load. Create blocks can disappear if a world is loaded without Create, so do not remove Create from a preserved save. |
 | Java 21 only | No Java 17/22 support; the toolchain enforces 21. |

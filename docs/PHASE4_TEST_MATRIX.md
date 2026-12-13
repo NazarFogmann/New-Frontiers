@@ -1,17 +1,18 @@
 # Phase 4 — Test Matrix
 
-Labels: **PASS** = directly verified; **FAIL** = tested and failed; **BLOCKED** = unable to run for a
-documented external reason; **NOT VERIFIED** = implementation exists but insufficient verification;
-**NOT IMPLEMENTED** = feature does not exist.
+**Date:** 2026-12-13
+**Environment:** Minecraft 1.21.1, NeoForge 21.1.268, Java 21, Create 6.0.10, Superb Warfare
+0.8.9.2, Kotlin for Forge 5.13.0, Windows, dedicated server + development client.
 
-Environment: Minecraft 1.21.1, NeoForge 21.1.268, Java 21, Create 6.0.10 (optional test), dedicated
-server and client, Windows.
+Labels: **PASS** = directly verified; **FAIL** = tested and failed; **BLOCKED** = unable to run for a
+documented external reason; **NOT VERIFIED** = implementation exists but sufficient verification was
+not performed; **NOT IMPLEMENTED** = feature does not exist.
 
 ## Automated unit tests
 
 Command: `gradlew.bat cleanTest test --rerun-tasks --no-build-cache --console=plain`
 
-**160 tests, 0 failures.** Evidence: `phase4_test.log`.
+**160 tests, 0 failures.** Evidence: `phase4c_test.log`.
 
 | Suite | Tests | Result |
 |---|---:|---|
@@ -25,102 +26,121 @@ Command: `gradlew.bat cleanTest test --rerun-tasks --no-build-cache --console=pl
 | StructureBlueprintTest | 5 | PASS |
 | WorkerAssignmentTest | 1 | PASS |
 | WorkerPersistenceTest | 1 | PASS |
-| ConstructionProjectTest | 5 | PASS |\n| BuildingInstanceTest | 1 | PASS |\n| SettlementCascadeTest | 1 | PASS |\n| Existing Phase 0–3 suites | 105 | PASS |
+| ConstructionProjectTest | 5 | PASS |
+| BuildingInstanceTest | 1 | PASS |
+| SettlementCascadeTest | 1 | PASS |
+| Existing Phase 0–3 suites | 105 | PASS |
 
 ## GameTests
 
 Command: `gradlew.bat runGameTestServer`
 
-**5/5 required GameTests passed.** Evidence: `phase4_gametest.log`.
+**7/7 required GameTests passed.** Evidence: `phase4c_gametest.log`.
 
 | GameTest | What it proves | Result |
 |---|---|---|
-| `constructionConsumesRealChestMaterials` | Real chest, real ItemStacks, real world blocks, exact 2-plank consumption | PASS |
-| `insufficientMaterialsPlaceNothing` | No block is placed and no item consumed without materials | PASS |
-| `stagedConstructionPlacesOneBlockPerStep` | One block per bounded step, progress and consumption across steps | PASS |
-| `playerBlockPreventsOverwrite` | Existing stone is preserved; project pauses; no material consumed | PASS |
-| `constructionAdapterNeverForcesChunks` | Far unloaded chunk stays unloaded and classifies UNLOADED | PASS |
+| `constructionConsumesRealChestMaterials` | Real chest, real ItemStacks, real blocks, exact 2-plank consumption | PASS |
+| `insufficientMaterialsPlaceNothing` | No block/craft result without materials | PASS |
+| `stagedConstructionPlacesOneBlockPerStep` | One block per bounded step, progress/consumption across steps | PASS |
+| `playerBlockPreventsOverwrite` | Existing player stone is preserved; project pauses; no material consumed | PASS |
+| `invalidSiteIsRejectedBySiteSelector` | Live obstructed site is rejected by the real block classifier | PASS |
+| `farProjectDoesNotLoadChunk` | A project at an unloaded far chunk is blocked and the chunk stays unloaded | PASS |
+| `constructionAdapterNeverForcesChunks` | Far chunk classifies UNLOADED and is not loaded | PASS |
 
-GameTests not covered: invalid site selection in a live world, dynamic chunk unloading during
-construction, full service scheduler restart, Create block operation. These are covered by unit
-tests or the dedicated-server run, or remain NOT VERIFIED.
+Not covered by GameTests: full Minecraft server restart (verified on a dedicated server), and
+Create block operation (verified live on dedicated servers).
 
-## Building definitions
+## Dependency profile
 
 | Criterion | Result | Evidence |
 |---|---|---|
-| Valid definition loads | PASS | loader test |
-| Missing structure/operations rejected | PASS | loader test |
+| Create required in metadata | PASS | `neoforge.mods.toml`; missing-Create launch rejected |
+| Superb Warfare required in metadata | PASS | metadata; missing-SW launch rejected |
+| Kotlin for Forge required in metadata | PASS | metadata; missing-KFF launch rejected |
+| Correct mod IDs | PASS | `create`, `superbwarfare`, `kotlinforforge` |
+| Verified version ranges | PASS | `[6.0.10,6.1.0)`, `[0.8.9.2,0.9.0)`, `[5.13.0,6.0.0)` |
+| Dedicated server with all three | PASS | `phase4c_server1.log` |
+| Client with all three | PASS | `phase4c_client.log` |
+| Missing-dependency error is normal NeoForge error | PASS | `phase4c_missing_create.log`, `phase4c_missing_sw.log`, `phase4c_missing_kff.log` |
+| No fake optional fallback advertised | PASS | README/docs updated; no standalone support claim |
+| Superb Warfare gameplay integration | NOT IMPLEMENTED | Phase 4 has none; dependency is product-mandated |
+| KFF runtime use | REQUIRED / PASS | Loaded and detected; provides Kotlin runtime |
+
+## Building definitions and reload
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Valid definitions load | PASS | loader tests |
+| Missing structure/operations rejected | PASS | loader tests |
 | Invalid dimensions/out-of-bounds rejected | PASS | blueprint + loader tests |
-| Invalid material requirement rejected | PASS | loader test |
-| Invalid faction/culture rejected | PASS | loader test |
+| Invalid materials rejected | PASS | loader test |
+| Invalid culture/bloc rejected | PASS | loader test |
 | Duplicate ID rejected | PASS | loader test |
 | Invalid JSON rejected | PASS | loader test |
-| Reload failure retains previous registry | PASS | live `/reload` test |
-| Startup fallback keeps valid definitions | PASS | `phase4_nocreate_server.log` |
-| Create dependency gate | PASS | validate without Create |
-| Missing optional dependency marked | PASS | `building validate` output |
+| Reload failure retains previous registry | PASS | Phase 4 `/reload` evidence |
+| Startup fallback keeps valid definitions | PASS | Phase 4 no-Create evidence (historical) |
+| Five shipped definitions load | PASS | `phase4c_server1.log` |
 
 ## Site selection and planning
 
 | Criterion | Result | Evidence |
 |---|---|---|
-| Flat valid site | PASS | SiteSelectorTest |
+| Flat valid site | PASS | SiteSelectorTest + four live farms |
 | Insufficient area / no ground | PASS | SiteSelectorTest |
-| Obstructed footprint | PASS | SiteSelectorTest |
+| Obstructed footprint | PASS | SiteSelectorTest + GameTest |
 | Invalid height | PASS | SiteSelectorTest |
 | Unloaded chunk rejected | PASS | SiteSelectorTest + GameTest |
 | Existing building conflict | PASS | SiteSelectorTest |
 | Candidate budget | PASS | SiteSelectorTest |
 | Deterministic ranking | PASS | SiteSelectorTest |
-| Player structure protection | PASS | GameTest + executor unit test |
+| Player structure protection | PASS | GameTest |
 | Housing/food/storage needs | PASS | SettlementPlannerTest |
-| Stage/culture/bloc compatibility | PASS | SettlementPlannerTest |
-| Duplicate project prevention | PASS | SettlementPlannerTest + service code |
+| Stage/culture/bloc compatibility | PASS | SettlementPlannerTest + live farms |
+| Duplicate project prevention | PASS | planner tests + four projects |
 | Missing materials | PASS | executor + GameTest |
-| Blocked project reconsideration | PASS | executor re-evaluates every batch |
+| Blocked project reconsideration | PASS | executor re-evaluates each batch |
 
 ## Construction lifecycle
 
 | Criterion | Result | Evidence |
 |---|---|---|
-| Valid/invalid state transitions | PASS | ProjectStatusTest |
-| Persistent projects | PASS | schema 4 + server restart |
-| Queue/priority | PASS | service selects by priority/creation |
-| Pause/resume | PASS | live command run |
-| Cancel | PASS | live command run |
-| Completion only after validation | PASS | server run: `all blocks validated` |
-| Failure records state | PASS | executor unit test |
-| Restart recovery | PASS | 130/220 → resume → 220/220 |
-| No duplicated already-placed blocks | PASS | server run + unit test |
-| Missing definition preserved | PASS | executor unit test |
-| No chunk force-loading | PASS | GameTest + forceload query empty |
-| No offline progress | PASS | session clock design; no catch-up code |
-| Staged appearance | PASS | server advanced over ticks; GameTest one block per step |
+| Valid/invalid transitions | PASS | ProjectStatusTest |
+| Persistent projects | PASS | schema 4 + four live projects |
+| Queue/priority | PASS | service ordering |
+| Pause/resume | PASS | Phase 4 live run |
+| Cancel | PASS | Phase 4 live run |
+| Completion after final validation | PASS | four farms `all blocks validated` |
+| Failure records state | PASS | ProjectExecutorTest |
+| Restart recovery | PASS | Phase 4 construction + four farm restart |
+| No duplicate placed blocks | PASS | exact totals + restart |
+| Missing definition preserved | PASS | ProjectExecutorTest |
+| No chunk force-loading | PASS | GameTests + `forceload query` empty |
+| No offline progress | PASS | session clock design |
+| Staged appearance | PASS | live ticks + one-block GameTest |
 
 ## Material accounting
 
 | Criterion | Result | Evidence |
 |---|---|---|
-| Sufficient physical materials | PASS | real chest run |
+| Sufficient physical materials | PASS | real chests/four farms |
 | Insufficient materials | PASS | empty-chest run + GameTest |
-| Partial extraction rollback | PASS | executor unit test |
-| Extraction rollback on placement failure | PASS | executor unit test |
-| Duplicate transaction prevention | PASS | block-match skip + terminal state |
-| Cancellation refund | NOT IMPLEMENTED (documented: no refund) | — |
-| Restart during reservation | PASS (per-block reservation) | server run |
-| Inventory inaccessible | PASS | unit test |
-| No abstract-to-physical fabrication | PASS | no ledger bridge exists |
+| Partial extraction rollback | PASS | ProjectExecutorTest |
+| Placement failure refund | PASS | ProjectExecutorTest |
+| Duplicate transaction prevention | PASS | matching block skip + terminal state |
+| Cancellation refund | NOT IMPLEMENTED (documented) | already placed blocks remain |
+| Restart during reservation | PASS | per-block reservation + restart |
+| Inventory inaccessible | PASS | ProjectExecutorTest |
+| No abstract-to-physical fabrication | PASS | no ledger bridge; ledger empty after collection |
 
-## Schema migration
+## Persistence and migration
 
 | Criterion | Result | Evidence |
 |---|---|---|
-| Version 4 written | PASS | server logs |
+| Schema 4 written | PASS | server logs |
 | 1→2→3→4 chain | PASS | migration tests |
-| 3→4 preserves Phase 3 state | PASS | migration test |
+| 3→4 preserves Phase 3 state | PASS | migration test + world |
 | Diplomacy preserved | PASS | migration test + world |
-| Real world backup before write | PASS | `…schema-3.bak-1797186336004` |
+| Real-world backup before write | PASS | Phase 4 backup log |
 | Future schema read-only | PASS | unit tests |
 | Malformed records quarantined | PASS | unit tests |
 
@@ -128,72 +148,99 @@ tests or the dedicated-server run, or remain NOT VERIFIED.
 
 | Criterion | Result | Evidence |
 |---|---|---|
-| Loads without Create | PASS | `phase4_server1.log`, `phase4_final_server.log` |
-| Loads with Create 6.0.10 | PASS | `phase4_create_server.log` |
-| Phase 3 world migrates | PASS | server log |
+| Loads with all mandatory dependencies | PASS | `phase4c_server1.log` |
+| Rejects missing Create/SW/KFF | PASS | `phase4c_missing_*.log` |
+| Phase 3/4 world migrates | PASS | Phase 4 migration log |
 | Settlement/NPC/economy data survives | PASS | server logs |
-| Projects survive restart | PASS | server1/server2 |
-| Material accounting survives restart | PASS | 122+6 → 212+6 |
-| Invalid building pack diagnosed | PASS | reload and startup logs |
-| Create content blocked when absent | PASS | validate output |
+| Four construction projects survive restart | PASS | `phase4c_restart.log` |
+| Four farm records survive restart | PASS | `phase4c_restart.log` |
+| Material accounting survives restart | PASS | exact totals |
+| No permanent force-loading | PASS | `forceload query` empty after tests |
 
 ## Real Minecraft construction
 
 | Step | Result |
 |---|---|
-| Test world and settlement | PASS |
+| Test world and settlements | PASS |
 | Correct culture/bloc | PASS |
 | Real physical materials | PASS |
-| Planner produced project | PASS |
-| Site inspected | PASS (`-84,72,8`) |
-| Construction started | PASS |
-| Progressive blocks over ticks | PASS |
-| Expected materials consumed | PASS (212 planks + 6 glass) |
-| Server interrupted mid-build | PASS (130/220) |
-| Restart recovery | PASS (138/220 → complete) |
-| No duplicated operations | PASS (consumed exact total) |
-| Final validation | PASS |
+| Planner produced projects | PASS |
+| Valid sites | PASS (four pads) |
+| Progressive construction over ticks | PASS |
+| Exact material consumption | PASS |
+| Insufficient materials no blocks | PASS |
+| Pause/resume/cancel | PASS |
+| Interruption/restart recovery | PASS |
+| Final block validation | PASS |
 | COMPLETE only after validation | PASS |
-| Visual client inspection of house/farm | PASS (owner confirmed; Create-present farm blocks visible and stationary) |
+| Player structure protection | PASS |
+| No chunk force-loading | PASS |
 
-## Create farms
+## Four faction farms
+
+| Criterion | NWU | European | Chinese | Soviet |
+|---|---|---|---|---|
+| Definition exists | PASS | PASS | PASS | PASS |
+| Culture/bloc compatibility | PASS | PASS | PASS | PASS |
+| Validates with Create 6.0.10 | PASS | PASS | PASS | PASS |
+| Built live | PASS | PASS | PASS | PASS |
+| Real Create blocks | PASS | PASS | PASS | PASS |
+| Physical staged construction | PASS | PASS | PASS | PASS |
+| Exact material consumption | PASS | PASS | PASS | PASS |
+| Autonomous water placement | PASS | PASS | PASS | PASS |
+| Water-wheel/millstone power | PASS | PASS | PASS | PASS |
+| Hopper + input chest | PASS | PASS | PASS | PASS |
+| Actual flour production | PASS | PASS | PASS | PASS |
+| Physical `farm collect` | PASS (2 flour + 1 seed) | PASS (1 flour) | PASS (1 flour) | PASS (2 flour) |
+| Abstract ledger empty | PASS | PASS | PASS | PASS |
+| Restart recovery | PASS | PASS | PASS | PASS |
+| Full crop planting/harvest cycle | NOT IMPLEMENTED | NOT IMPLEMENTED | NOT IMPLEMENTED | NOT IMPLEMENTED |
+
+Evidence: `phase4c_farms.log`, `phase4c_restart.log`, `phase4c_server1.log`,
+`phase4c_server2.log`.
+
+## Client
 
 | Criterion | Result | Evidence |
 |---|---|---|
-| Create 6.0.10 detected | PASS | server log |
-| NWU farm definition validates | PASS | `building validate` |
-| NWU farm built | PASS | staged construction run |
-| Real Create blocks verified | PASS | `execute if block` |
-| Actual mechanical power | PASS (survival water wheel) | `FlowScore: -1`, `Speed: -8` |
-| Survival water-wheel power | PASS | autonomous water placement |
-| Autonomous water placement | PASS | `minecraft:water` at `(2,2,0)` |
-| Physical input path | PASS | hopper + input chest fed millstone |
-| Actual wheat milling | PASS | output flour |
-| Output inventory measured | PASS | `farm inspect` `OPERATIONAL` |
-| Non-zero physical transfer | PASS | 2 flour moved to chest |
-| No abstract stock credit | PASS | ledger empty |
-| Restart recovery | PASS | farm + chest preserved |
-| European/Chinese/Soviet operation | NOT VERIFIED | definitions only |
+| Client startup | PASS | `phase4c_client.log` |
+| Client with Create + SW + KFF | PASS | `phase4c_client.log` |
+| Client loads schema 4 world | PASS | integrated server log |
+| Four projects/farms loaded | PASS | Construction service + Farm monitor logs |
+| Client render/visual inspection | PASS (owner-confirmed Phase 4 visual; no automated render assertion) | Phase 4 client evidence |
 
-## Client and optional mods
+## CreateMod.com research and assets
 
 | Criterion | Result | Evidence |
 |---|---|---|
-| Client startup | PASS | `phase4_client.log` |
-| Client loads schema 4 world | PASS | integrated server log in `phase4_client.log` |
-| Client renders Phase 4 house/farm | PASS (owner confirmed) | phase4_client_create_final.log |
-| Client with Create | PASS (world load + owner visual confirmation) | phase4_client_create.log |
-| Create + Superb Warfare + KFF | NOT VERIFIED for Phase 4 | Phase 3 co-install only |
+| Filtered listing opened | PASS | `docs/phase4/PHASE4_SCHEMATIC_CANDIDATES.md` |
+| Candidates compared | PASS (11 inspected) | same |
+| Required-mod filter applied | PASS | only-Create candidates identified |
+| Individual file download only | PASS | Bread Farm downloaded once |
+| File exists/readable/parses | PASS | 3,751 bytes, parsed |
+| Adopted third-party structure | NONE | no external structure shipped |
+| Licence/permission documented | PASS | `docs/phase4/THIRD_PARTY_CREDITS.md` |
+| Bulk scraping avoided | PASS | individual pages only |
 
 ## Release
 
 | Criterion | Result |
 |---|---|
 | Full build | PASS |
-| Unit tests | PASS |
-| GameTests | PASS (5) |
-| Dedicated server | PASS |
+| Unit tests | PASS (160) |
+| GameTests | PASS (7) |
+| Dedicated server all mandatory deps | PASS |
+| Client all mandatory deps | PASS |
 | Real construction | PASS |
-| Create production | NOT VERIFIED |
-| Documentation | Complete in this directory |
-| Commit/tag/bundle | PASS — implementation `c508981`, annotated `phase-4-final`, verified bundle; final HEAD is the tag target |
+| Four farm production/collection | PASS |
+| Documentation | Complete |
+| Commit/tag/bundle | Pending final release step in this pass |
+
+## Remaining limitations
+
+- Full autonomous crop planting/growth/harvest cycle is **NOT IMPLEMENTED**. Farms process wheat
+  supplied to the input chest.
+- No automated client rendering assertion; visual confirmation is manual/historical.
+- No large-scale profiling/soak test.
+- Superb Warfare gameplay integration is absent by scope, despite the required dependency.
+- Farms only tick while their chunk is loaded; no force-loading.

@@ -9,14 +9,16 @@ repository, or phase bundle.** All shipped structures are original New Frontiers
 
 ### CreateMod.com
 
-- Entry point inspected: `https://createmod.com/schematics` (2026-12-13).
-- The public listing at the time of inspection was dominated by trains, aeronautics, vehicles and
-  miscellaneous contraptions; no suitable agricultural schematic with clear redistribution terms
-  was selected.
-- No schematic file was downloaded. No page, database or collection was mirrored or bulk-scraped.
-
-Because no file was downloaded, no third-party title, creator, download date, file format, declared
-version, dependency list or licence acceptance applies to the shipped content.
+- Filtered listing inspected:
+  `https://createmod.com/search?q=&sort=1&category=farms&mcv=1.21.X&cv=6.0.10&...` (2026-12-13).
+- Candidate pages were opened individually; required mods, dimensions, materials and mechanics were
+  compared. Full details: `docs/phase4/PHASE4_SCHEMATIC_CANDIDATES.md`.
+- One individually selected file, `bread_farm.nbt`, was downloaded for inspection only. It was parsed
+  as vanilla structure NBT, not adopted, and is excluded from the repository and bundle.
+  SHA-256: `51F21A54C4CCB105AD90D0CF8E1D9BC87B8CEE3EA81E8C15D0E29853CD183A56`.
+- No listing was mirrored, scraped or bulk-downloaded.
+- No third-party schematic is shipped. Credits/restrictions:
+  `docs/phase4/THIRD_PARTY_CREDITS.md`.
 
 ### Create 6.0.10 source
 

@@ -19,9 +19,10 @@ import org.slf4j.Logger;
 /**
  * New Frontiers entry point.
  *
- * <p>Phase 0 deliberately contains no settlement, NPC, economy or logistics logic. It only
- * establishes the verified NeoForge foundation: a mod entry point, server lifecycle hooks, a
- * server-authoritative simulation clock and optional-integration detection.</p>
+ * <p>Establishes the NeoForge foundation: mod entry point, server lifecycle hooks, the
+ * server-authoritative simulation clock, commands, and Create-powered construction. Create,
+ * Superb Warfare and Kotlin for Forge are required dependencies declared in
+ * {@code META-INF/neoforge.mods.toml}.</p>
  */
 @Mod(NewFrontiers.MODID)
 public final class NewFrontiers {

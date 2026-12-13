@@ -1,7 +1,7 @@
 /**
- * Create integration (optional).
+ * Create integration boundary.
  *
- * <p>Classes in this package must only be loaded when {@code create} is present. Phase 0 contains
- * no Create classes at all; this package is a documented boundary for Phase 8.</p>
+ * <p>Create is a required dependency in the supported profile. This package remains isolated so
+ * that only the version-specific adapter code touches Create implementation classes.</p>
  */
 package com.newfrontiers.integration.create;

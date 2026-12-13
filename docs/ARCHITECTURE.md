@@ -12,7 +12,8 @@ definitions are implemented. Roads, railways and warfare remain design-only.
 3. Settlement state never depends on loaded chunks.
 4. Every long operation is budgeted, resumable and cancellable.
 5. Railway movement is Create's responsibility; New Frontiers plans and verifies.
-6. Optional integrations are isolated behind interfaces and null objects.
+6. Integration boundaries are isolated; Create, Superb Warfare and Kotlin for Forge are required by
+   the supported profile.
 7. Persistence is versioned and migration-aware.
 8. No silent duplication at active/background transitions.
 
@@ -395,24 +396,22 @@ Thresholds are configuration, with the Design Bible defaults:
 | +40..+74 | Friendship |
 | +75..+100 | Alliance |
 
-## 11. Optional integration strategy
+## 11. Required integration strategy
 
-```text
-core domain  --->  RailwayService (interface)
-                         |
-          +--------------+---------------+
-          |                              |
-  RailwayUnavailable            CreateRailwayService
-  (no Create)                    (loaded reflectively)
-```
+Create, Superb Warfare and Kotlin for Forge are mandatory dependencies declared in
+`META-INF/neoforge.mods.toml`. NeoForge refuses to load the mod when any is absent, so there is no
+supported standalone mode.
 
-- Presence is checked with `ModList`.
-- The adapter is never referenced by the core's constant pool; it is loaded via
-  `Class.forName`/`ServiceLoader` after the check.
-- A failure to initialise the adapter degrades to `Unavailable` and logs the cause.
-- Version ranges are pinned in `neoforge.mods.toml` and checked in the adapter.
-- No Create types in the core jar's integration interface.
-- Same pattern for `MilitaryService` / Superb Warfare.
+The code still keeps version-specific adapters isolated:
+
+- Presence is checked with `ModList` for diagnostics.
+- Create-specific kinetic access is confined to `CreateKineticProbe`; the generic construction code
+  uses registry ids and `ConstructionWorld`/`MaterialStore` interfaces.
+- A failure to read Create's kinetic speed returns unknown power instead of crashing.
+- Version ranges are pinned in metadata.
+- Superb Warfare has **no Phase 4 gameplay integration**; it is a required dependency only.
+- Kotlin for Forge is the Kotlin runtime/provider required by the profile and by Superb Warfare; it is
+  not a gameplay-content mod.
 
 ## 12. Threading and scheduling model
 
@@ -443,7 +442,7 @@ See `PERSISTENCE_AND_SIMULATION.md`. Short version:
 |---|---|---|
 | Unit | JUnit (pure Java) | price formulas, relation math, stock conservation |
 | Game test | NeoForge GameTest | structure placement, SavedData round-trip, attachment persistence |
-| Integration | Dedicated server scripts | mod loads with/without optional mods, restart persistence |
+| Integration | Dedicated server scripts | mandatory-dependency load/rejection, restart persistence |
 | Scenario | Test worlds | settlement growth, caravan transitions, Create freight |
 | Scale | Profiling harness | 10/50/100 settlements, queue sizes, tick time |
 
@@ -456,7 +455,7 @@ See `PERSISTENCE_AND_SIMULATION.md`. Short version:
 | Physical/abstract stock duplication | Economy corruption | Ledger invariants, reconciliation, tests |
 | Background simulation drift | Incorrect economies | Deterministic integration over server ticks, caps, audit logs |
 | Save size growth | Slow loads | Compact records, sharding, profiling at scale |
-| Optional mod classloading | Startup crash | Interface + null object + reflective adapter |
+| Required-mod classloading | Startup crash | Isolated adapters; NeoForge mandatory dependency metadata |
 | Superb Warfare GPL | Licensing conflict | No code reuse; separate adapter or permission |
 | Chunk ticket leaks | Permanent load | TicketController + deadlines + validation callback |
 | Player-owned world changes | Settlement damage | Revalidation and repair policies, never blind overwrite |

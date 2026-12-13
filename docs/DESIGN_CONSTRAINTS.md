@@ -16,9 +16,11 @@ revision or ADR.
 
 6. New Frontiers is an independent mod, not a fork of Millénaire.
 7. No runtime or build dependency on Millénaire.
-8. No mandatory dependency on Create.
-9. No mandatory dependency on Superb Warfare.
-10. The core must start and run with neither optional mod installed.
+8. Create 6.0.10 is a **required** dependency of the supported project profile.
+9. Superb Warfare 0.8.9.2 and Kotlin for Forge 5.13.0 are **required** dependencies of the supported
+   project profile.
+10. New Frontiers is not supported as a standalone mod. Missing mandatory dependencies must produce a
+    normal NeoForge dependency/loading error.
 
 ## 3. Autonomous infrastructure
 
@@ -121,9 +123,11 @@ revision or ADR.
 
 ## 13. Integrations
 
-60. Create and Superb Warfare are optional and isolated from the core.
-61. The core never directly references classes of an absent optional mod at load time.
-62. Missing optional mods disable only the corresponding features, with a clear message.
+60. Create, Superb Warfare and Kotlin for Forge are required by the supported profile.
+61. Integration boundaries remain isolated so version-specific adapter code can be replaced without
+    contaminating generic construction or production code.
+62. Missing mandatory mods produce a NeoForge dependency error; the mod does not provide an
+    unsupported standalone fallback.
 63. Integration capabilities are based on verified source/API evidence; no invented identifiers or
     methods.
 

@@ -81,7 +81,7 @@ conversion, immigration, construction, roads, railways, warfare. See `docs/PHASE
 
 ## Phase 4 — Autonomous Settlements, Physical Construction & Factional Create Agriculture
 
-**Status: PARTIALLY COMPLETE**
+**Status: COMPLETE** (Phase 4 scope; full autonomous crop cycle explicitly deferred)
 
 Delivered:
 
@@ -99,15 +99,11 @@ Delivered:
 - 5 Minecraft GameTests and 152 unit tests;
 - dedicated-server construction acceptance run and client schema-4 world load.
 
-Remaining acceptance gaps:
+All four faction farms (NWU, European, Chinese, Soviet) were built, powered, operated, collected and
+restart-tested live under the required Create + Superb Warfare + KFF profile. See
+`docs/PHASE4_COMPLETION_REPORT.md`.
 
-- actual Create production and non-zero physical farm transfer are NOT VERIFIED;
-- European/Chinese/Soviet farms were not built/operated live;
-- human visual confirmation of the client world is pending;
-- worker assignment is administrative only;
-- some requested GameTest cases are covered by unit/server tests instead.
-
-See `docs/PHASE4_IMPLEMENTATION_REPORT.md`.
+Remaining limitations (not Phase 4 acceptance failures):
 ## Phase 4 — Dynamic Settlements
 
 Goals:

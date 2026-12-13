@@ -380,7 +380,7 @@ measured tick times, queue sizes, entity counts, memory and save/load duration.
 | Create train disappears | contract `FAILED`/`UNCONFIRMED`, reconcile cargo |
 | Chunk ticket leak | validation callback on load; release stale tickets |
 | Server crash mid-save | atomic temp-file write prevents partial file; last autosave wins |
-| Optional mod missing on load | integration unavailable; core continues |
+| Required mod missing on load | load rejected; unsupported profile | NeoForge mandatory dependency error; no fallback |
 
 ## 9. Phase 3 implementation status
 

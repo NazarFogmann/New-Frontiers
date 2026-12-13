@@ -1,6 +1,6 @@
 # New Frontiers — Project Overview
 
-**Document status:** Phase 0 baseline
+**Document status:** Phase 4 completion baseline
 **Date:** 2026-12-13
 **Target:** Minecraft Java Edition 1.21.1, NeoForge 21.1.x, Java 21
 
@@ -28,7 +28,7 @@ its code or assets. Millénaire is a design reference only.
 | Real logistics | A single waypoint graph covers roads, railways and stations; railway freight uses real Create trains only. |
 | Hybrid simulation | Loaded areas can be physical; distant settlements use compact background simulation without chunk force-loading. |
 | Server authority | The logical server owns all simulation state and all world mutation. |
-| Optional integrations | Create and Superb Warfare enrich the game but never become mandatory for the core. |
+| Required integrations | Create, Superb Warfare and Kotlin for Forge are required by the supported profile; the core is not supported standalone. |
 | Honest engineering | No virtual trains, no offline progress, no fabricated test results. |
 
 ## 3. Political blocs and cultural branches
@@ -56,7 +56,7 @@ Eventually the mod should provide:
 - diplomacy from trade agreements to declared war;
 - road caravans (physical nearby, abstract distant);
 - railway planning and freight executed by real Create trains;
-- optional military integration with Superb Warfare;
+- optional military integration with Superb Warfare (not implemented in Phase 4);
 - long-running world simulation that advances only while the server runs;
 - data-driven content packs.
 
@@ -83,5 +83,8 @@ weakened or silently replaced.
 
 ## 7. Current status
 
-Phase 0 is **COMPLETE** apart from optional integration runtime checks that require extra third-party
-mods; those are reported honestly in `PHASE_0_REPORT.md`.
+Phase 4 is **COMPLETE** for its defined scope: data-driven buildings, bounded site selection,
+persistent queues, staged physical construction, schema 4, mandatory Create/Superb Warfare/KFF
+dependencies, and four live-verified Create faction farms. The full crop planting/growth/harvest cycle
+is explicitly deferred and documented; the farms process physical inputs supplied to their input
+chests. See `PHASE4_IMPLEMENTATION_REPORT.md`.

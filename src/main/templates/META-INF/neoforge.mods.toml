@@ -14,8 +14,8 @@ Settlements develop autonomously, build their own infrastructure and trade acros
 waypoint network. Railway freight is carried only by real Create trains, and only while
 the server is running.
 
-Create and Superb Warfare are optional integrations. Neither is required for the core mod
-to load.
+New Frontiers requires Create, Superb Warfare and Kotlin for Forge. This project is not
+designed or supported as a standalone mod without those dependencies.
 '''
 
 # ---------------------------------------------------------------------------
@@ -36,26 +36,32 @@ to load.
     ordering="NONE"
     side="BOTH"
 
-# ---------------------------------------------------------------------------
-# Optional integrations
-#
-# These entries make NeoForge aware of the tested version ranges and load order, but
-# do not make the mods required. The core never links against their classes at load
-# time; integration code is isolated and gated on ModList.isLoaded(...).
-# ---------------------------------------------------------------------------
-
+# Create is a mandatory gameplay/runtime dependency for physical construction machinery
+# and Create-powered faction agriculture.
 [[dependencies.${mod_id}]]
     modId="create"
-    type="optional"
-    reason="Required only for physical railway freight. Without Create, rail transport is unavailable by design."
+    type="required"
+    reason="New Frontiers requires Create 6.0.10 for physical construction machinery and faction farms."
     versionRange="${create_version_range}"
     ordering="AFTER"
     side="BOTH"
 
+# Superb Warfare is a mandatory project dependency. Phase 4 does not yet implement
+# Superb Warfare gameplay mechanics; the dependency is still required by product decision.
 [[dependencies.${mod_id}]]
     modId="superbwarfare"
-    type="optional"
-    reason="Optional military/vehicle integration. Core settlements and economy work without it."
+    type="required"
+    reason="Superb Warfare is a required project dependency for the supported New Frontiers profile."
     versionRange="${superbwarfare_version_range}"
+    ordering="AFTER"
+    side="BOTH"
+
+# Kotlin for Forge is the Kotlin language/runtime provider required by Superb Warfare
+# and by this supported profile. It is not a gameplay content mod.
+[[dependencies.${mod_id}]]
+    modId="kotlinforforge"
+    type="required"
+    reason="Kotlin for Forge provides the required Kotlin runtime for the supported profile."
+    versionRange="${kotlinforforge_version_range}"
     ordering="AFTER"
     side="BOTH"
