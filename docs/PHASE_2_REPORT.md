@@ -167,7 +167,7 @@ Log: `docs/evidence/phase2_test.log`.
 
 | Test | Command | Result | Evidence |
 |---|---|---|---|
-| Build | `gradlew.bat build --console=plain` | **PASS**, jar 106,412 bytes | `docs/evidence/phase2_build.log` |
+| Build | `gradlew.bat build --console=plain` | **PASS**, jar 106,533 bytes | `docs/evidence/phase2_build.log` |
 | Client | `gradlew.bat runClient --console=plain`, normal window close | **PASS**, menu reached, `Stopping!`, exit 0 | `docs/evidence/phase2_client.log` |
 
 ### 4.3 Real migration
