@@ -181,22 +181,41 @@ Exit criteria met:
 
 ## Phase 7 — Autonomous Infrastructure
 
-Goals:
+**Status: COMPLETE** (Phase 7 scope; advanced terrain/infrastructure deferred)
 
-- route corridor search and refinement on the Phase 6 graph;
-- autonomous road, bridge, tunnel and station construction;
-- road-caravan design and physical/abstract behaviour rules;
-- material and worker allocation;
-- construction scheduling and maintenance/repair;
-- terrain-aware adaptation;
-- no player approval for projects.
+Delivered:
 
-Exit criteria:
+- data-driven infrastructure definitions with validation, material derivation, waypoint/network/
+  container/functional metadata and safe reload;
+- deterministic need evaluation for road, storage and production categories;
+- deduplicated autonomous project generation with active-project caps and visible blocked/retry states;
+- bounded, deterministic site selection reusing the Phase 4 selector with no chunk force-loading and
+  no player-block replacement;
+- explicit persisted project lifecycle with pending-operation crash journal;
+- real local-container material accounting with exact extraction, refund and no abstract stock mutation;
+- persist/conflict-safe administrative worker assignment and release;
+- real block placement for packed roads, storage depots and workshops;
+- full post-construction block-state, container and functional validation before registration;
+- persistent operational/damaged/decommissioned infrastructure records;
+- waypoint registration and verified road connection creation only after physical validation;
+- schema 7 with real 6 → 7 migration and backup;
+- administrative commands, unit tests, GameTests, dedicated-server and client verification.
 
-- a settlement connects to a neighbor with a road autonomously;
-- a bridge/tunnel is planned and built in slices;
-- construction respects territory and diplomacy;
-- infrastructure degrades/repairs under defined rules.
+Explicitly not delivered in Phase 7: bridges, tunnels, multi-segment roads, stations, railways,
+Create integration, road caravans, visible NPC builders, terrain flattening, automatic repair,
+continuous damage scans, infrastructure upgrades, workshop production simulation and a GUI.
+
+Deferred to Phase 8: Create station/train integration and the Create read-only spike.
+Deferred to Phase 9: background optimisation and large-scale infrastructure performance work.
+
+Exit criteria met for the scoped catalog:
+
+- a settlement autonomously produces a physically validated road segment with verified waypoints and
+  a road connection;
+- storage and production structures are physically constructed and validated before registration;
+- projects remain visible and retryable when sites, materials or workers are unavailable;
+- completed records persist across restart and can be revalidated or decommissioned;
+- schema 6 data survives migration and restart.
 
 ## Phase 8 — Create Railway Integration
 

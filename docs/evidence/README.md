@@ -153,3 +153,18 @@ Notes:
 | `phase6_client_migrate.log` | client schema 5 → 6 migration (real save copy) |
 | `phase6_client_current.log` | client schema 6 load with Phase 6 data |
 
+
+### Phase 7
+
+| File | Command / environment |
+|---|---|
+| `phase7_test.log` | clean unit tests (277) |
+| `phase7_gametest.log` | GameTestServer (26/26) |
+| `phase7_build.log` | full build |
+| `phase7_server1.log` | dedicated server, schema 6 → 7 migration, all mandatory deps |
+| `phase7_runtime.log` | need/project/worker/construction/registration/route commands |
+| `phase7_server2.log` | dedicated-server restart with schema 7 |
+| `phase7_restart.log` | infrastructure, waypoint/network and Phase 4/5 state after restart |
+| `phase7_client_migrate.log` | client schema 6 → 7 migration |
+| `phase7_client_current.log` | client schema 7 load with Phase 7 data |
+

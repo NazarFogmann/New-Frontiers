@@ -1,0 +1,785 @@
+﻿PHASE 7 RUNTIME
+[New Frontiers] Infrastructure definitions (3):
+ - newfrontiers:packed_road road stage=camp minWorkers=0 maxPerSettlement=1
+ - newfrontiers:storage_depot storage stage=outpost minWorkers=1 maxPerSettlement=1
+ - newfrontiers:workshop production stage=village minWorkers=1 maxPerSettlement=1
+
+[New Frontiers] Infrastructure needs (11):
+ - 2851c2e7-95f2-4d3b-b083-c25153e5186a road PROJECT_ACTIVE priority=0 project already active project=e4f828f5-7ae9-4f11-96cd-c3f055bb2b98
+ - 2851c2e7-95f2-4d3b-b083-c25153e5186a storage PROJECT_ACTIVE priority=0 project already active project=626be4c1-0080-4284-b77f-f1f0dc4f6576
+ - 480b751f-60d3-4de6-8ec4-334d021f4546 road PROJECT_ACTIVE priority=0 project already active project=8219861c-d2d6-4e5e-a305-ebb5b9ce248c
+ - 480b751f-60d3-4de6-8ec4-334d021f4546 storage PROJECT_ACTIVE priority=0 project already active project=f69f70d1-9457-4150-a463-7cf7d9390be3
+ - 85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 road PROJECT_ACTIVE priority=0 project already active project=3861cad8-d013-41ef-b3f3-8fc25c006d03
+ - 85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 storage PROJECT_ACTIVE priority=0 project already active project=c70e71b3-db00-4dde-88a4-61575f4b436c
+ - ddce7e3e-e27e-402f-a90f-5af5f5f54624 road PROJECT_ACTIVE priority=0 project already active project=e1d46b60-2b1f-4086-b206-c93314846082
+ - ddce7e3e-e27e-402f-a90f-5af5f5f54624 storage PROJECT_ACTIVE priority=0 project already active project=e582d593-8287-4be0-9e74-cbd54ff4fd4b
+ - 480b751f-60d3-4de6-8ec4-334d021f4546 production BLOCKED_PROJECT_CAP priority=30 active infrastructure project limit reached
+ - 85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 production BLOCKED_PROJECT_CAP priority=30 active infrastructure project limit reached
+ - ddce7e3e-e27e-402f-a90f-5af5f5f54624 production BLOCKED_PROJECT_CAP priority=30 active infrastructure project limit reached
+
+[New Frontiers] Infrastructure status
+  definitions: 3
+  needs: 11
+  actionableNeeds: 0
+  projects: 8
+  activeProjects: 8
+  records: 0
+  operationalRecords: 0
+  damagedRecords: 0
+
+Successfully filled 99 block(s)
+
+Changed the block at 2, 100, 2
+
+Replaced a slot at 2, 100, 2 with [Gravel]
+
+[New Frontiers] Infrastructure project create failed: active infrastructure project limit reached
+
+> newfrontiers infrastructure project list
+[New Frontiers] Infrastructure projects (8):
+ - [8219861c-d2d6-4e5e-a305-ebb5b9ce248c] newfrontiers:packed_road WAITING_FOR_SITE 0/1 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [e4f828f5-7ae9-4f11-96cd-c3f055bb2b98] newfrontiers:packed_road WAITING_FOR_SITE 0/1 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [3861cad8-d013-41ef-b3f3-8fc25c006d03] newfrontiers:packed_road WAITING_FOR_SITE 0/1 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e1d46b60-2b1f-4086-b206-c93314846082] newfrontiers:packed_road WAITING_FOR_SITE 0/1 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [626be4c1-0080-4284-b77f-f1f0dc4f6576] newfrontiers:storage_depot WAITING_FOR_SITE 0/2 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [f69f70d1-9457-4150-a463-7cf7d9390be3] newfrontiers:storage_depot WAITING_FOR_SITE 0/2 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [c70e71b3-db00-4dde-88a4-61575f4b436c] newfrontiers:storage_depot WAITING_FOR_SITE 0/2 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e582d593-8287-4be0-9e74-cbd54ff4fd4b] newfrontiers:storage_depot WAITING_FOR_SITE 0/2 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+
+> newfrontiers infrastructure project cancel 8219861c-d2d6-4e5e-a305-ebb5b9ce248c
+[New Frontiers] Infrastructure project 8219861c-d2d6-4e5e-a305-ebb5b9ce248c -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project cancel e4f828f5-7ae9-4f11-96cd-c3f055bb2b98
+[New Frontiers] Infrastructure project e4f828f5-7ae9-4f11-96cd-c3f055bb2b98 -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project cancel 3861cad8-d013-41ef-b3f3-8fc25c006d03
+[New Frontiers] Infrastructure project 3861cad8-d013-41ef-b3f3-8fc25c006d03 -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project cancel e1d46b60-2b1f-4086-b206-c93314846082
+[New Frontiers] Infrastructure project e1d46b60-2b1f-4086-b206-c93314846082 -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project cancel 626be4c1-0080-4284-b77f-f1f0dc4f6576
+[New Frontiers] Infrastructure project 626be4c1-0080-4284-b77f-f1f0dc4f6576 -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project cancel f69f70d1-9457-4150-a463-7cf7d9390be3
+[New Frontiers] Infrastructure project f69f70d1-9457-4150-a463-7cf7d9390be3 -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project cancel c70e71b3-db00-4dde-88a4-61575f4b436c
+[New Frontiers] Infrastructure project c70e71b3-db00-4dde-88a4-61575f4b436c -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project cancel e582d593-8287-4be0-9e74-cbd54ff4fd4b
+[New Frontiers] Infrastructure project e582d593-8287-4be0-9e74-cbd54ff4fd4b -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project list
+[New Frontiers] Infrastructure projects (8):
+ - [8219861c-d2d6-4e5e-a305-ebb5b9ce248c] newfrontiers:packed_road CANCELLED 0/1 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [e4f828f5-7ae9-4f11-96cd-c3f055bb2b98] newfrontiers:packed_road CANCELLED 0/1 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [3861cad8-d013-41ef-b3f3-8fc25c006d03] newfrontiers:packed_road CANCELLED 0/1 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e1d46b60-2b1f-4086-b206-c93314846082] newfrontiers:packed_road CANCELLED 0/1 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [626be4c1-0080-4284-b77f-f1f0dc4f6576] newfrontiers:storage_depot CANCELLED 0/2 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [f69f70d1-9457-4150-a463-7cf7d9390be3] newfrontiers:storage_depot CANCELLED 0/2 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [c70e71b3-db00-4dde-88a4-61575f4b436c] newfrontiers:storage_depot CANCELLED 0/2 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e582d593-8287-4be0-9e74-cbd54ff4fd4b] newfrontiers:storage_depot CANCELLED 0/2 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+
+> newfrontiers infrastructure status
+[New Frontiers] Infrastructure status
+  definitions: 3
+  needs: 11
+  actionableNeeds: 3
+  projects: 8
+  activeProjects: 0
+  records: 0
+  operationalRecords: 0
+  damagedRecords: 0
+
+> newfrontiers infrastructure project create 2851c2e7-95f2-4d3b-b083-c25153e5186a newfrontiers:packed_road
+[New Frontiers] Created infrastructure project [b50cc213-d095-4c94-b79d-e873d9b4ad80] newfrontiers:packed_road status=WAITING_FOR_SITE site=<none>
+
+> newfrontiers infrastructure project list
+[New Frontiers] Infrastructure projects (9):
+ - [8219861c-d2d6-4e5e-a305-ebb5b9ce248c] newfrontiers:packed_road CANCELLED 0/1 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [e4f828f5-7ae9-4f11-96cd-c3f055bb2b98] newfrontiers:packed_road CANCELLED 0/1 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [3861cad8-d013-41ef-b3f3-8fc25c006d03] newfrontiers:packed_road CANCELLED 0/1 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e1d46b60-2b1f-4086-b206-c93314846082] newfrontiers:packed_road CANCELLED 0/1 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [626be4c1-0080-4284-b77f-f1f0dc4f6576] newfrontiers:storage_depot CANCELLED 0/2 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [f69f70d1-9457-4150-a463-7cf7d9390be3] newfrontiers:storage_depot CANCELLED 0/2 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [c70e71b3-db00-4dde-88a4-61575f4b436c] newfrontiers:storage_depot CANCELLED 0/2 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e582d593-8287-4be0-9e74-cbd54ff4fd4b] newfrontiers:storage_depot CANCELLED 0/2 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [b50cc213-d095-4c94-b79d-e873d9b4ad80] newfrontiers:packed_road WAITING_FOR_SITE 0/1 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+
+> newfrontiers infrastructure status
+[New Frontiers] Infrastructure status
+  definitions: 3
+  needs: 11
+  actionableNeeds: 3
+  projects: 9
+  activeProjects: 1
+  records: 0
+  operationalRecords: 0
+  damagedRecords: 0
+
+> newfrontiers infrastructure need list
+[New Frontiers] Infrastructure needs (11):
+ - 2851c2e7-95f2-4d3b-b083-c25153e5186a road PROJECT_ACTIVE priority=0 project already active project=b50cc213-d095-4c94-b79d-e873d9b4ad80
+ - 2851c2e7-95f2-4d3b-b083-c25153e5186a storage RETRY_REQUIRED priority=0 previous project is terminal project=626be4c1-0080-4284-b77f-f1f0dc4f6576
+ - 480b751f-60d3-4de6-8ec4-334d021f4546 road RETRY_REQUIRED priority=0 previous project is terminal project=8219861c-d2d6-4e5e-a305-ebb5b9ce248c
+ - 480b751f-60d3-4de6-8ec4-334d021f4546 storage RETRY_REQUIRED priority=0 previous project is terminal project=f69f70d1-9457-4150-a463-7cf7d9390be3
+ - 85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 road RETRY_REQUIRED priority=0 previous project is terminal project=3861cad8-d013-41ef-b3f3-8fc25c006d03
+ - 85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 storage RETRY_REQUIRED priority=0 previous project is terminal project=c70e71b3-db00-4dde-88a4-61575f4b436c
+ - ddce7e3e-e27e-402f-a90f-5af5f5f54624 road RETRY_REQUIRED priority=0 previous project is terminal project=e1d46b60-2b1f-4086-b206-c93314846082
+ - ddce7e3e-e27e-402f-a90f-5af5f5f54624 storage RETRY_REQUIRED priority=0 previous project is terminal project=e582d593-8287-4be0-9e74-cbd54ff4fd4b
+ - 480b751f-60d3-4de6-8ec4-334d021f4546 production AVAILABLE priority=30 infrastructure is missing
+ - 85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 production AVAILABLE priority=30 infrastructure is missing
+ - ddce7e3e-e27e-402f-a90f-5af5f5f54624 production AVAILABLE priority=30 infrastructure is missing
+
+[New Frontiers] Infrastructure project b50cc213-d095-4c94-b79d-e873d9b4ad80
+  definition: newfrontiers:packed_road
+  version: 1
+  category: road
+  settlement: 2851c2e7-95f2-4d3b-b083-c25153e5186a
+  status: WAITING_FOR_SITE
+  site: <none>
+  storage: <none>
+  blockIndex: 0
+  placedBlocks: 0
+  requiredMaterials: {minecraft:gravel=21}
+  consumedMaterials: {}
+  requiredWorkers: 0
+  workers: 0
+  pendingIndex: -1
+  lastProcessedTick: 1001
+  message: no valid loaded site is currently available
+
+[New Frontiers] Infrastructure project b50cc213-d095-4c94-b79d-e873d9b4ad80 -> WAITING_FOR_SITE (no valid loaded site is currently available)
+
+[New Frontiers] Infrastructure project b50cc213-d095-4c94-b79d-e873d9b4ad80
+  definition: newfrontiers:packed_road
+  version: 1
+  category: road
+  settlement: 2851c2e7-95f2-4d3b-b083-c25153e5186a
+  status: WAITING_FOR_SITE
+  site: <none>
+  storage: <none>
+  blockIndex: 0
+  placedBlocks: 0
+  requiredMaterials: {minecraft:gravel=21}
+  consumedMaterials: {}
+  requiredWorkers: 0
+  workers: 0
+  pendingIndex: -1
+  lastProcessedTick: 1001
+  message: no valid loaded site is currently available
+
+[New Frontiers] Infrastructure status
+  definitions: 3
+  needs: 11
+  actionableNeeds: 0
+  projects: 12
+  activeProjects: 4
+  records: 0
+  operationalRecords: 0
+  damagedRecords: 0
+
+[New Frontiers] Projects for 2851c2e7-95f2-4d3b-b083-c25153e5186a (1):
+ - [1eb561fc-e58d-47f1-ba5b-0f6ef0632c1d] newfrontiers:nwu_frontier_farm COMPLETED progress=124 at 8, 100, -4 | all blocks validated
+
+[New Frontiers] Construction projects: 4 (active 0)
+  COMPLETED: 4
+  buildings: 4
+  definitions: 5
+
+
+
+
+
+
+> newfrontiers infrastructure project list
+[New Frontiers] Infrastructure projects (12):
+ - [8219861c-d2d6-4e5e-a305-ebb5b9ce248c] newfrontiers:packed_road CANCELLED 0/1 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [e4f828f5-7ae9-4f11-96cd-c3f055bb2b98] newfrontiers:packed_road CANCELLED 0/1 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [3861cad8-d013-41ef-b3f3-8fc25c006d03] newfrontiers:packed_road CANCELLED 0/1 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e1d46b60-2b1f-4086-b206-c93314846082] newfrontiers:packed_road CANCELLED 0/1 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [626be4c1-0080-4284-b77f-f1f0dc4f6576] newfrontiers:storage_depot CANCELLED 0/2 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [f69f70d1-9457-4150-a463-7cf7d9390be3] newfrontiers:storage_depot CANCELLED 0/2 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [c70e71b3-db00-4dde-88a4-61575f4b436c] newfrontiers:storage_depot CANCELLED 0/2 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e582d593-8287-4be0-9e74-cbd54ff4fd4b] newfrontiers:storage_depot CANCELLED 0/2 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [b50cc213-d095-4c94-b79d-e873d9b4ad80] newfrontiers:packed_road WAITING_FOR_SITE 0/1 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [50c173b7-a5e7-4e72-9223-fd742059397e] newfrontiers:workshop WAITING_FOR_SITE 0/3 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [c9298e22-428c-4411-8f8e-f0b45a1c330b] newfrontiers:workshop WAITING_FOR_SITE 0/3 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [0bdf26ca-66c3-4932-8aa3-5a7072810964] newfrontiers:workshop WAITING_FOR_SITE 0/3 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+
+> newfrontiers infrastructure project cancel 8219861c-d2d6-4e5e-a305-ebb5b9ce248c
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel e4f828f5-7ae9-4f11-96cd-c3f055bb2b98
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 3861cad8-d013-41ef-b3f3-8fc25c006d03
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel e1d46b60-2b1f-4086-b206-c93314846082
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 626be4c1-0080-4284-b77f-f1f0dc4f6576
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel f69f70d1-9457-4150-a463-7cf7d9390be3
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel c70e71b3-db00-4dde-88a4-61575f4b436c
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel e582d593-8287-4be0-9e74-cbd54ff4fd4b
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel b50cc213-d095-4c94-b79d-e873d9b4ad80
+[New Frontiers] Infrastructure project b50cc213-d095-4c94-b79d-e873d9b4ad80 -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project cancel 50c173b7-a5e7-4e72-9223-fd742059397e
+[New Frontiers] Infrastructure project 50c173b7-a5e7-4e72-9223-fd742059397e -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project cancel c9298e22-428c-4411-8f8e-f0b45a1c330b
+[New Frontiers] Infrastructure project c9298e22-428c-4411-8f8e-f0b45a1c330b -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> newfrontiers infrastructure project cancel 0bdf26ca-66c3-4932-8aa3-5a7072810964
+[New Frontiers] Infrastructure project 0bdf26ca-66c3-4932-8aa3-5a7072810964 -> CANCELLED (cancelled by command; placed blocks remain and consumed materials are not refunded)
+
+> execute in minecraft:overworld positioned 300 150 300 run newfrontiers settlement create P7Test north_american
+[New Frontiers] Created settlement 'P7Test' [b6748b38-dba9-49b7-9cda-5c726c65d43d] at minecraft:overworld 300, 150, 300 (culture=newfrontiers:north_american, bloc=newfrontiers:new_world_union, stage=camp, population=1)
+
+> execute in minecraft:overworld run fill 280 149 280 320 149 320 minecraft:stone
+That position is not loaded
+
+> execute in minecraft:overworld run setblock 302 150 302 minecraft:chest
+That position is not loaded
+
+> execute in minecraft:overworld run item replace block 302 150 302 container.0 with minecraft:gravel 21
+That position is not loaded
+
+> execute in minecraft:overworld run item replace block 302 150 302 container.1 with minecraft:oak_planks 25
+That position is not loaded
+
+> execute in minecraft:overworld run item replace block 302 150 302 container.2 with minecraft:barrel 1
+That position is not loaded
+
+> execute in minecraft:overworld run item replace block 302 150 302 container.3 with minecraft:stone_bricks 25
+That position is not loaded
+
+> execute in minecraft:overworld run item replace block 302 150 302 container.4 with minecraft:crafting_table 1
+That position is not loaded
+
+> execute in minecraft:overworld run item replace block 302 150 302 container.5 with minecraft:furnace 1
+That position is not loaded
+
+> newfrontiers infrastructure project create b6748b38-dba9-49b7-9cda-5c726c65d43d newfrontiers:packed_road
+[New Frontiers] Created infrastructure project [54fa2b1e-5a68-4dab-8fac-f22111f494cc] newfrontiers:packed_road status=WAITING_FOR_SITE site=<none>
+
+> newfrontiers infrastructure project inspect 54fa2b1e-5a68-4dab-8fac-f22111f494cc
+[New Frontiers] Infrastructure project 54fa2b1e-5a68-4dab-8fac-f22111f494cc
+  definition: newfrontiers:packed_road
+  version: 1
+  category: road
+  settlement: b6748b38-dba9-49b7-9cda-5c726c65d43d
+  status: WAITING_FOR_SITE
+  site: <none>
+  storage: <none>
+  blockIndex: 0
+  placedBlocks: 0
+  requiredMaterials: {minecraft:gravel=21}
+  consumedMaterials: {}
+  requiredWorkers: 0
+  workers: 0
+  pendingIndex: -1
+  lastProcessedTick: 0
+  message: no valid loaded site is currently available
+
+> newfrontiers infrastructure project advance 54fa2b1e-5a68-4dab-8fac-f22111f494cc 64
+[New Frontiers] Infrastructure project 54fa2b1e-5a68-4dab-8fac-f22111f494cc -> WAITING_FOR_SITE (no valid loaded site is currently available)
+
+> newfrontiers infrastructure project inspect 54fa2b1e-5a68-4dab-8fac-f22111f494cc
+[New Frontiers] Infrastructure project 54fa2b1e-5a68-4dab-8fac-f22111f494cc
+  definition: newfrontiers:packed_road
+  version: 1
+  category: road
+  settlement: b6748b38-dba9-49b7-9cda-5c726c65d43d
+  status: WAITING_FOR_SITE
+  site: <none>
+  storage: <none>
+  blockIndex: 0
+  placedBlocks: 0
+  requiredMaterials: {minecraft:gravel=21}
+  consumedMaterials: {}
+  requiredWorkers: 0
+  workers: 0
+  pendingIndex: -1
+  lastProcessedTick: 0
+  message: no valid loaded site is currently available
+
+> newfrontiers infrastructure list
+[New Frontiers] Infrastructure records (0):
+  <none>
+
+> newfrontiers infrastructure status
+[New Frontiers] Infrastructure status
+  definitions: 3
+  needs: 12
+  actionableNeeds: 0
+  projects: 13
+  activeProjects: 1
+  records: 0
+  operationalRecords: 0
+  damagedRecords: 0
+
+> newfrontiers waypoint list
+[New Frontiers] Waypoints (3):
+ - [faf2f7f0-daf7-42cc-a71c-f5d4e149c538] ECL_Center settlement_center minecraft:overworld 100, 100, 0 settlement=480b751f-60d3-4de6-8ec4-334d021f4546
+ - [aa8ca2f7-0430-4eb8-9220-0e782952b4d3] NWU_Center settlement_center minecraft:overworld 0, 100, 0 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a
+ - [6fa83b5d-719a-42a7-9f66-ee88a20a6e0d] Transfer_Hub transport_interchange minecraft:overworld 50, 100, 50
+
+> newfrontiers network list
+[New Frontiers] Network connections (1):
+ - [63b08cdf-5fb0-4397-b378-76b85c038690] aa8ca2f7-0430-4eb8-9220-0e782952b4d3 <-> faf2f7f0-daf7-42cc-a71c-f5d4e149c538 mode=newfrontiers:road cost=10.0
+
+> newfrontiers route inspect 54fa2b1e-5a68-4dab-8fac-f22111f494cc 54fa2b1e-5a68-4dab-8fac-f22111f494cc
+[New Frontiers] Route 54fa2b1e-5a68-4dab-8fac-f22111f494cc -> 54fa2b1e-5a68-4dab-8fac-f22111f494cc: INVALID_ENDPOINT
+  detail: unknown source waypoint 54fa2b1e-5a68-4dab-8fac-f22111f494cc
+
+SETTLEMENT=b6748b38-dba9-49b7-9cda-5c726c65d43d
+PROJECT=54fa2b1e-5a68-4dab-8fac-f22111f494cc
+Marked 16 chunks in Overworld from [17, 17] to [20, 20] to be force loaded
+
+Successfully filled 1681 block(s)
+
+Changed the block at 302, 150, 302
+
+Replaced a slot at 302, 150, 302 with [Gravel]
+
+Replaced a slot at 302, 150, 302 with [Oak Planks]
+
+Replaced a slot at 302, 150, 302 with [Barrel]
+
+Replaced a slot at 302, 150, 302 with [Stone Bricks]
+
+Replaced a slot at 302, 150, 302 with [Crafting Table]
+
+Replaced a slot at 302, 150, 302 with [Furnace]
+
+[New Frontiers] Infrastructure project 54fa2b1e-5a68-4dab-8fac-f22111f494cc -> COMPLETED (infrastructure validated and registered as ed3302ae-05bb-4124-9dc1-946d7ffca63e)
+
+[New Frontiers] Infrastructure project 54fa2b1e-5a68-4dab-8fac-f22111f494cc
+  definition: newfrontiers:packed_road
+  version: 1
+  category: road
+  settlement: b6748b38-dba9-49b7-9cda-5c726c65d43d
+  status: COMPLETED
+  site: 300, 150, 308
+  storage: 302, 150, 302
+  blockIndex: 21
+  placedBlocks: 21
+  requiredMaterials: {minecraft:gravel=21}
+  consumedMaterials: {minecraft:gravel=21}
+  requiredWorkers: 0
+  workers: 0
+  pendingIndex: -1
+  lastProcessedTick: 2521
+  message: infrastructure validated and registered as ed3302ae-05bb-4124-9dc1-946d7ffca63e
+
+[New Frontiers] Infrastructure records (1):
+ - [ed3302ae-05bb-4124-9dc1-946d7ffca63e] newfrontiers:packed_road OPERATIONAL validation=VALID at minecraft:overworld 300, 150, 308 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d
+
+[New Frontiers] Infrastructure status
+  definitions: 3
+  needs: 12
+  actionableNeeds: 0
+  projects: 13
+  activeProjects: 0
+  records: 1
+  operationalRecords: 1
+  damagedRecords: 0
+
+[New Frontiers] Waypoints (5):
+ - [faf2f7f0-daf7-42cc-a71c-f5d4e149c538] ECL_Center settlement_center minecraft:overworld 100, 100, 0 settlement=480b751f-60d3-4de6-8ec4-334d021f4546
+ - [aa8ca2f7-0430-4eb8-9220-0e782952b4d3] NWU_Center settlement_center minecraft:overworld 0, 100, 0 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a
+ - [eba2cb5c-30be-4d33-acda-7c53cc38d77b] Packed Road 1 transport_interchange minecraft:overworld 300, 150, 308 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d
+ - [2b342515-d366-42b0-b771-6712ee4ddc37] Packed Road 2 transport_interchange minecraft:overworld 300, 150, 314 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d
+ - [6fa83b5d-719a-42a7-9f66-ee88a20a6e0d] Transfer_Hub transport_interchange minecraft:overworld 50, 100, 50
+
+[New Frontiers] Network connections (2):
+ - [63b08cdf-5fb0-4397-b378-76b85c038690] aa8ca2f7-0430-4eb8-9220-0e782952b4d3 <-> faf2f7f0-daf7-42cc-a71c-f5d4e149c538 mode=newfrontiers:road cost=10.0
+ - [3d0a895c-a83b-477f-97bd-8cf98c744532] eba2cb5c-30be-4d33-acda-7c53cc38d77b <-> 2b342515-d366-42b0-b771-6712ee4ddc37 mode=newfrontiers:road cost=8.0
+
+> newfrontiers infrastructure project list
+[New Frontiers] Infrastructure projects (13):
+ - [8219861c-d2d6-4e5e-a305-ebb5b9ce248c] newfrontiers:packed_road CANCELLED 0/1 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [e4f828f5-7ae9-4f11-96cd-c3f055bb2b98] newfrontiers:packed_road CANCELLED 0/1 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [3861cad8-d013-41ef-b3f3-8fc25c006d03] newfrontiers:packed_road CANCELLED 0/1 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e1d46b60-2b1f-4086-b206-c93314846082] newfrontiers:packed_road CANCELLED 0/1 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [626be4c1-0080-4284-b77f-f1f0dc4f6576] newfrontiers:storage_depot CANCELLED 0/2 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [f69f70d1-9457-4150-a463-7cf7d9390be3] newfrontiers:storage_depot CANCELLED 0/2 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [c70e71b3-db00-4dde-88a4-61575f4b436c] newfrontiers:storage_depot CANCELLED 0/2 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e582d593-8287-4be0-9e74-cbd54ff4fd4b] newfrontiers:storage_depot CANCELLED 0/2 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [b50cc213-d095-4c94-b79d-e873d9b4ad80] newfrontiers:packed_road CANCELLED 0/1 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [50c173b7-a5e7-4e72-9223-fd742059397e] newfrontiers:workshop CANCELLED 0/3 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [c9298e22-428c-4411-8f8e-f0b45a1c330b] newfrontiers:workshop CANCELLED 0/3 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [0bdf26ca-66c3-4932-8aa3-5a7072810964] newfrontiers:workshop CANCELLED 0/3 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [54fa2b1e-5a68-4dab-8fac-f22111f494cc] newfrontiers:packed_road COMPLETED 21/1 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d site=300, 150, 308
+
+> newfrontiers infrastructure project cancel 8219861c-d2d6-4e5e-a305-ebb5b9ce248c
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel e4f828f5-7ae9-4f11-96cd-c3f055bb2b98
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 3861cad8-d013-41ef-b3f3-8fc25c006d03
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel e1d46b60-2b1f-4086-b206-c93314846082
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 626be4c1-0080-4284-b77f-f1f0dc4f6576
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel f69f70d1-9457-4150-a463-7cf7d9390be3
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel c70e71b3-db00-4dde-88a4-61575f4b436c
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel e582d593-8287-4be0-9e74-cbd54ff4fd4b
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel b50cc213-d095-4c94-b79d-e873d9b4ad80
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 50c173b7-a5e7-4e72-9223-fd742059397e
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel c9298e22-428c-4411-8f8e-f0b45a1c330b
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 0bdf26ca-66c3-4932-8aa3-5a7072810964
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 54fa2b1e-5a68-4dab-8fac-f22111f494cc
+[New Frontiers] Infrastructure project action failed: project is already COMPLETED
+
+> newfrontiers infrastructure project create b6748b38-dba9-49b7-9cda-5c726c65d43d newfrontiers:storage_depot
+[New Frontiers] Infrastructure project create failed: infrastructure requires stage outpost but settlement is camp
+
+> newfrontiers settlement setstage b6748b38-dba9-49b7-9cda-5c726c65d43d village
+[New Frontiers] Settlement stage set to village
+
+> newfrontiers infrastructure project list
+[New Frontiers] Infrastructure projects (13):
+ - [8219861c-d2d6-4e5e-a305-ebb5b9ce248c] newfrontiers:packed_road CANCELLED 0/1 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [e4f828f5-7ae9-4f11-96cd-c3f055bb2b98] newfrontiers:packed_road CANCELLED 0/1 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [3861cad8-d013-41ef-b3f3-8fc25c006d03] newfrontiers:packed_road CANCELLED 0/1 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e1d46b60-2b1f-4086-b206-c93314846082] newfrontiers:packed_road CANCELLED 0/1 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [626be4c1-0080-4284-b77f-f1f0dc4f6576] newfrontiers:storage_depot CANCELLED 0/2 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [f69f70d1-9457-4150-a463-7cf7d9390be3] newfrontiers:storage_depot CANCELLED 0/2 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [c70e71b3-db00-4dde-88a4-61575f4b436c] newfrontiers:storage_depot CANCELLED 0/2 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [e582d593-8287-4be0-9e74-cbd54ff4fd4b] newfrontiers:storage_depot CANCELLED 0/2 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [b50cc213-d095-4c94-b79d-e873d9b4ad80] newfrontiers:packed_road CANCELLED 0/1 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a site=<none>
+ - [50c173b7-a5e7-4e72-9223-fd742059397e] newfrontiers:workshop CANCELLED 0/3 settlement=480b751f-60d3-4de6-8ec4-334d021f4546 site=<none>
+ - [c9298e22-428c-4411-8f8e-f0b45a1c330b] newfrontiers:workshop CANCELLED 0/3 settlement=85ebb90f-8f24-4cf6-83ec-7f0f34c2cb65 site=<none>
+ - [0bdf26ca-66c3-4932-8aa3-5a7072810964] newfrontiers:workshop CANCELLED 0/3 settlement=ddce7e3e-e27e-402f-a90f-5af5f5f54624 site=<none>
+ - [54fa2b1e-5a68-4dab-8fac-f22111f494cc] newfrontiers:packed_road COMPLETED 21/1 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d site=300, 150, 308
+
+> newfrontiers infrastructure project cancel 8219861c-d2d6-4e5e-a305-ebb5b9ce248c
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel e4f828f5-7ae9-4f11-96cd-c3f055bb2b98
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 3861cad8-d013-41ef-b3f3-8fc25c006d03
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel e1d46b60-2b1f-4086-b206-c93314846082
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 626be4c1-0080-4284-b77f-f1f0dc4f6576
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel f69f70d1-9457-4150-a463-7cf7d9390be3
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel c70e71b3-db00-4dde-88a4-61575f4b436c
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel e582d593-8287-4be0-9e74-cbd54ff4fd4b
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel b50cc213-d095-4c94-b79d-e873d9b4ad80
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 50c173b7-a5e7-4e72-9223-fd742059397e
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel c9298e22-428c-4411-8f8e-f0b45a1c330b
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 0bdf26ca-66c3-4932-8aa3-5a7072810964
+[New Frontiers] Infrastructure project action failed: project is already CANCELLED
+
+> newfrontiers infrastructure project cancel 54fa2b1e-5a68-4dab-8fac-f22111f494cc
+[New Frontiers] Infrastructure project action failed: project is already COMPLETED
+
+> newfrontiers infrastructure project create b6748b38-dba9-49b7-9cda-5c726c65d43d newfrontiers:storage_depot
+[New Frontiers] Created infrastructure project [6cddcf3d-832b-4386-8a76-51d35154370d] newfrontiers:storage_depot status=WAITING_FOR_WORKERS site=308, 150, 300
+
+> newfrontiers infrastructure project inspect 6cddcf3d-832b-4386-8a76-51d35154370d
+[New Frontiers] Infrastructure project 6cddcf3d-832b-4386-8a76-51d35154370d
+  definition: newfrontiers:storage_depot
+  version: 1
+  category: storage
+  settlement: b6748b38-dba9-49b7-9cda-5c726c65d43d
+  status: WAITING_FOR_WORKERS
+  site: 308, 150, 300
+  storage: 302, 150, 302
+  blockIndex: 0
+  placedBlocks: 0
+  requiredMaterials: {minecraft:oak_planks=25, minecraft:barrel=1}
+  consumedMaterials: {}
+  requiredWorkers: 1
+  workers: 0
+  pendingIndex: -1
+  lastProcessedTick: 0
+  message: waiting for 1 worker(s); assigned=0
+
+> newfrontiers npc create b6748b38-dba9-49b7-9cda-5c726c65d43d Builder
+[New Frontiers] Created NPC 'Builder' [70e02b4c-98ca-44ec-865a-ea2b58250283] in settlement b6748b38-dba9-49b7-9cda-5c726c65d43d at 0, 60, 0
+
+> newfrontiers infrastructure project advance 6cddcf3d-832b-4386-8a76-51d35154370d 1
+[New Frontiers] Infrastructure project 6cddcf3d-832b-4386-8a76-51d35154370d -> IN_PROGRESS (constructing 1/27)
+
+> newfrontiers infrastructure worker list 6cddcf3d-832b-4386-8a76-51d35154370d
+[New Frontiers] Infrastructure workers for 6cddcf3d-832b-4386-8a76-51d35154370d (1):
+ - [865d02d2-c5a2-41e5-a3d8-65cd9a765c14] npc=70e02b4c-98ca-44ec-865a-ea2b58250283 role=infrastructure_builder status=ASSIGNED
+
+> newfrontiers infrastructure project inspect 6cddcf3d-832b-4386-8a76-51d35154370d
+[New Frontiers] Infrastructure project 6cddcf3d-832b-4386-8a76-51d35154370d
+  definition: newfrontiers:storage_depot
+  version: 1
+  category: storage
+  settlement: b6748b38-dba9-49b7-9cda-5c726c65d43d
+  status: IN_PROGRESS
+  site: 308, 150, 300
+  storage: 302, 150, 302
+  blockIndex: 1
+  placedBlocks: 1
+  requiredMaterials: {minecraft:oak_planks=25, minecraft:barrel=1}
+  consumedMaterials: {minecraft:oak_planks=1}
+  requiredWorkers: 1
+  workers: 1
+  pendingIndex: -1
+  lastProcessedTick: 0
+  message: constructing 1/27
+
+> newfrontiers infrastructure project advance 6cddcf3d-832b-4386-8a76-51d35154370d 64
+[New Frontiers] Infrastructure project 6cddcf3d-832b-4386-8a76-51d35154370d -> COMPLETED (infrastructure validated and registered as 13939e8f-9689-43df-a1fe-e985f2d0f885)
+
+> newfrontiers infrastructure project inspect 6cddcf3d-832b-4386-8a76-51d35154370d
+[New Frontiers] Infrastructure project 6cddcf3d-832b-4386-8a76-51d35154370d
+  definition: newfrontiers:storage_depot
+  version: 1
+  category: storage
+  settlement: b6748b38-dba9-49b7-9cda-5c726c65d43d
+  status: COMPLETED
+  site: 308, 150, 300
+  storage: 302, 150, 302
+  blockIndex: 27
+  placedBlocks: 26
+  requiredMaterials: {minecraft:oak_planks=25, minecraft:barrel=1}
+  consumedMaterials: {minecraft:oak_planks=25, minecraft:barrel=1}
+  requiredWorkers: 1
+  workers: 0
+  pendingIndex: -1
+  lastProcessedTick: 0
+  message: infrastructure validated and registered as 13939e8f-9689-43df-a1fe-e985f2d0f885
+
+> newfrontiers infrastructure worker list 6cddcf3d-832b-4386-8a76-51d35154370d
+[New Frontiers] Infrastructure workers for 6cddcf3d-832b-4386-8a76-51d35154370d (0):
+  <none>
+
+> newfrontiers infrastructure project create b6748b38-dba9-49b7-9cda-5c726c65d43d newfrontiers:workshop
+[New Frontiers] Created infrastructure project [e883b460-4f24-44be-88d9-da3c5359d8a0] newfrontiers:workshop status=READY site=292, 150, 292
+
+> newfrontiers infrastructure project advance e883b460-4f24-44be-88d9-da3c5359d8a0 64
+[New Frontiers] Infrastructure project e883b460-4f24-44be-88d9-da3c5359d8a0 -> COMPLETED (infrastructure validated and registered as c7ab613f-ac76-42dc-b162-7bca55c64653)
+
+> newfrontiers infrastructure project inspect e883b460-4f24-44be-88d9-da3c5359d8a0
+[New Frontiers] Infrastructure project e883b460-4f24-44be-88d9-da3c5359d8a0
+  definition: newfrontiers:workshop
+  version: 1
+  category: production
+  settlement: b6748b38-dba9-49b7-9cda-5c726c65d43d
+  status: COMPLETED
+  site: 292, 150, 292
+  storage: 302, 150, 302
+  blockIndex: 27
+  placedBlocks: 26
+  requiredMaterials: {minecraft:stone_bricks=24, minecraft:crafting_table=1, minecraft:furnace=1}
+  consumedMaterials: {minecraft:stone_bricks=24, minecraft:crafting_table=1, minecraft:furnace=1}
+  requiredWorkers: 1
+  workers: 0
+  pendingIndex: -1
+  lastProcessedTick: 0
+  message: infrastructure validated and registered as c7ab613f-ac76-42dc-b162-7bca55c64653
+
+> newfrontiers infrastructure list
+[New Frontiers] Infrastructure records (3):
+ - [ed3302ae-05bb-4124-9dc1-946d7ffca63e] newfrontiers:packed_road OPERATIONAL validation=VALID at minecraft:overworld 300, 150, 308 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d
+ - [13939e8f-9689-43df-a1fe-e985f2d0f885] newfrontiers:storage_depot OPERATIONAL validation=VALID at minecraft:overworld 308, 150, 300 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d
+ - [c7ab613f-ac76-42dc-b162-7bca55c64653] newfrontiers:workshop OPERATIONAL validation=VALID at minecraft:overworld 292, 150, 292 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d
+
+> newfrontiers infrastructure status
+[New Frontiers] Infrastructure status
+  definitions: 3
+  needs: 14
+  actionableNeeds: 0
+  projects: 15
+  activeProjects: 0
+  records: 3
+  operationalRecords: 3
+  damagedRecords: 0
+
+> newfrontiers waypoint list
+[New Frontiers] Waypoints (7):
+ - [faf2f7f0-daf7-42cc-a71c-f5d4e149c538] ECL_Center settlement_center minecraft:overworld 100, 100, 0 settlement=480b751f-60d3-4de6-8ec4-334d021f4546
+ - [aa8ca2f7-0430-4eb8-9220-0e782952b4d3] NWU_Center settlement_center minecraft:overworld 0, 100, 0 settlement=2851c2e7-95f2-4d3b-b083-c25153e5186a
+ - [eba2cb5c-30be-4d33-acda-7c53cc38d77b] Packed Road 1 transport_interchange minecraft:overworld 300, 150, 308 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d
+ - [2b342515-d366-42b0-b771-6712ee4ddc37] Packed Road 2 transport_interchange minecraft:overworld 300, 150, 314 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d
+ - [bff0728f-5204-46f8-8209-db76d75c3743] Storage Depot 1 storage minecraft:overworld 309, 151, 301 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d
+ - [6fa83b5d-719a-42a7-9f66-ee88a20a6e0d] Transfer_Hub transport_interchange minecraft:overworld 50, 100, 50
+ - [20ce8ea7-39f6-4350-8d45-08175aaef517] Workshop 1 production minecraft:overworld 293, 151, 293 settlement=b6748b38-dba9-49b7-9cda-5c726c65d43d
+
+> newfrontiers network list
+[New Frontiers] Network connections (2):
+ - [63b08cdf-5fb0-4397-b378-76b85c038690] aa8ca2f7-0430-4eb8-9220-0e782952b4d3 <-> faf2f7f0-daf7-42cc-a71c-f5d4e149c538 mode=newfrontiers:road cost=10.0
+ - [3d0a895c-a83b-477f-97bd-8cf98c744532] eba2cb5c-30be-4d33-acda-7c53cc38d77b <-> 2b342515-d366-42b0-b771-6712ee4ddc37 mode=newfrontiers:road cost=8.0
+
+STORAGE=6cddcf3d-832b-4386-8a76-51d35154370d
+WORKSHOP=e883b460-4f24-44be-88d9-da3c5359d8a0
+NPC=70e02b4c-98ca-44ec-865a-ea2b58250283
+[ N e w   F r o n t i e r s ]   R o u t e   e b a 2 c b 5 c - 3 0 b e - 4 d 3 3 - a c d a - 7 c 5 3 c c 3 8 d 7 7 b   - >   2 b 3 4 2 5 1 5 - d 3 6 6 - 4 2 b 0 - b 7 7 1 - 6 7 1 2 e e 4 d d c 3 7 :   F O U N D   c o s t = 8 . 0   h o p s = 1  
+     t r a v e l T i m e T i c k s :   u n k n o w n   ( n o t   a l l   e d g e s   p r o v i d e   a n   e s t i m a t e )  
+     m o d e s :   [ n e w f r o n t i e r s : r o a d ]  
+     r e s t r i c t i o n s :   < n o n e >  
+     w a y p o i n t s :   [ e b a 2 c b 5 c - 3 0 b e - 4 d 3 3 - a c d a - 7 c 5 3 c c 3 8 d 7 7 b ,   2 b 3 4 2 5 1 5 - d 3 6 6 - 4 2 b 0 - b 7 7 1 - 6 7 1 2 e e 4 d d c 3 7 ]  
+  
+ [ N e w   F r o n t i e r s ]   R o u t e   e b a 2 c b 5 c - 3 0 b e - 4 d 3 3 - a c d a - 7 c 5 3 c c 3 8 d 7 7 b   - >   2 b 3 4 2 5 1 5 - d 3 6 6 - 4 2 b 0 - b 7 7 1 - 6 7 1 2 e e 4 d d c 3 7 :   F O U N D   c o s t = 8 . 0   h o p s = 1  
+     t r a v e l T i m e T i c k s :   u n k n o w n   ( n o t   a l l   e d g e s   p r o v i d e   a n   e s t i m a t e )  
+     m o d e s :   [ n e w f r o n t i e r s : r o a d ]  
+     r e s t r i c t i o n s :   < n o n e >  
+     w a y p o i n t s :   [ e b a 2 c b 5 c - 3 0 b e - 4 d 3 3 - a c d a - 7 c 5 3 c c 3 8 d 7 7 b ,   2 b 3 4 2 5 1 5 - d 3 6 6 - 4 2 b 0 - b 7 7 1 - 6 7 1 2 e e 4 d d c 3 7 ]  
+     c o n n e c t i o n :   3 d 0 a 8 9 5 c - a 8 3 b - 4 7 7 f - 9 7 b d - 8 c f 9 8 c 7 4 4 5 3 2   m o d e = n e w f r o n t i e r s : r o a d   e b a 2 c b 5 c - 3 0 b e - 4 d 3 3 - a c d a - 7 c 5 3 c c 3 8 d 7 7 b   - >   2 b 3 4 2 5 1 5 - d 3 6 6 - 4 2 b 0 - b 7 7 1 - 6 7 1 2 e e 4 d d c 3 7   c o s t = 8 . 0   t r a v e l = u n k n o w n  
+  
+ [ N e w   F r o n t i e r s ]   I n f r a s t r u c t u r e   e d 3 3 0 2 a e - 0 5 b b - 4 1 2 4 - 9 d c 1 - 9 4 6 d 7 f f c a 6 3 e  
+     d e f i n i t i o n :   n e w f r o n t i e r s : p a c k e d _ r o a d  
+     v e r s i o n :   1  
+     c a t e g o r y :   r o a d  
+     p r o j e c t :   5 4 f a 2 b 1 e - 5 a 6 8 - 4 d a b - 8 f a c - f 2 2 1 1 1 f 4 9 4 c c  
+     s e t t l e m e n t :   b 6 7 4 8 b 3 8 - d b a 9 - 4 9 b 7 - 9 c d a - 5 c 7 2 6 c 6 5 d 4 3 d  
+     d i m e n s i o n :   m i n e c r a f t : o v e r w o r l d  
+     o r i g i n :   3 0 0 ,   1 5 0 ,   3 0 8  
+     s i z e :   3 x 1 x 7  
+     s t a t u s :   O P E R A T I O N A L  
+     v a l i d a t i o n :   V A L I D  
+     w a y p o i n t s :   [ e b a 2 c b 5 c - 3 0 b e - 4 d 3 3 - a c d a - 7 c 5 3 c c 3 8 d 7 7 b ,   2 b 3 4 2 5 1 5 - d 3 6 6 - 4 2 b 0 - b 7 7 1 - 6 7 1 2 e e 4 d d c 3 7 ]  
+     c o n n e c t i o n :   3 d 0 a 8 9 5 c - a 8 3 b - 4 7 7 f - 9 7 b d - 8 c f 9 8 c 7 4 4 5 3 2  
+     c o m p l e t e d T i c k :   2 5 2 1  
+     v a l i d a t e d T i c k :   2 5 2 1  
+     m e s s a g e :   p h y s i c a l   s t r u c t u r e   a n d   i n t e g r a t i o n   v a l i d a t e d  
+  
+ [ N e w   F r o n t i e r s ]   I n f r a s t r u c t u r e   1 3 9 3 9 e 8 f - 9 6 8 9 - 4 3 d f - a 1 f e - e 9 8 5 f 2 d 0 f 8 8 5  
+     d e f i n i t i o n :   n e w f r o n t i e r s : s t o r a g e _ d e p o t  
+     v e r s i o n :   1  
+     c a t e g o r y :   s t o r a g e  
+     p r o j e c t :   6 c d d c f 3 d - 8 3 2 b - 4 3 8 6 - 8 a 7 6 - 5 1 d 3 5 1 5 4 3 7 0 d  
+     s e t t l e m e n t :   b 6 7 4 8 b 3 8 - d b a 9 - 4 9 b 7 - 9 c d a - 5 c 7 2 6 c 6 5 d 4 3 d  
+     d i m e n s i o n :   m i n e c r a f t : o v e r w o r l d  
+     o r i g i n :   3 0 8 ,   1 5 0 ,   3 0 0  
+     s i z e :   3 x 3 x 3  
+     s t a t u s :   O P E R A T I O N A L  
+     v a l i d a t i o n :   V A L I D  
+     w a y p o i n t s :   [ b f f 0 7 2 8 f - 5 2 0 4 - 4 6 f 8 - 8 2 0 9 - d b 7 6 d 7 5 c 3 7 4 3 ]  
+     c o n n e c t i o n :   < n o n e >  
+     c o m p l e t e d T i c k :   3 1 5 7  
+     v a l i d a t e d T i c k :   3 1 5 7  
+     m e s s a g e :   p h y s i c a l   s t r u c t u r e   a n d   i n t e g r a t i o n   v a l i d a t e d  
+  
+ [ N e w   F r o n t i e r s ]   I n f r a s t r u c t u r e   c 7 a b 6 1 3 f - a c 7 6 - 4 2 d c - b 1 6 2 - 7 b c a 5 5 c 6 4 6 5 3  
+     d e f i n i t i o n :   n e w f r o n t i e r s : w o r k s h o p  
+     v e r s i o n :   1  
+     c a t e g o r y :   p r o d u c t i o n  
+     p r o j e c t :   e 8 8 3 b 4 6 0 - 4 f 2 4 - 4 4 b e - 8 8 d 9 - d a 3 c 5 3 5 9 d 8 a 0  
+     s e t t l e m e n t :   b 6 7 4 8 b 3 8 - d b a 9 - 4 9 b 7 - 9 c d a - 5 c 7 2 6 c 6 5 d 4 3 d  
+     d i m e n s i o n :   m i n e c r a f t : o v e r w o r l d  
+     o r i g i n :   2 9 2 ,   1 5 0 ,   2 9 2  
+     s i z e :   3 x 3 x 3  
+     s t a t u s :   O P E R A T I O N A L  
+     v a l i d a t i o n :   V A L I D  
+     w a y p o i n t s :   [ 2 0 c e 8 e a 7 - 3 9 f 6 - 4 3 5 0 - 8 d 4 5 - 0 8 1 7 5 a a e f 5 1 7 ]  
+     c o n n e c t i o n :   < n o n e >  
+     c o m p l e t e d T i c k :   3 1 5 7  
+     v a l i d a t e d T i c k :   3 1 5 7  
+     m e s s a g e :   p h y s i c a l   s t r u c t u r e   a n d   i n t e g r a t i o n   v a l i d a t e d  
+  
+ [ N e w   F r o n t i e r s ]   I n f r a s t r u c t u r e   e d 3 3 0 2 a e - 0 5 b b - 4 1 2 4 - 9 d c 1 - 9 4 6 d 7 f f c a 6 3 e   - >   O P E R A T I O N A L   ( V A L I D ) :   p h y s i c a l   s t r u c t u r e   a n d   i n t e g r a t i o n   v a l i d a t e d  
+  
+ [ N e w   F r o n t i e r s ]   I n f r a s t r u c t u r e   1 3 9 3 9 e 8 f - 9 6 8 9 - 4 3 d f - a 1 f e - e 9 8 5 f 2 d 0 f 8 8 5   - >   O P E R A T I O N A L   ( V A L I D ) :   p h y s i c a l   s t r u c t u r e   a n d   i n t e g r a t i o n   v a l i d a t e d  
+  
+ [ N e w   F r o n t i e r s ]   I n f r a s t r u c t u r e   c 7 a b 6 1 3 f - a c 7 6 - 4 2 d c - b 1 6 2 - 7 b c a 5 5 c 6 4 6 5 3   - >   O P E R A T I O N A L   ( V A L I D ) :   p h y s i c a l   s t r u c t u r e   a n d   i n t e g r a t i o n   v a l i d a t e d  
+  
+ [ N e w   F r o n t i e r s ]   I n f r a s t r u c t u r e   n e e d s   ( 1 4 ) :  
+   -   2 8 5 1 c 2 e 7 - 9 5 f 2 - 4 d 3 b - b 0 8 3 - c 2 5 1 5 3 e 5 1 8 6 a   r o a d   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = b 5 0 c c 2 1 3 - d 0 9 5 - 4 c 9 4 - b 7 9 d - e 8 7 3 d 9 b 4 a d 8 0  
+   -   2 8 5 1 c 2 e 7 - 9 5 f 2 - 4 d 3 b - b 0 8 3 - c 2 5 1 5 3 e 5 1 8 6 a   s t o r a g e   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = 6 2 6 b e 4 c 1 - 0 0 8 0 - 4 2 8 4 - b 7 7 f - f 1 f 0 d c 4 f 6 5 7 6  
+   -   4 8 0 b 7 5 1 f - 6 0 d 3 - 4 d e 6 - 8 e c 4 - 3 3 4 d 0 2 1 f 4 5 4 6   r o a d   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = 8 2 1 9 8 6 1 c - d 2 d 6 - 4 e 5 e - a 3 0 5 - e b b 5 b 9 c e 2 4 8 c  
+   -   4 8 0 b 7 5 1 f - 6 0 d 3 - 4 d e 6 - 8 e c 4 - 3 3 4 d 0 2 1 f 4 5 4 6   s t o r a g e   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = f 6 9 f 7 0 d 1 - 9 4 5 7 - 4 1 5 0 - a 4 6 3 - 7 c f 7 d 9 3 9 0 b e 3  
+   -   4 8 0 b 7 5 1 f - 6 0 d 3 - 4 d e 6 - 8 e c 4 - 3 3 4 d 0 2 1 f 4 5 4 6   p r o d u c t i o n   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = 5 0 c 1 7 3 b 7 - a 5 e 7 - 4 e 7 2 - 9 2 2 3 - f d 7 4 2 0 5 9 3 9 7 e  
+   -   8 5 e b b 9 0 f - 8 f 2 4 - 4 c f 6 - 8 3 e c - 7 f 0 f 3 4 c 2 c b 6 5   r o a d   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = 3 8 6 1 c a d 8 - d 0 1 3 - 4 1 e f - b 3 f 3 - 8 f c 2 5 c 0 0 6 d 0 3  
+   -   8 5 e b b 9 0 f - 8 f 2 4 - 4 c f 6 - 8 3 e c - 7 f 0 f 3 4 c 2 c b 6 5   s t o r a g e   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = c 7 0 e 7 1 b 3 - d b 0 0 - 4 d d e - 8 8 a 4 - 6 1 5 7 5 f 4 b 4 3 6 c  
+   -   8 5 e b b 9 0 f - 8 f 2 4 - 4 c f 6 - 8 3 e c - 7 f 0 f 3 4 c 2 c b 6 5   p r o d u c t i o n   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = c 9 2 9 8 e 2 2 - 4 2 8 c - 4 4 1 1 - 8 f 8 e - f 0 b 4 5 a 1 c 3 3 0 b  
+   -   b 6 7 4 8 b 3 8 - d b a 9 - 4 9 b 7 - 9 c d a - 5 c 7 2 6 c 6 5 d 4 3 d   r o a d   S A T I S F I E D   p r i o r i t y = 0   e x i s t i n g   v e r i f i e d   i n f r a s t r u c t u r e  
+   -   b 6 7 4 8 b 3 8 - d b a 9 - 4 9 b 7 - 9 c d a - 5 c 7 2 6 c 6 5 d 4 3 d   s t o r a g e   S A T I S F I E D   p r i o r i t y = 0   e x i s t i n g   v e r i f i e d   i n f r a s t r u c t u r e  
+   -   b 6 7 4 8 b 3 8 - d b a 9 - 4 9 b 7 - 9 c d a - 5 c 7 2 6 c 6 5 d 4 3 d   p r o d u c t i o n   S A T I S F I E D   p r i o r i t y = 0   e x i s t i n g   v e r i f i e d   i n f r a s t r u c t u r e  
+   -   d d c e 7 e 3 e - e 2 7 e - 4 0 2 f - a 9 0 f - 5 a f 5 f 5 f 5 4 6 2 4   r o a d   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = e 1 d 4 6 b 6 0 - 2 b 1 f - 4 0 8 6 - b 2 0 6 - c 9 3 3 1 4 8 4 6 0 8 2  
+   -   d d c e 7 e 3 e - e 2 7 e - 4 0 2 f - a 9 0 f - 5 a f 5 f 5 f 5 4 6 2 4   s t o r a g e   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = e 5 8 2 d 5 9 3 - 8 2 8 7 - 4 b e 0 - 9 e 7 4 - c b d 5 4 f f 4 f d 4 b  
+   -   d d c e 7 e 3 e - e 2 7 e - 4 0 2 f - a 9 0 f - 5 a f 5 f 5 f 5 4 6 2 4   p r o d u c t i o n   R E T R Y _ R E Q U I R E D   p r i o r i t y = 0   p r e v i o u s   p r o j e c t   i s   t e r m i n a l   p r o j e c t = 0 b d f 2 6 c a - 6 6 c 3 - 4 9 3 2 - 8 a a 3 - 5 a 7 0 7 2 8 1 0 9 6 4  
+  
+ [ N e w   F r o n t i e r s ]   C o n s t r u c t i o n   p r o j e c t s :   4   ( a c t i v e   0 )  
+     C O M P L E T E D :   4  
+     b u i l d i n g s :   4  
+     d e f i n i t i o n s :   5  
+  
+ [ N e w   F r o n t i e r s ]   F a r m s   ( 4 ) :  
+   -   [ 1 e b 5 6 1 f c - e 5 8 d - 4 7 f 1 - b a 5 b - 0 f 6 e f 0 6 3 2 c 1 d ]   n e w f r o n t i e r s : n w u _ f r o n t i e r _ f a r m   P O W E R E D   o u t p u t = 9 ,   1 0 3 ,   0  
+   -   [ 6 1 9 3 4 6 c 0 - 4 9 d 6 - 4 1 8 d - 8 6 9 9 - 1 6 d 1 5 5 b b 6 f 4 4 ]   n e w f r o n t i e r s : e u r o p e a n _ e s t a t e _ f a r m   U N A V A I L A B L E   o u t p u t = 1 1 0 ,   1 0 3 ,   0  
+   -   [ 1 a c a f c c 6 - 5 7 4 5 - 4 8 4 0 - a e 7 8 - 9 6 c 0 f 3 e 7 b 3 1 6 ]   n e w f r o n t i e r s : c h i n e s e _ c o l l e c t i v e _ f a r m   U N A V A I L A B L E   o u t p u t = 1 1 ,   1 0 3 ,   1 0 0  
+   -   [ b 8 5 1 e e 1 b - 0 b b e - 4 9 9 6 - a b c a - 4 a 5 2 c b e 4 b 3 0 c ]   n e w f r o n t i e r s : s o v i e t _ c o l l e c t i v e _ f a r m   U N A V A I L A B L E   o u t p u t = 1 1 3 ,   1 0 3 ,   1 0 0  
+  
+ [ N e w   F r o n t i e r s ]   D i p l o m a t i c   r e l a t i o n s   ( 3 ) :  
+   -   n e w f r o n t i e r s : e a s t e r n _ p a c t   < - >   n e w f r o n t i e r s : e u r o p e a n _ c o l o n i a l _ l e a g u e   =   3 0   ( p e r s i s t e d )  
+   -   n e w f r o n t i e r s : e a s t e r n _ p a c t   < - >   n e w f r o n t i e r s : n e w _ w o r l d _ u n i o n   =   3 0   ( p e r s i s t e d )  
+   -   n e w f r o n t i e r s : e u r o p e a n _ c o l o n i a l _ l e a g u e   < - >   n e w f r o n t i e r s : n e w _ w o r l d _ u n i o n   =   3 0   ( p e r s i s t e d )  
+  
+ [ N e w   F r o n t i e r s ]   R e p u t a t i o n   n e w f r o n t i e r s : n e w _ w o r l d _ u n i o n   - >   n e w f r o n t i e r s : e u r o p e a n _ c o l o n i a l _ l e a g u e  
+     v a l u e :   6 0  
+     c a t e g o r y :   T R U S T E D  
+     s t o r e d :   t r u e  
+  
+ U n m a r k e d   1 6   c h u n k s   i n   O v e r w o r l d   f r o m   [ 1 7 ,   1 7 ]   t o   [ 2 0 ,   2 0 ]   f o r   f o r c e   l o a d i n g  
+  
+ [ N e w   F r o n t i e r s ]   I n f r a s t r u c t u r e   s t a t u s  
+     d e f i n i t i o n s :   3  
+     n e e d s :   1 4  
+     a c t i o n a b l e N e e d s :   0  
+     p r o j e c t s :   1 5  
+     a c t i v e P r o j e c t s :   0  
+     r e c o r d s :   3  
+     o p e r a t i o n a l R e c o r d s :   3  
+     d a m a g e d R e c o r d s :   0  
+  
+ S t o p p i n g   t h e   s e r v e r  
+  
+ 

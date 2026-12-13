@@ -29,7 +29,7 @@ home:  server.overworld().getDataStorage()
 Contents (conceptual):
 
 ```
-schemaVersion: int (6)
+schemaVersion: int (7)
 settlements:   Map<UUID, SettlementRecord>
 npcs:          Map<UUID, NpcRecord>
 economies:     Map<UUID, SettlementEconomy>  (abstract ledger + rules)
@@ -45,6 +45,8 @@ diplomaticHistory: bounded list (max 512)
 waypoints:         Map<UUID, Waypoint>
 networkConnections: Map<UUID, NetworkConnection>
 logisticsRequests:  Map<UUID, LogisticsRequest>
+infrastructureProjects: Map<UUID, InfrastructureProject>
+infrastructureRecords:  Map<UUID, InfrastructureRecord>
 stations:      Map<UUID, StationRecord> (future)
 contracts:     Map<UUID, CargoContract> (future)
 relations:     future culture/settlement-level relations
@@ -161,12 +163,14 @@ Implemented load behaviour:
    preserves all Phase 3/4 state. Phase 5 records are validated per record.
 7. Version 5 → 6 adds empty `waypoints`, `networkConnections` and `logisticsRequests` lists and
    preserves all Phase 3/4/5 state. Phase 6 records are validated per record.
-8. Version 0 has no migration path and is rejected rather than guessed.
-9. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3, 3→4, 4→5 and 5→6.
-10. Before a migrated registry can be saved, `SettlementService` copies the original
+8. Version 6 → 7 adds empty `infrastructureProjects` and `infrastructureRecords` lists and preserves
+   all Phase 3/4/5/6 state. Phase 7 records are validated per record.
+9. Version 0 has no migration path and is rejected rather than guessed.
+10. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3, 3→4, 4→5, 5→6 and 6→7.
+11. Before a migrated registry can be saved, `SettlementService` copies the original
     `newfrontiers_world.dat` to a timestamped `.schema-<old>.bak-*` file. If the backup fails, writes
     are blocked and the original tag is preserved.
-11. The migrated structure is validated before acceptance. Migration is idempotent.
+12. The migrated structure is validated before acceptance. Migration is idempotent.
 
 Migrations are code, not datafixers: Minecraft's `DataFixTypes` does not know our schema.
 
@@ -451,4 +455,20 @@ Implemented and verified:
 6. 232 unit tests and 17 Minecraft GameTests; dedicated-server commands/restart and two client runs (schema 5→6 migration and schema 6 load) verified.
 
 Not implemented by design: physical cargo transport, stock transfer, capacity reservation, caravans, Create trains, delivery confirmation, autonomous infrastructure, NPC logistics AI, diplomacy-gated transport and a logistics GUI.
+
+
+## 13. Phase 7 implementation status
+
+Implemented and verified:
+
+1. Schema 7 with infrastructure projects/records; real schema 6 → 7 migration with backup and Phase 3/4/5/6 data preservation.
+2. Infrastructure definitions are data-driven and validated; malformed definitions never become available.
+3. Needs are deterministic and derived from durable records/projects; duplicate project generation is prevented.
+4. Site selection reuses the bounded Phase 4 selector and never treats unloaded chunks as empty or force-loads them.
+5. Materials come only from a real local container; a pending-operation journal prevents duplicate consumption and placement.
+6. Workers are administrative, conflict-safe, persisted and released on pause/cancel/fail/complete; dead NPCs are never respawned.
+7. Completion requires full physical block-state validation plus container/functional checks before an infrastructure record or waypoint/network link is created.
+8. 277 unit tests and 26 Minecraft GameTests; dedicated-server real construction of road/storage/workshop, restart persistence, and two client runs verified.
+
+Not implemented by design: bridges, tunnels, multi-segment roads, stations, railways, Create trains, physical remote material delivery, visible NPC builders, automatic repair, continuous damage scanning, upgrades, terrain flattening and a GUI.
 

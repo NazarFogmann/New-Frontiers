@@ -5,6 +5,13 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
+> **Phase 7 status (COMPLETE):** data-driven autonomous infrastructure with deterministic needs,
+> deduplicated projects, bounded site selection, real local-container material accounting,
+> conflict-safe administrative workers, physically placed road/storage/workshop structures, full
+> post-construction validation and persistent operational records with verified waypoint/network
+> integration. Schema 7 is migrated and verified. Bridges, railways, remote cargo, visible NPC
+> builders and workshop production simulation are not implemented.
+>
 > **Phase 6 status (COMPLETE):** persistent transport-independent waypoints, directed/bidirectional
 > network connections, deterministic Dijkstra route planning, logistics requests with a validated
 > lifecycle and bounded expiry, and an empty transport-adapter boundary. Schema 6 is migrated and
@@ -155,6 +162,21 @@ These commands operate on logical records only. A planned route is not a shipmen
 reported as a delivery. No cargo is moved and no Create train is involved. See
 `docs/PHASE6_LOGISTICS.md`.
 
+Phase 7 adds:
+
+```text
+/newfrontiers infrastructure list|inspect|validate|decommission|status
+/newfrontiers infrastructure definition list|inspect <id>
+/newfrontiers infrastructure need list|inspect <settlement> <category>|evaluate [limit]
+/newfrontiers infrastructure project list|inspect|create|approve|pause|resume|cancel|retry|advance ...
+/newfrontiers infrastructure worker list|assign|release ...
+```
+
+These commands operate on real project/material/block validation. A project is not marked complete
+until its physical structure, required container and functional blocks have been validated. Workers
+are administrative assignments; no visible NPC builder is simulated. See
+`docs/PHASE7_INFRASTRUCTURE.md`.
+
 ## Required dependencies
 
 New Frontiers is **not supported as a standalone mod**. The supported profile requires:
@@ -191,6 +213,9 @@ Start with:
 - [`docs/PHASE6_LOGISTICS.md`](docs/PHASE6_LOGISTICS.md)
 - [`docs/PHASE6_TEST_MATRIX.md`](docs/PHASE6_TEST_MATRIX.md)
 - [`docs/PHASE6_REPORT.md`](docs/PHASE6_REPORT.md)
+- [`docs/PHASE7_INFRASTRUCTURE.md`](docs/PHASE7_INFRASTRUCTURE.md)
+- [`docs/PHASE7_TEST_MATRIX.md`](docs/PHASE7_TEST_MATRIX.md)
+- [`docs/PHASE7_REPORT.md`](docs/PHASE7_REPORT.md)
 
 The project-specific Design Bible is [`Designbible.md`](Designbible.md) (v0.1, Russian). It was read
 in full and is preserved unmodified.

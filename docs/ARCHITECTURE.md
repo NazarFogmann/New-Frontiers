@@ -1,10 +1,11 @@
 # Architecture
 
-**Status:** Phase 6 implementation (COMPLETE for Phase 6 scope). Persistent settlements, NPCs,
-schema-6 diplomacy/construction/farm state, political/cultural definitions and abstract stock exist.
-Symmetric bloc relations, directional reputation, agreements/trade permissions, conflicts, alliances,
-bounded history, and the transport-independent waypoint/network/route/logistics core are implemented.
-Roads, railways, physical trade delivery, caravans and warfare remain design-only.
+**Status:** Phase 7 implementation (COMPLETE for Phase 7 scope). Persistent settlements, NPCs,
+schema-7 diplomacy/construction/farm/infrastructure state, political/cultural definitions and
+abstract stock exist. Symmetric relations, reputation, agreements, conflicts, alliances, bounded
+history, the transport-independent waypoint/logistics core, and autonomous physically verified
+infrastructure development are implemented. Railways, physical trade delivery, caravans and warfare
+remain design-only.
 
 ## 1. Architectural principles
 
@@ -356,6 +357,32 @@ implemented in Phase 6.
 The Phase 6 request state machine is the stable base for later physical execution. Future phases may
 add adapter-specific loading/unloading stages, but no timer or route alone may produce `DELIVERED`;
 verified physical evidence is required.
+
+### 9.4 Phase 7 autonomous infrastructure
+
+```text
+InfrastructureDefinition(id, category, stage, structure, materials, placement, waypoints, network,
+                         container/functional offsets, workers, version, priority)
+InfrastructureProject(id, settlement, definition/version, site, storage, status, progress,
+                      required/consumed materials, workers, pending operation, ticks)
+InfrastructureRecord(id, settlement, definition/version, project, origin, size, status, validation,
+                     waypointIds, connectionId, ticks)
+```
+
+Settlements derive deterministic needs (road, storage, production) from durable records and
+projects. Generation is deduplicated and capped. Site selection reuses the Phase 4 bounded selector
+and never force-loads. Materials come only from a real local container; the executor extracts one
+item, persists a pending-operation journal entry, places the block, verifies it and persists
+progress. Already-placed blocks never consume again.
+
+Completion requires a full block-state validation plus container/functional checks. Only then is an
+`InfrastructureRecord` created and waypoint/network integration performed. A road connection is only
+created for a physically validated road. Validation is a bounded command, not a world scan;
+decommissioning disables logical links and leaves blocks intact.
+
+Workers are administrative only; no NPC movement, carrying or visible building is simulated.
+Workshop production behaviour is not simulated. Bridges, tunnels, multi-segment roads, stations and
+railways are deferred. See `docs/PHASE7_INFRASTRUCTURE.md`.
 
 ## 10. Diplomacy
 
