@@ -430,7 +430,7 @@ Implemented and verified:
 3. Agreement/conflict/alliance transitions are explicit and validated centrally; malformed records are quarantined.
 4. History is bounded to 512 events; active diplomacy state is stored separately and survives pruning.
 5. Expiration is a bounded scheduler pass, not a per-tick scan.
-6. 174 unit tests and 11 Minecraft GameTests; dedicated-server migration/commands/restart and client schema-5 load verified.
+6. 175 unit tests and 11 Minecraft GameTests; dedicated-server migration/commands/restart and client schema-5 load verified.
 
 Not implemented by design: physical trade delivery, stock transfers, caravans, railway cargo, war combat, troops, weapons, Superb Warfare combat integration, player-facing diplomacy GUI.
 

@@ -10,7 +10,7 @@ Labels: **PASS**, **FAIL**, **BLOCKED**, **NOT VERIFIED**, **NOT IMPLEMENTED**, 
 
 Command: `gradlew.bat cleanTest test --rerun-tasks --no-build-cache --console=plain`
 
-**174 tests, 0 failures.** Evidence: `docs/evidence/phase5_test.log`.
+**175 tests, 0 failures.** Evidence: `docs/evidence/phase5_test.log`.
 
 | Suite | Result |
 |---|---|
@@ -198,7 +198,7 @@ This is not a large-scale profiling or soak-test claim.
 | Criterion | Result |
 |---|---|
 | Full build | PASS |
-| Unit tests | PASS (174) |
+| Unit tests | PASS (175) |
 | GameTests | PASS (11) |
 | Dedicated server | PASS |
 | Client | PASS |

@@ -349,4 +349,20 @@ class NewFrontiersWorldDataTest {
         assertEquals(1, loaded.diplomacyRelations().size());
         assertEquals(1, loaded.rejectedCount());
     }
+
+    @Test
+    void malformedDiplomacyRecordIsQuarantinedWithoutLosingWorld() {
+        CompoundTag root = rootWith(record("Diplomacy Quarantine"));
+        ListTag agreements = new ListTag();
+        CompoundTag malformed = new CompoundTag();
+        malformed.putString("type", "NOT_A_REAL_AGREEMENT");
+        agreements.add(malformed);
+        root.put("agreements", agreements);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertTrue(loaded.isWritable());
+        assertEquals(1, loaded.settlementCount());
+        assertEquals(1, loaded.rejectedCount());
+        assertTrue(loaded.agreements().isEmpty());
+    }
 }

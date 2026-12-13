@@ -82,7 +82,7 @@ schema 5. Physical trade delivery and military combat are explicitly outside thi
 
 | Level | Result |
 |---|---|
-| Unit tests | **174 tests, 0 failures** |
+| Unit tests | **175 tests, 0 failures** |
 | GameTests | **11/11 required tests passed** |
 | Dedicated server, all mandatory deps | **PASS** |
 | Schema 5 migration on real Phase 4 world | **PASS** |
