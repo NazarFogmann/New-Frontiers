@@ -9,6 +9,10 @@ import com.newfrontiers.core.simulation.SimulationClock;
 import com.newfrontiers.core.simulation.SimulationScheduler;
 import com.newfrontiers.economy.EconomyService;
 import com.newfrontiers.integration.IntegrationRegistry;
+import com.newfrontiers.logistics.LogisticsService;
+import com.newfrontiers.logistics.NetworkService;
+import com.newfrontiers.logistics.RouteService;
+import com.newfrontiers.logistics.WaypointService;
 import com.newfrontiers.npc.NpcService;
 import com.newfrontiers.politics.DiplomacyService;
 import com.newfrontiers.politics.IdentityValidator;
@@ -52,6 +56,12 @@ public final class ServerLifecycle {
             DiplomacyService diplomacy = DiplomacyService.load(settlements)
                     .withClock(() -> event.getServer().overworld().getGameTime());
             diplomacy.scheduleExpirations(scheduler);
+            WaypointService.load(settlements);
+            NetworkService.load(settlements);
+            RouteService.load(settlements);
+            LogisticsService logistics = LogisticsService.load(settlements)
+                    .withClock(() -> event.getServer().overworld().getGameTime());
+            logistics.scheduleExpiry(scheduler);
             ConstructionService.start(settlements, scheduler, event.getServer());
             FarmService.start(settlements, scheduler, event.getServer());
 
@@ -85,6 +95,11 @@ public final class ServerLifecycle {
         ConstructionService.current().ifPresent(ConstructionService::stop);
         EconomyService.current().ifPresent(EconomyService::stop);
         NpcService.clear();
+        LogisticsService.current().ifPresent(LogisticsService::stop);
+        LogisticsService.clear();
+        RouteService.clear();
+        NetworkService.clear();
+        WaypointService.clear();
         DiplomacyService.current().ifPresent(DiplomacyService::stop);
         DiplomacyService.clear();
         if (scheduler != null) {

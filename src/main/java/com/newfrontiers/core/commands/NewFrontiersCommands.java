@@ -1,6 +1,7 @@
 package com.newfrontiers.core.commands;
 
 import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -32,6 +33,17 @@ import com.newfrontiers.diplomacy.DiplomaticEvent;
 import com.newfrontiers.diplomacy.ReputationScale;
 import com.newfrontiers.diplomacy.ReputationService;
 import com.newfrontiers.integration.IntegrationRegistry;
+import com.newfrontiers.logistics.LogisticsRequest;
+import com.newfrontiers.logistics.LogisticsService;
+import com.newfrontiers.logistics.NetworkConnection;
+import com.newfrontiers.logistics.NetworkService;
+import com.newfrontiers.logistics.RouteOptions;
+import com.newfrontiers.logistics.RoutePlan;
+import com.newfrontiers.logistics.RouteService;
+import com.newfrontiers.logistics.TransportModes;
+import com.newfrontiers.logistics.Waypoint;
+import com.newfrontiers.logistics.WaypointCategory;
+import com.newfrontiers.logistics.WaypointService;
 import com.newfrontiers.npc.NpcDataException;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.npc.NpcService;
@@ -88,6 +100,10 @@ public final class NewFrontiersCommands {
                 .then(buildingNode())
                 .then(constructionNode())
                 .then(farmNode())
+                .then(waypointNode())
+                .then(networkNode())
+                .then(routeNode())
+                .then(logisticsNode())
                 .then(diagnosticsNode()));
     }
 
@@ -417,6 +433,118 @@ public final class NewFrontiersCommands {
                 .executes(NewFrontiersCommands::listHistory)
                 .then(Commands.argument("limit", IntegerArgumentType.integer(1, 200))
                         .executes(NewFrontiersCommands::listHistoryLimit));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> waypointNode() {
+        return Commands.literal("waypoint")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("create")
+                        .then(Commands.argument("name", StringArgumentType.string())
+                                .then(Commands.argument("category", StringArgumentType.word())
+                                        .suggests(NewFrontiersCommands::suggestWaypointCategories)
+                                        .executes(NewFrontiersCommands::createWaypoint)
+                                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                                .executes(NewFrontiersCommands::createWaypointForSettlement)))))
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listWaypoints))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectWaypoint)))
+                .then(Commands.literal("update")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .then(Commands.argument("name", StringArgumentType.string())
+                                        .then(Commands.argument("category", StringArgumentType.word())
+                                                .suggests(NewFrontiersCommands::suggestWaypointCategories)
+                                                .executes(NewFrontiersCommands::updateWaypoint)))))
+                .then(Commands.literal("enable")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::enableWaypoint)))
+                .then(Commands.literal("disable")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::disableWaypoint)))
+                .then(Commands.literal("remove")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::removeWaypoint)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> networkNode() {
+        return Commands.literal("network")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("connect")
+                        .then(Commands.argument("source", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestWaypoints)
+                                .then(Commands.argument("destination", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestWaypoints)
+                                        .then(Commands.argument("mode", ResourceLocationArgument.id())
+                                                .suggests(NewFrontiersCommands::suggestTransportModes)
+                                                .then(Commands.argument("cost", DoubleArgumentType.doubleArg(0.0001, 1_000_000.0))
+                                                        .executes(NewFrontiersCommands::connectNetworkDirected)
+                                                        .then(Commands.argument("bidirectional", BoolArgumentType.bool())
+                                                                .executes(NewFrontiersCommands::connectNetworkBidirectional)))))))
+                .then(Commands.literal("disconnect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::disconnectNetwork)))
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listNetwork))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectNetwork)))
+                .then(Commands.literal("enable")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::enableNetwork)))
+                .then(Commands.literal("disable")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::disableNetwork)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> routeNode() {
+        return Commands.literal("route")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("find")
+                        .then(Commands.argument("source", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestWaypoints)
+                                .then(Commands.argument("destination", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestWaypoints)
+                                        .executes(NewFrontiersCommands::routeFindAll)
+                                        .then(Commands.argument("mode", ResourceLocationArgument.id())
+                                                .suggests(NewFrontiersCommands::suggestTransportModes)
+                                                .executes(NewFrontiersCommands::routeFindMode)))))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("source", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestWaypoints)
+                                .then(Commands.argument("destination", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestWaypoints)
+                                        .executes(NewFrontiersCommands::routeInspectAll)
+                                        .then(Commands.argument("mode", ResourceLocationArgument.id())
+                                                .suggests(NewFrontiersCommands::suggestTransportModes)
+                                                .executes(NewFrontiersCommands::routeInspectMode)))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> logisticsNode() {
+        return Commands.literal("logistics")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("create")
+                        .then(Commands.argument("source", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestWaypoints)
+                                .then(Commands.argument("destination", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestWaypoints)
+                                        .then(Commands.argument("item", ResourceLocationArgument.id())
+                                                .then(Commands.argument("quantity", IntegerArgumentType.integer(1, 1_000_000))
+                                                        .executes(NewFrontiersCommands::createLogistics)
+                                                        .then(Commands.argument("priority", IntegerArgumentType.integer(-1000, 1000))
+                                                                .executes(NewFrontiersCommands::createLogisticsPriority)))))))
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listLogistics))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectLogistics)))
+                .then(Commands.literal("plan")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::planLogistics)
+                                .then(Commands.argument("mode", ResourceLocationArgument.id())
+                                        .suggests(NewFrontiersCommands::suggestTransportModes)
+                                        .executes(NewFrontiersCommands::planLogisticsMode))))
+                .then(Commands.literal("cancel")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::cancelLogistics)));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> diagnosticsNode() {
@@ -2017,6 +2145,519 @@ public final class NewFrontiersCommands {
         return events.size();
     }
 
+    private static int createWaypoint(CommandContext<CommandSourceStack> context) {
+        return createWaypointInternal(context, false);
+    }
+
+    private static int createWaypointForSettlement(CommandContext<CommandSourceStack> context) {
+        return createWaypointInternal(context, true);
+    }
+
+    private static int createWaypointInternal(CommandContext<CommandSourceStack> context,
+            boolean withSettlement) {
+        CommandSourceStack source = context.getSource();
+        WaypointService service = waypointServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        String name = StringArgumentType.getString(context, "name");
+        WaypointCategory category;
+        try {
+            category = WaypointCategory.parse(StringArgumentType.getString(context, "category"));
+        } catch (IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+        UUID settlementId = withSettlement ? UuidArgument.getUuid(context, "settlement") : null;
+        try {
+            Waypoint waypoint = service.create(name, source.getLevel().dimension(),
+                    BlockPos.containing(source.getPosition()), settlementId, category,
+                    source.getServer().getTickCount());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Created waypoint '" + waypoint.name()
+                            + "' [" + waypoint.id() + "] category=" + waypoint.category().id()
+                            + " at " + waypoint.dimension().location() + " "
+                            + waypoint.position().toShortString()
+                            + (waypoint.settlementId() == null ? ""
+                                    : " settlement=" + waypoint.settlementId()))
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException | IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + "Waypoint create failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listWaypoints(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        WaypointService service = waypointServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<Waypoint> waypoints = service.list();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Waypoints (" + waypoints.size() + "):"), false);
+        if (waypoints.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (Waypoint waypoint : waypoints) {
+            source.sendSuccess(() -> Component.literal(" - [" + waypoint.id() + "] " + waypoint.name()
+                    + " " + waypoint.category().id() + (waypoint.enabled() ? "" : " DISABLED")
+                    + " " + waypoint.dimension().location() + " "
+                    + waypoint.position().toShortString()
+                    + (waypoint.settlementId() == null ? "" : " settlement=" + waypoint.settlementId())), false);
+        }
+        return waypoints.size();
+    }
+
+    private static int inspectWaypoint(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        WaypointService service = waypointServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        Waypoint waypoint = service.get(id).orElse(null);
+        if (waypoint == null) {
+            source.sendFailure(Component.literal(PREFIX + "No waypoint with id " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Waypoint '" + waypoint.name() + "'"), false);
+        sendDetail(source, "id", waypoint.id().toString());
+        sendDetail(source, "category", waypoint.category().id());
+        sendDetail(source, "dimension", waypoint.dimension().location().toString());
+        sendDetail(source, "position", waypoint.position().getX() + ", " + waypoint.position().getY()
+                + ", " + waypoint.position().getZ());
+        sendDetail(source, "settlement", waypoint.settlementId() == null ? "<none>"
+                : waypoint.settlementId().toString());
+        sendDetail(source, "enabled", Boolean.toString(waypoint.enabled()));
+        sendDetail(source, "createdTick", Long.toString(waypoint.createdTick()));
+        sendDetail(source, "modifiedTick", Long.toString(waypoint.modifiedTick()));
+        sendDetail(source, "connections", Integer.toString(service.connectionCount(id)));
+        sendDetail(source, "logisticsRequests", Integer.toString(service.requestCount(id)));
+        return 1;
+    }
+
+    private static int updateWaypoint(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        WaypointService service = waypointServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        Waypoint existing = service.get(id).orElse(null);
+        if (existing == null) {
+            source.sendFailure(Component.literal(PREFIX + "No waypoint with id " + id));
+            return 0;
+        }
+        WaypointCategory category;
+        try {
+            category = WaypointCategory.parse(StringArgumentType.getString(context, "category"));
+        } catch (IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+        String name = StringArgumentType.getString(context, "name");
+        try {
+            Waypoint updated = service.update(id, name, category, existing.settlementId(),
+                    existing.note(), source.getServer().getTickCount());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Updated waypoint " + id + " -> '"
+                    + updated.name() + "' category=" + updated.category().id())
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException | IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + "Waypoint update failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int enableWaypoint(CommandContext<CommandSourceStack> context) {
+        return setWaypointEnabled(context, true);
+    }
+
+    private static int disableWaypoint(CommandContext<CommandSourceStack> context) {
+        return setWaypointEnabled(context, false);
+    }
+
+    private static int setWaypointEnabled(CommandContext<CommandSourceStack> context, boolean enabled) {
+        CommandSourceStack source = context.getSource();
+        WaypointService service = waypointServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            Waypoint updated = service.setEnabled(id, enabled, source.getServer().getTickCount());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Waypoint " + id + " -> "
+                    + (updated.enabled() ? "ENABLED" : "DISABLED")).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int removeWaypoint(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        WaypointService service = waypointServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            Waypoint removed = service.remove(id);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Removed waypoint '" + removed.name()
+                    + "' [" + removed.id() + "]").withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int connectNetworkDirected(CommandContext<CommandSourceStack> context) {
+        return connectNetworkInternal(context, false);
+    }
+
+    private static int connectNetworkBidirectional(CommandContext<CommandSourceStack> context) {
+        return connectNetworkInternal(context, true);
+    }
+
+    private static int connectNetworkInternal(CommandContext<CommandSourceStack> context,
+            boolean bidirectional) {
+        CommandSourceStack source = context.getSource();
+        NetworkService service = networkServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID sourceId = UuidArgument.getUuid(context, "source");
+        UUID destinationId = UuidArgument.getUuid(context, "destination");
+        ResourceLocation mode = ResourceLocationArgument.getId(context, "mode");
+        double cost = DoubleArgumentType.getDouble(context, "cost");
+        try {
+            NetworkConnection connection = service.connect(sourceId, destinationId, mode, cost, 0, 0L,
+                    bidirectional, "", source.getServer().getTickCount());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Connected " + sourceId + " -> "
+                            + destinationId + " mode=" + mode + " cost=" + cost
+                            + (bidirectional ? " bidirectional" : " directed")
+                            + " [" + connection.id() + "]").withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException | IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + "Connection failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int disconnectNetwork(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        NetworkService service = networkServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            NetworkConnection removed = service.disconnect(id);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Disconnected " + removed.source()
+                    + " -> " + removed.destination() + " [" + removed.id() + "]")
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listNetwork(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        NetworkService service = networkServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<NetworkConnection> connections = service.list();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Network connections (" + connections.size() + "):"),
+                false);
+        if (connections.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (NetworkConnection connection : connections) {
+            source.sendSuccess(() -> Component.literal(" - [" + connection.id() + "] "
+                    + connection.source() + (connection.bidirectional() ? " <-> " : " -> ")
+                    + connection.destination() + " mode=" + connection.mode() + " cost=" + connection.cost()
+                    + (connection.enabled() ? "" : " DISABLED")), false);
+        }
+        return connections.size();
+    }
+
+    private static int inspectNetwork(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        NetworkService service = networkServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        NetworkConnection connection = service.get(id).orElse(null);
+        if (connection == null) {
+            source.sendFailure(Component.literal(PREFIX + "No network connection with id " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Network connection " + connection.id()), false);
+        sendDetail(source, "source", connection.source().toString());
+        sendDetail(source, "destination", connection.destination().toString());
+        sendDetail(source, "direction", connection.bidirectional() ? "bidirectional" : "directed");
+        sendDetail(source, "mode", connection.mode().toString());
+        sendDetail(source, "enabled", Boolean.toString(connection.enabled()));
+        sendDetail(source, "cost", Double.toString(connection.cost()));
+        sendDetail(source, "capacity", connection.capacity() == 0 ? "unspecified"
+                : Integer.toString(connection.capacity()));
+        sendDetail(source, "travelTimeTicks", connection.travelTimeTicks() == 0 ? "unknown"
+                : Long.toString(connection.travelTimeTicks()));
+        sendDetail(source, "restrictions", connection.restrictions().isBlank() ? "<none>"
+                : connection.restrictions());
+        return 1;
+    }
+
+    private static int enableNetwork(CommandContext<CommandSourceStack> context) {
+        return setNetworkEnabled(context, true);
+    }
+
+    private static int disableNetwork(CommandContext<CommandSourceStack> context) {
+        return setNetworkEnabled(context, false);
+    }
+
+    private static int setNetworkEnabled(CommandContext<CommandSourceStack> context, boolean enabled) {
+        CommandSourceStack source = context.getSource();
+        NetworkService service = networkServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            NetworkConnection updated = service.setEnabled(id, enabled);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Network connection " + id + " -> "
+                    + (updated.enabled() ? "ENABLED" : "DISABLED")).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int routeFindAll(CommandContext<CommandSourceStack> context) {
+        return routeInternal(context, false, false);
+    }
+
+    private static int routeFindMode(CommandContext<CommandSourceStack> context) {
+        return routeInternal(context, false, true);
+    }
+
+    private static int routeInspectAll(CommandContext<CommandSourceStack> context) {
+        return routeInternal(context, true, false);
+    }
+
+    private static int routeInspectMode(CommandContext<CommandSourceStack> context) {
+        return routeInternal(context, true, true);
+    }
+
+    private static int routeInternal(CommandContext<CommandSourceStack> context, boolean detailed,
+            boolean filteredByMode) {
+        CommandSourceStack source = context.getSource();
+        RouteService service = routeServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID sourceId = UuidArgument.getUuid(context, "source");
+        UUID destinationId = UuidArgument.getUuid(context, "destination");
+        RouteOptions options = filteredByMode
+                ? RouteOptions.singleMode(ResourceLocationArgument.getId(context, "mode"))
+                : RouteOptions.all();
+        RoutePlan plan = service.plan(sourceId, destinationId, options);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Route " + sourceId + " -> " + destinationId
+                + ": " + plan.status() + (plan.isFound() ? " cost=" + plan.totalCost()
+                        + " hops=" + plan.hops() : "")), false);
+        if (!plan.isFound()) {
+            sendDetail(source, "detail", plan.detail());
+            return 0;
+        }
+        if (plan.estimatedTravelTime().isPresent()) {
+            sendDetail(source, "travelTimeTicks", Long.toString(plan.estimatedTravelTime().getAsLong()));
+        } else {
+            sendDetail(source, "travelTimeTicks", "unknown (not all edges provide an estimate)");
+        }
+        sendDetail(source, "modes", plan.modes().isEmpty() ? "<none>" : plan.modes().toString());
+        sendDetail(source, "restrictions", plan.restrictions().isEmpty() ? "<none>"
+                : plan.restrictions().toString());
+        sendDetail(source, "waypoints", plan.waypoints().toString());
+        if (detailed) {
+            SettlementService settlements = settlementServiceOrFail(source);
+            if (settlements == null) {
+                return 1;
+            }
+            for (UUID connectionId : plan.connections()) {
+                NetworkConnection connection = settlements.worldData().connection(connectionId).orElse(null);
+                sendDetail(source, "connection", connection == null ? connectionId + " (missing)"
+                        : connectionId + " mode=" + connection.mode() + " "
+                                + connection.source() + " -> " + connection.destination()
+                                + " cost=" + connection.cost()
+                                + " travel=" + (connection.travelTimeTicks() == 0 ? "unknown"
+                                        : connection.travelTimeTicks()));
+            }
+        }
+        return 1;
+    }
+
+    private static int createLogistics(CommandContext<CommandSourceStack> context) {
+        return createLogisticsInternal(context, 0);
+    }
+
+    private static int createLogisticsPriority(CommandContext<CommandSourceStack> context) {
+        return createLogisticsInternal(context, IntegerArgumentType.getInteger(context, "priority"));
+    }
+
+    private static int createLogisticsInternal(CommandContext<CommandSourceStack> context, int priority) {
+        CommandSourceStack source = context.getSource();
+        LogisticsService service = logisticsServiceOrFail(source);
+        WaypointService waypoints = waypointServiceOrFail(source);
+        if (service == null || waypoints == null) {
+            return 0;
+        }
+        UUID sourceId = UuidArgument.getUuid(context, "source");
+        UUID destinationId = UuidArgument.getUuid(context, "destination");
+        Waypoint sourceWaypoint = waypoints.get(sourceId).orElse(null);
+        if (sourceWaypoint == null) {
+            source.sendFailure(Component.literal(PREFIX + "No source waypoint with id " + sourceId));
+            return 0;
+        }
+        ResourceLocation item = ResourceLocationArgument.getId(context, "item");
+        int quantity = IntegerArgumentType.getInteger(context, "quantity");
+        String requester = sourceWaypoint.settlementId() == null ? "console"
+                : "settlement:" + sourceWaypoint.settlementId();
+        try {
+            LogisticsRequest request = service.create(sourceId, destinationId, ItemResource.of(item),
+                    quantity, requester, priority, 0L);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Created logistics request ["
+                            + request.id() + "] " + quantity + "x " + item + " " + sourceId + " -> "
+                            + destinationId + " status=" + request.status()
+                            + " requester=" + request.requesterId())
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException | IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + "Logistics create failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listLogistics(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        LogisticsService service = logisticsServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<LogisticsRequest> requests = service.list();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Logistics requests (" + requests.size() + "):"),
+                false);
+        if (requests.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (LogisticsRequest request : requests) {
+            source.sendSuccess(() -> Component.literal(" - [" + request.id() + "] " + request.status()
+                    + " " + request.deliveredQuantity() + "/" + request.requestedQuantity() + "x "
+                    + request.resource() + " " + request.sourceWaypoint() + " -> "
+                    + request.destinationWaypoint() + " priority=" + request.priority()), false);
+        }
+        return requests.size();
+    }
+
+    private static int inspectLogistics(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        LogisticsService service = logisticsServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        LogisticsRequest request = service.get(id).orElse(null);
+        if (request == null) {
+            source.sendFailure(Component.literal(PREFIX + "No logistics request with id " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Logistics request " + request.id()), false);
+        sendDetail(source, "status", request.status().name());
+        sendDetail(source, "sourceWaypoint", request.sourceWaypoint().toString());
+        sendDetail(source, "destinationWaypoint", request.destinationWaypoint().toString());
+        sendDetail(source, "resource", request.resource().toString());
+        sendDetail(source, "requested", Integer.toString(request.requestedQuantity()));
+        sendDetail(source, "reserved", Integer.toString(request.reservedQuantity()));
+        sendDetail(source, "dispatched", Integer.toString(request.dispatchedQuantity()));
+        sendDetail(source, "delivered", Integer.toString(request.deliveredQuantity()));
+        sendDetail(source, "remaining", Integer.toString(request.remainingQuantity()));
+        sendDetail(source, "requester", request.requesterId());
+        sendDetail(source, "priority", Integer.toString(request.priority()));
+        sendDetail(source, "createdTick", Long.toString(request.createdTick()));
+        sendDetail(source, "updatedTick", Long.toString(request.updatedTick()));
+        sendDetail(source, "expiresTick", request.expiresTick() == 0 ? "never"
+                : Long.toString(request.expiresTick()));
+        if (request.route() == null) {
+            sendDetail(source, "route", "<none>");
+        } else {
+            sendDetail(source, "routeCost", Double.toString(request.route().totalCost()));
+            sendDetail(source, "routeWaypoints", request.route().waypoints().toString());
+            sendDetail(source, "routeConnections", request.route().connections().toString());
+        }
+        return 1;
+    }
+
+    private static int planLogistics(CommandContext<CommandSourceStack> context) {
+        return planLogisticsInternal(context, false);
+    }
+
+    private static int planLogisticsMode(CommandContext<CommandSourceStack> context) {
+        return planLogisticsInternal(context, true);
+    }
+
+    private static int planLogisticsInternal(CommandContext<CommandSourceStack> context,
+            boolean filteredByMode) {
+        CommandSourceStack source = context.getSource();
+        LogisticsService service = logisticsServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        RouteOptions options = filteredByMode
+                ? RouteOptions.singleMode(ResourceLocationArgument.getId(context, "mode"))
+                : RouteOptions.all();
+        try {
+            LogisticsService.PlanResult result = service.plan(id, options);
+            if (!result.planned()) {
+                source.sendFailure(Component.literal(PREFIX + "Planning failed for " + id + ": "
+                        + result.message()));
+                return 0;
+            }
+            source.sendSuccess(() -> Component.literal(PREFIX + "Logistics request " + id + " -> "
+                            + result.status() + " (" + result.message() + ", cost="
+                            + result.route().totalCost() + ", hops=" + result.route().hops() + ")")
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException | RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Planning failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int cancelLogistics(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        LogisticsService service = logisticsServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            LogisticsRequest cancelled = service.cancel(id, "cancelled by command");
+            source.sendSuccess(() -> Component.literal(PREFIX + "Logistics request " + id + " -> "
+                    + cancelled.status()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
     private static int diagnosticsCultures(CommandContext<CommandSourceStack> context) {
         return printDiagnostics(context, "cultures", "culture");
     }
@@ -2102,6 +2743,78 @@ public final class NewFrontiersCommands {
             builder.suggest(type.name().toLowerCase(java.util.Locale.ROOT));
         }
         return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestWaypointCategories(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        for (WaypointCategory category : WaypointCategory.values()) {
+            builder.suggest(category.id());
+        }
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestTransportModes(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        for (ResourceLocation mode : TransportModes.known()) {
+            builder.suggest(mode.toString());
+        }
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestWaypoints(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        WaypointService.current().ifPresent(service -> {
+            for (Waypoint waypoint : service.list()) {
+                builder.suggest(waypoint.id().toString());
+            }
+        });
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestSettlements(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        SettlementService.current().ifPresent(service -> {
+            for (SettlementRecord record : service.list()) {
+                builder.suggest(record.id().toString());
+            }
+        });
+        return builder.buildFuture();
+    }
+
+    private static WaypointService waypointServiceOrFail(CommandSourceStack source) {
+        Optional<WaypointService> service = WaypointService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Waypoint service is not loaded"));
+            return null;
+        }
+        return service.get();
+    }
+
+    private static NetworkService networkServiceOrFail(CommandSourceStack source) {
+        Optional<NetworkService> service = NetworkService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Network service is not loaded"));
+            return null;
+        }
+        return service.get();
+    }
+
+    private static RouteService routeServiceOrFail(CommandSourceStack source) {
+        Optional<RouteService> service = RouteService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Route service is not loaded"));
+            return null;
+        }
+        return service.get();
+    }
+
+    private static LogisticsService logisticsServiceOrFail(CommandSourceStack source) {
+        Optional<LogisticsService> service = LogisticsService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Logistics service is not loaded"));
+            return null;
+        }
+        return service.get();
     }
 
     private static ConstructionService constructionServiceOrFail(CommandSourceStack source) {

@@ -10,6 +10,16 @@ import com.newfrontiers.construction.ConstructionProject;
 import com.newfrontiers.construction.FarmRecord;
 import com.newfrontiers.construction.ProjectStatus;
 import com.newfrontiers.construction.WorkerAssignment;
+import com.newfrontiers.diplomacy.AgreementStatus;
+import com.newfrontiers.diplomacy.AgreementTerms;
+import com.newfrontiers.diplomacy.AgreementType;
+import com.newfrontiers.diplomacy.ConflictStatus;
+import com.newfrontiers.diplomacy.ConflictType;
+import com.newfrontiers.diplomacy.DiplomaticAgreement;
+import com.newfrontiers.diplomacy.DiplomaticConflict;
+import com.newfrontiers.diplomacy.DiplomaticEvent;
+import com.newfrontiers.diplomacy.DiplomaticEventType;
+import com.newfrontiers.diplomacy.ReputationKey;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementStage;
 import com.newfrontiers.economy.ItemResource;
@@ -18,6 +28,7 @@ import com.newfrontiers.npc.NpcLifeState;
 import com.newfrontiers.npc.NpcNeeds;
 import com.newfrontiers.npc.NpcRecord;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -163,7 +174,7 @@ class NewFrontiersWorldDataMigrationTest {
     @Test
     void futureSchemaStillWinsOverMigration() {
         CompoundTag root = v1Root(settlement("Future"));
-        root.putInt("schemaVersion", 6);
+        root.putInt("schemaVersion", 7);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
 
         assertFalse(loaded.isWritable());
@@ -300,6 +311,46 @@ class NewFrontiersWorldDataMigrationTest {
         assertTrue(loaded.agreements().isEmpty());
         assertTrue(loaded.conflicts().isEmpty());
         assertTrue(loaded.diplomaticHistory().isEmpty());
+        assertTrue(loaded.isDirty());
+    }
+
+    @Test
+    void schema5MigratesTo6PreservingPhase5StateAndAddingEmptyLogisticsState() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord settlement = settlement("Phase Five");
+        data.add(settlement);
+        ResourceLocation nwu = ResourceLocation.parse("newfrontiers:new_world_union");
+        ResourceLocation ecl = ResourceLocation.parse("newfrontiers:european_colonial_league");
+        data.setRelation(com.newfrontiers.politics.DiplomacyKey.of(nwu, ecl), 30);
+        data.setReputation(ReputationKey.of(nwu, ecl), 60);
+        data.addAgreement(new DiplomaticAgreement(UUID.randomUUID(), AgreementType.TRADE_TREATY,
+                Set.of(nwu, ecl), AgreementStatus.ACTIVE, AgreementTerms.tradeAll(), 1L, 2L, 0L, 0L, ""));
+        data.addConflict(new DiplomaticConflict(UUID.randomUUID(), ConflictType.TRADE_DISPUTE,
+                ConflictStatus.RESOLVED, nwu, Set.of(nwu, ecl), 1L, 2L, 3L, ""));
+        data.addDiplomaticEvent(new DiplomaticEvent(UUID.randomUUID(),
+                DiplomaticEventType.RELATION_CHANGED, "subject", Set.of(nwu, ecl), 5L, "0", "30", "test"),
+                512);
+
+        CompoundTag root = data.save(new CompoundTag(), null);
+        root.putInt("schemaVersion", 5);
+        root.remove("waypoints");
+        root.remove("networkConnections");
+        root.remove("logisticsRequests");
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
+        assertTrue(loaded.wasMigrated());
+        assertEquals(5, loaded.migratedFromVersion());
+        assertEquals(settlement, loaded.get(settlement.id()).orElseThrow());
+        assertEquals(30, loaded.storedRelation(com.newfrontiers.politics.DiplomacyKey.of(nwu, ecl))
+                .orElseThrow());
+        assertEquals(60, loaded.storedReputation(ReputationKey.of(nwu, ecl)).orElseThrow());
+        assertEquals(1, loaded.agreements().size());
+        assertEquals(1, loaded.conflicts().size());
+        assertEquals(1, loaded.diplomaticHistory().size());
+        assertTrue(loaded.waypoints().isEmpty());
+        assertTrue(loaded.connections().isEmpty());
+        assertTrue(loaded.logisticsRequests().isEmpty());
         assertTrue(loaded.isDirty());
     }
 

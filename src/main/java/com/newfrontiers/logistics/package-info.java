@@ -1,11 +1,14 @@
 /**
- * Logistics domain: waypoint graph, roads, railways, stations, routes, cargo and delivery proof.
+ * Phase 6 transport-independent logistics core: logical waypoints, network connections, route
+ * planning, logistics requests and the adapter boundary.
  *
- * <p>Planned contents (Phase 6+): waypoints, connections, routes, transport links, hubs and
- * stations, plus road-caravan simulation.</p>
+ * <p>Records in this package are persisted logical state. They never create roads, railways,
+ * stations, blocks, entities, inventories, vehicles or chunk tickets, and they never move items.
+ * Route planning is read-only and bounded. A route is not a shipment, a shipment is not a delivery,
+ * and a logical reservation is not a physical inventory reservation.</p>
  *
- * <p>Hard constraint: railway freight is executed only by real Create trains. This package may
- * represent railway infrastructure and contracts, but it must never claim that cargo moved without
- * a physical Create train carrying it. Road caravans may be abstract while distant.</p>
+ * <p>Physical transport is deferred to later phases and must be supplied through
+ * {@link com.newfrontiers.logistics.transport.TransportAdapter}. Railway freight will only ever be
+ * executed by real Create trains; Phase 6 registers no transport adapter of any kind.</p>
  */
 package com.newfrontiers.logistics;

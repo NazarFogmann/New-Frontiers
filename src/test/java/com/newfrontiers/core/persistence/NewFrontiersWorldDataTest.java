@@ -9,7 +9,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementStage;
+import com.newfrontiers.economy.ItemResource;
+import com.newfrontiers.logistics.LogisticsRequest;
+import com.newfrontiers.logistics.LogisticsStatus;
+import com.newfrontiers.logistics.NetworkConnection;
+import com.newfrontiers.logistics.TransportModes;
+import com.newfrontiers.logistics.Waypoint;
+import com.newfrontiers.logistics.WaypointCategory;
 import com.newfrontiers.politics.DiplomacyKey;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -202,7 +211,7 @@ class NewFrontiersWorldDataTest {
     @Test
     void futureSchemaIsReadOnlyAndNotDowngraded() throws Exception {
         CompoundTag root = rootWith(record("Future"));
-        root.putInt("schemaVersion", 6);
+        root.putInt("schemaVersion", 7);
         root.putString("marker", "must survive");
 
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
@@ -211,7 +220,7 @@ class NewFrontiersWorldDataTest {
         assertEquals(0, loaded.settlementCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(6, saved.getInt("schemaVersion"));
+        assertEquals(7, saved.getInt("schemaVersion"));
         assertEquals("must survive", saved.getString("marker"));
         assertEquals("must survive", loaded.save(new CompoundTag(), null).getString("marker"));
 
@@ -311,9 +320,9 @@ class NewFrontiersWorldDataTest {
     @Test
     void loadReportsReadOnlySchema() {
         CompoundTag root = rootWith();
-        root.putInt("schemaVersion", 6);
+        root.putInt("schemaVersion", 7);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
-        assertEquals(6, loaded.schemaVersion());
+        assertEquals(7, loaded.schemaVersion());
         assertTrue(loaded.isReadOnly());
     }
 
@@ -364,5 +373,153 @@ class NewFrontiersWorldDataTest {
         assertEquals(1, loaded.settlementCount());
         assertEquals(1, loaded.rejectedCount());
         assertTrue(loaded.agreements().isEmpty());
+    }
+
+    @Test
+    void waypointNetworkAndLogisticsRoundTrip() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord settlement = record("Logistics Town");
+        data.add(settlement);
+        Waypoint a = new Waypoint(UUID.randomUUID(), "Granary", Level.OVERWORLD,
+                new BlockPos(10, 70, -20), settlement.id(), WaypointCategory.STORAGE, true, 10L, 10L, "");
+        Waypoint b = new Waypoint(UUID.randomUUID(), "Workshop", Level.OVERWORLD,
+                new BlockPos(40, 70, -20), settlement.id(), WaypointCategory.PRODUCTION, true, 11L, 11L,
+                "production");
+        data.addWaypoint(a);
+        data.addWaypoint(b);
+        NetworkConnection connection = new NetworkConnection(UUID.randomUUID(), a.id(), b.id(),
+                TransportModes.ROAD, true, true, 2.5, 16, 40L, "no-hazmat", 12L);
+        data.addConnection(connection);
+        LogisticsRequest request = new LogisticsRequest(UUID.randomUUID(), a.id(), b.id(),
+                ItemResource.parse("minecraft:wheat"), 32, 0, 0, 0, "settlement:" + settlement.id(),
+                20L, 20L, LogisticsStatus.PENDING, 5, 0L, null, "");
+        data.addLogisticsRequest(request);
+
+        CompoundTag saved = data.save(new CompoundTag(), null);
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(saved, null);
+
+        assertEquals(a, loaded.waypoint(a.id()).orElseThrow());
+        assertEquals(b, loaded.waypoint(b.id()).orElseThrow());
+        assertEquals(connection, loaded.connection(connection.id()).orElseThrow());
+        assertEquals(request, loaded.logisticsRequest(request.id()).orElseThrow());
+        assertEquals(0, loaded.rejectedCount());
+    }
+
+    @Test
+    void duplicateWaypointIdIsQuarantined() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        Waypoint waypoint = new Waypoint(UUID.randomUUID(), "Original", Level.OVERWORLD, BlockPos.ZERO,
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+        data.addWaypoint(waypoint);
+        CompoundTag root = data.save(new CompoundTag(), null);
+        CompoundTag duplicate = waypoint.toTag();
+        duplicate.putString("name", "Duplicate");
+        ((ListTag) root.get("waypoints")).add(duplicate);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(1, loaded.waypoints().size());
+        assertEquals(1, loaded.rejectedCount());
+        assertEquals("Original", loaded.waypoint(waypoint.id()).orElseThrow().name());
+    }
+
+    @Test
+    void duplicateConnectionIdentityIsQuarantined() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        Waypoint a = new Waypoint(UUID.randomUUID(), "A", Level.OVERWORLD, new BlockPos(0, 64, 0),
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+        Waypoint b = new Waypoint(UUID.randomUUID(), "B", Level.OVERWORLD, new BlockPos(10, 64, 0),
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+        data.addWaypoint(a);
+        data.addWaypoint(b);
+        NetworkConnection connection = new NetworkConnection(UUID.randomUUID(), a.id(), b.id(),
+                TransportModes.ROAD, false, true, 1.0, 0, 0L, "", 0L);
+        data.addConnection(connection);
+        CompoundTag root = data.save(new CompoundTag(), null);
+        CompoundTag duplicate = connection.toTag();
+        duplicate.putUUID("id", UUID.randomUUID());
+        duplicate.putDouble("cost", 5.0);
+        ((ListTag) root.get("networkConnections")).add(duplicate);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(1, loaded.connections().size());
+        assertEquals(1, loaded.rejectedCount());
+        assertEquals(1.0, loaded.connections().getFirst().cost(), 1.0e-9);
+    }
+
+    @Test
+    void connectionWithUnknownEndpointIsQuarantined() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        Waypoint a = new Waypoint(UUID.randomUUID(), "A", Level.OVERWORLD, new BlockPos(0, 64, 0),
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+        Waypoint b = new Waypoint(UUID.randomUUID(), "B", Level.OVERWORLD, new BlockPos(10, 64, 0),
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+        data.addWaypoint(a);
+        data.addWaypoint(b);
+        data.addConnection(new NetworkConnection(UUID.randomUUID(), a.id(), b.id(), TransportModes.ROAD,
+                false, true, 1.0, 0, 0L, "", 0L));
+        CompoundTag root = data.save(new CompoundTag(), null);
+        CompoundTag connection = (CompoundTag) ((ListTag) root.get("networkConnections")).get(0);
+        connection.putUUID("source", UUID.randomUUID());
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(2, loaded.waypoints().size());
+        assertTrue(loaded.connections().isEmpty());
+        assertEquals(1, loaded.rejectedCount());
+    }
+
+    @Test
+    void requestWithUnknownWaypointIsQuarantined() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        Waypoint a = new Waypoint(UUID.randomUUID(), "A", Level.OVERWORLD, new BlockPos(0, 64, 0),
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+        Waypoint b = new Waypoint(UUID.randomUUID(), "B", Level.OVERWORLD, new BlockPos(10, 64, 0),
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+        data.addWaypoint(a);
+        data.addWaypoint(b);
+        data.addLogisticsRequest(new LogisticsRequest(UUID.randomUUID(), a.id(), b.id(),
+                ItemResource.parse("minecraft:wheat"), 1, 0, 0, 0, "console", 0L, 0L,
+                LogisticsStatus.PENDING, 0, 0L, null, ""));
+        CompoundTag root = data.save(new CompoundTag(), null);
+        CompoundTag request = (CompoundTag) ((ListTag) root.get("logisticsRequests")).get(0);
+        request.putUUID("destination", UUID.randomUUID());
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertTrue(loaded.logisticsRequests().isEmpty());
+        assertEquals(1, loaded.rejectedCount());
+    }
+
+    @Test
+    void malformedWaypointIsQuarantinedWithoutLosingWorld() throws Exception {
+        CompoundTag root = rootWith(record("Waypoint Quarantine"));
+        ListTag waypoints = new ListTag();
+        Waypoint good = new Waypoint(UUID.randomUUID(), "Good", Level.OVERWORLD, BlockPos.ZERO, null,
+                WaypointCategory.GENERIC, true, 0L, 0L, "");
+        waypoints.add(good.toTag());
+        CompoundTag bad = good.toTag();
+        bad.putUUID("id", UUID.randomUUID());
+        bad.putString("category", "not_a_category");
+        waypoints.add(bad);
+        root.put("waypoints", waypoints);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertTrue(loaded.isWritable());
+        assertEquals(1, loaded.settlementCount());
+        assertEquals(1, loaded.waypoints().size());
+        assertEquals(1, loaded.rejectedCount());
+    }
+
+    @Test
+    void waypointSettlementReferenceIsValidatedOnLoad() throws Exception {
+        CompoundTag root = rootWith(record("Reference"));
+        ListTag waypoints = new ListTag();
+        Waypoint orphan = new Waypoint(UUID.randomUUID(), "Orphan", Level.OVERWORLD, BlockPos.ZERO,
+                UUID.randomUUID(), WaypointCategory.GENERIC, true, 0L, 0L, "");
+        waypoints.add(orphan.toTag());
+        root.put("waypoints", waypoints);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertTrue(loaded.waypoints().isEmpty());
+        assertEquals(1, loaded.rejectedCount());
+        assertTrue(loaded.rejectedRecords().getFirst().reason().contains("unknown settlement"));
     }
 }

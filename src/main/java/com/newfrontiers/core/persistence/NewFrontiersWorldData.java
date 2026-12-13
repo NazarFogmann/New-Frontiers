@@ -11,6 +11,9 @@ import com.newfrontiers.diplomacy.DiplomaticConflict;
 import com.newfrontiers.diplomacy.DiplomaticEvent;
 import com.newfrontiers.diplomacy.ReputationKey;
 import com.newfrontiers.economy.SettlementEconomy;
+import com.newfrontiers.logistics.LogisticsRequest;
+import com.newfrontiers.logistics.NetworkConnection;
+import com.newfrontiers.logistics.Waypoint;
 import com.newfrontiers.npc.NpcDataException;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.politics.DiplomacyKey;
@@ -36,16 +39,15 @@ import org.slf4j.LoggerFactory;
 /**
  * Authoritative world registry, stored as a single {@link SavedData} in the overworld.
  *
- * <p>Phase 5 schema 5 adds directional reputation, agreements/trade treaties, diplomatic conflicts
- * and bounded diplomatic history on top of Phase 4 construction, farms and diplomacy. The schema is
- * application-owned. A newer schema is never parsed, downgraded or overwritten; the data object
- * becomes read-only and preserves the original NBT. Individual malformed records are quarantined.
- * Version 1 data is migrated by a real deterministic transform, not by changing the version
- * number.</p>
+ * <p>Phase 6 schema 6 adds logical waypoints, transport-independent network connections and
+ * logistics requests on top of Phase 5 diplomacy. The schema is application-owned. A newer schema is
+ * never parsed, downgraded or overwritten; the data object becomes read-only and preserves the
+ * original NBT. Individual malformed records are quarantined. Version 1 data is migrated by a real
+ * deterministic transform, not by changing the version number.</p>
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 5;
+    public static final int CURRENT_SCHEMA_VERSION = 6;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
     private static final String TAG_SETTLEMENTS = "settlements";
@@ -60,6 +62,9 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_AGREEMENTS = "agreements";
     private static final String TAG_CONFLICTS = "conflicts";
     private static final String TAG_HISTORY = "diplomaticHistory";
+    private static final String TAG_WAYPOINTS = "waypoints";
+    private static final String TAG_CONNECTIONS = "networkConnections";
+    private static final String TAG_LOGISTICS = "logisticsRequests";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -72,7 +77,8 @@ public final class NewFrontiersWorldData extends SavedData {
             1, NewFrontiersWorldData::migrateV1ToV2,
             2, NewFrontiersWorldData::migrateV2ToV3,
             3, NewFrontiersWorldData::migrateV3ToV4,
-            4, NewFrontiersWorldData::migrateV4ToV5);
+            4, NewFrontiersWorldData::migrateV4ToV5,
+            5, NewFrontiersWorldData::migrateV5ToV6);
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -88,6 +94,9 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, DiplomaticAgreement> agreements = new LinkedHashMap<>();
     private final Map<UUID, DiplomaticConflict> conflicts = new LinkedHashMap<>();
     private final List<DiplomaticEvent> diplomaticHistory = new ArrayList<>();
+    private final Map<UUID, Waypoint> waypoints = new LinkedHashMap<>();
+    private final Map<UUID, NetworkConnection> connections = new LinkedHashMap<>();
+    private final Map<UUID, LogisticsRequest> logisticsRequests = new LinkedHashMap<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -178,6 +187,9 @@ public final class NewFrontiersWorldData extends SavedData {
         readAgreements(tag);
         readConflicts(tag);
         readDiplomaticHistory(tag);
+        readWaypoints(tag);
+        readConnections(tag);
+        readLogisticsRequests(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -188,11 +200,14 @@ public final class NewFrontiersWorldData extends SavedData {
         setDirty(migrated || repaired);
         LOGGER.info(
                 "Loaded New Frontiers world data: schema {}, {} settlement(s), {} NPC(s), {} economies, "
-                        + "{} quarantined record(s){}",
+                        + "{} waypoint(s), {} connection(s), {} logistics request(s), {} quarantined record(s){}",
                 schemaVersion,
                 settlements.size(),
                 npcs.size(),
                 economies.size(),
+                waypoints.size(),
+                connections.size(),
+                logisticsRequests.size(),
                 rejected.size(),
                 migrated ? " (migrated from schema " + migratedFromVersion + ")" : "");
     }
@@ -465,6 +480,92 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    private void readWaypoints(CompoundTag tag) {
+        if (!(tag.get(TAG_WAYPOINTS) instanceof ListTag list)) {
+            return;
+        }
+        java.util.Set<String> identities = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                Waypoint waypoint = Waypoint.fromTag(record);
+                if (waypoint.settlementId() != null && !settlements.containsKey(waypoint.settlementId())) {
+                    rejected.add(new RejectedRecord(record,
+                            "waypoint references unknown settlement " + waypoint.settlementId()));
+                    continue;
+                }
+                String identity = waypoint.dimension().location() + "|" + waypoint.position().asLong()
+                        + "|" + waypoint.category() + "|" + waypoint.settlementId();
+                if (!identities.add(identity)) {
+                    rejected.add(new RejectedRecord(record, "duplicate waypoint identity"));
+                    continue;
+                }
+                if (waypoints.putIfAbsent(waypoint.id(), waypoint) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate waypoint id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readConnections(CompoundTag tag) {
+        if (!(tag.get(TAG_CONNECTIONS) instanceof ListTag list)) {
+            return;
+        }
+        java.util.Set<String> identities = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                NetworkConnection connection = NetworkConnection.fromTag(record);
+                Waypoint source = waypoints.get(connection.source());
+                Waypoint destination = waypoints.get(connection.destination());
+                if (source == null || destination == null) {
+                    rejected.add(new RejectedRecord(record,
+                            "network connection references an unknown waypoint"));
+                    continue;
+                }
+                if (!source.dimension().equals(destination.dimension())) {
+                    rejected.add(new RejectedRecord(record,
+                            "cross-dimension network connection is not supported"));
+                    continue;
+                }
+                if (!identities.add(connection.connectionKey())) {
+                    rejected.add(new RejectedRecord(record, "duplicate network connection"));
+                    continue;
+                }
+                if (connections.putIfAbsent(connection.id(), connection) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate network connection id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readLogisticsRequests(CompoundTag tag) {
+        if (!(tag.get(TAG_LOGISTICS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                LogisticsRequest request = LogisticsRequest.fromTag(record);
+                if (!waypoints.containsKey(request.sourceWaypoint())
+                        || !waypoints.containsKey(request.destinationWaypoint())) {
+                    rejected.add(new RejectedRecord(record,
+                            "logistics request references an unknown waypoint"));
+                    continue;
+                }
+                if (logisticsRequests.putIfAbsent(request.id(), request) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate logistics request id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
     private boolean repairMissingEconomies() {
         boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
@@ -570,6 +671,22 @@ public final class NewFrontiersWorldData extends SavedData {
             migrated.put(TAG_HISTORY, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 5);
+        return migrated;
+    }
+
+    /** Real 5→6 migration: preserve all Phase 5 state and add empty logistics-core lists. */
+    private static CompoundTag migrateV5ToV6(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (!migrated.contains(TAG_WAYPOINTS, Tag.TAG_LIST)) {
+            migrated.put(TAG_WAYPOINTS, new ListTag());
+        }
+        if (!migrated.contains(TAG_CONNECTIONS, Tag.TAG_LIST)) {
+            migrated.put(TAG_CONNECTIONS, new ListTag());
+        }
+        if (!migrated.contains(TAG_LOGISTICS, Tag.TAG_LIST)) {
+            migrated.put(TAG_LOGISTICS, new ListTag());
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 6);
         return migrated;
     }
 
@@ -706,6 +823,24 @@ public final class NewFrontiersWorldData extends SavedData {
             historyList.add(event.toTag());
         }
         root.put(TAG_HISTORY, historyList);
+
+        ListTag waypointList = new ListTag();
+        for (Waypoint waypoint : waypoints.values()) {
+            waypointList.add(waypoint.toTag());
+        }
+        root.put(TAG_WAYPOINTS, waypointList);
+
+        ListTag connectionList = new ListTag();
+        for (NetworkConnection connection : connections.values()) {
+            connectionList.add(connection.toTag());
+        }
+        root.put(TAG_CONNECTIONS, connectionList);
+
+        ListTag logisticsList = new ListTag();
+        for (LogisticsRequest request : logisticsRequests.values()) {
+            logisticsList.add(request.toTag());
+        }
+        root.put(TAG_LOGISTICS, logisticsList);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -982,6 +1117,160 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    public Optional<Waypoint> waypoint(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(waypoints.get(id));
+    }
+
+    public List<Waypoint> waypoints() {
+        return List.copyOf(waypoints.values());
+    }
+
+    public List<Waypoint> waypointsForSettlement(UUID settlementId) {
+        return waypoints.values().stream()
+                .filter(waypoint -> settlementId != null && settlementId.equals(waypoint.settlementId()))
+                .toList();
+    }
+
+    public void addWaypoint(Waypoint waypoint) throws SettlementDataException {
+        ensureWritable();
+        if (waypoint == null) {
+            throw new SettlementDataException("waypoint must not be null");
+        }
+        if (waypoint.settlementId() != null && !settlements.containsKey(waypoint.settlementId())) {
+            throw new SettlementDataException("waypoint references unknown settlement " + waypoint.settlementId());
+        }
+        if (waypoints.putIfAbsent(waypoint.id(), waypoint) != null) {
+            throw new SettlementDataException("duplicate waypoint id");
+        }
+        markDirty();
+    }
+
+    public void updateWaypoint(Waypoint waypoint) throws SettlementDataException {
+        ensureWritable();
+        if (waypoint == null || !waypoints.containsKey(waypoint.id())) {
+            throw new SettlementDataException("unknown waypoint");
+        }
+        if (waypoint.settlementId() != null && !settlements.containsKey(waypoint.settlementId())) {
+            throw new SettlementDataException("waypoint references unknown settlement " + waypoint.settlementId());
+        }
+        waypoints.put(waypoint.id(), waypoint);
+        markDirty();
+    }
+
+    public Optional<Waypoint> removeWaypoint(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        Waypoint removed = waypoints.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<NetworkConnection> connection(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(connections.get(id));
+    }
+
+    public List<NetworkConnection> connections() {
+        return List.copyOf(connections.values());
+    }
+
+    public List<NetworkConnection> connectionsForWaypoint(UUID waypointId) {
+        return connections.values().stream()
+                .filter(connection -> connection.source().equals(waypointId)
+                        || connection.destination().equals(waypointId))
+                .toList();
+    }
+
+    public void addConnection(NetworkConnection connection) throws SettlementDataException {
+        ensureWritable();
+        if (connection == null) {
+            throw new SettlementDataException("network connection must not be null");
+        }
+        if (!waypoints.containsKey(connection.source())
+                || !waypoints.containsKey(connection.destination())) {
+            throw new SettlementDataException("network connection references an unknown waypoint");
+        }
+        if (connections.putIfAbsent(connection.id(), connection) != null) {
+            throw new SettlementDataException("duplicate network connection id");
+        }
+        markDirty();
+    }
+
+    public void updateConnection(NetworkConnection connection) throws SettlementDataException {
+        ensureWritable();
+        if (connection == null || !connections.containsKey(connection.id())) {
+            throw new SettlementDataException("unknown network connection");
+        }
+        connections.put(connection.id(), connection);
+        markDirty();
+    }
+
+    public Optional<NetworkConnection> removeConnection(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        NetworkConnection removed = connections.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<LogisticsRequest> logisticsRequest(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(logisticsRequests.get(id));
+    }
+
+    public List<LogisticsRequest> logisticsRequests() {
+        return List.copyOf(logisticsRequests.values());
+    }
+
+    public List<LogisticsRequest> logisticsRequestsForWaypoint(UUID waypointId) {
+        return logisticsRequests.values().stream()
+                .filter(request -> request.sourceWaypoint().equals(waypointId)
+                        || request.destinationWaypoint().equals(waypointId))
+                .toList();
+    }
+
+    public void addLogisticsRequest(LogisticsRequest request) throws SettlementDataException {
+        ensureWritable();
+        if (request == null) {
+            throw new SettlementDataException("logistics request must not be null");
+        }
+        if (!waypoints.containsKey(request.sourceWaypoint())
+                || !waypoints.containsKey(request.destinationWaypoint())) {
+            throw new SettlementDataException("logistics request references an unknown waypoint");
+        }
+        if (logisticsRequests.putIfAbsent(request.id(), request) != null) {
+            throw new SettlementDataException("duplicate logistics request id");
+        }
+        markDirty();
+    }
+
+    public void updateLogisticsRequest(LogisticsRequest request) throws SettlementDataException {
+        ensureWritable();
+        if (request == null || !logisticsRequests.containsKey(request.id())) {
+            throw new SettlementDataException("unknown logistics request");
+        }
+        logisticsRequests.put(request.id(), request);
+        markDirty();
+    }
+
+    public Optional<LogisticsRequest> removeLogisticsRequest(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        LogisticsRequest removed = logisticsRequests.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
     public Optional<SettlementRecord> remove(UUID id) throws SettlementDataException {
         ensureWritable();
         if (id == null) {
@@ -1003,6 +1292,19 @@ public final class NewFrontiersWorldData extends SavedData {
             farms.values().removeIf(farm -> farm.settlementId().equals(id));
             workers.values().removeIf(worker -> removedProjects.contains(worker.projectId())
                     || !npcs.containsKey(worker.npcId()));
+            java.util.Set<UUID> removedWaypoints = new java.util.LinkedHashSet<>();
+            waypoints.values().removeIf(waypoint -> {
+                if (waypoint.settlementId() != null && waypoint.settlementId().equals(id)) {
+                    removedWaypoints.add(waypoint.id());
+                    return true;
+                }
+                return false;
+            });
+            connections.values().removeIf(connection -> removedWaypoints.contains(connection.source())
+                    || removedWaypoints.contains(connection.destination()));
+            logisticsRequests.values().removeIf(request ->
+                    removedWaypoints.contains(request.sourceWaypoint())
+                            || removedWaypoints.contains(request.destinationWaypoint()));
             markDirty();
         }
         return Optional.ofNullable(removed);
