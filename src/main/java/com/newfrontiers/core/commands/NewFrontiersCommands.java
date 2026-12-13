@@ -19,6 +19,7 @@ import com.newfrontiers.construction.FarmRecord;
 import com.newfrontiers.construction.FarmService;
 import com.newfrontiers.construction.ProjectStatus;
 import com.newfrontiers.construction.StructureBlueprint;
+import com.newfrontiers.construction.WorkerAssignment;
 import com.newfrontiers.integration.IntegrationRegistry;
 import com.newfrontiers.npc.NpcDataException;
 import com.newfrontiers.npc.NpcRecord;
@@ -160,7 +161,19 @@ public final class NewFrontiersCommands {
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::cancelProject)))
                 .then(Commands.literal("advance")
-                        .executes(NewFrontiersCommands::advanceConstruction));
+                        .executes(NewFrontiersCommands::advanceConstruction))
+                .then(Commands.literal("assign")
+                        .then(Commands.argument("project", UuidArgument.uuid())
+                                .then(Commands.argument("npc", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::assignWorker)
+                                        .then(Commands.argument("role", StringArgumentType.word())
+                                                .executes(NewFrontiersCommands::assignWorkerWithRole)))))
+                .then(Commands.literal("workers")
+                        .then(Commands.argument("project", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::listProjectWorkers)))
+                .then(Commands.literal("release")
+                        .then(Commands.argument("assignment", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::releaseWorker)));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> farmNode() {
@@ -1203,6 +1216,73 @@ public final class NewFrontiersCommands {
         return 1;
     }
 
+    private static int assignWorker(CommandContext<CommandSourceStack> context) {
+        return assignWorkerInternal(context, "builder");
+    }
+
+    private static int assignWorkerWithRole(CommandContext<CommandSourceStack> context) {
+        return assignWorkerInternal(context, StringArgumentType.getString(context, "role"));
+    }
+
+    private static int assignWorkerInternal(CommandContext<CommandSourceStack> context, String role) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID projectId = UuidArgument.getUuid(context, "project");
+        UUID npcId = UuidArgument.getUuid(context, "npc");
+        try {
+            WorkerAssignment assignment = service.assignWorker(projectId, npcId, role);
+            source.sendSuccess(() -> Component.literal(PREFIX + "DEBUG: assigned NPC " + npcId
+                    + " to project " + projectId + " as " + assignment.role()
+                    + " [" + assignment.id() + "] (administrative record only)")
+                    .withStyle(ChatFormatting.YELLOW), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Assign failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listProjectWorkers(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID projectId = UuidArgument.getUuid(context, "project");
+        List<WorkerAssignment> workers = service.workersForProject(projectId);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Workers for project " + projectId
+                + " (" + workers.size() + "):"), false);
+        if (workers.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (WorkerAssignment worker : workers) {
+            source.sendSuccess(() -> Component.literal(" - [" + worker.id() + "] npc="
+                    + worker.npcId() + " role=" + worker.role() + " status=" + worker.status()), false);
+        }
+        return workers.size();
+    }
+
+    private static int releaseWorker(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID assignmentId = UuidArgument.getUuid(context, "assignment");
+        try {
+            WorkerAssignment released = service.releaseWorker(assignmentId);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Released worker assignment "
+                    + released.id()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Release failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
     private static int listFarms(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         ConstructionService service = constructionServiceOrFail(source);
@@ -1229,12 +1309,13 @@ public final class NewFrontiersCommands {
             return 0;
         }
         UUID id = UuidArgument.getUuid(context, "id");
-        FarmRecord farm = service.observe(
-                service.data().farm(id).orElse(null), com.newfrontiers.core.simulation.SimulationClock.ticksThisSession());
-        if (farm == null) {
+        FarmRecord stored = service.data().farm(id).orElse(null);
+        if (stored == null) {
             source.sendFailure(Component.literal(PREFIX + "Unknown farm: " + id));
             return 0;
         }
+        FarmRecord farm = service.observe(stored,
+                com.newfrontiers.core.simulation.SimulationClock.ticksThisSession());
         try {
             service.persist(farm);
         } catch (SettlementDataException e) {

@@ -183,6 +183,7 @@ public final class ProjectExecutor {
         if (index >= blocks.size()) {
             int mismatches = countMismatches(world, project, blocks);
             if (mismatches == 0) {
+                placeWaterSource(world, project, definition);
                 project = transition(project, ProjectStatus.COMPLETED, "all blocks validated", tick);
                 data.updateProject(project);
                 if (data.buildings().stream().noneMatch(building -> building.id().equals(input.id()))) {
@@ -209,10 +210,33 @@ public final class ProjectExecutor {
         return new StepResult(project, placed, false, false, false, "progress");
     }
 
+    /**
+     * Places the narrow, farm-specific water source after the structure is complete. Water is a
+     * fluid, not an item, and is intentionally not part of material accounting. It is only placed
+     * into air/replaceable space and never overwrites existing blocks.
+     */
+    private static void placeWaterSource(
+            ConstructionWorld world, ConstructionProject project, BuildingDefinition definition) {
+        if (!definition.isFarm() || !definition.farmSpec().hasWaterSource()) {
+            return;
+        }
+        BlockPos pos = project.origin().offset(definition.farmSpec().waterSourceOffset());
+        if (!world.isChunkLoaded(project.dimension(), pos)) {
+            return;
+        }
+        BlockKind kind = world.kindAt(project.dimension(), pos);
+        if (kind != BlockKind.AIR && kind != BlockKind.REPLACEABLE) {
+            return;
+        }
+        if (!world.place(project.dimension(), pos, "minecraft:water")) {
+            LOGGER.log(System.Logger.Level.WARNING,
+                    "Could not place farm water source at {0}", pos);
+        }
+    }
+
     private static int countMismatches(
             ConstructionWorld world, ConstructionProject project,
-            List<StructureBlueprint.BlockPlacement> blocks) {
-        int mismatches = 0;
+            List<StructureBlueprint.BlockPlacement> blocks) {        int mismatches = 0;
         for (StructureBlueprint.BlockPlacement placement : blocks) {
             BlockPos position = project.origin().offset(placement.x(), placement.y(), placement.z());
             if (!world.matches(project.dimension(), position, placement.blockState())) {

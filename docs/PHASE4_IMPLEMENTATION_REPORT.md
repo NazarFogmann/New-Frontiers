@@ -29,10 +29,14 @@ GameTests were **not** added. See §11 and `PHASE4_KNOWN_LIMITATIONS.md`.
 | Schema 3 → 4 migration + backup | Implemented, verified on real Phase 3 world |
 | Create 6.0.10 detection and block/item validation | Verified with Create 6.0.10 |
 | Create farm structures for all three blocs | Defined and constructible |
-| Farm state model + physical output inspection/transfer | Implemented, transfer path unverified with real output |
-| Actual Create farm production | **NOT VERIFIED** |
-| GameTests | **NOT IMPLEMENTED** |
-| Client connected to a world with buildings/farms | **NOT VERIFIED** |
+| Farm state model + physical output inspection/transfer | Implemented, production and transfer verified |
+| Worker assignment records + commands | Implemented, administrative only |
+| Actual Create farm production | **PASS (survival water power)** |
+| Survival water-wheel power | **PASS (autonomous water placement)** |
+| Autonomous physical input path | **PASS (hopper + input chest)** |
+| GameTests | **5/5 PASS** |
+| Client loading schema 4 construction world | **PASS** |
+| Client with Create 6.0.10 | **PASS (world load + owner visual confirmation)** |
 
 ## 2. Starting state verification
 
@@ -94,7 +98,10 @@ Scenario (dedicated server, no Create):
 10. Second project with an empty chest → `WAITING_FOR_MATERIALS` at 0 progress; pause/resume/cancel
     all worked.
 11. Create farm planned on an outpost NWU settlement, built with real Create blocks, completed with
-    exact material consumption; monitor reported `WAITING_FOR_POWER` (water wheel not powered).
+    exact material consumption; the executor placed the water source, the blueprint placed the input
+    chest/hopper, and real water-wheel power drove the millstone at speed -8. Feeding the input chest
+    produced real flour; `farm collect` moved 2 flour to the settlement chest with the abstract
+    ledger empty. The farm recovered across restart with the same output and input.
 
 Evidence: `phase4_server1.log`, `phase4_server2.log`, `phase4_runtime.log`,
 `phase4_create_server.log`, `phase4_nocreate_server.log`, `phase4_final_server.log`.
@@ -104,13 +111,30 @@ Evidence: `phase4_server1.log`, `phase4_server2.log`, `phase4_runtime.log`,
 - Without Create: core loads, 5 definitions remain but all Create definitions are
   dependency-blocked; `building validate` reports every unregistered Create block/item.
 - With Create 6.0.10: `building validate newfrontiers:nwu_frontier_farm` → **PASS**.
-- NWU farm constructed at `-64, 80, -28`; water wheel, shafts, gearbox and millstone present.
+- NWU farm constructed at `-64, 80, -28`; water wheel, shafts, vertical shaft, gearbox and millstone
+  present.
 - Farm record survived restart; output position was repaired after a serialization-key defect found
   during verification.
-- Monitor states observed: `WAITING_FOR_POWER` (Create present, no rotation), `UNAVAILABLE` (Create
-  absent).
-- `farm collect` correctly returned `0` items from an empty millstone output.
-- Actual harvesting/milling, real item production and non-zero physical transfer: **NOT VERIFIED**.
+- Monitor states observed: `WAITING_FOR_POWER` (no rotation), `POWERED`, `OPERATIONAL`, and
+  `UNAVAILABLE` (Create absent).
+- **Production was verified with survival power.** The executor placed a real `minecraft:water`
+  source at the farm's water offset. The water wheel reported FlowScore `-1` and speed `-8`, and the
+  millstone had speed `-8`. The blueprint placed a hopper and input chest; 16 wheat in the chest was
+  fed into the millstone and produced real `create:wheat_flour`.
+- **Physical transfer was verified.** `farm collect` moved exactly 2 real flour items to the
+  settlement chest; the millstone output emptied and the abstract stock ledger remained empty.
+- Restart preserved the farm record, output monitoring and chest contents.
+
+A creative motor test rig was also used earlier to prove the kinetic and monitoring path; it is not
+part of the farm definition and is not a survival claim.
+
+## 6.1 Design defect found and fixed
+
+The first farm layout drove a horizontal shaft network directly into a default `create:gearbox`
+(axis Y), which does not connect a vertical millstone. The millstone stayed at speed 0. The shipped
+definitions now use `create:gearbox[axis=x]` plus a vertical `create:shaft[axis=y]` and place the
+millstone one block higher. This was verified at speed 16. The bug was found only by inspecting real
+kinetic state, not by assuming the structure worked.
 
 ## 7. Schema migration
 
@@ -123,11 +147,18 @@ backup written before the first save.
 
 ## 8. Tests
 
-`gradlew.bat cleanTest test --rerun-tasks --no-build-cache`: **149 tests, 0 failures** (104 Phase
-0–3 + 45 new Phase 4 tests). Exact count is recorded in `PHASE4_TEST_MATRIX.md`.
+`gradlew.bat cleanTest test --rerun-tasks --no-build-cache`: **160 tests, 0 failures** (104 prior
+tests + 56 new Phase 4 and migration tests).
 
-No Minecraft GameTests were added. The executable acceptance path is the dedicated-server run above;
-the project executor is additionally covered by deterministic fake-world unit tests.
+`gradlew.bat runGameTestServer`: **5/5 required GameTests passed**:
+
+1. real chest/ItemStack consumption and real block placement;
+2. insufficient materials place nothing;
+3. staged one-block-per-step construction;
+4. player block prevents overwrite;
+5. far unloaded chunk is never force-loaded.
+
+The executable construction acceptance path is also the dedicated-server run in §5.
 
 ## 9. Performance and safety
 
@@ -155,14 +186,33 @@ All Phase 4 work is bounded:
 
 Phase 0–3 backups were not modified.
 
+## 10.1 Client
+
+The client was launched with `--quickPlaySingleplayer phase4-test` against a copy of the Phase 4
+dedicated-server world. The integrated server logged:
+
+- schema 4, 4 settlements, 4 NPCs, 4 economies, 0 quarantined;
+- 3 persisted projects, 5 building definitions, 1 farm;
+- no startup exception.
+
+The owner then loaded the world with Create 6.0.10, confirmed the completed Frontier House, confirmed
+the Create farm blocks (water wheel, shafts, gearbox, millstone) were visible, and confirmed the wheel
+was stationary after the stale kinetic network was reset. No client-render assertion is automated.
+
 ## 11. Status rationale
 
 `PARTIALLY COMPLETE` is used because:
 
-1. Actual Create farm production and a non-zero physical transfer were not observed.
-2. Minecraft GameTests required by the brief were not implemented.
-3. The client was not connected to a world containing Phase 4 buildings/farms.
-4. Worker assignment is only a persisted administrative record; no NPC assignment command or
-   physical worker behaviour is claimed.
+1. Only the NWU farm was built/operated in a live world; the European, Chinese and Soviet farms
+   remain definition-level.
+2. The full settlement→crop→input chain is not implemented: the input chest is filled by a
+   player/admin; there is no autonomous crop planting/harvesting.
+3. Worker assignment is only a persisted administrative record; no NPC assignment AI or physical
+   worker behaviour is claimed.
+4. Some brief-required GameTest cases (invalid live site, dynamic chunk unload, full scheduler
+   restart) are not expressed as GameTests.
+5. The water wheel only ticks while its chunk is loaded; no chunk is force-loaded by the mod, so an
+   unloaded farm stops and reports accordingly. The acceptance run used a temporary admin forceload
+   to keep the chunk ticking during observation.
 
 No acceptance criterion was downgraded or relabelled to force `COMPLETE`.

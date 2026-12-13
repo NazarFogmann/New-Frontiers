@@ -1,0 +1,17 @@
+﻿PHASE 4 AUTONOMOUS WATER-POWERED FARM EVIDENCE
+-11, 83, 40 has the following block data: {InputInventory: {Size: 1, Items: [{count: 16, Slot: 0, id: "minecraft:wheat"}]}, Speed: 0.0f, OutputInventory: {Size: 9, Items: []}, Timer: 0, x: -11, y: 83, z: 40, id: "create:millstone"}
+
+[New Frontiers] Farm b29b5cdb-1353-4b72-9b19-98494f8dd2e2 status=WAITING_FOR_POWER
+  settlement: 4344f5ca-b939-4b14-9732-adae7ef5eb5c
+  building: newfrontiers:nwu_frontier_farm
+  origin: -12, 80, 36
+  output: -11, 83, 40
+  observedOutput: {}
+  checkedTick: 1419
+
+[New Frontiers] Collected 0 real item(s) from farm b29b5cdb-1353-4b72-9b19-98494f8dd2e2: {}
+
+-22, 80, 40 has the following block data: []
+
+-11, 83, 40 has the following block data: {Size: 9, Items: []}
+

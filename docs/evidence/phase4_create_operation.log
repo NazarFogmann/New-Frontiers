@@ -1,0 +1,30 @@
+﻿PHASE 4 CREATE FARM OPERATION EVIDENCE (Create 6.0.10, creative motor test rig)
+[New Frontiers] Farm 80e81744-56ab-4093-a1b4-ebf92ee9bbf1 status=OPERATIONAL
+  settlement: 247bf24b-7b60-4bc9-a3e7-19a3db4b4b96
+  building: newfrontiers:nwu_frontier_farm
+  origin: -64, 80, -28
+  output: -63, 83, -24
+  observedOutput: {create:wheat_flour=4, minecraft:wheat_seeds=1}
+  checkedTick: 467
+
+-63, 83, -24 has the following block data: {InputInventory: {Size: 1, Items: [{count: 26, Slot: 0, id: "minecraft:wheat"}]}, Speed: 16.0f, OutputInventory: {Size: 9, Items: [{count: 4, Slot: 0, id: "create:wheat_flour"}, {count: 1, Slot: 1, id: "minecraft:wheat_seeds"}]}, Timer: 103, Network: {Capacity: 262144.0f, Size: 9, AddedStress: 4.0f, Id: -17042430324655L, Stress: 128.0f}, x: -63, y: 83, z: -24, id: "create:millstone", Source: [I; -63, 82, -24]}
+
+-82, 80, -16 has the following block data: [{count: 2, Slot: 0b, id: "create:wheat_flour"}]
+
+[New Frontiers] Stock for settlement 247bf24b-7b60-4bc9-a3e7-19a3db4b4b96 (0 resource type(s), abstract ledger):
+  <empty>
+
+[New Frontiers] Collected 5 real item(s) from farm 80e81744-56ab-4093-a1b4-ebf92ee9bbf1: {create:wheat_flour=4, minecraft:wheat_seeds=1}
+
+-82, 80, -16 has the following block data: [{count: 6, Slot: 0b, id: "create:wheat_flour"}, {count: 1, Slot: 1b, id: "minecraft:wheat_seeds"}]
+
+-63, 83, -24 has the following block data: {Size: 9, Items: []}
+
+[New Frontiers] Farm 80e81744-56ab-4093-a1b4-ebf92ee9bbf1 status=POWERED
+  settlement: 247bf24b-7b60-4bc9-a3e7-19a3db4b4b96
+  building: newfrontiers:nwu_frontier_farm
+  origin: -64, 80, -28
+  output: -63, 83, -24
+  observedOutput: {}
+  checkedTick: 467
+

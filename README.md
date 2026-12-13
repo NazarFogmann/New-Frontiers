@@ -5,9 +5,11 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
-> **Phase 3 status:** political blocs, five cultural profiles, validated membership, data-driven
-> definitions with safe reload, settlement/NPC identity validation and persistent bloc diplomacy are
-> implemented. Preferences are metadata only; no trade/pricing/war mechanics exist.
+> **Phase 4 status (PARTIALLY COMPLETE):** database-driven building definitions, bounded site
+> selection, needs-driven planning, persistent construction projects, staged physical construction
+> from real containers, schema 4, and three-bloc Create farm definitions are implemented. Actual
+> Create production and non-zero farm transfers remain unverified. See
+> `docs/PHASE4_IMPLEMENTATION_REPORT.md`.
 
 ## Requirements
 
@@ -68,6 +70,37 @@ Phase 2 adds:
 
 `stock add/remove` are debug-only abstract-ledger operations; they never create or destroy physical
 items. Spawning requires the NPC's home chunk to be loaded and never force-loads a chunk.
+
+Phase 4 adds:
+
+```text
+/newfrontiers building list
+/newfrontiers building inspect <building-id>
+/newfrontiers building validate <building-id>
+/newfrontiers building place <building-id> <settlement-uuid>
+
+/newfrontiers settlement plan <settlement-uuid> [building-id]
+/newfrontiers settlement projects <settlement-uuid>
+
+/newfrontiers construction status
+/newfrontiers construction inspect <project-uuid>
+/newfrontiers construction pause <project-uuid>
+/newfrontiers construction resume <project-uuid>
+/newfrontiers construction cancel <project-uuid>
+/newfrontiers construction advance
+/newfrontiers construction assign <project-uuid> <npc-uuid> [role]
+/newfrontiers construction workers <project-uuid>
+/newfrontiers construction release <assignment-uuid>
+
+/newfrontiers farm list
+/newfrontiers farm inspect <farm-uuid>
+/newfrontiers farm collect <farm-uuid>
+/newfrontiers farm monitor
+```
+
+`construction advance` and `stock add/remove` are explicitly debug commands. Construction consumes
+real items from a container near the settlement centre; it never debits the abstract ledger or
+fabricates items. Farms only report production when real output inventory grows.
 
 Phase 3 adds:
 

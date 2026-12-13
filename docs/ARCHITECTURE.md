@@ -1,8 +1,9 @@
 # Architecture
 
-**Status:** Phase 3 implementation. Persistent settlements, NPCs, schema-3 diplomacy, political/cultural
-definitions, abstract stock and scheduler-driven production exist. Construction, roads, railways and
-warfare remain design-only.
+**Status:** Phase 4 implementation (PARTIALLY COMPLETE). Persistent settlements, NPCs, schema-4
+diplomacy/construction/farm state, political/cultural definitions and abstract stock exist. A
+bounded physical construction pipeline, five building definitions and three-bloc Create farm
+definitions are implemented. Roads, railways and warfare remain design-only.
 
 ## 1. Architectural principles
 
@@ -271,34 +272,45 @@ Implementation and limitations: `docs/ECONOMY_AND_STOCK_LEDGER.md`.
 
 ## 8. Construction
 
+Phase 4 implementation:
+
 ```text
 BuildingDefinition
-  id, culture, category
-  structure (ResourceLocation of .nbt)
-  size, anchor, rotation rules
-  costs (item -> quantity)
-  jobs, capacity, production profile
-  placement constraints (biome, slope, water, roads)
-  stage requirement
-  connection points (road, rail, storage, entrances)
-
+  id, display name, description, category, stage
+  compatible cultures/blocs
+  StructureBlueprint (JSON operations, max 64^3)
+  derived material map
+  placement policy, unique, requires_create, farm metadata
 BuildingInstance
-  definitionId, origin, rotation, level, state, ownerSettlement
+  id, settlementId, buildingId, dimension, origin, completedTick
+ConstructionProject
+  id, settlementId, buildingId, dimension, origin, storagePos
+  status, blockIndex, required/consumed materials
+  created/updated tick, message, priority
+FarmRecord
+  id (matches project), settlementId, buildingId, dimension, origin, outputPos
+  status, last observed real output, last checked tick
+WorkerAssignment
+  id, npcId, projectId, role, status, createdTick (administrative only)
 ```
 
-Lifecycle:
+Lifecycle actually implemented:
 
-1. Need detected by settlement simulation.
-2. Candidate definitions filtered by culture, stage, terrain, resources.
-3. Project scored (benefit, cost, urgency, political priority).
-4. Site selected and validated (bounded search).
-5. Materials reserved (physical or virtual).
-6. Workers assigned.
-7. Construction executed in slices, per chunk window.
-8. Result verified (blocks, block entities).
-9. Building activated and registered.
+1. Planner detects a missing category from durable settlement state.
+2. Candidate definitions filtered by stage, culture, bloc, Create availability and capacity.
+3. Project created with priority.
+4. Site selected by a bounded deterministic search over already-loaded chunks.
+5. A real container near the settlement centre is designated as the material source.
+6. Physical staged construction extracts one real item per block and places it over scheduled ticks.
+7. Progress is persisted after every block; a matching world block skips consumption (idempotent
+   recovery).
+8. Final block validation is required before `COMPLETED`.
+9. A `BuildingInstance` (and `FarmRecord` for farms) is registered.
 
-No player approval step exists anywhere in this pipeline.
+No player approval step exists. No chunk is force-loaded. Materials are not fabricated. Workers are
+not physically simulated.
+
+Documentation: `docs/PHASE4_CONSTRUCTION_SYSTEM.md`, `docs/PHASE4_MATERIAL_ACCOUNTING.md`.
 
 ## 9. Logistics
 
@@ -358,6 +370,14 @@ Phase 3 implementation:
 - No war/peace/embargo/alliance mechanics yet.
 
 Documentation: `docs/DIPLOMACY_SYSTEM.md`.
+
+Phase 4 implementation:
+
+- Schema 4 adds `projects`, `buildings`, `farms` and `workers` lists alongside schema 3 diplomacy.
+- Migration 3→4 preserves all Phase 3 data and adds empty construction/farm lists.
+- A real 3→4 migration writes a timestamped backup before the first save.
+- Future schemas remain read-only and are never downgraded.
+- See `docs/PHASE4_IMPLEMENTATION_REPORT.md` and `docs/PERSISTENCE_AND_SIMULATION.md`.
 
 Components (trade, security, culture, territorial) are combined into the displayed value. Events
 modify components with reasons; a war declaration requires a casus belli record (for example

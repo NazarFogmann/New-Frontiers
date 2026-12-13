@@ -98,12 +98,22 @@ public record BuildingDefinition(
             BlockPos outputOffset,
             List<BlockPos> kineticOffsets,
             Set<ResourceLocation> requiredBlocks,
-            List<ItemResource> expectedOutputs) {
+            List<ItemResource> expectedOutputs,
+            BlockPos waterSourceOffset) {
         public FarmSpec {
             Objects.requireNonNull(outputOffset, "outputOffset");
             kineticOffsets = kineticOffsets == null ? List.of() : List.copyOf(kineticOffsets);
             requiredBlocks = requiredBlocks == null ? Set.of() : Set.copyOf(requiredBlocks);
             expectedOutputs = expectedOutputs == null ? List.of() : List.copyOf(expectedOutputs);
+        }
+
+        public FarmSpec(BlockPos outputOffset, List<BlockPos> kineticOffsets,
+                Set<ResourceLocation> requiredBlocks, List<ItemResource> expectedOutputs) {
+            this(outputOffset, kineticOffsets, requiredBlocks, expectedOutputs, null);
+        }
+
+        public boolean hasWaterSource() {
+            return waterSourceOffset != null;
         }
     }
 }

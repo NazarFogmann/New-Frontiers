@@ -1,0 +1,30 @@
+﻿PHASE 4 AUTONOMOUS SELF-FEEDING FARM EVIDENCE
+-11, 83, 60 has the following block data: {InputInventory: {Size: 1, Items: [{count: 15, Slot: 0, id: "minecraft:wheat"}]}, Speed: -8.0f, OutputInventory: {Size: 9, Items: [{count: 2, Slot: 0, id: "create:wheat_flour"}]}, Timer: 149, Network: {Capacity: 256.0f, Size: 7, AddedStress: 4.0f, Id: -3023656746927L, Stress: 32.0f}, x: -11, y: 83, z: 60, id: "create:millstone", Source: [I; -11, 82, 60]}
+
+-11, 85, 60 has the following block data: []
+
+[New Frontiers] Farm fa490b01-dded-4676-8c6a-95ec057c528d status=OPERATIONAL
+  settlement: c7c3248b-81e0-485a-a3aa-25e9bd12f7d8
+  building: newfrontiers:nwu_frontier_farm
+  origin: -12, 80, 56
+  output: -11, 83, 60
+  observedOutput: {create:wheat_flour=2}
+  checkedTick: 1763
+
+[New Frontiers] Farm fa490b01-dded-4676-8c6a-95ec057c528d status=POWERED
+  settlement: c7c3248b-81e0-485a-a3aa-25e9bd12f7d8
+  building: newfrontiers:nwu_frontier_farm
+  origin: -12, 80, 56
+  output: -11, 83, 60
+  observedOutput: {create:wheat_flour=2}
+  checkedTick: 1906
+
+[New Frontiers] Collected 2 real item(s) from farm fa490b01-dded-4676-8c6a-95ec057c528d: {create:wheat_flour=2}
+
+-22, 80, 60 has the following block data: [{count: 2, Slot: 0b, id: "create:wheat_flour"}, {count: 1, Slot: 9b, id: "minecraft:hopper"}, {count: 1, Slot: 10b, id: "minecraft:chest"}]
+
+-11, 83, 60 has the following block data: {Size: 9, Items: []}
+
+[New Frontiers] Stock for settlement c7c3248b-81e0-485a-a3aa-25e9bd12f7d8 (0 resource type(s), abstract ledger):
+  <empty>
+

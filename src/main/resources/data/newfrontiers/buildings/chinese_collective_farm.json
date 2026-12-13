@@ -14,7 +14,7 @@
   "source": "Original Phase 4 New Frontiers design; Create block ids verified against Create 6.0.10",
   "version": 1,
   "structure": {
-    "size": [9, 4, 9],
+    "size": [9, 6, 9],
     "operations": [
       {"from": [0, 0, 0], "to": [8, 0, 8], "block": "minecraft:bamboo_planks"},
       {"from": [0, 1, 0], "to": [8, 1, 0], "block": "minecraft:bamboo_fence"},
@@ -22,17 +22,22 @@
       {"from": [0, 1, 1], "to": [0, 1, 7], "block": "minecraft:bamboo_fence"},
       {"from": [8, 1, 1], "to": [8, 1, 7], "block": "minecraft:bamboo_fence"},
       {"from": [3, 1, 0], "to": [3, 1, 0], "block": "create:water_wheel[facing=north]"},
+      {"from": [4, 1, 0], "to": [4, 1, 0], "block": "minecraft:air"},
       {"from": [3, 1, 1], "to": [3, 1, 3], "block": "create:shaft[axis=z]"},
-      {"from": [3, 1, 4], "to": [3, 1, 4], "block": "create:gearbox"},
-      {"from": [3, 2, 4], "to": [3, 2, 4], "block": "create:millstone"},
+      {"from": [3, 1, 4], "to": [3, 1, 4], "block": "create:gearbox[axis=x]"},
+      {"from": [3, 2, 4], "to": [3, 2, 4], "block": "create:shaft[axis=y]"},
+      {"from": [3, 3, 4], "to": [3, 3, 4], "block": "create:millstone"},
+      {"from": [3, 4, 4], "to": [3, 4, 4], "block": "minecraft:hopper[facing=down]"},
+      {"from": [3, 5, 4], "to": [3, 5, 4], "block": "minecraft:chest"},
       {"from": [7, 1, 1], "to": [7, 1, 1], "block": "minecraft:chest"},
       {"from": [1, 1, 7], "to": [1, 1, 7], "block": "minecraft:bamboo_block"},
       {"from": [7, 1, 7], "to": [7, 1, 7], "block": "minecraft:bamboo_block"}
     ]
   },
   "farm": {
-    "output_offset": [3, 2, 4],
-    "kinetic_offsets": [[3, 1, 0], [3, 1, 1], [3, 1, 2], [3, 1, 3], [3, 1, 4], [3, 2, 4]],
+    "output_offset": [3, 3, 4],
+    "kinetic_offsets": [[3, 1, 0], [3, 1, 1], [3, 1, 2], [3, 1, 3], [3, 1, 4], [3, 2, 4], [3, 3, 4]],
+    "water_source_offset": [4, 2, 0],
     "required_blocks": ["create:water_wheel", "create:shaft", "create:gearbox", "create:millstone"],
     "expected_outputs": ["create:wheat_flour"]
   }

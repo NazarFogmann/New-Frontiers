@@ -127,6 +127,10 @@ public final class FarmService {
             return farm.withObservation(FarmRecord.FarmStatus.UNAVAILABLE,
                     farm.lastObservedOutput(), tick);
         }
+        BlockPos resolvedOutput = resolveOutput(level, farm, definition);
+        if (!resolvedOutput.equals(farm.outputPos())) {
+            farm = farm.withOutputPos(resolvedOutput);
+        }
         if (!structurePresent(level, farm, definition)) {
             return farm.withObservation(FarmRecord.FarmStatus.INCOMPLETE,
                     farm.lastObservedOutput(), tick);
@@ -139,7 +143,7 @@ public final class FarmService {
                     ? FarmRecord.FarmStatus.OUTPUT_BLOCKED : FarmRecord.FarmStatus.UNAVAILABLE,
                     farm.lastObservedOutput(), tick);
         }
-        Map<ItemResource, Long> contents = contents(output);
+        Map<ItemResource, Long> contents = outputContents(output);
         long previous = total(farm.lastObservedOutput());
         long now = total(contents);
         FarmRecord.FarmStatus status;
@@ -157,6 +161,11 @@ public final class FarmService {
 
     private FarmRecord.FarmStatus powerStatus(
             ServerLevel level, FarmRecord farm, BuildingDefinition definition) {
+        float outputSpeed = CreateKineticProbe.speedAt(level, farm.outputPos());
+        if (!Float.isNaN(outputSpeed)) {
+            return Math.abs(outputSpeed) >= MIN_ABS_SPEED
+                    ? FarmRecord.FarmStatus.POWERED : FarmRecord.FarmStatus.WAITING_FOR_POWER;
+        }
         if (definition.farmSpec().kineticOffsets().isEmpty()) {
             return FarmRecord.FarmStatus.POWERED;
         }
@@ -167,7 +176,7 @@ public final class FarmService {
             if (!Float.isNaN(speed)) {
                 sawKinetic = true;
                 if (Math.abs(speed) >= MIN_ABS_SPEED) {
-                    return FarmRecord.FarmStatus.POWERED;
+                    return FarmRecord.FarmStatus.WAITING_FOR_POWER;
                 }
             }
         }
@@ -213,15 +222,44 @@ public final class FarmService {
         return null;
     }
 
-    private static Map<ItemResource, Long> contents(IItemHandler handler) {
+    private static Map<ItemResource, Long> outputContents(IItemHandler handler) {
         Map<ItemResource, Long> result = new LinkedHashMap<>();
         for (int slot = 0; slot < handler.getSlots(); slot++) {
             ItemStack stack = handler.getStackInSlot(slot);
-            if (!stack.isEmpty()) {
-                result.merge(ItemResource.fromStack(stack), (long) stack.getCount(), Math::addExact);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            // A combined input/output handler (e.g. Create millstone) exposes input slots too.
+            // Only slots that allow extraction are real farm output.
+            ItemStack extractable = handler.extractItem(slot, stack.getCount(), true);
+            if (!extractable.isEmpty()) {
+                result.merge(ItemResource.fromStack(extractable), (long) extractable.getCount(), Math::addExact);
             }
         }
         return result;
+    }
+
+    private static BlockPos resolveOutput(ServerLevel level, FarmRecord farm, BuildingDefinition definition) {
+        BlockPos expected = farm.origin().offset(definition.farmSpec().outputOffset());
+        if (isMillstoneAt(level, expected)) {
+            return expected;
+        }
+        for (StructureBlueprint.BlockPlacement placement : definition.structure().blocks()) {
+            if (!StructureBlueprint.itemIdFor(placement.blockState()).equals("create:millstone")) {
+                continue;
+            }
+            BlockPos candidate = farm.origin().offset(placement.x(), placement.y(), placement.z());
+            if (isMillstoneAt(level, candidate)) {
+                return candidate;
+            }
+        }
+        return farm.outputPos();
+    }
+
+    private static boolean isMillstoneAt(ServerLevel level, BlockPos pos) {
+        return level.isLoaded(pos)
+                && BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock())
+                        .toString().equals("create:millstone");
     }
 
     private static boolean isFull(IItemHandler handler) {
@@ -246,6 +284,9 @@ public final class FarmService {
     public TransferResult collect(UUID farmId, int maxPerStack) throws SettlementDataException {
         FarmRecord farm = data.farm(farmId)
                 .orElseThrow(() -> new SettlementDataException("unknown farm: " + farmId));
+        long tick = com.newfrontiers.core.simulation.SimulationClock.ticksThisSession();
+        farm = observe(farm, tick);
+        data.updateFarm(farm);
         ConstructionProject project = data.project(farmId).orElse(null);
         if (project == null) {
             throw new SettlementDataException("farm has no construction project/storage designation");
@@ -292,7 +333,7 @@ public final class FarmService {
         }
         if (moved > 0) {
             data.updateFarm(farm.withObservation(
-                    FarmRecord.FarmStatus.POWERED, contents(source), com.newfrontiers.core.simulation.SimulationClock.ticksThisSession()));
+                    FarmRecord.FarmStatus.POWERED, outputContents(source), com.newfrontiers.core.simulation.SimulationClock.ticksThisSession()));
             LOGGER.info("Transferred {} item(s) from farm {} to {}", moved, farmId, project.storagePos());
         }
         return new TransferResult(farmId, moved, movedByResource);

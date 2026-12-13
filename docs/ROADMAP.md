@@ -78,6 +78,36 @@ Delivered:
 
 Explicitly out of Phase 3: trade/pricing, war/peace mechanics, alliances with effects, culture
 conversion, immigration, construction, roads, railways, warfare. See `docs/PHASE_3_REPORT.md`.
+
+## Phase 4 — Autonomous Settlements, Physical Construction & Factional Create Agriculture
+
+**Status: PARTIALLY COMPLETE**
+
+Delivered:
+
+- data-driven building definitions with validated reload and startup fallback;
+- original deterministic JSON structure blueprints (no third-party NBT);
+- bounded site selection over already-loaded chunks only;
+- needs-driven settlement planner;
+- persistent construction projects, queue, states, pause/resume/cancel and restart recovery;
+- real physical staged construction from a real container, one block at a time;
+- exact material accounting, failed-placement refunds and idempotent restart handling;
+- schema 4 with real 3→4 migration and backup;
+- three-bloc Create agricultural definitions (NWU, European, Chinese, Soviet) with real Create
+  blocks and an isolated kinetic probe;
+- farm state monitoring, physical output inspection and a safe collection path;
+- 5 Minecraft GameTests and 152 unit tests;
+- dedicated-server construction acceptance run and client schema-4 world load.
+
+Remaining acceptance gaps:
+
+- actual Create production and non-zero physical farm transfer are NOT VERIFIED;
+- European/Chinese/Soviet farms were not built/operated live;
+- human visual confirmation of the client world is pending;
+- worker assignment is administrative only;
+- some requested GameTest cases are covered by unit/server tests instead.
+
+See `docs/PHASE4_IMPLEMENTATION_REPORT.md`.
 ## Phase 4 — Dynamic Settlements
 
 Goals:

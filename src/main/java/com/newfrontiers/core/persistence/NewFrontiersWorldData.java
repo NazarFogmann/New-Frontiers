@@ -713,6 +713,26 @@ public final class NewFrontiersWorldData extends SavedData {
         return List.copyOf(workers.values());
     }
 
+    public Optional<WorkerAssignment> worker(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(workers.get(id));
+    }
+
+    public List<WorkerAssignment> workersForProject(UUID projectId) {
+        return workers.values().stream().filter(worker -> worker.projectId().equals(projectId)).toList();
+    }
+
+    public Optional<WorkerAssignment> removeWorker(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        WorkerAssignment removed = workers.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
     public Optional<SettlementRecord> remove(UUID id) throws SettlementDataException {
         ensureWritable();
         if (id == null) {
@@ -722,6 +742,18 @@ public final class NewFrontiersWorldData extends SavedData {
         if (removed != null) {
             npcs.values().removeIf(npc -> npc.settlementId().equals(id));
             economies.remove(id);
+            java.util.Set<UUID> removedProjects = new java.util.LinkedHashSet<>();
+            projects.values().removeIf(project -> {
+                if (project.settlementId().equals(id)) {
+                    removedProjects.add(project.id());
+                    return true;
+                }
+                return false;
+            });
+            buildings.values().removeIf(building -> building.settlementId().equals(id));
+            farms.values().removeIf(farm -> farm.settlementId().equals(id));
+            workers.values().removeIf(worker -> removedProjects.contains(worker.projectId())
+                    || !npcs.containsKey(worker.npcId()));
             markDirty();
         }
         return Optional.ofNullable(removed);

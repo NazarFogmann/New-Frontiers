@@ -281,7 +281,14 @@ public final class BuildingDefinitionLoader {
         if (output == null) {
             return null;
         }
-        return new BuildingDefinition.FarmSpec(output, kinetic, required, outputs);
+        BlockPos waterSource = null;
+        if (json.has("water_source_offset")) {
+            waterSource = offset(json, "water_source_offset", id, diagnostics);
+            if (waterSource == null) {
+                diagnostics.add(error(id, "farm water_source_offset must be [x,y,z]"));
+            }
+        }
+        return new BuildingDefinition.FarmSpec(output, kinetic, required, outputs, waterSource);
     }
 
     private static BlockPos offset(

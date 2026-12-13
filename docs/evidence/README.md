@@ -67,6 +67,38 @@ These logs are the raw output of the commands reported in `../PHASE_0_REPORT.md`
 | `phase3_optional_server.log` | Create + SW + KFF co-install |
 | `phase3_optional.log` | Commands with optional mods |
 
+### Phase 4
+
+| File | Command / environment |
+|---|---|
+| `phase4_test.log` | `cleanTest test --rerun-tasks --no-build-cache` (152 tests) |
+| `phase4_gametest.log` | `runGameTestServer` (5/5 required tests passed) |
+| `phase4_server1.log` | Real schema 3→4 migration; staged construction started and interrupted at 130/220 |
+| `phase4_server2.log` | Restart; construction resumed, completed, final validation |
+| `phase4_runtime.log` | Completed project, cancelled project, farm state and validation commands |
+| `phase4_create_server.log` | Create 6.0.10 present; farm validation PASS; NWU farm built; `WAITING_FOR_POWER` |
+| `phase4_create_farm_op.log` | Create operation test: kinetic power, millstone wheat input, output growth |
+| `phase4_create_farm_restart.log` | Create farm restart: record/output/chest recovery |
+| `phase4_create_operation.log` | Command evidence: `OPERATIONAL`, real flour/seeds, 5-item physical transfer, empty abstract ledger |
+| `phase4_kinetic_diagnosis.log` | Phantom-spin diagnosis and kinetic reset |
+| `phase4_water_power.log` | Real water-wheel FlowScore/speed and production |
+| `phase4_autonomous_farm.log` | First autonomous water placement build (old executor) |
+| `phase4_autonomous_farm2.log` | Full self-feeding water-powered farm acceptance server |
+| `phase4_autonomous_farm_operation.log` | Autonomous farm production/transfer commands |
+| `phase4_autonomous_farm2_operation.log` | Self-feeding farm production/transfer commands |
+| `phase4_nocreate_server.log` | Create absent; invalid data pack rejected; valid-subset fallback |
+| `phase4_final_server.log` | Final no-Create restart; farm output position repaired; no force-loaded chunks |
+| `phase4_client.log` | Client quick-play into schema 4 world; construction/farm services loaded |
+| `phase4_client_create.log` | Client quick-play with Create 6.0.10; farm world loaded |
+
+Notes:
+
+- Timestamps are local machine time.
+- Logs contain absolute local paths from the development environment.
+- Mod jars are not committed; Create was downloaded only for testing and removed from `run/mods`.
+- Phase 4 Create production and non-zero farm transfers are **not** in these logs because they were
+  not achieved.
+
 Notes:
 
 - Timestamps are local machine time.

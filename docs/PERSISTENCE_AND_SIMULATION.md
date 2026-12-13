@@ -1,8 +1,9 @@
 # Persistence and Simulation Design
 
-**Status:** Phase 3 implementation. Schema 3 adds persistent bloc-level diplomacy state. Political and
-cultural definitions are reloadable data and are not stored per record. The settlement/NPC/economy
-and scheduler foundations from Phases 1–2 remain implemented and tested.
+**Status:** Phase 4 implementation. Schema 4 adds construction projects, building instances, farms
+and worker assignments. Political and cultural definitions are reloadable data and are not stored
+per record. The settlement/NPC/economy/scheduler foundations from Phases 1–3 remain implemented and
+tested.
 
 ## 1. Goals
 
@@ -28,11 +29,15 @@ home:  server.overworld().getDataStorage()
 Contents (conceptual):
 
 ```
-schemaVersion: int (3)
+schemaVersion: int (4)
 settlements:   Map<UUID, SettlementRecord>
 npcs:          Map<UUID, NpcRecord>
 economies:     Map<UUID, SettlementEconomy>  (abstract ledger + rules)
 diplomacy:     Map<DiplomacyKey, Integer>    (explicit world overrides only)
+projects:      Map<UUID, ConstructionProject>
+buildings:     Map<UUID, BuildingInstance>
+farms:         Map<UUID, FarmRecord>
+workers:       Map<UUID, WorkerAssignment>    (administrative only)
 waypoints:     WaypointGraph  (future)
 stations:      Map<UUID, StationRecord> (future)
 contracts:     Map<UUID, CargoContract> (future)
@@ -133,7 +138,7 @@ Create train UUIDs are stored as foreign keys only; New Frontiers never invents 
 ### 2.4 Schema versioning and migration
 
 ```
-root.schemaVersion = 3
+root.schemaVersion = 4
 ```
 
 Implemented load behaviour:
@@ -144,8 +149,11 @@ Implemented load behaviour:
 3. Version 1 → 2 adds NPC/economy structures and preserves Phase 1 data.
 4. Version 2 → 3 adds an empty `diplomacy` list and preserves every settlement, NPC, economy, stock
    balance, reservation, transaction id, production rule and quarantined record.
-5. Version 0 has no migration path and is rejected rather than guessed.
-6. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2 and 2→3.
+5. Version 3 → 4 adds empty `projects`, `buildings`, `farms` and `workers` lists and preserves all
+   Phase 3 state, including diplomacy. Existing Phase 4 lists are accepted if present and validated
+   per record.
+6. Version 0 has no migration path and is rejected rather than guessed.
+7. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3 and 3→4.
 7. Before a migrated registry can be saved, `SettlementService` copies the original
    `newfrontiers_world.dat` to a timestamped `.schema-<old>.bak-*` file. If the backup fails, writes
    are blocked and the original tag is preserved.
@@ -389,3 +397,21 @@ Implemented and verified:
 
 Not implemented by design: trade/pricing, war/peace, treaties with effects, culture conversion,
 construction, roads, logistics, warfare, optional-mod gameplay integrations.
+
+## 10. Phase 4 implementation status
+
+Implemented and verified:
+
+1. Schema 4 with construction projects, building instances, farms and worker assignments; real
+   schema 3 → 4 migration with backup and Phase 3 data preservation.
+2. Persistent project state machine, queue, pause/resume/cancel and restart recovery.
+3. Per-block physical material extraction from a real container, exact consumption and refund on
+   failed placement.
+4. Staged construction through the existing scheduler with no chunk force-loading and no offline
+   progress.
+5. Building/farm/worker records are validated on load and malformed records are quarantined.
+6. 160 unit tests and 5 Minecraft GameTests; real dedicated-server construction acceptance run.
+
+Not implemented by design: construction material refund on cancellation, NPC physical work,
+automatic water-channel construction, full economic planning, Create production claims without
+measured output.

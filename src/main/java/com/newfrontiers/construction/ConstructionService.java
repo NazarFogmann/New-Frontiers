@@ -297,6 +297,51 @@ public final class ConstructionService {
         return (int) data.projects().stream().filter(project -> !project.status().isTerminal()).count();
     }
 
+    /**
+     * Records an administrative worker assignment. This does not make the NPC carry materials or
+     * build; it is a persisted simulation-layer record with no physical behaviour claim.
+     */
+    public WorkerAssignment assignWorker(UUID projectId, UUID npcId, String role)
+            throws SettlementDataException {
+        ConstructionProject project = data.project(projectId)
+                .orElseThrow(() -> new SettlementDataException("unknown project: " + projectId));
+        if (project.status().isTerminal()) {
+            throw new SettlementDataException("cannot assign workers to a " + project.status() + " project");
+        }
+        if (data.npc(npcId).isEmpty()) {
+            throw new SettlementDataException("unknown NPC: " + npcId);
+        }
+        String normalizedRole = role == null || role.isBlank() ? "builder" : role.trim();
+        if (normalizedRole.length() > 32) {
+            throw new SettlementDataException("worker role is too long");
+        }
+        boolean duplicate = data.workersForProject(projectId).stream()
+                .anyMatch(worker -> worker.npcId().equals(npcId)
+                        && worker.status() != WorkerAssignment.Status.RELEASED);
+        if (duplicate) {
+            throw new SettlementDataException("NPC is already assigned to this project");
+        }
+        WorkerAssignment assignment = new WorkerAssignment(UUID.randomUUID(), npcId, projectId,
+                normalizedRole, WorkerAssignment.Status.ASSIGNED,
+                com.newfrontiers.core.simulation.SimulationClock.ticksThisSession());
+        data.addWorker(assignment);
+        return assignment;
+    }
+
+    public List<WorkerAssignment> workersForProject(UUID projectId) {
+        return data.workersForProject(projectId);
+    }
+
+    public WorkerAssignment releaseWorker(UUID assignmentId) throws SettlementDataException {
+        WorkerAssignment assignment = data.worker(assignmentId)
+                .orElseThrow(() -> new SettlementDataException("unknown worker assignment: " + assignmentId));
+        if (assignment.status() == WorkerAssignment.Status.RELEASED) {
+            return assignment;
+        }
+        data.removeWorker(assignmentId);
+        return assignment;
+    }
+
     /** Bounded search for a real container near the settlement centre. */
     private BlockPos findStorage(ServerLevel level, BlockPos center) {
         List<BlockPos> candidates = new ArrayList<>();
