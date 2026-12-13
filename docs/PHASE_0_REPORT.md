@@ -149,7 +149,7 @@ Notes:
 |---|---|
 | Repository path | `E:\New Frontiers` |
 | Starting HEAD | **none** — no Git repository existed |
-| Phase 0 foundation commit | `<foundation-commit>` |
+| Phase 0 foundation commit | `edc23f117d9922ad673463e876d9fe59399b302c` |
 | Final HEAD | The commit that contains this report, tagged **`phase-0-final`** (exact hash in the Phase 0 final message and `git rev-parse HEAD`) |
 | Commit description | Phase 0: verified NeoForge 1.21.1 foundation, research and documentation |
 | Backup | `E:\New Frontiers Backups\phase0\newfrontiers-phase0.bundle` |
@@ -157,6 +157,7 @@ Notes:
 | Working tree | Clean at phase end; `run/`, `build/`, `.gradle/` are ignored |
 
 User-owned file `Designbible.md` was preserved unchanged and committed as project input.
+SHA-256: `A82FE27F38D61D0110FE7600369E7E81D58B842DDF2D917036DDDD034D7EC612`.
 
 ## 7. Known limitations and risks
 
