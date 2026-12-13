@@ -46,9 +46,11 @@
 1. **GameTests cover 5 core cases**, not the full 15-item brief. Invalid-site selection, dynamic
    chunk unloading, scheduler restart and Create operation are covered by unit tests or the
    dedicated-server run, or remain unverified.
-2. **Client world rendering is pending GUI confirmation.** The client loaded the schema 4 world with
-   construction/farm services, but a human visual check of the house and farm is still required.
-3. **No client + Create verification.**
+2. **Client world rendering was confirmed by the owner**, not by an automated rendering assertion. The
+   client loaded the schema 4 world with Create 6.0.10; the owner confirmed the house and farm blocks
+   and a stationary wheel after the network reset.
+3. **No automated client + Create operation assertion.** Create production was verified on a
+   dedicated server, not through the client UI.
 4. **No Phase 4 verification with Create + Superb Warfare + KFF together.**
 5. **No large-scale performance profiling.** Budgets are enforced by configuration, not measured
    under load.

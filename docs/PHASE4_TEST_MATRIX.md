@@ -196,4 +196,4 @@ tests or the dedicated-server run, or remain NOT VERIFIED.
 | Real construction | PASS |
 | Create production | NOT VERIFIED |
 | Documentation | Complete in this directory |
-| Commit/tag/bundle | pending final release step |
+| Commit/tag/bundle | PASS — implementation `c508981`, annotated `phase-4-final`, verified bundle; final HEAD is the tag target |
