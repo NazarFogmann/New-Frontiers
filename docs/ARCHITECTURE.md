@@ -1,9 +1,10 @@
 # Architecture
 
-**Status:** Phase 5 implementation (COMPLETE). Persistent settlements, NPCs, schema-5 diplomacy,
-construction/farm state, political/cultural definitions and abstract stock exist. Symmetric bloc
-relations, directional reputation, agreements/trade permissions, conflicts, alliances and bounded
-history are implemented. Roads, railways, physical trade delivery and warfare remain design-only.
+**Status:** Phase 6 implementation (COMPLETE for Phase 6 scope). Persistent settlements, NPCs,
+schema-6 diplomacy/construction/farm state, political/cultural definitions and abstract stock exist.
+Symmetric bloc relations, directional reputation, agreements/trade permissions, conflicts, alliances,
+bounded history, and the transport-independent waypoint/network/route/logistics core are implemented.
+Roads, railways, physical trade delivery, caravans and warfare remain design-only.
 
 ## 1. Architectural principles
 
@@ -315,39 +316,46 @@ Documentation: `docs/PHASE4_CONSTRUCTION_SYSTEM.md`, `docs/PHASE4_MATERIAL_ACCOU
 
 ## 9. Logistics
 
-### 9.1 Waypoint graph
+### 9.1 Phase 6 waypoint and network core
 
 ```text
-Waypoint(id, dimension, pos, type, owner, access, state)
-Connection(id, from, to, transportMask, length, cost, condition)
-Route(id, ordered waypoints, transport type, cost, validUntil)
-Station(id, waypointId, settlementId, createStationUuid?, storageRefs)
+Waypoint(id, name, dimension, position, settlementId?, category, enabled, ticks, note)
+NetworkConnection(id, source, destination, mode, bidirectional, enabled, cost, capacity,
+                  travelTimeTicks, restrictions, tick)
+RouteSnapshot(ordered waypoints, ordered connections, cost, travelTime?, modes, restrictions)
+LogisticsRequest(id, source, destination, resource, requested/reserved/dispatched/delivered,
+                 requester, ticks, status, priority, expiry, route?, note)
 ```
 
-The graph is persisted in `SavedData`. Road and rail edges are distinct; a route may mix them only
-if the transport type supports it (it does not, by default).
+All records are persisted logical state. They never create blocks, entities, inventories, stations,
+roads, railways, vehicles or chunk tickets, and they never move items. Categories and transport
+modes are intent labels, not proof of physical infrastructure.
 
-### 9.2 Transport executors
+Route planning is Dijkstra with non-negative costs, mode filtering, disabled-node/edge filtering,
+bounded hops and deterministic equal-cost ordering. It performs no chunk load, entity work or
+inventory mutation and is never scheduled per tick. Travel time is reported only when every edge
+supplies an estimate.
+
+The logistics state machine distinguishes a route from a shipment and a shipment from a verified
+delivery. Only a future `TransportAdapter` may submit physical work, report progress or provide
+verified delivery evidence. No adapter is registered in Phase 6.
+
+### 9.2 Future transport executors (design only)
 
 | Type | Near player | Distant |
 |---|---|---|
-| Road caravan | Real entities + NPCs | Virtual caravan state advanced by server ticks |
-| Rail freight | **Real Create train** | **Real Create train** (Create ticks logical trains without chunks) |
+| Road caravan | Real entities + NPCs | Future design |
+| Rail freight | **Real Create train** | **Real Create train** |
 | Water (future) | Physical boats | Abstract, to be designed |
 
-Rail has no virtual fallback. If Create is absent, rail contracts are rejected.
+Rail has no virtual fallback. Create railway integration is Phase 8. Physical cargo delivery is not
+implemented in Phase 6.
 
-### 9.3 Cargo contract state machine
+### 9.3 Future cargo contract extensions
 
-```
-DRAFT -> RESERVED -> LOADING -> IN_TRANSIT -> ARRIVED -> DELIVERED
-                        |            |            |
-                        v            v            v
-                     CANCELLED     FAILED      UNCONFIRMED
-```
-
-`DELIVERED` requires physical evidence (train UUID + station + cargo delta). A timer can only produce
-`UNCONFIRMED`/`FAILED`, never `DELIVERED`.
+The Phase 6 request state machine is the stable base for later physical execution. Future phases may
+add adapter-specific loading/unloading stages, but no timer or route alone may produce `DELIVERED`;
+verified physical evidence is required.
 
 ## 10. Diplomacy
 

@@ -146,31 +146,46 @@ See `PHASE5_DIPLOMACY.md` and `PHASE5_TEST_MATRIX.md`.
 
 ## Phase 6 — Waypoint & Logistics Core
 
-Goals:
+**Status: COMPLETE** (Phase 6 scope; physical transport excluded)
 
-- persistent waypoint graph (nodes, connections, transport masks, ownership, access);
-- road network physical construction representation;
-- railway network representation (separate edges);
-- stations linked to settlements and (optionally) Create station UUIDs;
-- route planning with cost, terrain, diplomacy and infrastructure state;
-- cargo requests and contracts with state machine;
-- road caravan logic (physical near, virtual distant);
-- **Create integration spike (read-only):** detect stations/trains, read schedules, validate
-  assumptions from `CREATE_INTEGRATION_RESEARCH.md`.
+Delivered:
 
-Exit criteria:
+- persistent logical waypoint registry with validation, duplicate detection, settlement references,
+  enable/disable and dependency-safe removal;
+- transport-independent network graph with explicit directed/bidirectional edges, logical modes,
+  cost, optional capacity/travel-time/restriction metadata, duplicate detection and cross-dimension
+  rejection;
+- deterministic Dijkstra route planning with mode filtering, disabled-node/edge filtering, bounded
+  hops, cycle handling, unreachable results and no chunk/entity/inventory work;
+- persistent logistics requests with separate requested/reserved/dispatched/delivered/remaining
+  quantities and an explicit validated state machine;
+- bounded logistics planning against the network and bounded expiry;
+- a documented transport adapter boundary with no default adapter and no Create dependency;
+- schema 6 with real 5 → 6 migration and backup;
+- administrative commands, unit tests, GameTests, dedicated-server and client verification.
 
-- a route can be planned, blocked and replanned;
-- a road caravan delivers in loaded and unloaded areas without duplication;
-- railway routes are represented but no virtual train exists;
-- the Create spike confirms or corrects the Phase 8 design.
+Explicitly not delivered in Phase 6: physical cargo transport, inventory or stock movement, capacity
+reservation, delivery confirmation, caravans, Create railway integration, stations, autonomous
+infrastructure, NPC logistics AI, diplomacy-gated transport and a GUI.
+
+Deferred to Phase 7: physical road/corridor construction and road caravan behaviour.
+Deferred to Phase 8: Create station/train integration and the Create read-only spike.
+Deferred to Phase 9: background optimisation and large-scale graph performance work.
+
+Exit criteria met:
+
+- a logical route can be found, filtered, blocked by disabled nodes/edges, and replanned;
+- directed and bidirectional connections are represented and tested;
+- requests remain undelivered until a future adapter provides verified evidence;
+- schema 5 data survives migration and restart.
 
 ## Phase 7 — Autonomous Infrastructure
 
 Goals:
 
-- route corridor search and refinement;
+- route corridor search and refinement on the Phase 6 graph;
 - autonomous road, bridge, tunnel and station construction;
+- road-caravan design and physical/abstract behaviour rules;
 - material and worker allocation;
 - construction scheduling and maintenance/repair;
 - terrain-aware adaptation;
@@ -187,7 +202,9 @@ Exit criteria:
 
 Goals:
 
-- isolated `RailwayService` adapter (no Create types in the core);
+- isolated `RailwayService` adapter implementing the Phase 6 `TransportAdapter` boundary;
+- **Create read-only spike:** detect stations/trains and read schedules, validate assumptions from
+  `CREATE_INTEGRATION_RESEARCH.md` before write integration;
 - discover assembled trains, stations, schedules;
 - create/modify schedules through public classes;
 - physical loading/unloading (package and/or bulk model, decided by prototype);

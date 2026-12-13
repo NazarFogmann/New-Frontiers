@@ -5,6 +5,12 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
+> **Phase 6 status (COMPLETE):** persistent transport-independent waypoints, directed/bidirectional
+> network connections, deterministic Dijkstra route planning, logistics requests with a validated
+> lifecycle and bounded expiry, and an empty transport-adapter boundary. Schema 6 is migrated and
+> verified. Physical cargo, Create railway integration, caravans and NPC logistics are not
+> implemented.
+>
 > **Phase 5 status (COMPLETE):** persistent diplomacy with symmetric relations, directional bloc
 > reputation, structured agreements, trade-treaty permissions, diplomatic conflicts, multilateral
 > alliances and bounded history. Schema 5 is live-migrated and verified. Physical trade delivery and
@@ -136,6 +142,19 @@ Phase 5 adds:
 These are administrative diplomacy commands. Trade treaties are permission records only; no physical
 goods are moved. Conflicts are diplomatic states, not combat. See `docs/PHASE5_DIPLOMACY.md`.
 
+Phase 6 adds:
+
+```text
+/newfrontiers waypoint create|list|inspect|update|enable|disable|remove ...
+/newfrontiers network connect|disconnect|list|inspect|enable|disable ...
+/newfrontiers route find|inspect <source> <destination> [mode]
+/newfrontiers logistics create|list|inspect|plan|cancel ...
+```
+
+These commands operate on logical records only. A planned route is not a shipment and is never
+reported as a delivery. No cargo is moved and no Create train is involved. See
+`docs/PHASE6_LOGISTICS.md`.
+
 ## Required dependencies
 
 New Frontiers is **not supported as a standalone mod**. The supported profile requires:
@@ -168,6 +187,10 @@ Start with:
 - [`docs/POLITICAL_BLOCS.md`](docs/POLITICAL_BLOCS.md)
 - [`docs/CULTURAL_PROFILES.md`](docs/CULTURAL_PROFILES.md)
 - [`docs/DIPLOMACY_SYSTEM.md`](docs/DIPLOMACY_SYSTEM.md)
+- [`docs/PHASE5_DIPLOMACY.md`](docs/PHASE5_DIPLOMACY.md)
+- [`docs/PHASE6_LOGISTICS.md`](docs/PHASE6_LOGISTICS.md)
+- [`docs/PHASE6_TEST_MATRIX.md`](docs/PHASE6_TEST_MATRIX.md)
+- [`docs/PHASE6_REPORT.md`](docs/PHASE6_REPORT.md)
 
 The project-specific Design Bible is [`Designbible.md`](Designbible.md) (v0.1, Russian). It was read
 in full and is preserved unmodified.

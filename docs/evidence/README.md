@@ -138,3 +138,18 @@ Notes:
 | `phase5_restart.log` | diplomacy and Phase 4 state after restart |
 | `phase5_client.log` | client schema 5 load with all mandatory deps |
 
+
+### Phase 6
+
+| File | Command / environment |
+|---|---|
+| `phase6_test.log` | clean unit tests (232) |
+| `phase6_gametest.log` | GameTestServer (17/17) |
+| `phase6_build.log` | full build |
+| `phase6_server1.log` | dedicated server, schema 6, all mandatory deps |
+| `phase6_runtime.log` | waypoint/network/route/logistics commands |
+| `phase6_server2.log` | dedicated-server restart with schema 6 |
+| `phase6_restart.log` | Phase 6 and Phase 4/5 state after restart |
+| `phase6_client_migrate.log` | client schema 5 → 6 migration (real save copy) |
+| `phase6_client_current.log` | client schema 6 load with Phase 6 data |
+
