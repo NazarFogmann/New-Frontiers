@@ -282,7 +282,7 @@ Evidence: `phase2_optional_server.log`, `phase2_optional.log`.
 | Item | Value |
 |---|---|
 | Starting HEAD | `1cf2acb3ea7bedab848fc9e5360e4f811be027a1` |
-| Phase 2 implementation commit | `<phase2-commit>` |
+| Phase 2 implementation commit | `f396988827a75910d40f4bd57b67f133bf4f39b9` |
 | Final HEAD | commit tagged `phase-2-final` (exact hash in the final message) |
 | Tag | `phase-2-final` |
 | Bundle | `E:\New Frontiers Backups\phase2\newfrontiers-phase2.bundle` |
