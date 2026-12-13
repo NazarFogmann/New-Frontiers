@@ -16,7 +16,7 @@ explicitly outside this phase.
 |---|---|
 | Starting HEAD | `9fff1e1bc94e43390ccf6b1147f3e2dbe0bc7176` |
 | Phase 6 implementation commit | `765c5a153120efdc25e591826c6fc20c56c13190` |
-| Documentation/evidence commit | the commit tagged `phase-6-final` |
+| Documentation/evidence commit | final commit tagged `phase-6-final` |
 | Final HEAD | the commit tagged `phase-6-final` |
 | Tag | `phase-6-final` (annotated) |
 | Annotated tag object | annotated tag `phase-6-final` |

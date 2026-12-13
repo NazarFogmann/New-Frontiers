@@ -101,44 +101,55 @@ class RoutePlannerTest {
 
     @Test
     void equalCostRoutesAreDeterministicAndInsertionOrderIndependent() throws Exception {
+        Waypoint a = new Waypoint(UUID.randomUUID(), "A", Level.OVERWORLD, new BlockPos(0, 64, 0),
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+        Waypoint b = new Waypoint(UUID.randomUUID(), "B", Level.OVERWORLD, new BlockPos(100, 64, 0),
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+        Waypoint c = new Waypoint(UUID.randomUUID(), "C", Level.OVERWORLD, new BlockPos(50, 64, 0),
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+        Waypoint d = new Waypoint(UUID.randomUUID(), "D", Level.OVERWORLD, new BlockPos(200, 64, 0),
+                null, WaypointCategory.GENERIC, true, 0L, 0L, "");
+
+        NetworkConnection ab = new NetworkConnection(UUID.randomUUID(), a.id(), b.id(),
+                TransportModes.ROAD, false, true, 1.0, 0, 0L, "", 0L);
+        NetworkConnection bd = new NetworkConnection(UUID.randomUUID(), b.id(), d.id(),
+                TransportModes.ROAD, false, true, 1.0, 0, 0L, "", 0L);
+        NetworkConnection ac = new NetworkConnection(UUID.randomUUID(), a.id(), c.id(),
+                TransportModes.ROAD, false, true, 1.0, 0, 0L, "", 0L);
+        NetworkConnection cd = new NetworkConnection(UUID.randomUUID(), c.id(), d.id(),
+                TransportModes.ROAD, false, true, 1.0, 0, 0L, "", 0L);
+
         NewFrontiersWorldData forward = NewFrontiersWorldData.empty();
-        Waypoint a1 = waypoint(forward, "A", 0, true);
-        Waypoint b1 = waypoint(forward, "B", 100, true);
-        Waypoint c1 = waypoint(forward, "C", 50, true);
-        Waypoint d1 = waypoint(forward, "D", 200, true);
-        edge(forward, a1, b1, TransportModes.ROAD, 1.0, false, true, 0L, "");
-        edge(forward, b1, d1, TransportModes.ROAD, 1.0, false, true, 0L, "");
-        edge(forward, a1, c1, TransportModes.ROAD, 1.0, false, true, 0L, "");
-        edge(forward, c1, d1, TransportModes.ROAD, 1.0, false, true, 0L, "");
+        forward.addWaypoint(a);
+        forward.addWaypoint(b);
+        forward.addWaypoint(c);
+        forward.addWaypoint(d);
+        forward.addConnection(ab);
+        forward.addConnection(bd);
+        forward.addConnection(ac);
+        forward.addConnection(cd);
 
+        // Same records and UUIDs, reverse insertion order.
         NewFrontiersWorldData reverse = NewFrontiersWorldData.empty();
-        waypoint(reverse, "A", 0, true);
-        waypoint(reverse, "B", 100, true);
-        waypoint(reverse, "C", 50, true);
-        waypoint(reverse, "D", 200, true);
-        // Same UUIDs are not required for determinism; each graph must be internally stable.
-        Waypoint a2 = reverse.waypoints().get(0);
-        Waypoint b2 = reverse.waypoints().get(1);
-        Waypoint c2 = reverse.waypoints().get(2);
-        Waypoint d2 = reverse.waypoints().get(3);
-        edge(reverse, c2, d2, TransportModes.ROAD, 1.0, false, true, 0L, "");
-        edge(reverse, a2, c2, TransportModes.ROAD, 1.0, false, true, 0L, "");
-        edge(reverse, b2, d2, TransportModes.ROAD, 1.0, false, true, 0L, "");
-        edge(reverse, a2, b2, TransportModes.ROAD, 1.0, false, true, 0L, "");
+        reverse.addWaypoint(d);
+        reverse.addWaypoint(c);
+        reverse.addWaypoint(b);
+        reverse.addWaypoint(a);
+        reverse.addConnection(cd);
+        reverse.addConnection(ac);
+        reverse.addConnection(bd);
+        reverse.addConnection(ab);
 
-        RoutePlan first = plan(forward, a1, d1);
-        RoutePlan repeated = plan(forward, a1, d1);
+        RoutePlan first = new RoutePlanner(forward).plan(a.id(), d.id(), RouteOptions.all());
+        RoutePlan repeated = new RoutePlanner(forward).plan(a.id(), d.id(), RouteOptions.all());
+        RoutePlan reversed = new RoutePlanner(reverse).plan(a.id(), d.id(), RouteOptions.all());
+
         assertEquals(first.waypoints(), repeated.waypoints());
         assertEquals(first.connections(), repeated.connections());
+        assertEquals(first.waypoints(), reversed.waypoints());
+        assertEquals(first.connections(), reversed.connections());
         assertEquals(2.0, first.totalCost(), 1.0e-9);
-
-        String forwardChoice = first.waypoints().get(1).toString();
-        RoutePlan reversePlan = plan(reverse, a2, d2);
-        String reverseChoice = reversePlan.waypoints().get(1).toString();
-        assertEquals(first.totalCost(), reversePlan.totalCost(), 1.0e-9);
-        // Both are valid equal-cost results; only each graph's repeatability is guaranteed.
-        assertTrue(forwardChoice.equals(b1.id().toString()) || forwardChoice.equals(c1.id().toString()));
-        assertTrue(reverseChoice.equals(b2.id().toString()) || reverseChoice.equals(c2.id().toString()));
+        assertEquals(2, first.hops());
     }
 
     @Test
