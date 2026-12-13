@@ -196,6 +196,19 @@ public final class SettlementService {
         return data.settlements().stream().sorted(DISPLAY_ORDER).toList();
     }
 
+    /** Administrative stage change used by Phase 4 construction diagnostics. */
+    public SettlementRecord setStage(UUID settlementId, SettlementStage stage)
+            throws SettlementDataException {
+        SettlementRecord record = data.get(settlementId)
+                .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+        SettlementRecord updated = record.withStage(stage);
+        if (updated.equals(record)) {
+            return record;
+        }
+        data.update(updated);
+        return updated;
+    }
+
     public Optional<SettlementRecord> get(UUID id) {
         return data.get(id);
     }

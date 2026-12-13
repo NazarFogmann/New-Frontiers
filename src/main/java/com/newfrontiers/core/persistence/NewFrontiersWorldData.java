@@ -1,6 +1,11 @@
 package com.newfrontiers.core.persistence;
 
 import com.newfrontiers.economy.EconomyDataException;
+import com.newfrontiers.construction.BuildingInstance;
+import com.newfrontiers.construction.ConstructionDataException;
+import com.newfrontiers.construction.ConstructionProject;
+import com.newfrontiers.construction.FarmRecord;
+import com.newfrontiers.construction.WorkerAssignment;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.npc.NpcDataException;
 import com.newfrontiers.npc.NpcRecord;
@@ -27,7 +32,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Authoritative world registry, stored as a single {@link SavedData} in the overworld.
  *
- * <p>Phase 3 schema 3 adds persistent diplomacy state on top of Phase 2 NPCs and economies. The schema is
+ * <p>Phase 4 schema 4 adds building instances, construction projects, farms and worker assignments. The schema is
  * application-owned. A newer schema is never parsed, downgraded or overwritten; the data object
  * becomes read-only and preserves the original NBT. Individual malformed records are quarantined.
  * Version 1 data is migrated by a real deterministic transform, not by changing the version
@@ -35,13 +40,17 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 3;
+    public static final int CURRENT_SCHEMA_VERSION = 4;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
     private static final String TAG_SETTLEMENTS = "settlements";
     private static final String TAG_NPCS = "npcs";
     private static final String TAG_ECONOMIES = "economies";
     private static final String TAG_DIPLOMACY = "diplomacy";
+    private static final String TAG_PROJECTS = "projects";
+    private static final String TAG_BUILDINGS = "buildings";
+    private static final String TAG_FARMS = "farms";
+    private static final String TAG_WORKERS = "workers";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -52,7 +61,8 @@ public final class NewFrontiersWorldData extends SavedData {
      */
     private static final Map<Integer, UnaryOperator<CompoundTag>> MIGRATIONS = Map.of(
             1, NewFrontiersWorldData::migrateV1ToV2,
-            2, NewFrontiersWorldData::migrateV2ToV3);
+            2, NewFrontiersWorldData::migrateV2ToV3,
+            3, NewFrontiersWorldData::migrateV3ToV4);
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -60,6 +70,10 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, NpcRecord> npcs = new LinkedHashMap<>();
     private final Map<UUID, SettlementEconomy> economies = new LinkedHashMap<>();
     private final Map<DiplomacyKey, Integer> diplomacy = new LinkedHashMap<>();
+    private final Map<UUID, ConstructionProject> projects = new LinkedHashMap<>();
+    private final Map<UUID, BuildingInstance> buildings = new LinkedHashMap<>();
+    private final Map<UUID, FarmRecord> farms = new LinkedHashMap<>();
+    private final Map<UUID, WorkerAssignment> workers = new LinkedHashMap<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -94,12 +108,15 @@ public final class NewFrontiersWorldData extends SavedData {
             return readOnly(tag, e.getMessage(), null);
         } catch (SettlementDataException | NpcDataException | EconomyDataException e) {
             return readOnly(tag, e.getMessage(), e);
+        } catch (ConstructionDataException e) {
+            return readOnly(tag, e.getMessage(), e);
         } catch (RuntimeException e) {
             return readOnly(tag, "malformed world data: " + e.getMessage(), e);
         }
     }
 
-    private void read(CompoundTag tag) throws SettlementDataException, NpcDataException, EconomyDataException {
+    private void read(CompoundTag tag) throws SettlementDataException, NpcDataException, EconomyDataException,
+            ConstructionDataException {
         if (tag == null) {
             throw new SettlementDataException("world data tag is missing");
         }
@@ -139,6 +156,10 @@ public final class NewFrontiersWorldData extends SavedData {
         readNpcs(tag);
         readEconomies(tag);
         readDiplomacy(tag);
+        readProjects(tag);
+        readBuildings(tag);
+        readFarms(tag);
+        readWorkers(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -253,6 +274,98 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    private void readProjects(CompoundTag tag) throws ConstructionDataException {
+        Tag tagValue = tag.get(TAG_PROJECTS);
+        if (tagValue == null) {
+            return;
+        }
+        if (!(tagValue instanceof ListTag list)) {
+            throw new ConstructionDataException("projects list has the wrong type");
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                ConstructionProject project = ConstructionProject.fromTag(record);
+                if (!settlements.containsKey(project.settlementId())) {
+                    rejected.add(new RejectedRecord(record, "project references unknown settlement"));
+                } else if (projects.putIfAbsent(project.id(), project) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate construction project id"));
+                }
+            } catch (ConstructionDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readBuildings(CompoundTag tag) throws ConstructionDataException {
+        Tag tagValue = tag.get(TAG_BUILDINGS);
+        if (tagValue == null) {
+            return;
+        }
+        if (!(tagValue instanceof ListTag list)) {
+            throw new ConstructionDataException("buildings list has the wrong type");
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                BuildingInstance building = BuildingInstance.fromTag(record);
+                if (!settlements.containsKey(building.settlementId())) {
+                    rejected.add(new RejectedRecord(record, "building references unknown settlement"));
+                } else if (buildings.putIfAbsent(building.id(), building) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate building instance id"));
+                }
+            } catch (ConstructionDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readFarms(CompoundTag tag) throws ConstructionDataException {
+        Tag tagValue = tag.get(TAG_FARMS);
+        if (tagValue == null) {
+            return;
+        }
+        if (!(tagValue instanceof ListTag list)) {
+            throw new ConstructionDataException("farms list has the wrong type");
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                FarmRecord farm = FarmRecord.fromTag(record);
+                if (!settlements.containsKey(farm.settlementId())) {
+                    rejected.add(new RejectedRecord(record, "farm references unknown settlement"));
+                } else if (farms.putIfAbsent(farm.id(), farm) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate farm id"));
+                }
+            } catch (ConstructionDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readWorkers(CompoundTag tag) throws ConstructionDataException {
+        Tag tagValue = tag.get(TAG_WORKERS);
+        if (tagValue == null) {
+            return;
+        }
+        if (!(tagValue instanceof ListTag list)) {
+            throw new ConstructionDataException("workers list has the wrong type");
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                WorkerAssignment worker = WorkerAssignment.fromTag(record);
+                if (!npcs.containsKey(worker.npcId())) {
+                    rejected.add(new RejectedRecord(record, "worker assignment references unknown NPC"));
+                } else if (workers.putIfAbsent(worker.id(), worker) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate worker assignment id"));
+                }
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
     private boolean repairMissingEconomies() {
         boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
@@ -320,6 +433,25 @@ public final class NewFrontiersWorldData extends SavedData {
             migrated.put(TAG_DIPLOMACY, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 3);
+        return migrated;
+    }
+
+    /** Real 3→4 migration: preserve all Phase 3 data and add empty construction/farm state. */
+    private static CompoundTag migrateV3ToV4(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (!migrated.contains(TAG_PROJECTS, Tag.TAG_LIST)) {
+            migrated.put(TAG_PROJECTS, new ListTag());
+        }
+        if (!migrated.contains(TAG_BUILDINGS, Tag.TAG_LIST)) {
+            migrated.put(TAG_BUILDINGS, new ListTag());
+        }
+        if (!migrated.contains(TAG_FARMS, Tag.TAG_LIST)) {
+            migrated.put(TAG_FARMS, new ListTag());
+        }
+        if (!migrated.contains(TAG_WORKERS, Tag.TAG_LIST)) {
+            migrated.put(TAG_WORKERS, new ListTag());
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 4);
         return migrated;
     }
 
@@ -405,6 +537,30 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         root.put(TAG_DIPLOMACY, diplomacyList);
 
+        ListTag projectList = new ListTag();
+        for (ConstructionProject project : projects.values()) {
+            projectList.add(project.toTag());
+        }
+        root.put(TAG_PROJECTS, projectList);
+
+        ListTag buildingList = new ListTag();
+        for (BuildingInstance building : buildings.values()) {
+            buildingList.add(building.toTag());
+        }
+        root.put(TAG_BUILDINGS, buildingList);
+
+        ListTag farmList = new ListTag();
+        for (FarmRecord farm : farms.values()) {
+            farmList.add(farm.toTag());
+        }
+        root.put(TAG_FARMS, farmList);
+
+        ListTag workerList = new ListTag();
+        for (WorkerAssignment worker : workers.values()) {
+            workerList.add(worker.toTag());
+        }
+        root.put(TAG_WORKERS, workerList);
+
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
             CompoundTag wrapper = new CompoundTag();
@@ -467,6 +623,94 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         diplomacy.put(key, value);
         markDirty();
+    }
+
+    public void addProject(ConstructionProject project) throws SettlementDataException {
+        ensureWritable();
+        if (project == null || !settlements.containsKey(project.settlementId())) {
+            throw new SettlementDataException("project references unknown settlement");
+        }
+        if (projects.putIfAbsent(project.id(), project) != null) {
+            throw new SettlementDataException("duplicate project id");
+        }
+        markDirty();
+    }
+
+    public void updateProject(ConstructionProject project) throws SettlementDataException {
+        ensureWritable();
+        if (project == null || !projects.containsKey(project.id())) {
+            throw new SettlementDataException("unknown project");
+        }
+        projects.put(project.id(), project);
+        markDirty();
+    }
+
+    public Optional<ConstructionProject> project(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(projects.get(id));
+    }
+
+    public List<ConstructionProject> projects() {
+        return List.copyOf(projects.values());
+    }
+
+    public List<ConstructionProject> projectsForSettlement(UUID settlementId) {
+        return projects.values().stream().filter(p -> p.settlementId().equals(settlementId)).toList();
+    }
+
+    public void addBuilding(BuildingInstance building) throws SettlementDataException {
+        ensureWritable();
+        if (building == null || !settlements.containsKey(building.settlementId())) {
+            throw new SettlementDataException("building references unknown settlement");
+        }
+        buildings.put(building.id(), building);
+        markDirty();
+    }
+
+    public List<BuildingInstance> buildings() {
+        return List.copyOf(buildings.values());
+    }
+
+    public List<BuildingInstance> buildingsForSettlement(UUID settlementId) {
+        return buildings.values().stream().filter(b -> b.settlementId().equals(settlementId)).toList();
+    }
+
+    public void addFarm(FarmRecord farm) throws SettlementDataException {
+        ensureWritable();
+        if (farm == null || !settlements.containsKey(farm.settlementId())) {
+            throw new SettlementDataException("farm references unknown settlement");
+        }
+        farms.put(farm.id(), farm);
+        markDirty();
+    }
+
+    public void updateFarm(FarmRecord farm) throws SettlementDataException {
+        ensureWritable();
+        if (farm == null || !farms.containsKey(farm.id())) {
+            throw new SettlementDataException("unknown farm");
+        }
+        farms.put(farm.id(), farm);
+        markDirty();
+    }
+
+    public Optional<FarmRecord> farm(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(farms.get(id));
+    }
+
+    public List<FarmRecord> farms() {
+        return List.copyOf(farms.values());
+    }
+
+    public void addWorker(WorkerAssignment worker) throws SettlementDataException {
+        ensureWritable();
+        if (worker == null || !npcs.containsKey(worker.npcId())) {
+            throw new SettlementDataException("worker assignment references unknown NPC");
+        }
+        workers.put(worker.id(), worker);
+        markDirty();
+    }
+
+    public List<WorkerAssignment> workers() {
+        return List.copyOf(workers.values());
     }
 
     public Optional<SettlementRecord> remove(UUID id) throws SettlementDataException {

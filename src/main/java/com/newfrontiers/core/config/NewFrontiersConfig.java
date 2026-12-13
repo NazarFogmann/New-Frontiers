@@ -34,6 +34,52 @@ public final class NewFrontiersConfig {
             .comment("Upper bound on pending scheduled tasks. Scheduling fails rather than growing without limit.")
             .defineInRange("schedulerMaxQueueSize", 4096, 16, 65_536);
 
+    // --- Phase 4 construction -------------------------------------------------------------
+
+    public static final ModConfigSpec.IntValue CONSTRUCTION_INTERVAL_TICKS = BUILDER
+            .comment("Ticks between construction batches. Construction never runs faster than this.")
+            .defineInRange("constructionIntervalTicks", 20, 1, 1200);
+
+    public static final ModConfigSpec.IntValue CONSTRUCTION_BLOCKS_PER_BATCH = BUILDER
+            .comment("Maximum block placements processed per construction batch.")
+            .defineInRange("constructionBlocksPerBatch", 8, 1, 128);
+
+    public static final ModConfigSpec.IntValue CONSTRUCTION_PROJECTS_PER_BATCH = BUILDER
+            .comment("Maximum construction projects advanced per construction batch.")
+            .defineInRange("constructionProjectsPerBatch", 4, 1, 64);
+
+    public static final ModConfigSpec.IntValue CONSTRUCTION_MAX_ACTIVE_PROJECTS = BUILDER
+            .comment("Maximum non-terminal construction projects in the world.")
+            .defineInRange("constructionMaxActiveProjects", 16, 1, 256);
+
+    public static final ModConfigSpec.IntValue BUILDING_MAX_DEFINITIONS = BUILDER
+            .comment("Maximum number of loaded building definitions. Excess definitions are rejected.")
+            .defineInRange("buildingMaxDefinitions", 256, 1, 4096);
+
+    // --- Phase 4 site selection -----------------------------------------------------------
+
+    public static final ModConfigSpec.IntValue SITE_SEARCH_RADIUS = BUILDER
+            .comment("Horizontal chunk-local search radius around a settlement centre, in blocks.")
+            .defineInRange("siteSearchRadius", 24, 1, 96);
+
+    public static final ModConfigSpec.IntValue SITE_SEARCH_STEP = BUILDER
+            .comment("Grid step for site candidates. Larger values reduce search cost.")
+            .defineInRange("siteSearchStep", 4, 1, 16);
+
+    public static final ModConfigSpec.IntValue SITE_MAX_CANDIDATES = BUILDER
+            .comment("Maximum candidate columns evaluated for one site search.")
+            .defineInRange("siteMaxCandidates", 256, 1, 2048);
+
+    // --- Phase 4 farm monitoring ----------------------------------------------------------
+
+    public static final ModConfigSpec.IntValue FARM_MONITOR_INTERVAL_TICKS = BUILDER
+            .comment("Ticks between farm monitoring passes.")
+            .defineInRange("farmMonitorIntervalTicks", 100, 20, 2400);
+
+    public static final ModConfigSpec.IntValue FARM_MONITOR_MAX_PER_PASS = BUILDER
+            .comment("Maximum farms inspected per monitoring pass.")
+            .defineInRange("farmMonitorMaxPerPass", 8, 1, 64);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private NewFrontiersConfig() {

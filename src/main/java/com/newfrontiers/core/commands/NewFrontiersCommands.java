@@ -11,6 +11,15 @@ import com.newfrontiers.economy.EconomyService;
 import com.newfrontiers.economy.ItemResource;
 import com.newfrontiers.economy.ProductionRule;
 import com.newfrontiers.economy.SettlementEconomy;
+import com.newfrontiers.construction.BuildingDefinition;
+import com.newfrontiers.construction.BuildingRegistry;
+import com.newfrontiers.construction.ConstructionProject;
+import com.newfrontiers.construction.ConstructionService;
+import com.newfrontiers.construction.FarmRecord;
+import com.newfrontiers.construction.FarmService;
+import com.newfrontiers.construction.ProjectStatus;
+import com.newfrontiers.construction.StructureBlueprint;
+import com.newfrontiers.integration.IntegrationRegistry;
 import com.newfrontiers.npc.NpcDataException;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.npc.NpcService;
@@ -24,6 +33,7 @@ import com.newfrontiers.politics.PoliticalRegistry;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
+import com.newfrontiers.settlement.SettlementStage;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -62,6 +72,9 @@ public final class NewFrontiersCommands {
                 .then(blocNode())
                 .then(cultureNode())
                 .then(diplomacyNode())
+                .then(buildingNode())
+                .then(constructionNode())
+                .then(farmNode())
                 .then(diagnosticsNode()));
     }
 
@@ -92,9 +105,78 @@ public final class NewFrontiersCommands {
                                 .then(Commands.argument("culture", StringArgumentType.string())
                                         .suggests(NewFrontiersCommands::suggestCultures)
                                         .executes(NewFrontiersCommands::setSettlementCulture))))
+                .then(Commands.literal("setstage")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .then(Commands.argument("stage", StringArgumentType.string())
+                                        .suggests(NewFrontiersCommands::suggestStages)
+                                        .executes(NewFrontiersCommands::setSettlementStage))))
                 .then(Commands.literal("delete")
                         .then(Commands.argument("id", UuidArgument.uuid())
-                                .executes(NewFrontiersCommands::deleteSettlement)));
+                                .executes(NewFrontiersCommands::deleteSettlement)))
+                .then(Commands.literal("plan")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::planSettlement)
+                                .then(Commands.argument("building", ResourceLocationArgument.id())
+                                        .suggests(NewFrontiersCommands::suggestBuildings)
+                                        .executes(NewFrontiersCommands::planSettlementBuilding))))
+                .then(Commands.literal("projects")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::listSettlementProjects)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildingNode() {
+        return Commands.literal("building")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listBuildings))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                                .suggests(NewFrontiersCommands::suggestBuildings)
+                                .executes(NewFrontiersCommands::inspectBuilding)))
+                .then(Commands.literal("validate")
+                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                                .suggests(NewFrontiersCommands::suggestBuildings)
+                                .executes(NewFrontiersCommands::validateBuilding)))
+                .then(Commands.literal("place")
+                        .then(Commands.argument("id", ResourceLocationArgument.id())
+                                .suggests(NewFrontiersCommands::suggestBuildings)
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::placeBuilding))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> constructionNode() {
+        return Commands.literal("construction")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("status").executes(NewFrontiersCommands::constructionStatus))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectProject)))
+                .then(Commands.literal("pause")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::pauseProject)))
+                .then(Commands.literal("resume")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::resumeProject)))
+                .then(Commands.literal("cancel")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::cancelProject)))
+                .then(Commands.literal("advance")
+                        .executes(NewFrontiersCommands::advanceConstruction));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> farmNode() {
+        return Commands.literal("farm")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listFarms))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectFarm)))
+                .then(Commands.literal("status")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectFarm)))
+                .then(Commands.literal("collect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::collectFarm)))
+                .then(Commands.literal("monitor").executes(NewFrontiersCommands::monitorFarms));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> npcNode() {
@@ -198,6 +280,9 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("cultures").executes(NewFrontiersCommands::diagnosticsCultures))
                 .then(Commands.literal("blocs").executes(NewFrontiersCommands::diagnosticsBlocs))
                 .then(Commands.literal("diplomacy").executes(NewFrontiersCommands::diagnosticsDiplomacy))
+                .then(Commands.literal("buildings").executes(NewFrontiersCommands::diagnosticsBuildings))
+                .then(Commands.literal("construction").executes(NewFrontiersCommands::diagnosticsConstruction))
+                .then(Commands.literal("farms").executes(NewFrontiersCommands::diagnosticsFarms))
                 .then(Commands.literal("all").executes(NewFrontiersCommands::diagnosticsAll));
     }
 
@@ -680,6 +765,30 @@ public final class NewFrontiersCommands {
         }
     }
 
+    private static int setSettlementStage(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        SettlementService service = settlementServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        String stageId = StringArgumentType.getString(context, "stage");
+        SettlementStage stage = SettlementStage.byId(stageId).orElse(null);
+        if (stage == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown stage: " + stageId));
+            return 0;
+        }
+        try {
+            SettlementRecord updated = service.setStage(id, stage);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Settlement stage set to "
+                    + updated.stage().id()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Set stage failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
     private static int npcIdentity(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         NpcService service = npcServiceOrFail(source);
@@ -843,6 +952,387 @@ public final class NewFrontiersCommands {
         }
     }
 
+    private static int planSettlement(CommandContext<CommandSourceStack> context) {
+        return planSettlementInternal(context, null);
+    }
+
+    private static int planSettlementBuilding(CommandContext<CommandSourceStack> context) {
+        return planSettlementInternal(context, ResourceLocationArgument.getId(context, "building"));
+    }
+
+    private static int planSettlementInternal(
+            CommandContext<CommandSourceStack> context, ResourceLocation buildingId) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlementId = UuidArgument.getUuid(context, "id");
+        try {
+            ConstructionProject project = service.plan(settlementId, buildingId);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Planned " + project.buildingId()
+                    + " [" + project.id() + "] at " + project.origin().toShortString()
+                    + " status=" + project.status()).withStyle(ChatFormatting.GREEN), false);
+            sendDetail(source, "storage", project.storagePos().toShortString());
+            sendDetail(source, "message", project.message());
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Plan failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listSettlementProjects(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlementId = UuidArgument.getUuid(context, "id");
+        List<ConstructionProject> projects = service.worldData().projectsForSettlement(settlementId);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Projects for " + settlementId
+                + " (" + projects.size() + "):"), false);
+        if (projects.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (ConstructionProject project : projects) {
+            source.sendSuccess(() -> Component.literal(" - [" + project.id() + "] "
+                    + project.buildingId() + " " + project.status()
+                    + " progress=" + project.blockIndex()
+                    + " at " + project.origin().toShortString()
+                    + (project.message().isBlank() ? "" : " | " + project.message())), false);
+        }
+        return projects.size();
+    }
+
+    private static int listBuildings(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        List<BuildingDefinition> definitions = BuildingRegistry.current().definitions();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Building definitions ("
+                + definitions.size() + "):"), false);
+        for (BuildingDefinition definition : definitions) {
+            source.sendSuccess(() -> Component.literal(" - " + definition.id()
+                    + " | " + definition.category()
+                    + " | stage=" + definition.requiredStage().id()
+                    + " | create=" + definition.requiresCreate()
+                    + " | size=" + definition.structure().size().getX() + "x"
+                    + definition.structure().size().getY() + "x"
+                    + definition.structure().size().getZ()), false);
+        }
+        return definitions.size();
+    }
+
+    private static int inspectBuilding(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ResourceLocation id = ResourceLocationArgument.getId(context, "id");
+        BuildingDefinition definition = BuildingRegistry.current().get(id).orElse(null);
+        if (definition == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown building: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Building " + definition.id()), false);
+        sendDetail(source, "name", definition.displayName());
+        sendDetail(source, "category", definition.category().toString());
+        sendDetail(source, "stage", definition.requiredStage().id());
+        sendDetail(source, "cultures", definition.compatibleCultures().toString());
+        sendDetail(source, "blocs", definition.compatibleBlocs().toString());
+        sendDetail(source, "placement", definition.placementPolicy().toString());
+        sendDetail(source, "unique", Boolean.toString(definition.unique()));
+        sendDetail(source, "requiresCreate", Boolean.toString(definition.requiresCreate()));
+        sendDetail(source, "createLoaded", Boolean.toString(
+                IntegrationRegistry.isLoaded(IntegrationRegistry.CREATE)));
+        sendDetail(source, "size", definition.structure().size().getX() + "x"
+                + definition.structure().size().getY() + "x" + definition.structure().size().getZ());
+        sendDetail(source, "blocks", Integer.toString(definition.structure().blocks().size()));
+        sendDetail(source, "materials", definition.materials().toString());
+        if (definition.isFarm()) {
+            sendDetail(source, "farmOutput", definition.farmSpec().outputOffset().toShortString());
+            sendDetail(source, "farmRequired", definition.farmSpec().requiredBlocks().toString());
+        }
+        return 1;
+    }
+
+    private static int validateBuilding(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ResourceLocation id = ResourceLocationArgument.getId(context, "id");
+        BuildingDefinition definition = BuildingRegistry.current().get(id).orElse(null);
+        if (definition == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown building: " + id));
+            return 0;
+        }
+        List<String> problems = new java.util.ArrayList<>();
+        for (StructureBlueprint.BlockPlacement block : definition.structure().blocks()) {
+            ResourceLocation blockId = ResourceLocation.tryParse(
+                    StructureBlueprint.itemIdFor(block.blockState()));
+            if (blockId == null) {
+                problems.add("invalid block id " + block.blockState());
+            } else if (!net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(
+                    net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(blockId)).equals(blockId)) {
+                problems.add("unregistered block " + blockId);
+            }
+        }
+        for (var resource : definition.materials().keySet()) {
+            if (!net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(
+                    net.minecraft.core.registries.BuiltInRegistries.ITEM.get(resource.itemId()))
+                    .equals(resource.itemId())) {
+                problems.add("unregistered item " + resource.itemId());
+            }
+        }
+        if (definition.requiresCreate() && !IntegrationRegistry.isLoaded(IntegrationRegistry.CREATE)) {
+            problems.add("requires Create, which is not loaded (dependency-blocked)");
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Validation for " + id + ": "
+                + (problems.isEmpty() ? "PASS" : problems.size() + " problem(s)"))
+                .withStyle(problems.isEmpty() ? ChatFormatting.GREEN : ChatFormatting.RED), false);
+        for (String problem : problems) {
+            source.sendSuccess(() -> Component.literal("  - " + problem), false);
+        }
+        return problems.isEmpty() ? 1 : 0;
+    }
+
+    private static int placeBuilding(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        ResourceLocation buildingId = ResourceLocationArgument.getId(context, "id");
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        try {
+            ConstructionProject project = service.plan(settlementId, buildingId);
+            source.sendSuccess(() -> Component.literal(PREFIX + "DEBUG: planned " + buildingId
+                    + " [" + project.id() + "] status=" + project.status()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Placement failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int constructionStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<ConstructionProject> projects = service.worldData().projects();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Construction projects: " + projects.size()
+                + " (active " + service.activeCount() + ")"), false);
+        for (ProjectStatus status : ProjectStatus.values()) {
+            long count = projects.stream().filter(project -> project.status() == status).count();
+            if (count > 0) {
+                source.sendSuccess(() -> Component.literal("  " + status + ": " + count), false);
+            }
+        }
+        sendDetail(source, "buildings", Integer.toString(service.worldData().buildings().size()));
+        sendDetail(source, "definitions", Integer.toString(service.registry().definitions().size()));
+        return projects.size();
+    }
+
+    private static int inspectProject(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        ConstructionProject project = service.project(id).orElse(null);
+        if (project == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown project: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Project " + project.id()), false);
+        sendDetail(source, "settlement", project.settlementId().toString());
+        sendDetail(source, "building", project.buildingId().toString());
+        sendDetail(source, "definition", service.registry().get(project.buildingId()).isPresent()
+                ? "available" : "UNAVAILABLE (project preserved)");
+        sendDetail(source, "status", project.status().toString());
+        sendDetail(source, "origin", project.origin().toShortString());
+        sendDetail(source, "storage", project.storagePos().toShortString());
+        sendDetail(source, "progress", project.blockIndex() + " block operation(s)");
+        sendDetail(source, "required", project.requiredMaterials().toString());
+        sendDetail(source, "consumed", project.consumedMaterials().toString());
+        sendDetail(source, "message", project.message().isBlank() ? "<none>" : project.message());
+        return 1;
+    }
+
+    private static int pauseProject(CommandContext<CommandSourceStack> context) {
+        return changeProject(context, "pause");
+    }
+
+    private static int resumeProject(CommandContext<CommandSourceStack> context) {
+        return changeProject(context, "resume");
+    }
+
+    private static int cancelProject(CommandContext<CommandSourceStack> context) {
+        return changeProject(context, "cancel");
+    }
+
+    private static int changeProject(CommandContext<CommandSourceStack> context, String action) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            ConstructionProject project = switch (action) {
+                case "pause" -> service.pause(id);
+                case "resume" -> service.resume(id);
+                case "cancel" -> service.cancel(id);
+                default -> throw new SettlementDataException("unknown action " + action);
+            };
+            source.sendSuccess(() -> Component.literal(PREFIX + "Project " + id + " -> "
+                    + project.status()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int advanceConstruction(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        service.processOnce(1, 8);
+        source.sendSuccess(() -> Component.literal(PREFIX + "DEBUG: advanced one bounded construction batch")
+                .withStyle(ChatFormatting.YELLOW), false);
+        return 1;
+    }
+
+    private static int listFarms(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<FarmRecord> farms = service.worldData().farms();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Farms (" + farms.size() + "):"), false);
+        if (farms.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (FarmRecord farm : farms) {
+            source.sendSuccess(() -> Component.literal(" - [" + farm.id() + "] "
+                    + farm.buildingId() + " " + farm.status()
+                    + " output=" + farm.outputPos().toShortString()), false);
+        }
+        return farms.size();
+    }
+
+    private static int inspectFarm(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        FarmService service = farmServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        FarmRecord farm = service.observe(
+                service.data().farm(id).orElse(null), com.newfrontiers.core.simulation.SimulationClock.ticksThisSession());
+        if (farm == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown farm: " + id));
+            return 0;
+        }
+        try {
+            service.persist(farm);
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Farm " + farm.id()
+                + " status=" + farm.status()), false);
+        sendDetail(source, "settlement", farm.settlementId().toString());
+        sendDetail(source, "building", farm.buildingId().toString());
+        sendDetail(source, "origin", farm.origin().toShortString());
+        sendDetail(source, "output", farm.outputPos().toShortString());
+        sendDetail(source, "observedOutput", farm.lastObservedOutput().toString());
+        sendDetail(source, "checkedTick", Long.toString(farm.lastCheckedTick()));
+        return 1;
+    }
+
+    private static int collectFarm(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        FarmService service = farmServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            FarmService.TransferResult result = service.collect(id, 64);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Collected " + result.moved()
+                    + " real item(s) from farm " + id + ": " + result.byResource())
+                    .withStyle(ChatFormatting.GREEN), false);
+            return result.moved();
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Collect failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int monitorFarms(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        FarmService service = farmServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            service.monitorOnce(8);
+            source.sendSuccess(() -> Component.literal(PREFIX + "DEBUG: monitored up to 8 farm(s)"), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int diagnosticsBuildings(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        BuildingRegistry registry = BuildingRegistry.current();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Building diagnostics: "
+                + registry.definitions().size() + " definition(s), "
+                + registry.diagnostics().size() + " diagnostic(s)"), false);
+        for (BuildingRegistry.DiagnosticBuilding diagnostic : registry.diagnostics()) {
+            source.sendSuccess(() -> Component.literal("  " + diagnostic), false);
+        }
+        return registry.diagnostics().size();
+    }
+
+    private static int diagnosticsConstruction(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<ConstructionProject> projects = service.worldData().projects();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Construction diagnostics: "
+                + projects.size() + " project(s), active=" + service.activeCount()), false);
+        for (ConstructionProject project : projects) {
+            boolean definitionMissing = service.registry().get(project.buildingId()).isEmpty();
+            source.sendSuccess(() -> Component.literal("  [" + project.id() + "] " + project.status()
+                    + " " + project.buildingId() + (definitionMissing ? " DEFINITION-MISSING" : "")
+                    + (project.message().isBlank() ? "" : " | " + project.message())), false);
+        }
+        return projects.size();
+    }
+
+    private static int diagnosticsFarms(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<FarmRecord> farms = service.worldData().farms();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Farm diagnostics: " + farms.size()
+                + " farm(s), createLoaded=" + IntegrationRegistry.isLoaded(IntegrationRegistry.CREATE)), false);
+        for (FarmRecord farm : farms) {
+            source.sendSuccess(() -> Component.literal("  [" + farm.id() + "] " + farm.status()
+                    + " output=" + farm.lastObservedOutput()), false);
+        }
+        return farms.size();
+    }
+
     private static int diagnosticsCultures(CommandContext<CommandSourceStack> context) {
         return printDiagnostics(context, "cultures", "culture");
     }
@@ -904,6 +1394,40 @@ public final class NewFrontiersCommands {
             builder.suggest(bloc.id().toString());
         }
         return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestBuildings(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        for (BuildingDefinition definition : BuildingRegistry.current().definitions()) {
+            builder.suggest(definition.id().toString());
+        }
+        return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestStages(
+            CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        for (SettlementStage stage : SettlementStage.values()) {
+            builder.suggest(stage.id());
+        }
+        return builder.buildFuture();
+    }
+
+    private static ConstructionService constructionServiceOrFail(CommandSourceStack source) {
+        Optional<ConstructionService> service = ConstructionService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Construction service is not loaded"));
+            return null;
+        }
+        return service.get();
+    }
+
+    private static FarmService farmServiceOrFail(CommandSourceStack source) {
+        Optional<FarmService> service = FarmService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Farm service is not loaded"));
+            return null;
+        }
+        return service.get();
     }
 
     private static SettlementService settlementServiceOrFail(CommandSourceStack source) {

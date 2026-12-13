@@ -49,11 +49,11 @@ class NewFrontiersWorldDataMigrationTest {
     }
 
     @Test
-    void emptyV1MigratesToWritableV2WithEmptyRegistries() {
+    void emptyV1MigratesToCurrentSchemaWithEmptyRegistries() {
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(v1Root(), null);
 
         assertTrue(loaded.isWritable());
-        assertEquals(3, loaded.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
         assertTrue(loaded.wasMigrated());
         assertEquals(1, loaded.migratedFromVersion());
         assertEquals(0, loaded.settlementCount());
@@ -123,11 +123,11 @@ class NewFrontiersWorldDataMigrationTest {
         SettlementRecord original = settlement("Stable");
         NewFrontiersWorldData first = NewFrontiersWorldData.load(v1Root(original), null);
         CompoundTag saved = first.save(new CompoundTag(), null);
-        assertEquals(3, saved.getInt("schemaVersion"));
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, saved.getInt("schemaVersion"));
 
         NewFrontiersWorldData second = NewFrontiersWorldData.load(saved, null);
         assertFalse(second.wasMigrated());
-        assertEquals(3, second.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, second.schemaVersion());
         assertEquals(1, second.settlementCount());
         assertEquals(original, second.get(original.id()).orElseThrow());
         assertEquals(1, second.economies().size());
@@ -156,7 +156,7 @@ class NewFrontiersWorldDataMigrationTest {
     @Test
     void futureSchemaStillWinsOverMigration() {
         CompoundTag root = v1Root(settlement("Future"));
-        root.putInt("schemaVersion", 4);
+        root.putInt("schemaVersion", 5);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
 
         assertFalse(loaded.isWritable());
@@ -165,7 +165,7 @@ class NewFrontiersWorldDataMigrationTest {
     }
 
     @Test
-    void schema2To3PreservesNpcEconomyStockAndQuarantine() throws Exception {
+    void schema2MigratesThrough3ToCurrentPreservingState() throws Exception {
         SettlementRecord settlement = settlement("Economy Town");
         UUID settlementId = settlement.id();
         NpcRecord npc = new NpcRecord(
@@ -196,7 +196,7 @@ class NewFrontiersWorldDataMigrationTest {
         root.put("rejected", new ListTag());
 
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
-        assertEquals(3, loaded.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
         assertTrue(loaded.wasMigrated());
         assertEquals(2, loaded.migratedFromVersion());
         assertEquals(settlement, loaded.get(settlementId).orElseThrow());
@@ -206,6 +206,39 @@ class NewFrontiersWorldDataMigrationTest {
         assertEquals(3, loadedEconomy.ledger().reserved(wheat));
         assertEquals(1, loadedEconomy.ledger().balance(ItemResource.parse("minecraft:bread")));
         assertEquals(0, loaded.diplomacyRelations().size());
+        assertTrue(loaded.isDirty());
+    }
+
+    @Test
+    void schema3MigratesTo4PreservingDiplomacyAndAddingEmptyConstructionState() {
+        SettlementRecord settlement = settlement("Diplomatic Town");
+        CompoundTag root = new CompoundTag();
+        root.putInt("schemaVersion", 3);
+        ListTag settlements = new ListTag();
+        settlements.add(settlement.toTag());
+        root.put("settlements", settlements);
+        root.put("npcs", new ListTag());
+        root.put("economies", new ListTag());
+        ListTag diplomacy = new ListTag();
+        CompoundTag relation = new CompoundTag();
+        relation.putString("a", "newfrontiers:new_world_union");
+        relation.putString("b", "newfrontiers:eastern_pact");
+        relation.putInt("value", -25);
+        diplomacy.add(relation);
+        root.put("diplomacy", diplomacy);
+        root.put("rejected", new ListTag());
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
+        assertTrue(loaded.wasMigrated());
+        assertEquals(3, loaded.migratedFromVersion());
+        assertEquals(settlement, loaded.get(settlement.id()).orElseThrow());
+        assertEquals(1, loaded.diplomacyRelations().size());
+        assertEquals(-25, loaded.diplomacyRelations().values().iterator().next());
+        assertTrue(loaded.projects().isEmpty());
+        assertTrue(loaded.buildings().isEmpty());
+        assertTrue(loaded.farms().isEmpty());
+        assertTrue(loaded.workers().isEmpty());
         assertTrue(loaded.isDirty());
     }
 

@@ -1,0 +1,72 @@
+﻿PHASE 4 RUNTIME COMMANDS (no Create, final schema 4 world)
+[New Frontiers] Settlements (4, schema 4):
+ - Alpha Settlement [247bf24b-7b60-4bc9-a3e7-19a3db4b4b96] outpost pop=1 minecraft:overworld -80, 80, -16
+ - Culture Test [c7a0c56d-5222-4315-b7fa-e4e0fa9bfe73] camp pop=1 minecraft:overworld -80, 80, -16
+ - Far Settlement [332a866f-4f57-4b42-b32f-f92f39119dea] camp pop=1 minecraft:overworld 10000, 100, 10000
+ - South Test [d285b623-61bb-4602-ba95-d72d520e3a2c] camp pop=1 minecraft:overworld -80, 80, -16
+
+[New Frontiers] Building definitions (5):
+ - newfrontiers:chinese_collective_farm | AGRICULTURE | stage=village | create=true | size=9x4x9
+ - newfrontiers:european_estate_farm | AGRICULTURE | stage=village | create=true | size=11x4x11
+ - newfrontiers:frontier_house | HOUSING | stage=camp | create=false | size=7x5x7
+ - newfrontiers:nwu_frontier_farm | AGRICULTURE | stage=outpost | create=true | size=9x4x9
+ - newfrontiers:soviet_collective_farm | AGRICULTURE | stage=village | create=true | size=9x4x9
+
+[New Frontiers] Construction projects: 3 (active 0)
+  COMPLETED: 2
+  CANCELLED: 1
+  buildings: 2
+  definitions: 5
+
+[New Frontiers] Project 6abf6d10-2952-4eac-92f9-14b65e1a831a
+  settlement: 247bf24b-7b60-4bc9-a3e7-19a3db4b4b96
+  building: newfrontiers:frontier_house
+  definition: available
+  status: COMPLETED
+  origin: -84, 72, 8
+  storage: -82, 80, -16
+  progress: 220 block operation(s)
+  required: {minecraft:oak_planks=212, minecraft:glass=6}
+  consumed: {minecraft:oak_planks=212, minecraft:glass=6}
+  message: all blocks validated
+
+[New Frontiers] Project 39f2066f-8443-47af-a6d5-5363b2218ca4
+  settlement: c7a0c56d-5222-4315-b7fa-e4e0fa9bfe73
+  building: newfrontiers:frontier_house
+  definition: available
+  status: CANCELLED
+  origin: -72, 80, -4
+  storage: -82, 80, -16
+  progress: 0 block operation(s)
+  required: {minecraft:oak_planks=212, minecraft:glass=6}
+  consumed: {}
+  message: cancelled by command; already placed blocks remain and consumed materials are not refunded
+
+[New Frontiers] Farm 80e81744-56ab-4093-a1b4-ebf92ee9bbf1 status=UNAVAILABLE
+  settlement: 247bf24b-7b60-4bc9-a3e7-19a3db4b4b96
+  building: newfrontiers:nwu_frontier_farm
+  origin: -64, 80, -28
+  output: -63, 82, -24
+  observedOutput: {}
+  checkedTick: 1771
+
+[New Frontiers] Validation for newfrontiers:frontier_house: PASS
+
+[New Frontiers] Validation for newfrontiers:nwu_frontier_farm: 11 problem(s)
+  - unregistered block create:water_wheel
+  - unregistered block create:shaft
+  - unregistered block create:shaft
+  - unregistered block create:shaft
+  - unregistered block create:gearbox
+  - unregistered block create:millstone
+  - unregistered item create:water_wheel
+  - unregistered item create:shaft
+  - unregistered item create:gearbox
+  - unregistered item create:millstone
+  - requires Create, which is not loaded (dependency-blocked)
+
+[New Frontiers] Building diagnostics: 5 definition(s), 0 diagnostic(s)
+
+[New Frontiers] Farm diagnostics: 1 farm(s), createLoaded=false
+  [80e81744-56ab-4093-a1b4-ebf92ee9bbf1] UNAVAILABLE output={}
+

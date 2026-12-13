@@ -199,4 +199,10 @@ public record SettlementRecord(
         return new SettlementRecord(id, name, newCultureId, newBlocId, dimension, center, stage,
                 population, foundedTick);
     }
+
+    /** Changes only the development stage, preserving identity and population. */
+    public SettlementRecord withStage(SettlementStage newStage) {
+        return new SettlementRecord(id, name, cultureId, factionId, dimension, center, newStage,
+                population, foundedTick);
+    }
 }

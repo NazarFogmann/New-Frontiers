@@ -1,0 +1,31 @@
+{
+  "id": "newfrontiers:frontier_house",
+  "display_name": "Frontier House",
+  "description": "A small timber house for the first residents of a frontier settlement.",
+  "category": "HOUSING",
+  "stage": "camp",
+  "cultures": [],
+  "blocs": [],
+  "placement_policy": "AIR_ONLY",
+  "purpose": "housing",
+  "unique": true,
+  "requires_create": false,
+  "priority": 100,
+  "source": "Original Phase 4 New Frontiers design",
+  "version": 1,
+  "structure": {
+    "size": [7, 5, 7],
+    "operations": [
+      {"from": [0, 0, 0], "to": [6, 0, 6], "block": "minecraft:oak_planks"},
+      {"from": [0, 1, 0], "to": [6, 3, 6], "hollow": true, "block": "minecraft:oak_planks"},
+      {"from": [1, 2, 0], "to": [1, 2, 0], "block": "minecraft:glass"},
+      {"from": [5, 2, 0], "to": [5, 2, 0], "block": "minecraft:glass"},
+      {"from": [0, 2, 1], "to": [0, 2, 1], "block": "minecraft:glass"},
+      {"from": [0, 2, 5], "to": [0, 2, 5], "block": "minecraft:glass"},
+      {"from": [6, 2, 1], "to": [6, 2, 1], "block": "minecraft:glass"},
+      {"from": [6, 2, 5], "to": [6, 2, 5], "block": "minecraft:glass"},
+      {"from": [3, 1, 0], "to": [3, 2, 0], "block": "minecraft:air"},
+      {"from": [0, 4, 0], "to": [6, 4, 6], "block": "minecraft:oak_planks"}
+    ]
+  }
+}

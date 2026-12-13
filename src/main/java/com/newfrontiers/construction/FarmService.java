@@ -1,0 +1,303 @@
+package com.newfrontiers.construction;
+
+import com.newfrontiers.core.config.NewFrontiersConfig;
+import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import com.newfrontiers.core.simulation.SimulationScheduler;
+import com.newfrontiers.economy.ItemResource;
+import com.newfrontiers.integration.IntegrationRegistry;
+import com.newfrontiers.settlement.SettlementDataException;
+import com.newfrontiers.settlement.SettlementService;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
+import net.neoforged.neoforge.items.wrapper.InvWrapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Monitors physical farm state and moves real items from a farm output to a settlement container.
+ *
+ * <p>Production is never inferred from elapsed time. A farm is reported OPERATIONAL only when its
+ * real output inventory grew since the previous observation. No abstract stock is credited:
+ * collection moves actual {@link ItemStack}s between two real inventories.</p>
+ */
+public final class FarmService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(FarmService.class);
+    private static final float MIN_ABS_SPEED = 1.0e-3f;
+
+    private static FarmService current;
+
+    private final NewFrontiersWorldData data;
+    private final SimulationScheduler scheduler;
+    private final MinecraftServer server;
+    private boolean active = true;
+
+    private FarmService(SettlementService settlements, SimulationScheduler scheduler, MinecraftServer server) {
+        this.data = settlements.worldData();
+        this.scheduler = scheduler;
+        this.server = server;
+    }
+
+    public static FarmService start(
+            SettlementService settlements, SimulationScheduler scheduler, MinecraftServer server) {
+        FarmService service = new FarmService(settlements, scheduler, server);
+        current = service;
+        service.schedule();
+        LOGGER.info("Farm monitor ready: {} farm(s)", service.data.farms().size());
+        return service;
+    }
+
+    public static Optional<FarmService> current() {
+        return Optional.ofNullable(current);
+    }
+
+    public static void clear() {
+        current = null;
+    }
+
+    public void stop() {
+        active = false;
+        current = null;
+    }
+
+    private void schedule() {
+        if (!active) {
+            return;
+        }
+        int interval = NewFrontiersConfig.FARM_MONITOR_INTERVAL_TICKS.get();
+        scheduler.scheduleUnique(Math.max(20, interval), 12, "farms:monitor", this::tick);
+    }
+
+    private void tick() {
+        if (!active) {
+            return;
+        }
+        try {
+            monitorOnce(NewFrontiersConfig.FARM_MONITOR_MAX_PER_PASS.get());
+        } catch (SettlementDataException | RuntimeException e) {
+            LOGGER.error("Farm monitoring pass failed", e);
+        } finally {
+            schedule();
+        }
+    }
+
+    public void monitorOnce(int maxFarms) throws SettlementDataException {
+        List<FarmRecord> farms = data.farms().stream().limit(Math.max(1, maxFarms)).toList();
+        long tick = com.newfrontiers.core.simulation.SimulationClock.ticksThisSession();
+        for (FarmRecord farm : farms) {
+            data.updateFarm(observe(farm, tick));
+        }
+    }
+
+    public NewFrontiersWorldData data() {
+        return data;
+    }
+
+    public void persist(FarmRecord farm) throws SettlementDataException {
+        data.updateFarm(farm);
+    }
+
+    public FarmRecord observe(FarmRecord farm, long tick) {
+        BuildingDefinition definition = BuildingRegistry.current().get(farm.buildingId()).orElse(null);
+        if (definition == null || definition.farmSpec() == null) {
+            return farm.withObservation(FarmRecord.FarmStatus.UNAVAILABLE,
+                    farm.lastObservedOutput(), tick);
+        }
+        if (farm.outputPos().equals(BlockPos.ZERO)) {
+            farm = farm.withOutputPos(farm.origin().offset(definition.farmSpec().outputOffset()));
+        }
+        if (definition.requiresCreate() && !IntegrationRegistry.isLoaded(IntegrationRegistry.CREATE)) {
+            return farm.withObservation(FarmRecord.FarmStatus.UNAVAILABLE,
+                    farm.lastObservedOutput(), tick);
+        }
+        ServerLevel level = server.getLevel(farm.dimension());
+        if (level == null || !level.isLoaded(farm.origin()) || !level.isLoaded(farm.outputPos())) {
+            return farm.withObservation(FarmRecord.FarmStatus.UNAVAILABLE,
+                    farm.lastObservedOutput(), tick);
+        }
+        if (!structurePresent(level, farm, definition)) {
+            return farm.withObservation(FarmRecord.FarmStatus.INCOMPLETE,
+                    farm.lastObservedOutput(), tick);
+        }
+
+        FarmRecord.FarmStatus powerStatus = powerStatus(level, farm, definition);
+        IItemHandler output = handlerAt(level, farm.outputPos());
+        if (output == null) {
+            return farm.withObservation(output == null && powerStatus == FarmRecord.FarmStatus.POWERED
+                    ? FarmRecord.FarmStatus.OUTPUT_BLOCKED : FarmRecord.FarmStatus.UNAVAILABLE,
+                    farm.lastObservedOutput(), tick);
+        }
+        Map<ItemResource, Long> contents = contents(output);
+        long previous = total(farm.lastObservedOutput());
+        long now = total(contents);
+        FarmRecord.FarmStatus status;
+        if (powerStatus != FarmRecord.FarmStatus.POWERED) {
+            status = powerStatus;
+        } else if (isFull(output)) {
+            status = FarmRecord.FarmStatus.OUTPUT_BLOCKED;
+        } else if (now > previous) {
+            status = FarmRecord.FarmStatus.OPERATIONAL;
+        } else {
+            status = FarmRecord.FarmStatus.POWERED;
+        }
+        return farm.withObservation(status, contents, tick);
+    }
+
+    private FarmRecord.FarmStatus powerStatus(
+            ServerLevel level, FarmRecord farm, BuildingDefinition definition) {
+        if (definition.farmSpec().kineticOffsets().isEmpty()) {
+            return FarmRecord.FarmStatus.POWERED;
+        }
+        boolean sawKinetic = false;
+        for (BlockPos offset : definition.farmSpec().kineticOffsets()) {
+            BlockPos pos = farm.origin().offset(offset);
+            float speed = CreateKineticProbe.speedAt(level, pos);
+            if (!Float.isNaN(speed)) {
+                sawKinetic = true;
+                if (Math.abs(speed) >= MIN_ABS_SPEED) {
+                    return FarmRecord.FarmStatus.POWERED;
+                }
+            }
+        }
+        return sawKinetic ? FarmRecord.FarmStatus.WAITING_FOR_POWER : FarmRecord.FarmStatus.UNAVAILABLE;
+    }
+
+    private boolean structurePresent(ServerLevel level, FarmRecord farm, BuildingDefinition definition) {
+        boolean sawRequired = false;
+        for (StructureBlueprint.BlockPlacement placement : definition.structure().blocks()) {
+            String itemId = StructureBlueprint.itemIdFor(placement.blockState());
+            ResourceLocation id = ResourceLocation.tryParse(itemId);
+            if (id == null || !definition.farmSpec().requiredBlocks().contains(id)) {
+                continue;
+            }
+            sawRequired = true;
+            BlockPos pos = farm.origin().offset(placement.x(), placement.y(), placement.z());
+            if (!level.isLoaded(pos) || !matches(level, pos, placement.blockState())) {
+                return false;
+            }
+        }
+        return sawRequired;
+    }
+
+    private static boolean matches(ServerLevel level, BlockPos pos, String state) {
+        ResourceLocation id = ResourceLocation.tryParse(StructureBlueprint.itemIdFor(state));
+        if (id == null) {
+            return false;
+        }
+        return BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).equals(id);
+    }
+
+    private static IItemHandler handlerAt(ServerLevel level, BlockPos pos) {
+        if (!level.isLoaded(pos)) {
+            return null;
+        }
+        IItemHandler capability = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, null);
+        if (capability != null) {
+            return capability;
+        }
+        if (level.getBlockEntity(pos) instanceof Container container) {
+            return new InvWrapper(container);
+        }
+        return null;
+    }
+
+    private static Map<ItemResource, Long> contents(IItemHandler handler) {
+        Map<ItemResource, Long> result = new LinkedHashMap<>();
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (!stack.isEmpty()) {
+                result.merge(ItemResource.fromStack(stack), (long) stack.getCount(), Math::addExact);
+            }
+        }
+        return result;
+    }
+
+    private static boolean isFull(IItemHandler handler) {
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (stack.isEmpty() || stack.getCount() < Math.min(stack.getMaxStackSize(), handler.getSlotLimit(slot))) {
+                return false;
+            }
+        }
+        return handler.getSlots() > 0;
+    }
+
+    private static long total(Map<ItemResource, Long> contents) {
+        return contents.values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    /**
+     * Moves real items from the farm output inventory to the settlement construction container.
+     * Returns a summary. If insertion fails after extraction, the extracted stack is returned to the
+     * source, so no item is lost or duplicated.
+     */
+    public TransferResult collect(UUID farmId, int maxPerStack) throws SettlementDataException {
+        FarmRecord farm = data.farm(farmId)
+                .orElseThrow(() -> new SettlementDataException("unknown farm: " + farmId));
+        ConstructionProject project = data.project(farmId).orElse(null);
+        if (project == null) {
+            throw new SettlementDataException("farm has no construction project/storage designation");
+        }
+        ServerLevel level = server.getLevel(farm.dimension());
+        if (level == null || !level.isLoaded(farm.outputPos()) || !level.isLoaded(project.storagePos())) {
+            throw new SettlementDataException("farm or destination inventory chunk is not loaded");
+        }
+        IItemHandler source = handlerAt(level, farm.outputPos());
+        IItemHandler destination = handlerAt(level, project.storagePos());
+        if (source == null || destination == null) {
+            throw new SettlementDataException("farm output or destination inventory is unavailable");
+        }
+        int moved = 0;
+        Map<ItemResource, Integer> movedByResource = new LinkedHashMap<>();
+        int limit = Math.max(1, maxPerStack);
+        for (int slot = 0; slot < source.getSlots(); slot++) {
+            ItemStack stack = source.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            ItemStack offered = stack.copy();
+            offered.setCount(Math.min(stack.getCount(), limit));
+            ItemStack simulated = ItemHandlerHelper.insertItemStacked(destination, offered.copy(), true);
+            int accepted = offered.getCount() - simulated.getCount();
+            if (accepted <= 0) {
+                continue;
+            }
+            ItemStack extracted = source.extractItem(slot, accepted, false);
+            if (extracted.isEmpty()) {
+                continue;
+            }
+            ItemStack leftover = ItemHandlerHelper.insertItemStacked(destination, extracted, false);
+            int inserted = extracted.getCount() - leftover.getCount();
+            if (inserted < extracted.getCount()) {
+                ItemStack notInserted = extracted.copy();
+                notInserted.setCount(extracted.getCount() - inserted);
+                ItemHandlerHelper.insertItemStacked(source, notInserted, false);
+            }
+            if (inserted > 0) {
+                moved += inserted;
+                movedByResource.merge(ItemResource.fromStack(extracted), inserted, Integer::sum);
+            }
+        }
+        if (moved > 0) {
+            data.updateFarm(farm.withObservation(
+                    FarmRecord.FarmStatus.POWERED, contents(source), com.newfrontiers.core.simulation.SimulationClock.ticksThisSession()));
+            LOGGER.info("Transferred {} item(s) from farm {} to {}", moved, farmId, project.storagePos());
+        }
+        return new TransferResult(farmId, moved, movedByResource);
+    }
+
+    public record TransferResult(UUID farmId, int moved, Map<ItemResource, Integer> byResource) {
+    }
+}

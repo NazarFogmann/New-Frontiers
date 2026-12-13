@@ -1,6 +1,9 @@
 package com.newfrontiers.core.server;
 
 import com.newfrontiers.NewFrontiers;
+import com.newfrontiers.construction.BuildingReloadListener;
+import com.newfrontiers.construction.ConstructionService;
+import com.newfrontiers.construction.FarmService;
 import com.newfrontiers.core.config.NewFrontiersConfig;
 import com.newfrontiers.core.simulation.SimulationClock;
 import com.newfrontiers.core.simulation.SimulationScheduler;
@@ -47,6 +50,8 @@ public final class ServerLifecycle {
             NpcService.load(settlements, event.getServer());
             EconomyService.start(settlements, scheduler);
             DiplomacyService.load(settlements);
+            ConstructionService.start(settlements, scheduler, event.getServer());
+            FarmService.start(settlements, scheduler, event.getServer());
 
             PoliticalRegistry registry = PoliticalRegistry.current();
             NewFrontiers.LOGGER.info("Political registry: {} bloc(s), {} culture(s), {} default relation pair(s)",
@@ -74,6 +79,8 @@ public final class ServerLifecycle {
 
     public static void onServerStopping(ServerStoppingEvent event) {
         SimulationClock.stop();
+        FarmService.current().ifPresent(FarmService::stop);
+        ConstructionService.current().ifPresent(ConstructionService::stop);
         EconomyService.current().ifPresent(EconomyService::stop);
         NpcService.clear();
         DiplomacyService.clear();
@@ -87,6 +94,7 @@ public final class ServerLifecycle {
 
     public static void onServerStopped(ServerStoppedEvent event) {
         SettlementService.clear();
+        BuildingReloadListener.clear();
         NewFrontiers.LOGGER.debug("New Frontiers detached from server.");
     }
 }

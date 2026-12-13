@@ -3,6 +3,7 @@ package com.newfrontiers;
 import com.newfrontiers.core.config.NewFrontiersConfig;
 import com.newfrontiers.core.commands.NewFrontiersCommands;
 import com.newfrontiers.core.server.ServerLifecycle;
+import com.newfrontiers.construction.BuildingReloadListener;
 import com.newfrontiers.integration.IntegrationRegistry;
 import com.newfrontiers.npc.NpcRegistry;
 import com.newfrontiers.npc.NpcService;
@@ -42,8 +43,10 @@ public final class NewFrontiers {
         NeoForge.EVENT_BUS.addListener(NpcService::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(NpcService::onLivingDeath);
         NeoForge.EVENT_BUS.addListener(PoliticalReloadListener::onAddReloadListener);
+        NeoForge.EVENT_BUS.addListener(BuildingReloadListener::onAddReloadListener);
 
-        LOGGER.info("New Frontiers {} initialising (Phase 2 NPC and economy foundation)", modVersion(modContainer));
+        LOGGER.info("New Frontiers {} initialising (Phase 4 autonomous construction foundation)",
+                modVersion(modContainer));
     }
 
     private static String modVersion(ModContainer container) {

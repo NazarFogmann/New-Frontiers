@@ -1,0 +1,333 @@
+package com.newfrontiers.construction;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.newfrontiers.NewFrontiers;
+import com.newfrontiers.economy.ItemResource;
+import com.newfrontiers.politics.PoliticalRegistry;
+import com.newfrontiers.settlement.SettlementStage;
+import java.io.Reader;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Vec3i;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+
+/** Loads and validates building JSON definitions. */
+public final class BuildingDefinitionLoader {
+    public static final int MAX_DEFINITIONS = 256;
+
+    private BuildingDefinitionLoader() {
+    }
+
+    public static BuildingRegistry load(ResourceManager resources) {
+        Map<ResourceLocation, BuildingDefinition> definitions = new LinkedHashMap<>();
+        List<BuildingRegistry.DiagnosticBuilding> diagnostics = new ArrayList<>();
+        boolean found = false;
+        for (Map.Entry<ResourceLocation, Resource> entry : resources.listResources(
+                "buildings", id -> id.getNamespace().equals(NewFrontiers.MODID) && id.getPath().endsWith(".json"))
+                .entrySet()) {
+            found = true;
+            try (Reader reader = entry.getValue().openAsReader()) {
+                BuildingDefinition definition = parse(JsonParser.parseReader(reader).getAsJsonObject(), diagnostics);
+                if (definition != null) {
+                    if (definitions.size() >= MAX_DEFINITIONS) {
+                        diagnostics.add(new BuildingRegistry.DiagnosticBuilding(
+                                BuildingRegistry.BuildingDiagnosticSeverity.ERROR,
+                                definition.id().toString(), "building definition limit reached"));
+                        break;
+                    }
+                    if (definitions.putIfAbsent(definition.id(), definition) != null) {
+                        diagnostics.add(new BuildingRegistry.DiagnosticBuilding(
+                                BuildingRegistry.BuildingDiagnosticSeverity.ERROR,
+                                definition.id().toString(), "duplicate building definition"));
+                    }
+                }
+            } catch (Exception e) {
+                diagnostics.add(new BuildingRegistry.DiagnosticBuilding(
+                        BuildingRegistry.BuildingDiagnosticSeverity.ERROR,
+                        entry.getKey().toString(), "could not parse building: " + e.getMessage()));
+            }
+        }
+        if (!found) {
+            return BuildingRegistry.current();
+        }
+        return BuildingRegistry.validate(definitions, diagnostics);
+    }
+
+    private static BuildingDefinition parse(
+            JsonObject json, List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        ResourceLocation id = id(json, "id", "building", diagnostics);
+        if (id == null) {
+            return null;
+        }
+        String name = string(json, "display_name", null);
+        if (name == null) {
+            diagnostics.add(error(id, "display_name is required"));
+            return null;
+        }
+        BuildingCategory category;
+        try {
+            category = BuildingCategory.valueOf(string(json, "category", "INFRASTRUCTURE").toUpperCase());
+        } catch (IllegalArgumentException e) {
+            diagnostics.add(error(id, "unknown category"));
+            return null;
+        }
+        SettlementStage stage;
+        try {
+            stage = SettlementStage.require(string(json, "stage", "camp"));
+        } catch (Exception e) {
+            diagnostics.add(error(id, "unknown settlement stage"));
+            return null;
+        }
+        PlacementPolicy policy;
+        try {
+            policy = PlacementPolicy.valueOf(string(json, "placement_policy", "AIR_ONLY").toUpperCase());
+        } catch (IllegalArgumentException e) {
+            diagnostics.add(error(id, "unknown placement policy"));
+            return null;
+        }
+
+        Set<ResourceLocation> cultures = ids(json, "cultures", diagnostics, id);
+        Set<ResourceLocation> blocs = ids(json, "blocs", diagnostics, id);
+        for (ResourceLocation culture : cultures) {
+            if (PoliticalRegistry.current().culture(culture).isEmpty()) {
+                diagnostics.add(error(id, "unknown culture reference " + culture));
+            }
+        }
+        for (ResourceLocation bloc : blocs) {
+            if (PoliticalRegistry.current().bloc(bloc).isEmpty()) {
+                diagnostics.add(error(id, "unknown bloc reference " + bloc));
+            }
+        }
+
+        if (!json.has("structure") || !json.get("structure").isJsonObject()) {
+            diagnostics.add(error(id, "structure object is required"));
+            return null;
+        }
+        StructureBlueprint structure = parseStructure(json.getAsJsonObject("structure"), id, diagnostics);
+        if (structure == null) {
+            return null;
+        }
+
+        Map<ItemResource, Integer> materials = parseMaterials(json, structure, id, diagnostics);
+        if (materials.isEmpty()) {
+            diagnostics.add(new BuildingRegistry.DiagnosticBuilding(
+                    BuildingRegistry.BuildingDiagnosticSeverity.WARNING, id.toString(),
+                    "structure contains no material-bearing blocks"));
+        }
+
+        BuildingDefinition.FarmSpec farm = null;
+        if (json.has("farm") && json.get("farm").isJsonObject()) {
+            farm = parseFarm(json.getAsJsonObject("farm"), id, diagnostics);
+        }
+        boolean requiresCreate = json.has("requires_create") && json.get("requires_create").getAsBoolean();
+        if (requiresCreate && farm == null) {
+            diagnostics.add(error(id, "requires_create building must define farm metadata"));
+        }
+
+        try {
+            return new BuildingDefinition(
+                    id,
+                    name,
+                    string(json, "description", ""),
+                    stage,
+                    cultures,
+                    blocs,
+                    structure,
+                    materials,
+                    category,
+                    policy,
+                    string(json, "purpose", ""),
+                    json.has("unique") && json.get("unique").getAsBoolean(),
+                    requiresCreate,
+                    farm,
+                    string(json, "source", ""),
+                    json.has("version") ? json.get("version").getAsInt() : 1,
+                    json.has("priority") ? json.get("priority").getAsInt() : 100);
+        } catch (RuntimeException e) {
+            diagnostics.add(error(id, e.getMessage()));
+            return null;
+        }
+    }
+
+    private static StructureBlueprint parseStructure(
+            JsonObject json, ResourceLocation id, List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        if (!json.has("size") || !json.get("size").isJsonArray() || json.getAsJsonArray("size").size() != 3) {
+            diagnostics.add(error(id, "structure size must be [x,y,z]"));
+            return null;
+        }
+        JsonArray sizeArray = json.getAsJsonArray("size");
+        Vec3i size = new Vec3i(sizeArray.get(0).getAsInt(), sizeArray.get(1).getAsInt(),
+                sizeArray.get(2).getAsInt());
+        List<StructureBlueprint.Operation> operations = new ArrayList<>();
+        if (!json.has("operations") || !json.get("operations").isJsonArray()) {
+            diagnostics.add(error(id, "structure operations must be an array"));
+            return null;
+        }
+        for (JsonElement element : json.getAsJsonArray("operations")) {
+            JsonObject operation = element.getAsJsonObject();
+            JsonArray from = operation.getAsJsonArray("from");
+            JsonArray to = operation.getAsJsonArray("to");
+            if (from == null || to == null || from.size() != 3 || to.size() != 3) {
+                diagnostics.add(error(id, "structure operation from/to must be [x,y,z]"));
+                return null;
+            }
+            operations.add(new StructureBlueprint.Operation(
+                    from.get(0).getAsInt(), from.get(1).getAsInt(), from.get(2).getAsInt(),
+                    to.get(0).getAsInt(), to.get(1).getAsInt(), to.get(2).getAsInt(),
+                    operation.get("block").getAsString(),
+                    operation.has("hollow") && operation.get("hollow").getAsBoolean()));
+        }
+        try {
+            return new StructureBlueprint(size, operations);
+        } catch (RuntimeException e) {
+            diagnostics.add(error(id, e.getMessage()));
+            return null;
+        }
+    }
+
+    private static Map<ItemResource, Integer> parseMaterials(
+            JsonObject json, StructureBlueprint structure, ResourceLocation id,
+            List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        Map<ItemResource, Integer> derived = deriveMaterials(structure, id, diagnostics);
+        if (json.has("materials") && json.get("materials").isJsonObject()) {
+            Map<ItemResource, Integer> declared = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonElement> entry : json.getAsJsonObject("materials").entrySet()) {
+                ResourceLocation item = ResourceLocation.tryParse(entry.getKey());
+                if (item == null) {
+                    diagnostics.add(error(id, "invalid material id " + entry.getKey()));
+                    continue;
+                }
+                int count;
+                try {
+                    count = entry.getValue().getAsInt();
+                } catch (RuntimeException e) {
+                    diagnostics.add(error(id, "material count is not an integer: " + entry.getKey()));
+                    continue;
+                }
+                if (count <= 0) {
+                    diagnostics.add(error(id, "material count must be positive: " + entry.getKey()));
+                    continue;
+                }
+                declared.merge(ItemResource.of(item), count, Integer::sum);
+            }
+            if (!declared.equals(derived)) {
+                diagnostics.add(error(id,
+                        "declared materials do not match structure-derived requirements (free blocks are not allowed)"));
+            }
+        }
+        return derived;
+    }
+
+    /** Physical requirements are always derived from the blueprint, block by block. */
+    private static Map<ItemResource, Integer> deriveMaterials(
+            StructureBlueprint structure, ResourceLocation id,
+            List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        Map<ItemResource, Integer> materials = new LinkedHashMap<>();
+        for (StructureBlueprint.BlockPlacement block : structure.blocks()) {
+            String itemId = StructureBlueprint.itemIdFor(block.blockState());
+            if (StructureBlueprint.isAirState(itemId) || StructureBlueprint.isFluidState(itemId)) {
+                continue;
+            }
+            ResourceLocation item = ResourceLocation.tryParse(itemId);
+            if (item == null) {
+                diagnostics.add(error(id, "invalid structure block id " + itemId));
+                continue;
+            }
+            materials.merge(ItemResource.of(item), 1, Integer::sum);
+        }
+        return materials;
+    }
+
+    private static BuildingDefinition.FarmSpec parseFarm(
+            JsonObject json, ResourceLocation id, List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        BlockPos output = offset(json, "output_offset", id, diagnostics);
+        List<BlockPos> kinetic = new ArrayList<>();
+        if (json.has("kinetic_offsets") && json.get("kinetic_offsets").isJsonArray()) {
+            for (JsonElement element : json.getAsJsonArray("kinetic_offsets")) {
+                JsonArray array = element.getAsJsonArray();
+                if (array.size() == 3) {
+                    kinetic.add(new BlockPos(array.get(0).getAsInt(), array.get(1).getAsInt(), array.get(2).getAsInt()));
+                }
+            }
+        }
+        Set<ResourceLocation> required = new LinkedHashSet<>();
+        if (json.has("required_blocks")) {
+            for (JsonElement element : json.getAsJsonArray("required_blocks")) {
+                ResourceLocation block = ResourceLocation.tryParse(element.getAsString());
+                if (block != null) {
+                    required.add(block);
+                }
+            }
+        }
+        List<ItemResource> outputs = new ArrayList<>();
+        if (json.has("expected_outputs")) {
+            for (JsonElement element : json.getAsJsonArray("expected_outputs")) {
+                ResourceLocation item = ResourceLocation.tryParse(element.getAsString());
+                if (item != null) {
+                    outputs.add(ItemResource.of(item));
+                }
+            }
+        }
+        if (output == null) {
+            return null;
+        }
+        return new BuildingDefinition.FarmSpec(output, kinetic, required, outputs);
+    }
+
+    private static BlockPos offset(
+            JsonObject json, String key, ResourceLocation id,
+            List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        if (!json.has(key) || !json.get(key).isJsonArray() || json.getAsJsonArray(key).size() != 3) {
+            diagnostics.add(error(id, "farm " + key + " must be [x,y,z]"));
+            return null;
+        }
+        JsonArray array = json.getAsJsonArray(key);
+        return new BlockPos(array.get(0).getAsInt(), array.get(1).getAsInt(), array.get(2).getAsInt());
+    }
+
+    private static Set<ResourceLocation> ids(
+            JsonObject json, String key, List<BuildingRegistry.DiagnosticBuilding> diagnostics, ResourceLocation id) {
+        Set<ResourceLocation> result = new LinkedHashSet<>();
+        if (!json.has(key)) {
+            return result;
+        }
+        for (JsonElement element : json.getAsJsonArray(key)) {
+            ResourceLocation parsed = ResourceLocation.tryParse(element.getAsString());
+            if (parsed == null) {
+                diagnostics.add(error(id, "invalid " + key + " reference"));
+            } else if (!result.add(parsed)) {
+                diagnostics.add(error(id, "duplicate " + key + " reference " + parsed));
+            }
+        }
+        return result;
+    }
+
+    private static ResourceLocation id(
+            JsonObject json, String key, String subject, List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        if (!json.has(key)) {
+            diagnostics.add(new BuildingRegistry.DiagnosticBuilding(
+                    BuildingRegistry.BuildingDiagnosticSeverity.ERROR, subject, "missing " + key));
+            return null;
+        }
+        return ResourceLocation.tryParse(json.get(key).getAsString());
+    }
+
+    private static String string(JsonObject json, String key, String fallback) {
+        return json.has(key) && json.get(key).isJsonPrimitive() ? json.get(key).getAsString() : fallback;
+    }
+
+    private static BuildingRegistry.DiagnosticBuilding error(ResourceLocation id, String message) {
+        return new BuildingRegistry.DiagnosticBuilding(
+                BuildingRegistry.BuildingDiagnosticSeverity.ERROR, id.toString(), message);
+    }
+}
