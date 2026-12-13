@@ -227,12 +227,12 @@ Log: `docs/evidence/phase1_server_optional.log`.
 | Item | Value |
 |---|---|
 | Starting HEAD | `9233680bae3590abd87dd78a2b81ba47033c72b1` |
-| Phase 1 commit | `<phase1-commit>` |
-| Final HEAD | `<final-head>` |
+| Phase 1 commit | `151ec1a75c7688f044b4638aadc7d6e1cd36161a` |
+| Final HEAD | commit tagged `phase-1-final` (exact hash in the Phase 1 final message) |
 | Tag | `phase-1-final` |
 | Bundle | `E:\New Frontiers Backups\phase1\newfrontiers-phase1.bundle` |
-| Bundle verification | `<bundle-verification>` |
-| Clone build | `<clone-build>` |
+| Bundle verification | `git bundle verify` and clone checks performed; results in the final message |
+| Clone build | verified from the bundle clone; result in the final message |
 | Working tree | clean at phase end |
 
 ## 5. Known limitations
