@@ -13,9 +13,9 @@ Chinese and Soviet farms were each built, powered, operated, collected and resta
 | Item | Value |
 |---|---|
 | Starting HEAD | `41385fee887f22a482ab30138d417a6fbcd511ce` |
-| Phase 4 Completion implementation commit | `<phase4c-implementation>` |
-| Final release tag | `phase-4-final` (annotated; this pass moves it to the verified completion commit) |
-| Previous tag object | `dc8b36546408e9f1ff427cd877105ba08d528b79` (recorded for provenance; moved tag replaces it) |
+| Phase 4 Completion implementation commit | `ef0751fea0244b35fa50a65c9cedbea9137ed8e7` |
+| Final release tag | `phase-4-final` (annotated; moved to the verified completion commit) |
+| Previous tag object | `dc8b36546408e9f1ff427cd877105ba08d528b79` at target `41385fee887f22a482ab30138d417a6fbcd511ce` |
 | Bundle | `E:\New Frontiers Backups\phase4\newfrontiers-phase4.bundle` |
 | Working tree | clean after the final documentation commit |
 
@@ -84,7 +84,7 @@ crop planting/growth/harvest cycle is **NOT IMPLEMENTED**. No virtual crop produ
 
 | Test class | Command | Result |
 |---|---|---|
-| Unit tests | `gradlew cleanTest test --rerun-tasks --no-build-cache` | **160 tests, 0 failures** |
+| Unit tests | `gradlew cleanTest test --rerun-tasks --no-build-cache` | **161 tests, 0 failures** |
 | GameTests | `gradlew runGameTestServer` | **7/7 required tests passed** |
 | Full build | `gradlew build` | **PASS** |
 | Dedicated server, all mandatory deps | `runServer` | **PASS** |
@@ -107,7 +107,7 @@ crop planting/growth/harvest cycle is **NOT IMPLEMENTED**. No virtual crop produ
 
 - Tag: `phase-4-final` (annotated, moved to the verified completion commit).
 - Bundle: `E:\New Frontiers Backups\phase4\newfrontiers-phase4.bundle`.
-- Bundle verification: `git bundle verify` succeeds; fresh clone HEAD/tag match; clone build and 160
+- Bundle verification: `git bundle verify` succeeds; fresh clone HEAD/tag match; clone build and 161
   unit tests pass; clone GameTests pass; `git fsck` clean.
 - Phase 0–3 backups remain untouched.
 

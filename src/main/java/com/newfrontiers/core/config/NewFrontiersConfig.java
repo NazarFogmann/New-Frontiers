@@ -18,7 +18,7 @@ public final class NewFrontiersConfig {
             .define("debugLogging", false);
 
     public static final ModConfigSpec.BooleanValue LOG_INTEGRATION_STATUS = BUILDER
-            .comment("Logs which optional integrations (Create, Superb Warfare) were detected at server start.")
+            .comment("Logs which required dependencies (Create, Superb Warfare, Kotlin for Forge) were detected at server start.")
             .define("logIntegrationStatus", true);
 
     public static final ModConfigSpec.BooleanValue LOG_SIMULATION_CLOCK = BUILDER

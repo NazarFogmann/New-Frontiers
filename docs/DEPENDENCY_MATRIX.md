@@ -169,7 +169,7 @@ were exercised.
 
 | # | Environment | Result | Log |
 |---|---|---|---|
-| 1 | Clean unit tests | **PASS — 160 tests** | `evidence/phase4c_test.log` |
+| 1 | Clean unit tests | **PASS — 161 tests** | `evidence/phase4c_test.log` |
 | 2 | GameTestServer | **PASS — 6/6** | `evidence/phase4c_gametest.log` |
 | 3 | Full build | **PASS** | `evidence/phase4c_build.log` |
 | 4 | Dedicated server — Create 6.0.10 + SW 0.8.9.2 + KFF 5.13.0 | **PASS** | `evidence/phase4c_server1.log` |

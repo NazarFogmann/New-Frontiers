@@ -410,7 +410,7 @@ Implemented and verified:
 4. Staged construction through the existing scheduler with no chunk force-loading and no offline
    progress.
 5. Building/farm/worker records are validated on load and malformed records are quarantined.
-6. 160 unit tests and 5 Minecraft GameTests; real dedicated-server construction acceptance run.
+6. 161 unit tests and 7 Minecraft GameTests; real dedicated-server construction acceptance run.
 
 Not implemented by design: construction material refund on cancellation, NPC physical work,
 automatic water-channel construction, full economic planning, Create production claims without

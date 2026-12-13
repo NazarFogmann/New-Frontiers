@@ -12,7 +12,7 @@ not performed; **NOT IMPLEMENTED** = feature does not exist.
 
 Command: `gradlew.bat cleanTest test --rerun-tasks --no-build-cache --console=plain`
 
-**160 tests, 0 failures.** Evidence: `phase4c_test.log`.
+**161 tests, 0 failures.** Evidence: `phase4c_test.log`.
 
 | Suite | Tests | Result |
 |---|---:|---|
@@ -29,6 +29,7 @@ Command: `gradlew.bat cleanTest test --rerun-tasks --no-build-cache --console=pl
 | ConstructionProjectTest | 5 | PASS |
 | BuildingInstanceTest | 1 | PASS |
 | SettlementCascadeTest | 1 | PASS |
+| DependencyMetadataTest | 1 | PASS |
 | Existing Phase 0–3 suites | 105 | PASS |
 
 ## GameTests
@@ -227,14 +228,14 @@ Evidence: `phase4c_farms.log`, `phase4c_restart.log`, `phase4c_server1.log`,
 | Criterion | Result |
 |---|---|
 | Full build | PASS |
-| Unit tests | PASS (160) |
+| Unit tests | PASS (161) |
 | GameTests | PASS (7) |
 | Dedicated server all mandatory deps | PASS |
 | Client all mandatory deps | PASS |
 | Real construction | PASS |
 | Four farm production/collection | PASS |
 | Documentation | Complete |
-| Commit/tag/bundle | Pending final release step in this pass |
+| Commit/tag/bundle | PASS — implementation ef0751f, annotated phase-4-final, verified bundle; final HEAD is the tag target |
 
 ## Remaining limitations
 

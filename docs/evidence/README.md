@@ -112,7 +112,7 @@ Notes:
 
 | File | Command / environment |
 |---|---|
-| `phase4c_test.log` | clean unit tests (160) |
+| `phase4c_test.log` | clean unit tests (161) |
 | `phase4c_gametest.log` | GameTestServer (7/7) |
 | `phase4c_build.log` | full build |
 | `phase4c_server1.log` | all mandatory deps; four farms built/operated/collected |
