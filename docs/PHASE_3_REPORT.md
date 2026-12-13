@@ -190,7 +190,7 @@ Evidence: `docs/evidence/phase3_optional_server.log`, `docs/evidence/phase3_opti
 | Item | Value |
 |---|---|
 | Starting HEAD | `6aa4675d0f4502dda12dc404dbc459c878c8e990` |
-| Phase 3 implementation commit | `<phase3-commit>` |
+| Phase 3 implementation commit | `3e9cec07423b4ba383382b4ef0d59b0da40efd7d` |
 | Final HEAD | commit tagged `phase-3-final` (exact hash in final message) |
 | Tag | `phase-3-final` |
 | Bundle | `E:\New Frontiers Backups\phase3\newfrontiers-phase3.bundle` |
