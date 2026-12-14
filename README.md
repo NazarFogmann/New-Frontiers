@@ -9,9 +9,10 @@ world simulation.
 > progressive real Create track construction, real station/rolling-stock assembly, real schedule
 > execution, verified physical package delivery, real 90-degree Bezier curves, a two-carriage
 > locomotive + freight wagon train, physical bridge/tunnel construction, bounded automatic station
-> surveying, a versioned data-driven rolling-stock catalog, and real Create schedule-conflict
-> preservation are implemented and verified by required GameTests. Remaining gaps: automatic curved
-> multi-segment route construction, dedicated-server manual delivery and restart-during-transit.
+> surveying, a versioned data-driven rolling-stock catalog, real Create schedule-conflict preservation,
+> dedicated-server end-to-end delivery, restart-during-transit recovery, and curved route geometry/
+> construction are implemented and verified. Remaining gaps: dedicated-server traversal of an
+> automatically planned curved route and a P-shaped turnaround/return loop.
 > Schema 10 is migrated and verified.
 >
 > **Phase 7 status (COMPLETE):** data-driven autonomous infrastructure with deterministic needs,
@@ -202,6 +203,7 @@ Phase 8 adds:
 /newfrontiers railway station survey <settlement> <waypoint> <segment> <fromStart> <radius>
 /newfrontiers railway station survey-build <survey> <name>
 /newfrontiers railway station survey-list|survey-inspect ...
+/newfrontiers railway scenario prepare|status|trackcheck|nodes ...
 /newfrontiers railway dispatch list|inspect|create|poll|cancel ...
 /newfrontiers railway cargo list|inspect|stage|poll ...
 /newfrontiers railway reconcile <manifest>

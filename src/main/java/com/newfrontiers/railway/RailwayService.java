@@ -29,13 +29,15 @@ public final class RailwayService {
     private final RailwayRollingStockService rollingStock;
     private final RailwayStationSurveyService stationSurveys;
     private final SimulationScheduler scheduler;
+    private final MinecraftServer server;
     private boolean active = true;
 
     private RailwayService(CreateRailwayAdapter adapter, RailwayStationService stations,
             RailwayTrainService trains, RailwayRouteService routes, RailwayCargoService cargo,
             RailwayDeliveryVerifier verifier, RailwayDispatchService dispatches,
             RailwayConstructionService construction, RailwayRollingStockService rollingStock,
-            RailwayStationSurveyService stationSurveys, SimulationScheduler scheduler) {
+            RailwayStationSurveyService stationSurveys, SimulationScheduler scheduler,
+            MinecraftServer server) {
         this.adapter = adapter;
         this.stations = stations;
         this.trains = trains;
@@ -47,6 +49,7 @@ public final class RailwayService {
         this.rollingStock = rollingStock;
         this.stationSurveys = stationSurveys;
         this.scheduler = scheduler;
+        this.server = server;
     }
 
     public static RailwayService start(SettlementService settlements, MinecraftServer server,
@@ -75,7 +78,7 @@ public final class RailwayService {
                 settlements.worldData(), world, adapter, rollingStockService);
         RailwayService service = new RailwayService(adapter, stationService, trainService, routeService,
                 cargoService, deliveryVerifier, dispatchService, constructionService, rollingStockService,
-                surveyService, scheduler);
+                surveyService, scheduler, server);
         current = service;
         service.schedule();
         LOGGER.info("Railway service ready: Create available={}, {} station(s), {} train(s), "
@@ -113,7 +116,7 @@ public final class RailwayService {
             return;
         }
         try {
-            long tick = scheduler == null ? 0L : scheduler.currentTick();
+            long tick = now();
             var validating = construction.projects().stream()
                     .filter(project -> project.status()
                             == RailwayConstructionStatus.VALIDATING)
@@ -162,7 +165,7 @@ public final class RailwayService {
                     .toList();
             for (UUID id : ids) {
                 try {
-                    long tick = scheduler == null ? 0L : scheduler.currentTick();
+                    long tick = now();
                     dispatches.poll(id, tick);
                 } catch (com.newfrontiers.settlement.SettlementDataException | RuntimeException e) {
                     LOGGER.error("Railway assignment poll failed for {}", id, e);
@@ -173,8 +176,16 @@ public final class RailwayService {
         }
     }
 
+    private long now() {
+        return server == null ? 0L : server.overworld().getGameTime();
+    }
+
     public CreateRailwayAdapter adapter() {
         return adapter;
+    }
+
+    public com.newfrontiers.core.simulation.SimulationScheduler scheduler() {
+        return scheduler;
     }
 
     public RailwayStationService stations() {

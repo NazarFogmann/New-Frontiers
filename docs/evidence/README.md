@@ -214,3 +214,18 @@ Notes:
 | `phase8_traversal_test.log` | delivery traversal over the physical bridge and tunnel |
 | `phase8_build.log` | full build |
 
+### Phase 8 finalization attempt 5 (dedicated delivery, restart, curved construction)
+
+| File | Command / environment |
+|---|---|
+| `phase8_p5_gametest.log` | required GameTestServer (37/37), including real curved construction |
+| `phase8_p5_delivery_clean.log` | dedicated-server operator workflow: request -> stage -> dispatch -> DELIVERED |
+| `phase8_p5_dedicated_server_16.log` | dedicated server startup and clean delivery run |
+| `phase8_p5_client_16.log` | client load/join for the clean delivery |
+| `phase8_p5_transit_phase1_world8.log` | pre-stop transit state (navActive, cargo loaded) |
+| `phase8_p5_after_restart4_before_client.log` | same train/navigation/cargo after restart, before client join |
+| `phase8_p5_after_restart4_delivery.log` | post-restart delivery, request DELIVERED, destination package verified |
+| `phase8_p5_negative_insufficient_cargo.log` | negative insufficient-cargo rejection |
+| `phase8_curve_construction_test.log` | required curved construction GameTest |
+| `phase8_build.log` | full build |
+

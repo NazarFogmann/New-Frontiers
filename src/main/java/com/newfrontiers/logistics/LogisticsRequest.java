@@ -131,7 +131,7 @@ public record LogisticsRequest(
             throw new IllegalStateException("cannot replan a request in status " + status);
         }
         return new LogisticsRequest(id, sourceWaypoint, destinationWaypoint, resource, requestedQuantity,
-                reservedQuantity, dispatchedQuantity, deliveredQuantity, requesterId, createdTick, tick,
+                reservedQuantity, dispatchedQuantity, deliveredQuantity, requesterId, createdTick, Math.max(tick, createdTick),
                 LogisticsStatus.ROUTE_AVAILABLE, priority, expiresTick, snapshot, message);
     }
 
@@ -140,7 +140,7 @@ public record LogisticsRequest(
             throw new IllegalStateException("invalid logistics transition " + status + " -> " + next);
         }
         return new LogisticsRequest(id, sourceWaypoint, destinationWaypoint, resource, requestedQuantity,
-                reservedQuantity, dispatchedQuantity, deliveredQuantity, requesterId, createdTick, tick,
+                reservedQuantity, dispatchedQuantity, deliveredQuantity, requesterId, createdTick, Math.max(tick, createdTick),
                 next, priority, expiresTick, route, message);
     }
 
@@ -151,7 +151,7 @@ public record LogisticsRequest(
     public LogisticsRequest withCounts(int reserved, int dispatched, int delivered, long tick,
             String message) {
         return new LogisticsRequest(id, sourceWaypoint, destinationWaypoint, resource, requestedQuantity,
-                reserved, dispatched, delivered, requesterId, createdTick, tick, status, priority,
+                reserved, dispatched, delivered, requesterId, createdTick, Math.max(tick, createdTick), status, priority,
                 expiresTick, route, message);
     }
 
@@ -176,7 +176,7 @@ public record LogisticsRequest(
             throw new IllegalStateException("invalid logistics progress transition " + status + " -> " + next);
         }
         return new LogisticsRequest(id, sourceWaypoint, destinationWaypoint, resource, requestedQuantity,
-                reservedQuantity, clampedDispatched, clampedDelivered, requesterId, createdTick, tick, next,
+                reservedQuantity, clampedDispatched, clampedDelivered, requesterId, createdTick, Math.max(tick, createdTick), next,
                 priority, expiresTick, route, message);
     }
 

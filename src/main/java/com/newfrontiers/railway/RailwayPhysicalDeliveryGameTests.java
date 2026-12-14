@@ -51,17 +51,6 @@ public final class RailwayPhysicalDeliveryGameTests {
         }
     }
 
-    private static void clearTrains() {
-        try {
-            Class<?> create = Class.forName("com.simibubi.create.Create");
-            Object manager = create.getField("RAILWAYS").get(null);
-            java.lang.reflect.Field trains = manager.getClass().getField("trains");
-            ((java.util.Map<?, ?>) trains.get(manager)).clear();
-        } catch (ReflectiveOperationException ignored) {
-            // The experiment can still proceed if the manager is unavailable.
-        }
-    }
-
     @GameTest(template = "railway_platform", timeoutTicks = 400, required = true)
     public static void autonomousConstructionBuildsAndVerifiesRealTrack(GameTestHelper helper)
             throws Exception {
@@ -204,7 +193,6 @@ public final class RailwayPhysicalDeliveryGameTests {
     @GameTest(template = "railway_platform", timeoutTicks = 1200, required = true)
     public static void assembleRealCreateTrain(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        clearTrains();
         BlockState track = state(level, "create:track[shape=xo,waterlogged=false]");
         BlockState stone = state(level, "minecraft:stone");
         BlockState station = state(level, "create:track_station");

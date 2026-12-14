@@ -195,6 +195,27 @@ final class FakeRailwayAdapter implements CreateRailwayAdapter {
         return true;
     }
 
+    @Override
+    public boolean curveConnected(ResourceKey<Level> dimension, BlockPos startPosition,
+            BlockPos endPosition) {
+        return true;
+    }
+
+    @Override
+    public List<BlockPos> trackGraphNodes(ResourceKey<Level> dimension, BlockPos center, int radius) {
+        return List.of();
+    }
+
+    @Override
+    public boolean packagePortLoaded(UUID stationId, BlockPos portPosition) {
+        return true;
+    }
+
+    @Override
+    public boolean restorePackagePortBuffer(UUID stationId, BlockPos portPosition) {
+        return true;
+    }
+
     void movePackageToTrain(UUID stationId, BlockPos portPosition, UUID trainId) {
         List<PackageSnapshot> source = ports.getOrDefault(stationId, Map.of())
                 .getOrDefault(portPosition, new ArrayList<>());

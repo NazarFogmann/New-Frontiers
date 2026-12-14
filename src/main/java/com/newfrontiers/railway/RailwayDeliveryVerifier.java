@@ -34,6 +34,8 @@ public final class RailwayDeliveryVerifier {
         RailwayAssignment ready = advance(assignment,
                 RailwayAssignmentStatus.DELIVERY_VERIFICATION, tick);
         if (delivered != manifest.requestedQuantity()) {
+            logistics.recordPhysicalDelivery(manifest.requestId(), polled.loadedQuantity(), delivered, tick,
+                    "railway manifest " + manifest.id() + " partial physical delivery");
             RailwayAssignment partial = ready.status().canTransitionTo(
                     RailwayAssignmentStatus.PARTIALLY_DELIVERED)
                     ? ready.withStatus(RailwayAssignmentStatus.PARTIALLY_DELIVERED, tick,
@@ -41,15 +43,13 @@ public final class RailwayDeliveryVerifier {
                     : ready.withStatus(RailwayAssignmentStatus.FAILED, tick,
                             "partial delivery could not be represented in the assignment state");
             data.updateRailwayAssignment(partial);
-            logistics.recordPhysicalDelivery(manifest.requestId(), polled.loadedQuantity(), delivered, tick,
-                    "railway manifest " + manifest.id() + " partial physical delivery");
             return new Result(false, delivered, "partial physical delivery");
         }
+        logistics.recordPhysicalDelivery(manifest.requestId(), polled.loadedQuantity(), delivered, tick,
+                "railway manifest " + manifest.id() + " verified physical delivery");
         RailwayAssignment deliveredAssignment = ready.withStatus(RailwayAssignmentStatus.DELIVERED,
                 tick, "physical destination package verified");
         data.updateRailwayAssignment(deliveredAssignment);
-        logistics.recordPhysicalDelivery(manifest.requestId(), polled.loadedQuantity(), delivered, tick,
-                "railway manifest " + manifest.id() + " verified physical delivery");
         return new Result(true, delivered, "physical delivery verified");
     }
 

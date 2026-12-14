@@ -4,10 +4,12 @@
 
 **Verified scope:** real Create station construction, real train assembly, real schedule execution,
 real physical package cargo, verified destination delivery, autonomous progressive construction of
-real track, automatic bounded station surveying, and a data-driven rolling-stock catalog are
-implemented and verified in required Minecraft GameTests. Terrain planning, abstract funding and
-persistence are implemented. A single Bezier curve primitive and its endpoint connections are verified;
-the planner/builder still do not emit automatic curved multi-segment routes.
+real track, automatic bounded station surveying, a data-driven rolling-stock catalog, dedicated-server
+physical delivery and restart-during-transit recovery are implemented and verified. Terrain planning,
+abstract funding and persistence are implemented. Curved geometry decomposition, automatic
+curve-compatible detours, construction-cursor integration and physical Bezier construction are
+implemented and tested; dedicated-server traversal of an automatically planned curved route remains
+open.
 
 ## 1. Layering
 
@@ -168,9 +170,9 @@ station, and verifies Create registration and persistence.
   not emit curved multi-segment routes.
 - Rolling stock is now a validated data-driven catalog, but only the built-in locomotive/boxcar/tanker
   presets have physical tests.
-- A dedicated-server manual player delivery remains unverified.
-- Restart during real transit remains unverified; artificial floating-track harnesses were not
-  accepted as evidence.
+- Dedicated-server curved route construction and real train traversal remain unverified.
+- No P-shaped turnaround/return loop exists; the verified real-server delivery is one-way and never
+  installs a reverse schedule.
 - NPC construction crews are persistent administrative/visible identities; they do not physically
   carry every rail or place blocks through visible pathing.
 
@@ -190,7 +192,25 @@ RailwayEngineeringGameTests constructs a real valley and a real ridge on the tes
 
 ## 14. Remaining Phase 8 gaps
 
-A dedicated-server manual player delivery, restart during real transit, and automatic curved
-multi-segment construction remain incomplete/unverified. Live player schedule modification is verified
-at the real Create schedule level by a required GameTest. See the final report.
+Dedicated-server construction and traversal of an automatically planned curved route, and a
+P-shaped turnaround/return loop, remain incomplete/unverified. Real dedicated-server delivery,
+restart-during-transit and real schedule-conflict preservation are verified. See the final report.
+
+## 15. Curved route geometry and recovery (new)
+
+`RailwayGeometryPlanner` decomposes an axis-aligned route into ordered station-approach, straight,
+curve, bridge and tunnel segments. A 90-degree corner becomes a straight approach, a real Create
+Bezier between two endpoint track blocks, and a straight departure. Tangents are bounded by the
+available runs; a curve that would consume an entire approach or overlap another curve is rejected.
+The planner adds axis-aligned detour candidates and rejects routes that cannot produce valid geometry.
+
+`RailwayConstructionProject` persists the geometry additively. Construction places straight blocks
+with an explicit axis, builds both curve endpoints, calls the verified `placeCurve` primitive, and
+advances the cursor to the curve exit only after `curveConnected` succeeds. Validation checks every
+straight/engineering segment and every real curve connection through Create. A pending operation is
+persisted before placement; recovery reuses existing track/curves instead of duplicating them.
+
+Required GameTest `curvedGeometryConstructsAndVerifiesRealBezier` builds a 20x20 L route through the
+production cursor and verifies the real endpoint connection maps and graph. Unit tests cover
+decomposition, multi-curve U-shapes, invalid geometry and bridge/tunnel/approach classification.
 

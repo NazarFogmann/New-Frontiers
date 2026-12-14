@@ -239,8 +239,12 @@ Delivered:
   the bridge and passing through the tunnel;
 - bounded automatic station-site surveying with persisted candidates, scoring and rejection reasons;
 - real Create schedule-conflict detection that preserves a player-modified schedule;
+- ordered curved route geometry, automatic axis-aligned curve-compatible detours and a curved
+  construction cursor with endpoint verification and recovery;
+- dedicated-server operator-driven end-to-end physical delivery with exact inventory verification;
+- restart during real transit with the same train, cargo, schedule and exactly-once delivery;
 - schema 10 with real 7→8, 8→9 and 9→10 migrations and backups;
-- commands, 323 unit tests and 36 required GameTests.
+- commands, 331 unit tests and 37 required GameTests.
 
 Verified by required Minecraft GameTests:
 
@@ -249,13 +253,21 @@ Verified by required Minecraft GameTests:
   a genuine Create train;
 - automatic surveying and physical registration of a station;
 - a three-carriage catalog composition;
-- external Create schedule modification being detected and preserved.
+- external Create schedule modification being detected and preserved;
+- a real straight-curve-straight construction through the production cursor.
+
+Verified on a real dedicated server:
+
+- an operator-driven request -> stage -> dispatch -> physical arrival -> destination package
+  verification workflow;
+- a clean server stop while navigation was active and a restart that rediscovered the same train and
+  completed exactly one physical delivery;
+- a negative insufficient-cargo shipment that created no manifest or delivery record.
 
 Not completed / not verified:
 
-- automatic curved multi-segment route planning/construction;
-- dedicated-server manual delivery;
-- restart-during-transit scenarios.
+- dedicated-server construction and traversal of an automatically planned curved route;
+- a P-shaped turnaround/return loop; the verified delivery is one-way and never reverses.
 
 Phase 8 remains open for these expansion criteria; Phase 9 must not start.
 

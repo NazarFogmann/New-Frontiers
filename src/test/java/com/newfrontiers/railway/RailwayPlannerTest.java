@@ -155,6 +155,29 @@ class RailwayPlannerTest {
     }
 
     @Test
+    void diagonalRouteSelectsAxisAlignedCurveCompatibleGeometry() throws Exception {
+        Waypoint source = new Waypoint(UUID.randomUUID(), "Diagonal Source", Level.OVERWORLD,
+                new BlockPos(0, 64, 0), null, WaypointCategory.TRANSPORT_INTERCHANGE, true, 0L, 0L, "");
+        Waypoint destination = new Waypoint(UUID.randomUUID(), "Diagonal Destination",
+                Level.OVERWORLD, new BlockPos(48, 64, 48), null,
+                WaypointCategory.TRANSPORT_INTERCHANGE, true, 0L, 0L, "");
+        RailwayRoutePlanner planner = new RailwayRoutePlanner(
+                new FakeRailwayWorld((x, z) -> 64), RailwayCostModel.defaults(), options(1024));
+        RailwayRouteDecision decision = planner.plan(UUID.randomUUID(), source, destination,
+                source.id(), destination.id(), 10L);
+        RailwayRouteCandidate selected = decision.selected().orElseThrow();
+        RailwayRouteGeometry geometry = RailwayGeometryPlanner.plan(UUID.randomUUID(),
+                selected.path(), RailwayGeometryPlanner.DEFAULT_TANGENT);
+        assertTrue(geometry.curveCount() >= 1,
+                "expected a curve-compatible diagonal route: " + selected);
+        assertEquals(selected.path().size() - 1,
+                java.util.stream.IntStream.range(0, selected.path().size() - 1)
+                        .map(index -> selected.path().get(index)
+                                .distManhattan(selected.path().get(index + 1)))
+                        .sum());
+    }
+
+    @Test
     void routeRecordsRetainCandidatesAndRejectedReasons() throws Exception {
         FakeRailwayWorld world = new FakeRailwayWorld((x, z) -> 64);
         world.obstructed(30, 0);

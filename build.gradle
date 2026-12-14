@@ -64,6 +64,13 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
+        // Verification harness: a real client auto-joins the local dedicated server so its chunks tick.
+        clientJoin {
+            client()
+            programArguments.addAll '--quickPlayMultiplayer', '127.0.0.1:25565'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
         server {
             server()
             programArgument '--nogui'

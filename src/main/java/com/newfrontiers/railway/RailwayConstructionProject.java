@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 
 /**
  * Persistent railway construction project.
@@ -26,6 +27,7 @@ public record RailwayConstructionProject(
         int total,
         UUID reservationId,
         Map<ItemResource, Long> estimatedCost,
+        RailwayRouteGeometry geometry,
         int pendingIndex,
         String pendingOperation,
         long createdTick,
@@ -57,6 +59,10 @@ public record RailwayConstructionProject(
             throw new IllegalArgumentException("pending operation requires a pending index");
         }
         estimatedCost = copyCost(estimatedCost);
+        geometry = geometry == null ? RailwayRouteGeometry.empty(segmentId) : geometry;
+        if (!geometry.isEmpty() && !geometry.segmentId().equals(segmentId)) {
+            throw new IllegalArgumentException("geometry belongs to another segment");
+        }
         if (createdTick < 0 || updatedTick < createdTick || lastProcessedTick < 0) {
             throw new IllegalArgumentException("invalid railway construction ticks");
         }
@@ -91,7 +97,7 @@ public record RailwayConstructionProject(
     public RailwayConstructionProject withStatus(RailwayConstructionStatus next, long tick,
             String nextMessage) {
         return new RailwayConstructionProject(id, segmentId, settlementId, routeDecisionId, next,
-                crewId, cursor, placed, total, reservationId, estimatedCost, pendingIndex,
+                crewId, cursor, placed, total, reservationId, estimatedCost, geometry, pendingIndex,
                 pendingOperation, createdTick, Math.max(tick, updatedTick), lastProcessedTick,
                 nextMessage);
     }
@@ -99,7 +105,7 @@ public record RailwayConstructionProject(
     public RailwayConstructionProject withCrew(UUID newCrewId, RailwayConstructionStatus next,
             long tick, String nextMessage) {
         return new RailwayConstructionProject(id, segmentId, settlementId, routeDecisionId, next,
-                newCrewId, cursor, placed, total, reservationId, estimatedCost, pendingIndex,
+                newCrewId, cursor, placed, total, reservationId, estimatedCost, geometry, pendingIndex,
                 pendingOperation, createdTick, Math.max(tick, updatedTick), lastProcessedTick,
                 nextMessage);
     }
@@ -107,7 +113,7 @@ public record RailwayConstructionProject(
     public RailwayConstructionProject withReservation(UUID newReservationId,
             RailwayConstructionStatus next, long tick, String nextMessage) {
         return new RailwayConstructionProject(id, segmentId, settlementId, routeDecisionId, next,
-                crewId, cursor, placed, total, newReservationId, estimatedCost, pendingIndex,
+                crewId, cursor, placed, total, newReservationId, estimatedCost, geometry, pendingIndex,
                 pendingOperation, createdTick, Math.max(tick, updatedTick), lastProcessedTick,
                 nextMessage);
     }
@@ -115,21 +121,29 @@ public record RailwayConstructionProject(
     public RailwayConstructionProject withPending(int index, String operation, long tick,
             String nextMessage) {
         return new RailwayConstructionProject(id, segmentId, settlementId, routeDecisionId, status,
-                crewId, cursor, placed, total, reservationId, estimatedCost, index, operation,
+                crewId, cursor, placed, total, reservationId, estimatedCost, geometry, index, operation,
                 createdTick, Math.max(tick, updatedTick), lastProcessedTick, nextMessage);
     }
 
     public RailwayConstructionProject withClearedPending(int newCursor, int newPlaced, long tick,
             String nextMessage) {
         return new RailwayConstructionProject(id, segmentId, settlementId, routeDecisionId, status,
-                crewId, newCursor, newPlaced, total, reservationId, estimatedCost, -1, "",
+                crewId, newCursor, newPlaced, total, reservationId, estimatedCost, geometry, -1, "",
                 createdTick, Math.max(tick, updatedTick), tick, nextMessage);
     }
 
     public RailwayConstructionProject withLastProcessed(long tick) {
         return new RailwayConstructionProject(id, segmentId, settlementId, routeDecisionId, status,
-                crewId, cursor, placed, total, reservationId, estimatedCost, pendingIndex,
+                crewId, cursor, placed, total, reservationId, estimatedCost, geometry, pendingIndex,
                 pendingOperation, createdTick, updatedTick, Math.max(0L, tick), message);
+    }
+
+    public RailwayConstructionProject withGeometry(RailwayRouteGeometry nextGeometry, long tick,
+            String nextMessage) {
+        return new RailwayConstructionProject(id, segmentId, settlementId, routeDecisionId, status,
+                crewId, cursor, placed, total, reservationId, estimatedCost, nextGeometry,
+                pendingIndex, pendingOperation, createdTick, Math.max(tick, updatedTick),
+                lastProcessedTick, nextMessage);
     }
 
     public CompoundTag toTag() {
@@ -145,6 +159,7 @@ public record RailwayConstructionProject(
         tag.putInt("total", total);
         RailwayTags.putUuid(tag, "reservation", reservationId);
         RailwayTags.putCost(tag, "cost", estimatedCost);
+        tag.put("geometry", geometry.toTag());
         tag.putInt("pendingIndex", pendingIndex);
         tag.putString("pendingOperation", pendingOperation);
         tag.putLong("createdTick", createdTick);
@@ -171,6 +186,9 @@ public record RailwayConstructionProject(
                     tag.getInt("total"),
                     RailwayTags.getUuid(tag, "reservation"),
                     RailwayTags.getCost(tag, "cost"),
+                    tag.contains("geometry", Tag.TAG_COMPOUND)
+                            ? RailwayRouteGeometry.fromTag(tag.getCompound("geometry"))
+                            : RailwayRouteGeometry.empty(tag.getUUID("segment")),
                     tag.getInt("pendingIndex"),
                     tag.getString("pendingOperation"),
                     tag.getLong("createdTick"),

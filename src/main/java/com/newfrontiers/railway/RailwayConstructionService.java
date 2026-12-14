@@ -164,9 +164,19 @@ public final class RailwayConstructionService {
                 selected.path(), selected.length(), selected.bridgeLength(), selected.tunnelLength(),
                 0, Math.max(0L, tick), Math.max(0L, tick), "planned " + selected.id());
         data.addRailwaySegment(segment);
+        RailwayRouteGeometry geometry;
+        try {
+            geometry = RailwayGeometryPlanner.plan(segment.id(), selected.path(),
+                    RailwayGeometryPlanner.DEFAULT_TANGENT, world, segment.dimension(),
+                    selected.kind());
+        } catch (IllegalArgumentException e) {
+            data.updateRailwayRouteDecision(decision.withStatus(RailwayRouteStatus.CANCELLED,
+                    "selected route geometry rejected: " + e.getMessage()));
+            return new PlanResult(decision, null, null);
+        }
         RailwayConstructionProject project = new RailwayConstructionProject(UUID.randomUUID(),
                 segment.id(), settlementId, decision.id(), RailwayConstructionStatus.ROUTE_ALTERNATIVES_READY,
-                null, 0, 0, Math.max(0, selected.path().size()), null, selected.cost(), -1, "",
+                null, 0, 0, Math.max(0, selected.path().size()), null, selected.cost(), geometry, -1, "",
                 Math.max(0L, tick), Math.max(0L, tick), 0L, "route alternatives ready");
         data.addRailwayConstructionProject(project);
         return new PlanResult(decision, segment, project);
@@ -276,13 +286,14 @@ public final class RailwayConstructionService {
         int placedThisCall = 0;
         for (int step = 0; step < steps && project.cursor() < project.total(); step++) {
             int index = project.cursor();
+            RailwayGeometrySegment geometry = project.geometry().segmentAt(index);
+            String operation = geometry != null && geometry.isCurve() ? "place curve" : "place track";
             if (project.pendingIndex() != index) {
-                project = project.withPending(index, "place track", tick,
-                        "pending physical track placement at " + index);
+                project = project.withPending(index, operation, tick,
+                        "pending physical " + operation + " at " + index);
                 data.updateRailwayConstructionProject(project);
             }
-            RailwayTrackBuilder.Result result = builder.place(segment.dimension(), segment.kind(),
-                    segment.path(), index);
+            StepResult result = placeStep(project, segment, index, tick);
             if (!result.success()) {
                 RailwayConstructionProject blocked = project.withStatus(
                         statusFor(result.outcome()), tick, result.message());
@@ -291,7 +302,7 @@ public final class RailwayConstructionService {
                         result.message()));
                 return new AdvanceResult(blocked, segment, placedThisCall, result.message());
             }
-            int nextCursor = index + 1;
+            int nextCursor = result.nextCursor();
             project = project.withClearedPending(nextCursor, project.placed() + 1, tick,
                     result.message());
             data.updateRailwayConstructionProject(project);
@@ -316,7 +327,104 @@ public final class RailwayConstructionService {
         if (project.cursor() >= project.total()) {
             return finish(project, segment, tick, placedThisCall);
         }
-        return new AdvanceResult(project, segment, placedThisCall, "advanced " + placedThisCall + " block(s)");
+        return new AdvanceResult(project, segment, placedThisCall, "advanced " + placedThisCall + " step(s)");
+    }
+
+    private StepResult placeStep(RailwayConstructionProject project, RailwaySegment segment,
+            int index, long tick) {
+        RailwayGeometrySegment geometry = project.geometry().segmentAt(index);
+        if (geometry != null && geometry.isCurve()) {
+            if (adapter == null || !adapter.available()) {
+                return StepResult.failed(RailwayTrackBuilder.Outcome.BLOCKED_CREATE,
+                        "Create adapter unavailable; cannot place a real curve");
+            }
+            RailwayTrackBuilder.Result start = builder.placeStraight(segment.dimension(),
+                    segment.kind(), geometry.start(), !geometry.entryAxisX(), index);
+            if (!start.success()) {
+                return StepResult.failed(start.outcome(), start.message());
+            }
+            RailwayTrackBuilder.Result end = builder.placeStraight(segment.dimension(),
+                    segment.kind(), geometry.end(), !geometry.exitAxisX(), index);
+            if (!end.success()) {
+                return StepResult.failed(end.outcome(), end.message());
+            }
+            if (adapter.curveConnected(segment.dimension(), geometry.start(), geometry.end())) {
+                return StepResult.success(geometry.endIndex() + 1,
+                        "real Create curve already connected at " + geometry.start().toShortString());
+            }
+            if (!adapter.placeCurve(segment.dimension(), geometry.start(), geometry.end(),
+                    geometry.startLook(), geometry.endLook())) {
+                return StepResult.failed(RailwayTrackBuilder.Outcome.BLOCKED_CREATE,
+                        "Create rejected the Bezier curve at path index " + index);
+            }
+            if (!adapter.curveConnected(segment.dimension(), geometry.start(), geometry.end())) {
+                return StepResult.failed(RailwayTrackBuilder.Outcome.BLOCKED_CREATE,
+                        "Create curve endpoints are not connected at path index " + index);
+            }
+            return StepResult.success(geometry.endIndex() + 1,
+                    "placed real Create curve " + geometry.start().toShortString() + " -> "
+                            + geometry.end().toShortString());
+        }
+        if (geometry != null) {
+            boolean northSouth = geometry.start().getX() == geometry.end().getX();
+            RailwayTrackBuilder.Result result = builder.placeStraight(segment.dimension(),
+                    segment.kind(), segment.path().get(index), northSouth, index);
+            if (!result.success()) {
+                return StepResult.failed(result.outcome(), result.message());
+            }
+            return StepResult.success(index + 1, result.message());
+        }
+        RailwayTrackBuilder.Result result = builder.place(segment.dimension(), segment.kind(),
+                segment.path(), index);
+        if (!result.success()) {
+            return StepResult.failed(result.outcome(), result.message());
+        }
+        return StepResult.success(index + 1, result.message());
+    }
+
+    private record StepResult(boolean success, int nextCursor, String message,
+            RailwayTrackBuilder.Outcome outcome) {
+        static StepResult success(int nextCursor, String message) {
+            return new StepResult(true, nextCursor, message, RailwayTrackBuilder.Outcome.PLACED);
+        }
+
+        static StepResult failed(RailwayTrackBuilder.Outcome outcome, String message) {
+            return new StepResult(false, -1, message, outcome);
+        }
+    }
+
+    private String verifyGeometry(RailwayConstructionProject project, RailwaySegment segment) {
+        List<BlockPos> path = segment.path();
+        if (project.geometry().isEmpty()) {
+            boolean verified = !path.isEmpty()
+                    && adapter.trackGraphAt(segment.dimension(), path.getFirst())
+                    && adapter.trackGraphAt(segment.dimension(), path.get(path.size() / 2))
+                    && adapter.trackGraphAt(segment.dimension(), path.getLast());
+            return verified ? null : "Create does not recognize the constructed track graph";
+        }
+        for (RailwayGeometrySegment geometry : project.geometry().segments()) {
+            if (geometry.isCurve()) {
+                if (!adapter.curveConnected(segment.dimension(), geometry.start(), geometry.end())) {
+                    return "real Create curve is not connected: "
+                            + geometry.start().toShortString() + " -> "
+                            + geometry.end().toShortString();
+                }
+                if (!adapter.trackGraphAt(segment.dimension(), geometry.start())
+                        || !adapter.trackGraphAt(segment.dimension(), geometry.end())) {
+                    return "Create does not recognize a curve endpoint";
+                }
+                continue;
+            }
+            int mid = (geometry.startIndex() + geometry.endIndex()) / 2;
+            if (!adapter.trackGraphAt(segment.dimension(), path.get(geometry.startIndex()))
+                    || !adapter.trackGraphAt(segment.dimension(), path.get(mid))
+                    || !adapter.trackGraphAt(segment.dimension(), path.get(geometry.endIndex()))) {
+                return "Create does not recognize the " + geometry.kind()
+                        + " track at path index " + geometry.startIndex() + ".."
+                        + geometry.endIndex();
+            }
+        }
+        return null;
     }
 
     private AdvanceResult finish(RailwayConstructionProject project, RailwaySegment segment, long tick,
@@ -342,18 +450,13 @@ public final class RailwayConstructionService {
             data.updateRailwayConstructionProject(blocked);
             return blocked;
         }
-        List<BlockPos> path = segment.path();
-        boolean verified = !path.isEmpty()
-                && adapter.trackGraphAt(segment.dimension(), path.getFirst())
-                && adapter.trackGraphAt(segment.dimension(), path.get(path.size() / 2))
-                && adapter.trackGraphAt(segment.dimension(), path.getLast());
-        if (!verified) {
+        String failure = verifyGeometry(project, segment);
+        if (failure != null) {
             RailwayConstructionProject blocked = project.withStatus(
-                    RailwayConstructionStatus.BLOCKED_BY_CREATE, tick,
-                    "Create does not recognize the constructed track graph");
+                    RailwayConstructionStatus.BLOCKED_BY_CREATE, tick, failure);
             data.updateRailwayConstructionProject(blocked);
             data.updateRailwaySegment(segment.withStatus(RailwaySegmentStatus.CONSTRUCTING, tick,
-                    "Create track graph verification failed"));
+                    "Create track/curve verification failed: " + failure));
             return blocked;
         }
         RailwayConstructionProject completed = project.withStatus(
@@ -440,22 +543,13 @@ public final class RailwayConstructionService {
         }
         RailwaySegment segment = requireSegment(project);
         int index = project.cursor();
-        RailwayTrackBuilder.Result result = builder.place(segment.dimension(), segment.kind(),
-                segment.path(), index);
-        if (result.outcome() == RailwayTrackBuilder.Outcome.ALREADY_PRESENT) {
-            RailwayConstructionProject reconciled = project.withClearedPending(index + 1,
-                    project.placed() + 1, tick, "reconciled existing physical track at " + index);
+        StepResult result = placeStep(project, segment, index, tick);
+        if (result.success()) {
+            RailwayConstructionProject reconciled = project.withClearedPending(result.nextCursor(),
+                    project.placed() + 1, tick, "reconciled " + result.message());
             data.updateRailwayConstructionProject(reconciled);
-            data.updateRailwaySegment(segment.withProgress(index + 1, tick,
-                    "reconciled existing physical track"));
-            return reconciled;
-        }
-        if (result.outcome() == RailwayTrackBuilder.Outcome.PLACED) {
-            RailwayConstructionProject reconciled = project.withClearedPending(index + 1,
-                    project.placed() + 1, tick, "recovered pending placement at " + index);
-            data.updateRailwayConstructionProject(reconciled);
-            data.updateRailwaySegment(segment.withProgress(index + 1, tick,
-                    "recovered pending placement"));
+            data.updateRailwaySegment(segment.withProgress(result.nextCursor(), tick,
+                    "reconciled " + result.message()));
             return reconciled;
         }
         RailwayConstructionProject blocked = project.withStatus(

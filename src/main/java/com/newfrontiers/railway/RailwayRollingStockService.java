@@ -75,7 +75,8 @@ public final class RailwayRollingStockService {
         if (!world.place(dimension, stationPosition, STATION_BLOCK)) {
             throw new SettlementDataException("could not place Create station block");
         }
-        if (!adapter.configureStationAt(dimension, stationPosition, trackPosition, true)) {
+        boolean primaryEast = role != RailwayStationRole.DESTINATION;
+        if (!adapter.configureStationAt(dimension, stationPosition, trackPosition, primaryEast)) {
             throw new SettlementDataException("could not configure Create station track target");
         }
         if (!adapter.nameStationAt(dimension, stationPosition, name)) {

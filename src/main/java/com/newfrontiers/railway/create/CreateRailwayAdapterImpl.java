@@ -60,6 +60,8 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             load("com.simibubi.create.content.trains.track.TrackBlockItem");
     private static final Class<?> TRACK_PLACEMENT =
             load("com.simibubi.create.content.trains.track.TrackPlacement");
+    private static final Class<?> TRACK_BE =
+            load("com.simibubi.create.content.trains.track.TrackBlockEntity");
     private static final Class<?> TRACK_INTERFACE =
             load("com.simibubi.create.content.trains.track.ITrackBlock");
     private static final Class<?> PLACEMENT_INFO =
@@ -85,6 +87,7 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
     private static final Method TRAIN_CURRENT_STATION = method(TRAIN, "getCurrentStation");
     private static final Method TRAIN_FORWARD_CONDUCTOR = method(TRAIN, "hasForwardConductor");
     private static final Method TRAIN_BACKWARD_CONDUCTOR = method(TRAIN, "hasBackwardConductor");
+    private static final Field TRAIN_DOUBLE_ENDED = field(TRAIN, "doubleEnded");
     private static final Field NAV_DESTINATION = field(NAVIGATION, "destination");
     private static final Method NAV_ACTIVE = method(NAVIGATION, "isActive");
     private static final Field RUNTIME_STATE = field(RUNTIME, "state");
@@ -113,6 +116,8 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
     private static final Method STATION_MAIL = method(STATION, "runMailTransfer");
     private static final Field PORT_ADDRESS = field(PACKAGE_PORT, "address");
     private static final Field PORT_OFFLINE = field(PACKAGE_PORT, "offlineBuffer");
+    private static final Method PORT_RESTORE = method(PACKAGE_PORT, "restoreOfflineBuffer",
+            IItemHandlerModifiable.class);
     private static final Field PORT_PRIMED = field(PACKAGE_PORT, "primed");
     private static final Field PORT_BE_INVENTORY = field(PACKAGE_PORT_BE, "inventory");
     private static final Field PORT_BE_FILTER = field(PACKAGE_PORT_BE, "addressFilter");
@@ -132,6 +137,7 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             Level.class, net.minecraft.world.entity.player.Player.class, BlockPos.class,
             net.minecraft.world.level.block.state.BlockState.class, ItemStack.class, boolean.class,
             boolean.class);
+    private static final Method TRACK_BE_CONNECTIONS = method(TRACK_BE, "getConnections");
     private static final Field PLACEMENT_VALID = declaredField(PLACEMENT_INFO, "valid");
     private static final Field PLACEMENT_MESSAGE = declaredField(PLACEMENT_INFO, "message");
     private static final Field CARRIAGE_STORAGE = field(CARRIAGE, "storage");
@@ -363,6 +369,9 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
         Object runtime = read(train, TRAIN_RUNTIME);
         Object navigation = read(train, TRAIN_NAVIGATION);
         if (runtime == null || navigation == null) {
+            com.newfrontiers.NewFrontiers.LOGGER.warn(
+                    "Create startSchedule: runtime={} navigation={} for {}", runtime, navigation,
+                    trainId);
             return false;
         }
         net.minecraft.server.level.ServerLevel level = server == null ? null : server.overworld();
@@ -384,11 +393,18 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
         try {
             Object path = invoke(runtime, RUNTIME_START, level);
             if (path == null) {
+                com.newfrontiers.NewFrontiers.LOGGER.warn(
+                        "Create startSchedule: no path for {} forward={} backward={} doubleEnded={} "
+                                + "state={} current={}",
+                        trainId, forward, backward, read(train, TRAIN_DOUBLE_ENDED),
+                        read(runtime, RUNTIME_STATE), invoke(train, TRAIN_CURRENT_STATION));
                 return false;
             }
             invoke(navigation, NAV_START, path);
             return true;
         } catch (RuntimeException e) {
+            com.newfrontiers.NewFrontiers.LOGGER.warn("Create startSchedule threw for {}: {}",
+                    trainId, e.toString());
             return false;
         }
     }
@@ -876,6 +892,110 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    @Override
+    public boolean curveConnected(ResourceKey<Level> dimension, BlockPos startPosition,
+            BlockPos endPosition) {        if (server == null || dimension == null || startPosition == null || endPosition == null
+                || TRACK_BE_CONNECTIONS == null) {
+            return false;
+        }
+        net.minecraft.server.level.ServerLevel level = server.getLevel(dimension);
+        if (level == null || !level.isLoaded(startPosition) || !level.isLoaded(endPosition)) {
+            return false;
+        }
+        net.minecraft.world.level.block.entity.BlockEntity start = level.getBlockEntity(startPosition);
+        net.minecraft.world.level.block.entity.BlockEntity end = level.getBlockEntity(endPosition);
+        if (!TRACK_BE.isInstance(start) || !TRACK_BE.isInstance(end)) {
+            return false;
+        }
+        Object startConnections = invoke(start, TRACK_BE_CONNECTIONS);
+        Object endConnections = invoke(end, TRACK_BE_CONNECTIONS);
+        return startConnections instanceof Map<?, ?> startMap && startMap.containsKey(endPosition)
+                && endConnections instanceof Map<?, ?> endMap && endMap.containsKey(startPosition);
+    }
+
+    @Override
+    public boolean restorePackagePortBuffer(UUID stationId, BlockPos portPosition) {
+        if (!packagePortLoaded(stationId, portPosition) || PORT_RESTORE == null) {
+            return false;
+        }
+        Object station = rawStation(stationId);
+        if (station == null) {
+            return false;
+        }
+        Object ports = read(station, STATION_PORTS);
+        if (!(ports instanceof Map<?, ?> map)) {
+            return false;
+        }
+        Object port = map.get(portPosition);
+        if (port == null) {
+            return false;
+        }
+        ResourceKey<Level> dimension = (ResourceKey<Level>) read(station, STATION_DIMENSION);
+        var level = dimension == null ? null : server.getLevel(dimension);
+        if (level == null) {
+            return false;
+        }
+        var blockEntity = level.getBlockEntity(portPosition);
+        Object inventory = blockEntity == null ? null : read(blockEntity, PORT_BE_INVENTORY);
+        if (!(inventory instanceof IItemHandlerModifiable handler)) {
+            return false;
+        }
+        invoke(port, PORT_RESTORE, handler);
+        return true;
+    }
+
+    @Override
+    public boolean packagePortLoaded(UUID stationId, BlockPos portPosition) {
+        Object station = rawStation(stationId);
+        if (station == null || portPosition == null || server == null) {
+            return false;
+        }
+        ResourceKey<Level> dimension = (ResourceKey<Level>) read(station, STATION_DIMENSION);
+        var level = dimension == null ? null : server.getLevel(dimension);
+        if (level == null || !level.isLoaded(portPosition)) {
+            return false;
+        }
+        var blockEntity = level.getBlockEntity(portPosition);
+        return blockEntity != null && PACKAGE_PORT_BE != null
+                && PACKAGE_PORT_BE.isInstance(blockEntity);
+    }
+
+    @Override
+    public List<BlockPos> trackGraphNodes(ResourceKey<Level> dimension, BlockPos center, int radius) {        List<BlockPos> result = new ArrayList<>();
+        Object manager = manager();
+        if (!available() || manager == null || dimension == null || center == null
+                || GRAPH_NODES == null) {
+            return result;
+        }
+        Object graphs = read(manager, MANAGER_GRAPHS);
+        if (!(graphs instanceof Map<?, ?> map)) {
+            return result;
+        }
+        double maxDistance = (double) radius * radius;
+        for (Object graph : map.values()) {
+            Object nodes = invoke(graph, GRAPH_NODES);
+            if (!(nodes instanceof Map<?, ?> nodeMap)) {
+                continue;
+            }
+            for (Object nodeLocation : nodeMap.keySet()) {
+                Object nodeDimension = invoke(nodeLocation, NODE_DIMENSION);
+                Object location = invoke(nodeLocation, NODE_LOCATION_VEC);
+                if (!dimension.equals(nodeDimension) || !(location instanceof net.minecraft.world.phys.Vec3 vec)) {
+                    continue;
+                }
+                if (vec.distanceToSqr(center.getX() + 0.5, center.getY(), center.getZ() + 0.5)
+                        > maxDistance) {
+                    continue;
+                }
+                BlockPos pos = BlockPos.containing(vec);
+                if (!result.contains(pos)) {
+                    result.add(pos);
+                }
+            }
+        }
+        return result;
     }
 
     private Object blockEntity(ResourceKey<Level> dimension, BlockPos position) {

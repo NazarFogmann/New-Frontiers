@@ -40,6 +40,8 @@ quarantined.
 - crew UUID, cursor, placed count, total physical positions;
 - reservation UUID, estimated cost;
 - pending index and pending operation (crash journal);
+- additive ordered route geometry (kind, path range, endpoints, endpoint looks) used by the
+  construction cursor; old projects load with empty geometry;
 - timestamps and message.
 
 Validation: segment, settlement and route decision must exist; cursor/placed/pending invariants are
@@ -116,7 +118,7 @@ future schema remains read-only and is never downgraded. Schema 0 remains unsupp
 
 ## Evidence
 
-- Unit tests: 323 tests, 0 failures.
-- GameTests: 36 required tests, including a real physical Create delivery and a catalog-composed
-  three-carriage train.
+- Unit tests: 331 tests, 0 failures.
+- GameTests: 37 required tests, including a real physical Create delivery and a real curved
+  straight-curve-straight construction.
 - Dedicated/server migration evidence is recorded under `docs/evidence/phase8_*`.

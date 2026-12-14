@@ -1,25 +1,32 @@
-# Phase 8 Final Report — Finalization Attempt 4
+# Phase 8 Final Report — Finalization Attempt 5
 
 ## A. Status
 
 # **PARTIALLY COMPLETE**
 
-Newly verified in this increment:
+Verified in this increment:
 
-- bounded automatic station-site surveying with persisted candidates, scoring and rejection reasons;
-- physical construction and Create registration of a surveyed station;
-- a versioned, data-driven rolling-stock catalog with a bundled JSON source of truth;
-- a physically assembled three-carriage catalog composition (locomotive + boxcar + tanker);
-- detection and preservation of a real Create schedule changed outside New Frontiers;
-- schema 10 with a `railwayStationSurveys` store and a 9 → 10 migration;
-- real train traversal over the constructed short bridge and through the constructed tunnel in the
-  physical delivery GameTest.
+- **Dedicated-server end-to-end physical delivery** using a real world, real Create stations/track/
+  train, real package cargo, the real logistics request/staging/dispatch workflow, and verified
+  destination package contents.
+- **Restart during real transit**: the same real Create train was rediscovered after a clean server
+  stop/restart, its persisted navigation and schedule were preserved, its cargo was still physically
+  accounted for, and the shipment completed exactly once after the world was loaded again.
+- **Automatic curved multi-segment construction model**: ordered straight/curve/bridge/tunnel/approach
+  geometry, automatic axis-aligned detour candidates, construction-cursor integration, real Bezier
+  placement and endpoint verification, persistence and recovery.
+- A required GameTest constructs a real straight→Bezier→straight route and verifies both endpoint
+  connections and the Create graph.
+- A required GameTest verifies automatic station surveying, the three-carriage catalog composition and
+  external schedule preservation (from the previous increment).
 
-Remaining central requirements that are **not implemented or not verified**:
+Remaining central gap:
 
-- dedicated-server manual end-to-end delivery by a player;
-- restart during real transit;
-- automatic curved multi-segment route planning and construction.
+- Dedicated-server construction and **train traversal of an automatically planned curved route** has
+  not been executed. The curve primitive, geometry model and physical GameTest pass, but this specific
+  real-server integration remains **NOT VERIFIED**.
+- A P-shaped/return-loop turnaround was not implemented or verified; the dedicated-server scenario is
+  one-way and never installs a reverse schedule.
 
 `phase-8-final` is therefore **not created**.
 
@@ -27,123 +34,179 @@ Remaining central requirements that are **not implemented or not verified**:
 
 | Item | Value |
 |---|---|
-| Starting HEAD | `9b28fb1330debc9917ce3e1a02a4833d66f01bd6` |
+| Starting HEAD | `437440b23fbdbd0cf02229c763c97ec114201774` |
 | Branch | `main` |
 | Final HEAD | recorded in the final response after commit |
 | Working tree | clean after commit |
-| New tag | `phase-8-partial-4` (annotated) |
-| Existing tags | `phase-8-partial`, `phase-8-partial-2`, `phase-8-partial-3` and Phase 0–7 untouched |
+| New tag | `phase-8-partial-5` (annotated) |
+| Existing tags | `phase-8-partial`, `phase-8-partial-2`, `phase-8-partial-3`, `phase-8-partial-4` untouched |
 
-## C. Automatic station surveying
+## C. Dedicated-server physical delivery — PASS
 
-`RailwayStationSurveyService` generates a bounded candidate set along an existing segment on both
-perpendicular sides (radius 1–64, at most 128 candidates). Each candidate checks:
+World: superflat `phase8_p5_railway7`, dedicated server, real client connected (creative/peaceful).
 
-- loaded chunks;
-- a real `create:track` at the approach;
-- a real Create track graph;
-- replaceable station and port space with no block entities;
-- terrain level with the rail.
+Workflow executed with the real commands, not a GameTest:
 
-Candidates carry a deterministic score, feasibility, rejection reason, terrain height and distance.
-The selected feasible index, planner version and built association are persisted in schema 10.
-
-Commands: `railway station survey`, `survey-build`, `survey-list`, `survey-inspect`.
-
-Required GameTest `automaticStationSurveyBuildsRegisteredStation` generated a site, built a real
-station, and verified Create registration plus persistence.
-
-## D. Rolling-stock catalog
-
-`RailwayRollingStockCatalog` reads
-`src/main/resources/data/newfrontiers/railway/rolling_stock.json` and validates:
-
-- canonical unique ids;
-- bounded carriage lengths, gaps, heights and block counts;
-- no two blocks at one position;
-- at least one Super Glue span per carriage;
-- exactly one locomotive per train, first in the composition, with a Blaze Burner conductor;
-- every referenced carriage exists.
-
-The default remains the original single locomotive. `standard_freight` composes locomotive + boxcar
-+ tanker. Preset states are authored east-west and rotated for north-south track.
-
-`RailwayRollingStockGameTests.catalogCompositionAssemblesThreeRealCarriages` places the 18 preset
-blocks, glues each carriage, assembles through Create and verifies three carriages and a conductor.
-
-## E. Live player schedule modification
-
-The same required GameTest installs a New Frontiers destination, then changes the live Create schedule
-through Create's schedule machinery to a different station. `RailwayTrainService.validate` detects the
-external change, marks the train `UNAVAILABLE`, and leaves the player's schedule untouched.
+1. `railway scenario prepare` built a ground-level line with real `create:track`, two real Create
+   stations and package postboxes, a real two-carriage catalog train and a source chest with 8 stone.
+2. `logistics create` created request `d1a23da3-e676-4f36-9dbc-4f4c985e9e32` for 4 stone.
+3. `railway cargo stage` extracted 4 real stone from the chest and inserted a real Create package into
+   the source postbox.
+4. `railway dispatch create` assessed the real stations/graph/trade/ports/train, loaded the package,
+   transitioned the request to transit and installed/started the real schedule.
+5. `railway dispatch poll` observed real train movement and arrival.
+6. The real destination postbox contained package order `772768793` with 4 `minecraft:stone`.
 
 Evidence:
 
 ```text
-PLAYER SCHEDULE: installed={...Text:"Catalog Destination"...}
-player={...Text:"Catalog Source"...}
-status=UNAVAILABLE message=schedule changed outside New Frontiers preserved=true
+source chest after delivery: 4 stone (8 - 4)
+destination postbox: package order 772768793, contents [4 minecraft:stone]
+cargo 919f22da-... state=DELIVERED loaded=4/4 delivered=4
+request d1a23da3-... status=DELIVERED reserved=0 dispatched=4 delivered=4
 ```
 
-## F. Bridge and tunnel traversal
+Files: `docs/evidence/phase8_p5_delivery_clean.log`,
+`phase8_p5_dedicated_server_16.log`, `phase8_p5_client_16.log`.
 
-`RailwayPhysicalDeliveryGameTests.assembleRealCreateTrain` builds a real line with:
+Negative case: a 99-stone request against the same 4-stone source chest was rejected with
+`source container has 4 matching item(s), requested 99`; no manifest and no delivery record were
+created. File: `phase8_p5_negative_insufficient_cargo.log`.
 
-- a bridge span at x=7..8 (floor removed, stone-brick deck);
-- a tunnel cross-section at x=17..19 (stone roof/walls, cleared clearance).
+## D. Restart during real transit — PASS
 
-The two-carriage train travels from x=0 to x=20, so it physically crosses the bridge and passes through
-the tunnel before the destination package is verified. This is traversal evidence, not a separate
-simulation.
+World: `phase8_p5_railway8`, same dedicated-server procedure, train `3c205dd1-41d5-42da-8d5c-ef3955677f7f`.
 
-## G. Dedicated-server delivery and restart
+Before stop (navigation active, train had left the station):
 
-**NOT VERIFIED.** Artificial dedicated-server harnesses were attempted with real blocks, a real
-station, real station assembly and a real client keeping chunks ticking. Create derailed or failed to
-attach the train in the artificial floating setup, so the attempt was removed and is **not** claimed as
-evidence. A manual player delivery and a genuine restart during live transit remain open.
+```text
+train 3c205dd1-... status=ASSIGNED scheduleOwned=true
+currentStation=null navigationActive=true destination=de3158e2-...
+installedSchedule destination="Scenario Destination"
+dispatch 7783f0d2-... status=IN_TRANSIT
+manifest 9d945929-... state=IN_TRANSIT loaded=4/4 delivered=0
+```
 
-## H. Curved multi-segment routes
+The server was stopped cleanly. After restart, before any client joined:
 
-The Bezier placement primitive remains verified (`RailwayCurveGameTests`). The planner/builder still do
-not decompose a planned route into straight/curve/bridge/tunnel segments or drive the construction
-cursor through them. Automatic curved multi-segment construction remains open.
+```text
+same train 3c205dd1-... status=ASSIGNED scheduleOwned=true
+currentStation=null navigationActive=true destination=de3158e2-...
+dispatch IN_TRANSIT
+manifest IN_TRANSIT loaded=4/4 delivered=0
+```
+
+A real client then joined and the destination port was loaded. The same shipment completed:
+
+```text
+assignment 7783f0d2-... -> DELIVERED: physical destination package verified
+manifest 9d945929-... state=DELIVERED loaded=4/4 delivered=4
+request effd9eaa-... status=DELIVERED dispatched=4 delivered=4
+source chest: 4 stone remaining
+destination postbox: order 2040375561, contents [4 minecraft:stone]
+```
+
+No train/cargo teleport, no offline progress, no duplicate package, and no reinstall of a stale
+schedule. Files: `phase8_p5_transit_phase1_world8.log`,
+`phase8_p5_after_restart4_before_client.log`, `phase8_p5_after_restart4_delivery.log`.
+
+## E. Curved multi-segment route geometry
+
+Implemented:
+
+- `RailwayGeometryKind`: station approach, straight, curve, bridge, tunnel.
+- `RailwayGeometrySegment`: ordered path range, endpoints, back-looking endpoint directions and
+  message.
+- `RailwayRouteGeometry`: validated contiguous segment list with NBT persistence.
+- `RailwayGeometryPlanner`: deterministic corner decomposition, minimum tangent validation, ordered
+  straight/curve segments and terrain classification.
+- Construction projects persist geometry additively (no schema bump).
+- The route planner now adds axis-aligned detours and rejects paths that cannot produce a valid
+  straight/curve geometry.
+- Construction places straights and curve endpoints, calls the verified Create Bezier primitive,
+  persists the pending operation, advances the cursor only after verification, and validates every
+  curve connection and straight/engineering segment through the real Create graph.
+- Recovery retries or reconciles pending straight/curve placement without duplicating track.
+
+Tests:
+
+- `RailwayGeometryTest` — decomposition, tangents, endpoint looks, NBT round-trip, U-shaped multiple
+  curves, bridge/tunnel/approach classification, invalid geometry.
+- `RailwayPlannerTest` — a diagonal route selects axis-aligned curve-compatible geometry.
+- Required GameTest `curvedGeometryConstructsAndVerifiesRealBezier` builds a real straight→curve→
+  straight route through the production construction cursor and verifies Create's endpoint connection
+  maps.
+
+Evidence: `phase8_curve_construction_test.log`:
+
+```text
+CURVE BUILD TEST: status=COMPLETED curves=1 connected=true cursor=41 total=41
+All 37 required tests passed :)
+```
+
+## F. Dedicated-server curved traversal and turnaround
+
+**NOT VERIFIED.** No dedicated-server route with an automatically planned curve has been constructed
+and traversed by a real train. The existing real-server scenario is a straight one-way line and does
+not install a reverse schedule. A P-shaped turnaround loop remains unimplemented; therefore the
+phase's curved real-server acceptance criterion and the requested return-turnaround behavior are open.
+
+## G. Persistence and recovery
+
+- Schema remains **10**; the geometry is an additive field on the construction project tag and old
+  records load with empty geometry.
+- Restart recovery reads the persisted geometry, pending index/operation and segment cursor.
+- Delivery verification requires the destination package-port block entity to be **loaded**; an
+  unloaded destination port is unavailable, not empty. Create's `GlobalPackagePort` offline buffer is
+  explicitly restored into a loaded postbox before verification.
+- Destination mail transfer is invoked explicitly on arrival before unloading/verification.
+- Logistics timestamps are clamped to the persisted creation tick; command and railway poll timestamps
+  now use world game time so restart does not create backwards ticks.
+- A failed/cargo-recovery state never becomes a delivered record.
+
+## H. Completion matrix
+
+| Requirement | Result |
+|---|---|
+| Real Create track/station/train/package delivery | **PASS** |
+| Dedicated-server end-to-end delivery (operator-driven) | **PASS** |
+| Exact source/destination inventory delta | **PASS** — 4 stone extracted, 4 delivered |
+| Negative shipment (insufficient cargo) | **PASS** — rejected, no manifest/delivery |
+| Restart during real transit | **PASS** — same train, cargo, schedule and exactly-once delivery |
+| Station surveying | **PASS** |
+| Data-driven rolling-stock catalog / 3 carriages | **PASS** |
+| External schedule preservation | **PASS** |
+| Bridge/tunnel physical construction/traversal | **PASS** |
+| Curved geometry model/planner/construction cursor | **PASS** — unit + required GameTest |
+| Dedicated-server curved route construction/traversal | **NOT VERIFIED** |
+| P-shaped turnaround/return loop | **NOT IMPLEMENTED / NOT VERIFIED** |
 
 ## I. Testing
 
 | Category | Result |
 |---|---|
-| Unit tests | **323, 0 failures** |
-| Required GameTests | **36/36 passed** |
-| Station survey GameTest | **PASS** |
-| Catalog three-carriage GameTest | **PASS** |
-| External schedule change GameTest | **PASS** |
-| Curve GameTest | **PASS** |
-| Multi-carriage delivery GameTest | **PASS** |
-| Bridge/tunnel traversal | **PASS** (delivery route) |
+| Unit tests | **331, 0 failures** |
+| Required GameTests | **37/37 passed** |
 | Full build | **PASS** |
-| Schema 10 migration tests | **PASS** |
+| Dedicated-server startup | **PASS** |
+| Client load/join | **PASS** |
 | Clean clone | recorded in final response |
 
 ## J. Remaining limitations
 
-- No dedicated-server manual player delivery.
-- No restart-during-transit evidence.
-- No automatic curved multi-segment route planning/construction.
-- Built-in presets are validated and one three-carriage composition is physically tested; additional
-  preset variants are not.
-- NPC crews remain administrative/visible identities rather than block-carrying pathfinding workers.
+- Dedicated-server curved route planning/construction/traversal is not executed.
+- No P-shaped turnaround; the verified dedicated-server delivery is one-way and never reverses.
 - Create reflection remains version-pinned to 6.0.10.
+- NPC crews remain administrative/visible identities, not visible pathfinding block carriers.
 
 ## K. Release
 
-- Final HEAD/tag/bundle metadata is recorded in the final response because the bundle hash is computed
-  after the final commit.
-- `phase-8-partial-4` is the new preservation tag.
-- Bundle path: `E:\New Frontiers Backups\phase8\newfrontiers-phase8-partial4.bundle`.
-- Clean-clone build, tests, GameTests and `git fsck` are reported in the final response.
+- `phase-8-partial-5` is the new preservation tag.
+- Bundle path: `E:\New Frontiers Backups\phase8\newfrontiers-phase8-partial5.bundle`.
+- Commit, tag object, bundle size/SHA-256 and clean-clone verification are recorded in the final
+  response.
 
 ## Next step
 
-Phase 8 remains open. Remaining work: a genuine dedicated-server manual delivery, restart during real
-transit, and automatic curved multi-segment construction. **Phase 9 must not begin.**
+Phase 8 remains open: dedicated-server curved route construction and real train traversal, plus a
+turnaround loop if return trips are required. **Phase 9 must not begin.**

@@ -53,7 +53,8 @@ class RailwayFundingTest {
         data.addRailwaySegment(segment);
         data.addRailwayConstructionProject(new RailwayConstructionProject(projectId, segment.id(),
                 settlementId, decision.id(), RailwayConstructionStatus.WAITING_FOR_FUNDING, null, 0, 0, 2,
-                null, Map.of(IRON, 2L, ANDESITE, 4L), -1, "", 1L, 1L, 0L, "test"));
+                null, Map.of(IRON, 2L, ANDESITE, 4L), RailwayRouteGeometry.empty(segment.id()), -1, "",
+                1L, 1L, 0L, "test"));
     }
 
     private UUID sourceWaypoint() throws SettlementDataException {

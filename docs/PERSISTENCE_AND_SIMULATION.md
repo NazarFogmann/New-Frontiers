@@ -501,9 +501,9 @@ Implemented:
 7. Real Create schedule installation/start, real train movement, real package loading/unloading and verified destination delivery.
 8. Bounded automatic station-site surveying with persisted candidates, scoring and rejection reasons.
 9. Real Create schedule-conflict detection that preserves a player-modified schedule.
-10. 323 unit tests and 36 required GameTests. Required GameTests verify autonomous construction of real track, a complete physical 4-stone delivery, curves, bridge/tunnel construction, station surveying and the catalog composition.
+10. 331 unit tests and 37 required GameTests. Required GameTests verify autonomous construction of real track, a complete physical 4-stone delivery, curves, bridge/tunnel construction, station surveying, the catalog composition and a curved construction cursor.
 
-Remaining gaps: automatic curved multi-segment construction, dedicated-server manual delivery and restart-during-transit. The phase remains PARTIALLY COMPLETE until those expansion criteria are verified.
+Remaining gaps: dedicated-server construction/traversal of an automatically planned curved route and a P-shaped turnaround. Dedicated-server physical delivery and restart-during-transit are verified. The phase remains PARTIALLY COMPLETE until those expansion criteria are verified.
 
 Not implemented: virtual trains, fabricated cargo, offline progress or simulated arrivals.
 

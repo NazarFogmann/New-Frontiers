@@ -119,36 +119,61 @@ public final class RailwayRoutePlanner {
 
     private void addDetour(Map<String, PathProfile> profiles, ResourceKey<Level> dimension,
             BlockPos origin, BlockPos destination, int offset, int side) {
-        BlockPos control = detourControl(origin, destination, offset * side);
-        if (control == null) {
+        int lane = offset * side;
+        if (origin.getX() == destination.getX() && origin.getZ() == destination.getZ()) {
             return;
         }
-        List<BlockPos> first = line(origin, control);
-        List<BlockPos> second = line(control, destination);
-        List<BlockPos> path = new ArrayList<>(first.size() + second.size() - 1);
-        path.addAll(first);
-        for (int index = 1; index < second.size(); index++) {
-            path.add(second.get(index));
-        }
-        if (path.size() < 2) {
+        if (origin.getZ() == destination.getZ()) {
+            addDetourPath(profiles, dimension, "detour-axis-" + (side > 0 ? "left" : "right")
+                    + "-" + offset, origin, destination, List.of(
+                    new BlockPos(origin.getX(), origin.getY(), origin.getZ() + lane),
+                    new BlockPos(destination.getX(), origin.getY(), origin.getZ() + lane)));
             return;
         }
-        String id = "detour-" + (side > 0 ? "left" : "right") + "-" + offset;
+        if (origin.getX() == destination.getX()) {
+            addDetourPath(profiles, dimension, "detour-axis-" + (side > 0 ? "left" : "right")
+                    + "-" + offset, origin, destination, List.of(
+                    new BlockPos(origin.getX() + lane, origin.getY(), origin.getZ()),
+                    new BlockPos(origin.getX() + lane, origin.getY(), destination.getZ())));
+            return;
+        }
+        // Diagonal endpoints: two order-preserving L corners. These are real axis-aligned routes.
+        addDetourPath(profiles, dimension, "detour-axis-corner-a-" + offset, origin, destination,
+                List.of(new BlockPos(origin.getX(), origin.getY(), destination.getZ())));
+        addDetourPath(profiles, dimension, "detour-axis-corner-b-" + offset, origin, destination,
+                List.of(new BlockPos(destination.getX(), origin.getY(), origin.getZ())));
+    }
+
+    private void addDetourPath(Map<String, PathProfile> profiles, ResourceKey<Level> dimension,
+            String id, BlockPos origin, BlockPos destination, List<BlockPos> corners) {
+        List<BlockPos> path = new ArrayList<>();
+        path.add(origin);
+        BlockPos previous = origin;
+        for (BlockPos corner : corners) {
+            appendAxisLine(path, previous, corner);
+            previous = corner;
+        }
+        appendAxisLine(path, previous, destination);
+        if (path.size() < 2 || !RailwayGeometryPlanner.isCurveCompatible(path,
+                RailwayGeometryPlanner.DEFAULT_TANGENT)) {
+            return;
+        }
         profiles.putIfAbsent(id, profile(dimension, path));
     }
 
-    private static BlockPos detourControl(BlockPos origin, BlockPos destination, int offset) {
-        int dx = destination.getX() - origin.getX();
-        int dz = destination.getZ() - origin.getZ();
-        double length = Math.sqrt((double) dx * dx + (double) dz * dz);
-        if (length < 1.0E-6 || offset == 0) {
-            return null;
+    private static void appendAxisLine(List<BlockPos> path, BlockPos from, BlockPos to) {
+        if (from.getX() != to.getX() && from.getZ() != to.getZ()) {
+            throw new IllegalArgumentException("axis line must share one horizontal coordinate");
         }
-        double px = -dz / length;
-        double pz = dx / length;
-        int mx = origin.getX() + dx / 2;
-        int mz = origin.getZ() + dz / 2;
-        return new BlockPos(mx + (int) Math.round(px * offset), 0, mz + (int) Math.round(pz * offset));
+        int steps = Math.abs(to.getX() - from.getX()) + Math.abs(to.getZ() - from.getZ());
+        for (int step = 1; step <= steps; step++) {
+            int x = from.getX() + Integer.signum(to.getX() - from.getX()) * Math.min(step,
+                    Math.abs(to.getX() - from.getX()));
+            int z = from.getZ() + Integer.signum(to.getZ() - from.getZ()) * Math.min(
+                    Math.max(0, step - Math.abs(to.getX() - from.getX())),
+                    Math.abs(to.getZ() - from.getZ()));
+            path.add(new BlockPos(x, from.getY(), z));
+        }
     }
 
     private void addCandidates(List<RailwayRouteCandidate> candidates, String pathId,
@@ -243,6 +268,11 @@ public final class RailwayRoutePlanner {
         if (bridgeLength > 0 && railY > maxY) {
             feasible = false;
             appendReason(reason, "bridge deck is above build height");
+        }
+        if (!RailwayGeometryPlanner.isCurveCompatible(profile.path,
+                RailwayGeometryPlanner.DEFAULT_TANGENT)) {
+            feasible = false;
+            appendReason(reason, "route needs an axis-aligned curve-compatible geometry plan");
         }
         if (reason.length() == 0) {
             reason.append("feasible ").append(kind).append(" profile");

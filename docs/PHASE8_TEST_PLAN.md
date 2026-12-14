@@ -9,7 +9,7 @@ Labels: **PASS**, **FAIL**, **BLOCKED**, **NOT VERIFIED**, **NOT APPLICABLE**.
 
 Command: `gradlew.bat test --console=plain`
 
-**323 tests, 0 failures.**
+**331 tests, 0 failures.**
 
 New coverage:
 
@@ -27,7 +27,7 @@ New coverage:
 
 Command: `gradlew.bat runGameTestServer`
 
-**36 required tests, all passed.**
+**37 required tests, all passed.**
 
 New physical test: `RailwayPhysicalDeliveryGameTests.assembleRealCreateTrain` (required, 1200-tick
 window, `railway_platform` structure):
@@ -55,7 +55,7 @@ ASSEMBLY EXP: arrived train=... currentStation=...
 destPackages=[PackageSnapshot[address=Destination, orderId=42, contents=[4 minecraft:stone]]]
 delivered=true
 ========= 36 GAME TESTS COMPLETE =========
-All 36 required tests passed :)
+All 37 required tests passed :)
 ```
 
 This is a real Minecraft server test world with real Create trains, real track, real schedules, real
@@ -109,12 +109,11 @@ Evidence: `docs/evidence/phase8_server.log`, `phase8_client*.log`, `phase8_resta
 
 ## Remaining limitations
 
-- Physical builder is straight axis-aligned only; diagonal detours are planned but not built.
-- Station positions are command-supplied, not automatically surveyed from terrain.
-- The locomotive preset is a single-carriage east-west design.
+- The dedicated-server scenario is a one-way straight route. No P-shaped turnaround or reverse
+  schedule was implemented, so return trips are not verified.
+- Dedicated-server construction and traversal of an automatically planned curved route remain
+  unverified; curved construction itself passes a required GameTest.
 - NPC crews are persistent administrative/visible identities, not block-carrying pathfinding workers.
-- No dedicated-server manual delivery was performed; the required GameTest is the real-world
-  delivery evidence.
 
 ## Newly verified requirements (partial-3)
 
@@ -156,3 +155,31 @@ CURVE TEST: start=true end=true corner=true curveBlocks=0 connected=true
 
 Create represents the physical curve as a real Bezier connection stored on the endpoint TrackBlockEntity objects; there are no intermediate straight track blocks. The test verifies both endpoint connections.
 
+## Newly verified requirements (partial-5)
+
+| Requirement | Result |
+|---|---|
+| Dedicated-server operator-driven end-to-end physical delivery | **PASS** - real world, real stations/track/train, real package, request DELIVERED |
+| Exact source/destination inventory deltas | **PASS** - source chest 8 -> 4 stone; destination postbox 4 stone |
+| Negative insufficient-cargo shipment | **PASS** - 99 requested against 4 available rejected, no manifest/delivery |
+| Restart during real transit | **PASS** - same train UUID, navigation, schedule and cargo after restart; delivered exactly once |
+| Automatic curved geometry model and planner | **PASS** - unit tests and planner diagonal geometry test |
+| Physical straight-curve-straight construction through cursor | **PASS** - required `RailwayCurveConstructionGameTests`, 37/37 required |
+| Dedicated-server curved route construction/traversal | **NOT VERIFIED** |
+| P-shaped turnaround / return loop | **NOT IMPLEMENTED / NOT VERIFIED** |
+
+Dedicated delivery evidence (world `phase8_p5_railway7`):
+
+```text
+destination postbox: order 772768793, contents [4 minecraft:stone]
+cargo 919f22da-... state=DELIVERED loaded=4/4 delivered=4
+request d1a23da3-... status=DELIVERED dispatched=4 delivered=4
+```
+
+Restart evidence (world `phase8_p5_railway8`):
+
+```text
+before stop: train 3c205dd1-... currentStation=null navigationActive=true
+after restart: same train, destination de3158e2-..., navigationActive=true
+after load: assignment -> DELIVERED, order 2040375561, 4 stone in destination postbox
+```

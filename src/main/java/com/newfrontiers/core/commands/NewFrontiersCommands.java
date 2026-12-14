@@ -67,11 +67,13 @@ import com.newfrontiers.railway.RailwayCrew;
 import com.newfrontiers.railway.RailwayCrewStatus;
 import com.newfrontiers.railway.RailwayDeliveryVerifier;
 import com.newfrontiers.railway.RailwayDispatchService;
+import com.newfrontiers.railway.RailwayGeometrySegment;
 import com.newfrontiers.railway.RailwayFundingReservation;
 import com.newfrontiers.railway.RailwayFundingService;
 import com.newfrontiers.railway.RailwayCarriagePreset;
 import com.newfrontiers.railway.RailwayRollingStockCatalog;
 import com.newfrontiers.railway.RailwayRollingStockService;
+import com.newfrontiers.railway.RailwayScenarioService;
 import com.newfrontiers.railway.RailwayTrainPreset;
 import com.newfrontiers.railway.RailwayRouteCandidate;
 import com.newfrontiers.railway.RailwayRouteDecision;
@@ -773,6 +775,21 @@ public final class NewFrontiersCommands {
                                                                         .executes(NewFrontiersCommands::buildRailwayRollingStockPreset)))))))
                         .then(Commands.literal("presets")
                                 .executes(NewFrontiersCommands::listRollingStockPresets)))
+                .then(Commands.literal("scenario")
+                        .then(Commands.literal("prepare")
+                                .executes(NewFrontiersCommands::prepareRailwayScenario))
+                        .then(Commands.literal("status")
+                                .executes(NewFrontiersCommands::describeRailwayScenario))
+                        .then(Commands.literal("trackcheck")
+                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                        .executes(NewFrontiersCommands::trackCheckRailwayScenario)))))
+                        .then(Commands.literal("nodes")
+                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                        .executes(NewFrontiersCommands::nodeReportRailwayScenario))))))
                 .then(dispatchNode())
                 .then(cargoNode())
                 .then(Commands.literal("reconcile")
@@ -4053,6 +4070,15 @@ public final class NewFrontiersCommands {
         sendDetail(source, "reservation", String.valueOf(project.reservationId()));
         sendDetail(source, "cost", project.estimatedCost().toString());
         sendDetail(source, "pending", project.pendingIndex() + " " + project.pendingOperation());
+        sendDetail(source, "geometrySegments", Integer.toString(project.geometry().segments().size()));
+        sendDetail(source, "geometryCurves", Long.toString(project.geometry().curveCount()));
+        for (RailwayGeometrySegment geometry : project.geometry().segments()) {
+            source.sendSuccess(() -> Component.literal(" - " + geometry.kind() + " ["
+                    + geometry.startIndex() + ".." + geometry.endIndex() + "] "
+                    + geometry.start().toShortString() + " -> " + geometry.end().toShortString()
+                    + (geometry.isCurve() ? " look=" + geometry.startLook() + "/" + geometry.endLook()
+                            : "") + " " + geometry.message()), false);
+        }
         sendDetail(source, "message", project.message());
         service.construction().segment(project.segmentId()).ifPresent(segment -> {
             sendDetail(source, "segmentKind", segment.kind().name());
@@ -4438,6 +4464,64 @@ public final class NewFrontiersCommands {
         return catalog.trains().size() + catalog.carriages().size();
     }
 
+    private static int prepareRailwayScenario(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var settlements = settlementServiceOrFail(source);
+        RailwayService railway = railwayServiceOrFail(source);
+        if (settlements == null || railway == null) {
+            return 0;
+        }
+        try {
+            String message = RailwayScenarioService.prepare(settlements.worldData(), railway,
+                    source.getServer(), tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway scenario: " + message)
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int describeRailwayScenario(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService railway = railwayServiceOrFail(source);
+        if (railway == null) {
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + RailwayScenarioService.describe(railway)),
+                false);
+        return 1;
+    }
+
+    private static int trackCheckRailwayScenario(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService railway = railwayServiceOrFail(source);
+        if (railway == null) {
+            return 0;
+        }
+        String report = RailwayScenarioService.trackReport(railway, source.getLevel(),
+                new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                        IntegerArgumentType.getInteger(context, "y"),
+                        IntegerArgumentType.getInteger(context, "z")));
+        source.sendSuccess(() -> Component.literal(PREFIX + report), false);
+        return 1;
+    }
+
+    private static int nodeReportRailwayScenario(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService railway = railwayServiceOrFail(source);
+        if (railway == null) {
+            return 0;
+        }
+        String report = RailwayScenarioService.nodeReport(railway, source.getLevel(),
+                new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                        IntegerArgumentType.getInteger(context, "y"),
+                        IntegerArgumentType.getInteger(context, "z")));
+        source.sendSuccess(() -> Component.literal(PREFIX + report), false);
+        return 1;
+    }
+
     private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>
             suggestRollingStockPresets(CommandContext<CommandSourceStack> context,
                     com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
@@ -4571,7 +4655,7 @@ public final class NewFrontiersCommands {
     }
 
     private static long tick(CommandSourceStack source) {
-        return com.newfrontiers.core.simulation.SimulationClock.ticksThisSession();
+        return source.getServer().overworld().getGameTime();
     }
 
     private static CompletableFuture<Suggestions> suggestCultures(

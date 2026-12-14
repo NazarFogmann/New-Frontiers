@@ -94,6 +94,19 @@ public interface CreateRailwayAdapter {
     boolean placeCurve(ResourceKey<Level> dimension, BlockPos startPosition, BlockPos endPosition,
             net.minecraft.world.phys.Vec3 startLook, net.minecraft.world.phys.Vec3 endLook);
 
+    /** True when both real Create endpoint block entities contain each other's connection. */
+    boolean curveConnected(ResourceKey<Level> dimension, BlockPos startPosition,
+            BlockPos endPosition);
+
+    /** True when the real package-port block entity is loaded and available. */
+    boolean packagePortLoaded(UUID stationId, BlockPos portPosition);
+
+    /** Flushes Create's GlobalPackagePort offline buffer into a loaded postbox. */
+    boolean restorePackagePortBuffer(UUID stationId, BlockPos portPosition);
+
+    /** Real graph node positions near a position, used for diagnostics. */
+    List<BlockPos> trackGraphNodes(ResourceKey<Level> dimension, BlockPos center, int radius);
+
     record TrainSnapshot(
             UUID id,
             String name,

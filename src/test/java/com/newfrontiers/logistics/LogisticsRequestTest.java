@@ -296,4 +296,12 @@ class LogisticsRequestTest {
         assertEquals(1, logistics.byRequester("settlement:two").size());
         assertTrue(logistics.byStatus(LogisticsStatus.DELIVERED).isEmpty());
     }
+
+    @Test
+    void sessionClockRollbackDoesNotInvalidatePersistedTimestamps() {
+        LogisticsRequest request = pending(UUID.randomUUID(), UUID.randomUUID(), 10);
+        LogisticsRequest planned = request.planned(snapshot(request.sourceWaypoint(),
+                request.destinationWaypoint(), UUID.randomUUID()), 0L, "after restart");
+        assertEquals(request.createdTick(), planned.updatedTick());
+    }
 }

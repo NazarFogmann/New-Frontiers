@@ -112,6 +112,12 @@ public final class RailwayCargoService {
             return transition(manifest, RailwayCargoState.RECOVERY_REQUIRED, tick,
                     "source or destination package port is unavailable");
         }
+        if (!adapter.packagePortLoaded(destination.createStationId(),
+                destinationPorts.getFirst().position())) {
+            return manifest;
+        }
+        adapter.restorePackagePortBuffer(destination.createStationId(),
+                destinationPorts.getFirst().position());
         boolean inSource = hasOrder(adapter.packageSnapshotsAt(source.createStationId(),
                 sourcePorts.getFirst().position()), manifest.packageOrderId());
         List<CreateRailwayAdapter.PackageSnapshot> trainPackages = manifest.trainId() == null
@@ -168,6 +174,10 @@ public final class RailwayCargoService {
         if (ports.isEmpty()) {
             return false;
         }
+        if (!adapter.packagePortLoaded(destination.createStationId(), ports.getFirst().position())) {
+            return false;
+        }
+        adapter.restorePackagePortBuffer(destination.createStationId(), ports.getFirst().position());
         CreateRailwayAdapter.PackageSnapshot packageSnapshot = findOrder(
                 adapter.packageSnapshotsAt(destination.createStationId(), ports.getFirst().position()),
                 manifest.packageOrderId());

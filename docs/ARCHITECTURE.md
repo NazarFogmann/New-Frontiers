@@ -4,9 +4,9 @@
 diplomacy/construction/farm/infrastructure state, political/cultural definitions and abstract stock
 exist. Railway discovery, station/train association, schedule ownership, physical package staging and
 delivery verification boundaries are implemented. Real Create train/station/cargo delivery, curves,
-bridge/tunnel construction, automatic station surveying and a data-driven rolling-stock catalog are
-verified by required GameTests; dedicated-server manual delivery, restart-during-transit and automatic
-curved multi-segment construction remain open. See `docs/PHASE8_FINAL_REPORT.md`.
+bridge/tunnel construction, automatic station surveying, the rolling-stock catalog, dedicated-server
+delivery and restart-during-transit recovery are verified; dedicated-server curved-route traversal and
+a P-shaped turnaround remain open. See `docs/PHASE8_FINAL_REPORT.md`.
 
 ## 1. Architectural principles
 
@@ -422,9 +422,10 @@ source postbox, carried by a real Create train on a real schedule, unloaded into
 and verified by order id and contents. The same delivery route crosses a physical bridge span and
 passes through a physical tunnel cross-section.
 
-Remaining gaps are documented: automatic curved multi-segment construction, dedicated-server manual
-delivery and restart-during-transit. The phase remains **PARTIALLY COMPLETE** until those expansion
-criteria are satisfied; no virtual train or fabricated cargo is used.
+Remaining gaps are documented: dedicated-server curved-route construction/traversal and a P-shaped
+turnaround. Real dedicated-server delivery and restart-during-transit are verified. The phase remains
+**PARTIALLY COMPLETE** until those expansion criteria are satisfied; no virtual train or fabricated
+cargo is used.
 
 ## 10. Diplomacy
 

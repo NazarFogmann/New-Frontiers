@@ -45,14 +45,29 @@ public final class RailwayTrackBuilder {
         if (!world.isChunkLoaded(dimension, rail)) {
             return Result.failed(Outcome.BLOCKED_UNLOADED, index, "chunk is not loaded");
         }
-        if (world.blockIdAt(dimension, rail).equals(TRACK_BLOCK)) {
-            return new Result(Outcome.ALREADY_PRESENT, index, "track already present");
-        }
         boolean northSouth;
         try {
             northSouth = axisIsNorthSouth(path, index);
         } catch (IllegalArgumentException e) {
             return Result.failed(Outcome.BLOCKED_GEOMETRY, index, e.getMessage());
+        }
+        return placeStraight(dimension, kind, rail, northSouth, index);
+    }
+
+    /**
+     * Places one straight rail block with an explicit axis. This is also used at curve endpoints,
+     * where the surrounding path turns and therefore cannot be used to infer the track axis.
+     */
+    public Result placeStraight(ResourceKey<Level> dimension, RailwaySegmentKind kind, BlockPos rail,
+            boolean northSouth, int index) {
+        if (dimension == null || rail == null) {
+            return Result.failed(Outcome.BLOCKED_GEOMETRY, index, "invalid track position");
+        }
+        if (!world.isChunkLoaded(dimension, rail)) {
+            return Result.failed(Outcome.BLOCKED_UNLOADED, index, "chunk is not loaded");
+        }
+        if (world.blockIdAt(dimension, rail).equals(TRACK_BLOCK)) {
+            return new Result(Outcome.ALREADY_PRESENT, index, "track already present");
         }
         if (world.hasBlockEntity(dimension, rail) || world.hasBlockEntity(dimension, rail.above())) {
             return Result.failed(Outcome.BLOCKED_OBSTRUCTION, index, "block entity at rail position");
@@ -82,7 +97,8 @@ public final class RailwayTrackBuilder {
         if (clear != null) {
             return clear;
         }
-        String shape = northSouth ? "zo" : "xo";        String state = TRACK_BLOCK + "[shape=" + shape + ",waterlogged=false]";
+        String shape = northSouth ? "zo" : "xo";
+        String state = TRACK_BLOCK + "[shape=" + shape + ",waterlogged=false]";
         if (!world.place(dimension, rail, state)) {
             return Result.failed(Outcome.FAILED, index, "could not place Create track");
         }
