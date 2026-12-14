@@ -108,7 +108,7 @@ public final class RailwayRollingStockGameTests {
                     RailwayRollingStockCatalog.loadBundled());
             RailwayRollingStockService.TrainBuildResult result = rolling.buildTrain(segment.id(),
                     true, settlement.id(), "newfrontiers:standard_freight", "Catalog Freight", 11L);
-            helper.runAfterDelay(30, () -> verifyCatalogTrain(helper, adapter, result, trains));
+            helper.runAfterDelay(10, () -> verifyCatalogTrain(helper, adapter, result, trains));
         } catch (Exception e) {
             helper.fail("catalog train construction failed: " + e.getMessage());
         }
