@@ -1,0 +1,8 @@
+>>> execute if loaded 30000 101 30000 run say probe30000-loaded-again
+
+>>> newfrontiers military reconcile
+[New Frontiers] Reconciled military assets and missions
+
+>>> newfrontiers military asset e794b8af-6b69-44c8-960c-887b6924767b
+[New Frontiers] Military asset [e794b8af-6b69-44c8-960c-887b6924767b] entity=b006e18d-9bee-4a51-abb9-1374b9df7423 type=minecraft:armor_stand org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 settlement=8a04b926-b239-42a1-82a7-1bec5f0048e5 status=ACTIVE health=20.0/20.0 energy=0 owner=null pos=30000, -60, 30000 lastObserved=35118 message=observed alive; 
+

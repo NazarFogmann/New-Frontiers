@@ -1,0 +1,12 @@
+>>> newfrontiers military status
+[New Frontiers] Military service: Superb Warfare=available organizations=1 assets=3 nonTerminalMissions=0 ticks=132 missionsObserved=0 deferred=0 engagements=0 failedTicks=0 lastTickUs=318.4 worstTickUs=3316.7
+
+>>> tp Dev 30000 101 30000
+Teleported Dev to 30000.500000, 101.000000, 30000.500000
+
+>>> summon minecraft:armor_stand 30000.5 101 30000.5 {Tags:["nf_unload_probe"]}
+Summoned new Armor Stand
+
+>>> data get entity @e[type=minecraft:armor_stand,tag=nf_unload_probe,limit=1] UUID
+Armor Stand has the following entity data: [I; -1341726323, -1678882223, -1413934220, -1176538077]
+

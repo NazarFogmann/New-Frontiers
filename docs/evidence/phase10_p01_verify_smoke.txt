@@ -1,0 +1,59 @@
+>>> newfrontiers settlement list
+[New Frontiers] Settlements (4, schema 10):
+ - FarTown [f668a571-473f-443f-aec0-40b60a9a5857] camp pop=1 minecraft:overworld 30000, 101, 30000
+ - FriendlyTown [885c7fbc-9d3b-4861-aaf0-c24de8628f80] camp pop=1 minecraft:overworld 0, -60, 0
+ - RivalTown [1f11aa4b-8d53-4a10-a1c8-3d6294065625] camp pop=1 minecraft:overworld 0, -60, 0
+ - Sim-0 [8a04b926-b239-42a1-82a7-1bec5f0048e5] village pop=20 minecraft:overworld 200, 64, 0
+
+>>> newfrontiers economy inspect 8a04b926-b239-42a1-82a7-1bec5f0048e5
+[New Frontiers] Economy for settlement 8a04b926-b239-42a1-82a7-1bec5f0048e5
+  minecraft:wheat: balance=2 reserved=0 available=2
+  minecraft:bread: balance=2 reserved=0 available=2
+  newfrontiers:grain_to_bread: {minecraft:wheat=3} -> {minecraft:bread=1} every 200 ticks, enabled=true
+  newfrontiers:bread_consumption: {minecraft:bread=1} -> {} every 400 ticks, enabled=true
+  currency: balance=10000 credits
+
+>>> newfrontiers wallet balance 380df991-f603-344c-a090-369bad2a924a
+[New Frontiers] Wallet 380df991-f603-344c-a090-369bad2a924a: balance=0 credits
+
+>>> newfrontiers simulation metrics
+[New Frontiers] New Frontiers simulation metrics
+  scheduler: passes=107 executed=28 failed=0 cancelled=0 lastExecuted=0 lastFailed=0 deferred=0 maxExecutedPerTick=3/64 queue=10 maxQueue=10 longestWaitTicks=1 lastPassUs=0.5 avgTaskUs=795.075 worstTaskUs=8732.9
+  category general: executed=18 failed=0
+  category background: executed=5 failed=0
+  category military: executed=5 failed=0
+  background: passes=5 settlementsProcessed=20 deferred=0 maxBatch=4 productionApplied=0 consumptionApplied=0 insufficientInput=0 eventsProcessed=0 eventsPending=0 eventsFailed=0 caravanPasses=5 caravanErrors=0 caravansInRecovery=0 worstPassUs=1673.1
+  runtime: samples=106 tickAvgMs=49,190 tickMedianMs=49,925 tickP95Ms=52,410 tickWorstMs=68,135 schedulerAvgUs=220,4 schedulerWorstUs=8822,9 backgroundPasses=5 backgroundAvgUs=465,8 backgroundWorstUs=1673,1 loadMs=14,5 lastSaveMs=0,0 saveCount=0 heapUsedMB=534,7
+  worldDataFileBytes=14015 settlements=4
+
+>>> newfrontiers simulation events
+[New Frontiers] Simulation events: pending=0 processed=256 failed=0
+
+>>> newfrontiers caravan list
+[New Frontiers] Virtual caravans (0):
+
+>>> newfrontiers building list
+[New Frontiers] Building definitions (5):
+ - newfrontiers:chinese_collective_farm | AGRICULTURE | stage=village | create=true | size=9x6x9
+ - newfrontiers:european_estate_farm | AGRICULTURE | stage=village | create=true | size=11x6x11
+ - newfrontiers:frontier_house | HOUSING | stage=camp | create=false | size=7x5x7
+ - newfrontiers:nwu_frontier_farm | AGRICULTURE | stage=outpost | create=true | size=9x6x9
+ - newfrontiers:soviet_collective_farm | AGRICULTURE | stage=village | create=true | size=9x6x9
+
+>>> newfrontiers farm list
+[New Frontiers] Farms (0):
+  <none>
+
+>>> newfrontiers bloc list
+[New Frontiers] Political blocs (3):
+ - newfrontiers:eastern_pact | Eastern Pact | cultures=[newfrontiers:chinese, newfrontiers:soviet]
+ - newfrontiers:european_colonial_league | European Colonial League | cultures=[newfrontiers:european]
+ - newfrontiers:new_world_union | New World Union | cultures=[newfrontiers:north_american, newfrontiers:south_american]
+
+>>> newfrontiers diplomacy conflict list
+[New Frontiers] Diplomatic conflicts (1):
+ - [630f8f3b-7276-4bcc-b8a2-f384df6bc2c2] DIPLOMATIC_TENSION ACTIVE initiator=newfrontiers:european_colonial_league participants=[newfrontiers:european_colonial_league, newfrontiers:new_world_union]
+
+>>> newfrontiers military status
+[New Frontiers] Military service: Superb Warfare=available organizations=1 assets=4 nonTerminalMissions=0 ticks=5 missionsObserved=0 deferred=0 engagements=0 failedTicks=0 lastTickUs=141.1 worstTickUs=3334.3
+

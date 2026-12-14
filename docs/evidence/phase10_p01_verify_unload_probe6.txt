@@ -1,0 +1,12 @@
+>>> kill @e[type=minecraft:armor_stand,tag=nf_unload_probe]
+Killed Armor Stand
+
+>>> newfrontiers military reconcile
+[New Frontiers] Reconciled military assets and missions
+
+>>> newfrontiers military asset e794b8af-6b69-44c8-960c-887b6924767b
+[New Frontiers] Military asset [e794b8af-6b69-44c8-960c-887b6924767b] entity=b006e18d-9bee-4a51-abb9-1374b9df7423 type=minecraft:armor_stand org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 settlement=8a04b926-b239-42a1-82a7-1bec5f0048e5 status=DEAD health=0.0/20.0 energy=0 owner=null pos=30000, -60, 30000 lastObserved=35119 message=loaded chunk observed; entity is confirmed absent/removed
+
+>>> tp Dev 20 101 20
+Teleported Dev to 20.500000, 101.000000, 20.500000
+

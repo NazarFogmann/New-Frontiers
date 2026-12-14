@@ -1,0 +1,56 @@
+>>> newfrontiers military status
+[New Frontiers] Military service: Superb Warfare=available organizations=1 assets=4 nonTerminalMissions=0 ticks=5 missionsObserved=0 deferred=0 engagements=0 failedTicks=0 lastTickUs=293.9 worstTickUs=3875.9
+
+>>> newfrontiers military org list
+[New Frontiers] Military organizations (1):
+  [c0d67d10-5c2d-4b4b-97f5-6942e09aafb6] Air-Defense type=GARRISON status=ACTIVE settlement=8a04b926-b239-42a1-82a7-1bec5f0048e5 bloc=newfrontiers:new_world_union
+
+>>> newfrontiers military mission list
+[New Frontiers] Military missions (8):
+  [dab08de7-508f-4e45-890c-1eb8e3949a07] DEFENSE status=COMPLETED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=4} reserved=true consumed=true hostilesSeen=0 shots=0 hits=0 kills=0 no hostile entities observed in loaded area before timeout; no combat
+  [98898586-6fc5-407c-a283-8b057c1a6fa8] DEFENSE status=CANCELLED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=2} reserved=false consumed=true hostilesSeen=0 shots=0 hits=0 kills=0 cancelled; consumed supplies are not refunded
+  [ac5fba80-ce47-4171-8ee6-3e16aecbc3d8] DEFENSE status=COMPLETED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=2} reserved=true consumed=true hostilesSeen=1 shots=0 hits=0 kills=1 hostile presence cleared; observed hits=0 kills=1 shots=0
+  [3251ae27-f3a3-4c47-b305-a5102ef09056] DEFENSE status=COMPLETED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=2} reserved=true consumed=true hostilesSeen=1 shots=0 hits=0 kills=0 hostile presence cleared; observed hits=0 kills=0 shots=0
+  [d2ed956f-ad39-4145-8994-dec09a69c9ea] DEFENSE status=COMPLETED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=2} reserved=true consumed=true hostilesSeen=1 shots=0 hits=1 kills=1 hostile presence cleared; observed hits=1 kills=1 shots=0
+  [6c0dfb53-fff0-481d-b421-5ead353da3aa] DEFENSE status=CANCELLED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=99999} reserved=false consumed=false hostilesSeen=0 shots=0 hits=0 kills=0 cancelled
+  [53d7824d-afea-4ea5-8f09-131d0dee3ce7] STRIKE status=CANCELLED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=0, -60, 0 r=64 supplies={minecraft:bread=1} reserved=false consumed=false hostilesSeen=0 shots=0 hits=0 kills=0 cancelled; reserved supplies released
+  [545741cd-d353-4c32-b729-aa7cfbf8e24e] DEFENSE status=COMPLETED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=2} reserved=true consumed=true hostilesSeen=1 shots=0 hits=1 kills=1 hostile presence cleared; observed hits=1 kills=1 shots=0
+
+>>> newfrontiers military engagements
+[New Frontiers] Engagement records (6):
+  [c02abed6-a1a0-402a-9f9b-d6bce4d4502f] KILL mission=ac5fba80-ce47-4171-8ee6-3e16aecbc3d8 actor=null target=1225c0eb-8a7d-453d-869d-38c23a9857f7 time=8129 damageType=onFire direct=none
+  [b0c8f193-2bed-4c79-89a5-92797133973c] HOSTILE_DIED_OTHER_CAUSE mission=3251ae27-f3a3-4c47-b305-a5102ef09056 actor=380df991-f603-344c-a090-369bad2a924a target=83ec432e-f51c-438c-bef2-fd4a533f2ce2 time=18406 damageType=projectile_hit direct=superbwarfare:small_cannon_shell
+  [f236610d-f40d-4fcd-aac5-084bbf46d5ae] PROJECTILE_HIT mission=d2ed956f-ad39-4145-8994-dec09a69c9ea actor=380df991-f603-344c-a090-369bad2a924a target=c8f30663-7b3e-4e94-b9cd-e60b1df473ca time=21942 projectile=superbwarfare:small_cannon_shell asset=d46da22f-e31d-4b12-a8fd-0f07eae862ad
+  [a073ef88-9a89-42e4-8ad4-51af8f2febc8] KILL mission=d2ed956f-ad39-4145-8994-dec09a69c9ea actor=380df991-f603-344c-a090-369bad2a924a target=c8f30663-7b3e-4e94-b9cd-e60b1df473ca time=21942 damageType=projectile_hit direct=superbwarfare:small_cannon_shell asset=d46da22f-e31d-4b12-a8fd-0f07eae862ad
+  [58840b6f-718b-4095-8da5-a3faeeb3f747] PROJECTILE_HIT mission=545741cd-d353-4c32-b729-aa7cfbf8e24e actor=380df991-f603-344c-a090-369bad2a924a target=69142ac6-1e1f-4744-a7da-cb790b1f5805 time=35397 projectile=superbwarfare:small_cannon_shell asset=d46da22f-e31d-4b12-a8fd-0f07eae862ad
+  [7fcd615f-0a7b-46c4-aa89-0c02a1f5de1c] KILL mission=545741cd-d353-4c32-b729-aa7cfbf8e24e actor=380df991-f603-344c-a090-369bad2a924a target=69142ac6-1e1f-4744-a7da-cb790b1f5805 time=35397 damageType=projectile_hit direct=superbwarfare:small_cannon_shell asset=d46da22f-e31d-4b12-a8fd-0f07eae862ad
+
+>>> newfrontiers military assets
+[New Frontiers] Military assets (4):
+  [d46da22f-e31d-4b12-a8fd-0f07eae862ad] entity=89936509-cd5e-4335-b57f-8d1cc0d1b825 type=superbwarfare:hpj_11 org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 status=ACTIVE health=350.0/350.0 energy=4980000 at=20, 101, 20 observed alive; damage=32.0 ammoCost=1 projectile=superbwarfare:small_cannon_shell
+  [4fe7251f-82b1-4959-8eb5-1f6de6dd7515] entity=4a28339a-b528-4d78-9d17-bb64052d2396 type=superbwarfare:hpj_11 org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 status=DEAD health=0.0/350.0 energy=0 at=5000, 101, 5000 loaded chunk observed; entity is confirmed absent/removed
+  [17c65274-82ee-43d9-a210-14dc38010144] entity=a4089686-e123-4105-9615-a873b158c7f0 type=superbwarfare:hpj_11 org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 status=ACTIVE health=350.0/350.0 energy=5000000 at=20000, 101, 20000 observed alive; damage=32.0 ammoCost=1 projectile=superbwarfare:small_cannon_shell
+  [e794b8af-6b69-44c8-960c-887b6924767b] entity=b006e18d-9bee-4a51-abb9-1374b9df7423 type=minecraft:armor_stand org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 status=DEAD health=0.0/20.0 energy=0 at=30000, -60, 30000 loaded chunk observed; entity is confirmed absent/removed
+
+>>> newfrontiers economy inspect 8a04b926-b239-42a1-82a7-1bec5f0048e5
+[New Frontiers] Economy for settlement 8a04b926-b239-42a1-82a7-1bec5f0048e5
+  minecraft:wheat: balance=2 reserved=0 available=2
+  minecraft:bread: balance=3 reserved=0 available=3
+  newfrontiers:grain_to_bread: {minecraft:wheat=3} -> {minecraft:bread=1} every 200 ticks, enabled=true
+  newfrontiers:bread_consumption: {minecraft:bread=1} -> {} every 400 ticks, enabled=true
+  currency: balance=10000 credits
+
+>>> newfrontiers diplomacy conflict list
+[New Frontiers] Diplomatic conflicts (1):
+ - [630f8f3b-7276-4bcc-b8a2-f384df6bc2c2] DIPLOMATIC_TENSION ACTIVE initiator=newfrontiers:european_colonial_league participants=[newfrontiers:european_colonial_league, newfrontiers:new_world_union]
+
+>>> newfrontiers simulation metrics
+[New Frontiers] New Frontiers simulation metrics
+  scheduler: passes=116 executed=29 failed=0 cancelled=0 lastExecuted=0 lastFailed=0 deferred=0 maxExecutedPerTick=3/64 queue=10 maxQueue=10 longestWaitTicks=1 lastPassUs=1.1 avgTaskUs=887.2689655172414 worstTaskUs=7637.0
+  category general: executed=19 failed=0
+  category background: executed=5 failed=0
+  category military: executed=5 failed=0
+  background: passes=5 settlementsProcessed=15 deferred=5 maxBatch=4 productionApplied=0 consumptionApplied=1 insufficientInput=7 eventsProcessed=6 eventsPending=0 eventsFailed=0 caravanPasses=5 caravanErrors=0 caravansInRecovery=0 worstPassUs=5753.7
+  runtime: samples=115 tickAvgMs=49,546 tickMedianMs=49,975 tickP95Ms=56,856 tickWorstMs=89,132 schedulerAvgUs=236,3 schedulerWorstUs=7707,7 backgroundPasses=5 backgroundAvgUs=1610,9 backgroundWorstUs=5753,7 loadMs=13,5 lastSaveMs=0,0 saveCount=0 heapUsedMB=895,3
+  worldDataFileBytes=13623 settlements=4
+

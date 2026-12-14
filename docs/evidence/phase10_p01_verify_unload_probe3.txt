@@ -1,0 +1,17 @@
+>>> ﻿execute if loaded 30000 101 30000 run say probe30000-still-loaded
+Unknown or incomplete command, see below for error
+﻿execute if loaded 30000 101 30000 run say probe30000-still-loaded<--[HERE]
+
+>>> newfrontiers military reconcile
+[New Frontiers] Reconciled military assets and missions
+
+>>> newfrontiers military assets
+[New Frontiers] Military assets (4):
+  [d46da22f-e31d-4b12-a8fd-0f07eae862ad] entity=89936509-cd5e-4335-b57f-8d1cc0d1b825 type=superbwarfare:hpj_11 org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 status=ACTIVE health=350.0/350.0 energy=4985000 at=20, 101, 20 observed alive; damage=32.0 ammoCost=1 projectile=superbwarfare:small_cannon_shell
+  [4fe7251f-82b1-4959-8eb5-1f6de6dd7515] entity=4a28339a-b528-4d78-9d17-bb64052d2396 type=superbwarfare:hpj_11 org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 status=DEAD health=0.0/350.0 energy=0 at=5000, 101, 5000 loaded chunk observed; entity is confirmed absent/removed
+  [17c65274-82ee-43d9-a210-14dc38010144] entity=a4089686-e123-4105-9615-a873b158c7f0 type=superbwarfare:hpj_11 org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 status=ACTIVE health=350.0/350.0 energy=5000000 at=20000, 101, 20000 observed alive; damage=32.0 ammoCost=1 projectile=superbwarfare:small_cannon_shell
+  [e794b8af-6b69-44c8-960c-887b6924767b] entity=b006e18d-9bee-4a51-abb9-1374b9df7423 type=minecraft:armor_stand org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 status=UNLOADED health=20.0/20.0 energy=0 at=30000, -60, 30000 chunk not loaded; status unresolved (never treated as dead)
+
+>>> newfrontiers military status
+[New Frontiers] Military service: Superb Warfare=available organizations=1 assets=4 nonTerminalMissions=0 ticks=191 missionsObserved=0 deferred=0 engagements=0 failedTicks=0 lastTickUs=217.5 worstTickUs=3316.7
+

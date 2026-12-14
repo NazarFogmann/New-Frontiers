@@ -1,0 +1,903 @@
+Reusing configuration cache.
+> Task :processTestResources NO-SOURCE
+> Task :generateModMetadata UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :createMinecraftArtifacts UP-TO-DATE
+> Task :compileJava UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :compileTestJava
+> Task :testClasses
+
+> Task :test
+
+BackgroundSimulationServiceTest > numericRulesStillRunForActiveSettlementsWithoutPhysicalFarms() PASSED
+
+BackgroundSimulationServiceTest > aLargeGameTimeJumpDoesNotCatchUpMissedCycles() PASSED
+
+BackgroundSimulationServiceTest > unloadedSettlementProducesAndConsumesDeterministically() PASSED
+
+BackgroundSimulationServiceTest > activeAndBackgroundTransitionsAreIdempotentAndRecorded() PASSED
+
+BackgroundSimulationServiceTest > insufficientInputProducesNothing() PASSED
+
+BackgroundSimulationServiceTest > stateSurvivesSerialisationAndReload() PASSED
+
+BackgroundSimulationServiceTest > noOfflineProgressAcrossServiceRestart() PASSED
+
+BackgroundSimulationServiceTest > eventQueueCoalescesAndIsBounded() PASSED
+
+BackgroundSimulationServiceTest > repeatedPassAtTheSameGameTimeChangesNothing() PASSED
+
+BackgroundSimulationServiceTest > roundRobinBatchDoesNotStarveLaterSettlements() PASSED
+
+SimulationEventServiceTest > oneFailingEventDoesNotBlockTheNextOne() PASSED
+
+SimulationEventServiceTest > pendingEventsCoalesceByKindAndSettlement() PASSED
+
+SimulationEventServiceTest > eventSerialisationRoundTripPreservesState() PASSED
+
+SimulationEventServiceTest > processedEventsAreNotAppliedTwiceAndRetriesAreBounded() PASSED
+
+CaravanServiceTest > cancellationRefundsExactlyOnce() PASSED
+
+CaravanServiceTest > restartDoesNotProduceOfflineTravelProgress() PASSED
+
+CaravanServiceTest > failureRefundsExplicitlyAndRecordsReason() PASSED
+
+CaravanServiceTest > concurrentDispatchesCannotSpendTheSameStock() PASSED
+
+CaravanServiceTest > caravanDoesNotTouchRailwayState() PASSED
+
+CaravanServiceTest > dispatchRemovesCargoAtomicallyAndArrivalCreditsOnce() PASSED
+
+CaravanServiceTest > travelProgressesIncrementally() PASSED
+
+CaravanServiceTest > insufficientOriginStockRejectsDispatchWithoutChanges() PASSED
+
+CaravanServiceTest > serialisationRoundTripPreservesCaravan() PASSED
+
+BuildingDefinitionLoaderTest > validSubsetFallbackKeepsParseableDefinitions() PASSED
+
+BuildingDefinitionLoaderTest > rejectsDeclaredMaterialsThatDoNotMatchStructure() PASSED
+
+BuildingDefinitionLoaderTest > duplicateIdIsRejectedAndPreviousRegistryRetained() PASSED
+
+BuildingDefinitionLoaderTest > rejectsUnknownCultureReference() PASSED
+
+BuildingDefinitionLoaderTest > loadsValidMinimalDefinition() PASSED
+
+BuildingDefinitionLoaderTest > loadsShippedDefinitionsAndFarms() PASSED
+
+BuildingDefinitionLoaderTest > rejectsMalformedJson() PASSED
+
+BuildingDefinitionTest > emptyCompatibilityMeansUniversal() PASSED
+
+BuildingDefinitionTest > rejectsEmptyStructureAndInvalidMaterials() PASSED
+
+BuildingDefinitionTest > blocOnlyCompatibilityAllowsAllMemberCultures() PASSED
+
+BuildingDefinitionTest > cultureAndBlocCompatibilityBothMustMatch() PASSED
+
+BuildingDefinitionTest > farmSpecIsOptionalAndDetected() PASSED
+
+BuildingInstanceTest > roundTripPreservesIdentityAndLocation() PASSED
+
+ConstructionProjectTest > negativeMaterialQuantityIsRejected() PASSED
+
+ConstructionProjectTest > duplicateMaterialEntriesAreRejected() PASSED
+
+ConstructionProjectTest > invalidTransitionIsRejected() PASSED
+
+ConstructionProjectTest > progressUpdateKeepsStatusAndMaterials() PASSED
+
+ConstructionProjectTest > roundTripPreservesProjectState() PASSED
+
+FarmRecordTest > outputPositionAndObservationRoundTrip() PASSED
+
+ProjectExecutorTest > restartRecoveryDoesNotDuplicateAlreadyPlacedBlocks() PASSED
+
+ProjectExecutorTest > inaccessibleMaterialStoreWaitsForMaterials() PASSED
+
+ProjectExecutorTest > completedProjectIsIdempotent() PASSED
+
+ProjectExecutorTest > insufficientMaterialsStopsWithoutFabrication() PASSED
+
+ProjectExecutorTest > cancelledProjectDoesNotAdvance() PASSED
+
+ProjectExecutorTest > farmWaterSourceIsPlacedAfterCompletionWithoutMaterialCost() PASSED
+
+ProjectExecutorTest > buildsToCompletionAndConsumesExactMaterials() PASSED
+
+ProjectExecutorTest > failedPlacementRefundsMaterial() PASSED
+
+ProjectExecutorTest > unloadedChunkPausesWithoutConsumption() PASSED
+
+ProjectExecutorTest > missingDefinitionPreservesProject() PASSED
+
+ProjectStatusTest > acceptsLifecycleTransitions() PASSED
+
+ProjectStatusTest > rejectsInvalidTransitions() PASSED
+
+ProjectStatusTest > terminalStatesAreRecognised() PASSED
+
+SettlementPlannerTest > allowsUnlimitedCategoriesUpToCapacity() PASSED
+
+SettlementPlannerTest > respectsStageAndCultureBlocCompatibility() PASSED
+
+SettlementPlannerTest > respectsActiveProjectCap() PASSED
+
+SettlementPlannerTest > skipsCreateBuildingsWhenCreateIsAbsent() PASSED
+
+SettlementPlannerTest > choosesHousingBeforeOtherCategories() PASSED
+
+SettlementPlannerTest > preventsDuplicateActiveAndUniqueCompletedBuildings() PASSED
+
+SiteSelectorTest > candidateBudgetBoundsTheSearch() PASSED
+
+SiteSelectorTest > rejectsHeightOutsideWorld() PASSED
+
+SiteSelectorTest > selectsFlatSupportedSite() PASSED
+
+SiteSelectorTest > rejectsObstructedFootprint() PASSED
+
+SiteSelectorTest > naturalPolicyAllowsSoftTerrainButNotSolidRock() PASSED
+
+SiteSelectorTest > respectsExistingOccupiedPosition() PASSED
+
+SiteSelectorTest > rankingIsDeterministic() PASSED
+
+SiteSelectorTest > rejectsSiteWithoutGroundSupport() PASSED
+
+SiteSelectorTest > rejectsUnloadedChunks() PASSED
+
+StructureBlueprintTest > rejectsOutOfBoundsAndOversizedStructures() PASSED
+
+StructureBlueprintTest > classifiesPlacementStates() PASSED
+
+StructureBlueprintTest > expandsBoxAndOrdersByLayerThenXThenZ() PASSED
+
+StructureBlueprintTest > laterOperationOverridesEarlierAtSamePosition() PASSED
+
+StructureBlueprintTest > hollowSkipsInterior() PASSED
+
+WorkerAssignmentTest > assignmentRoundTrips() PASSED
+
+DependencyMetadataTest > createSuperbWarfareAndKotlinAreRequired() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema7MigratesTo8PreservingPhase7StateAndAddingEmptyRailwayState() PASSED
+
+NewFrontiersWorldDataMigrationTest > emptyV1MigratesToCurrentSchemaWithEmptyRegistries() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema2MigratesThrough3ToCurrentPreservingState() PASSED
+
+NewFrontiersWorldDataMigrationTest > multipleSettlementsKeepIdentityAndGetDefaultEconomies() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema6MigratesTo7PreservingPhase6StateAndAddingEmptyInfrastructureState() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema3MigratesTo4PreservingDiplomacyAndAddingEmptyConstructionState() PASSED
+
+NewFrontiersWorldDataMigrationTest > oneSettlementMigratesWithoutChangingFields() PASSED
+
+NewFrontiersWorldDataMigrationTest > malformedV1DoesNotBecomeAnEmptyV2World() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema4MigratesTo5PreservingPhase4RecordsAndAddingDiplomacyState() PASSED
+
+NewFrontiersWorldDataMigrationTest > quarantineIsPreservedByMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > migratedV2RoundTripsWithoutRepeatingMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema8MigratesTo9PreservingRailwayStateAndAddingEmptyExpansionStores() PASSED
+
+NewFrontiersWorldDataMigrationTest > invalidSettlementBecomesQuarantinedDuringMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema9MigratesTo10PreservingRailwayStateAndAddingSurveyStore() PASSED
+
+NewFrontiersWorldDataMigrationTest > futureSchemaStillWinsOverMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema5MigratesTo6PreservingPhase5StateAndAddingEmptyLogisticsState() PASSED
+
+NewFrontiersWorldDataMigrationTest > migrationIsIdempotentForExistingEconomyList() PASSED
+
+NewFrontiersWorldDataTest > unknownStageIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > malformedRecordIsQuarantinedAndPreserved() PASSED
+
+NewFrontiersWorldDataTest > futureSchemaIsReadOnlyAndNotDowngraded() PASSED
+
+NewFrontiersWorldDataTest > allStagesRoundTrip() PASSED
+
+NewFrontiersWorldDataTest > duplicateDiplomacyPairIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > requestWithUnknownWaypointIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > railwayAssociationsCargoAndAssignmentsRoundTrip() PASSED
+
+NewFrontiersWorldDataTest > multipleSettlementsRoundTrip() PASSED
+
+NewFrontiersWorldDataTest > diplomacyRelationRoundTripsAndRejectsOutOfRange() PASSED
+
+NewFrontiersWorldDataTest > olderUnsupportedSchemaIsReadOnly() PASSED
+
+NewFrontiersWorldDataTest > loadReportsReadOnlySchema() PASSED
+
+NewFrontiersWorldDataTest > singleSettlementRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > infrastructureProjectWithUnknownSettlementIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > waypointNetworkAndLogisticsRoundTrip() PASSED
+
+NewFrontiersWorldDataTest > duplicateWaypointIdIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > connectionWithUnknownEndpointIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > malformedInfrastructureRecordIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > malformedDiplomacyRecordIsQuarantinedWithoutLosingWorld() PASSED
+
+NewFrontiersWorldDataTest > schemaVersionIsPersisted() PASSED
+
+NewFrontiersWorldDataTest > malformedRootIsRejected() PASSED
+
+NewFrontiersWorldDataTest > updateUnknownIdIsRejected() PASSED
+
+NewFrontiersWorldDataTest > waypointSettlementReferenceIsValidatedOnLoad() PASSED
+
+NewFrontiersWorldDataTest > malformedWaypointIsQuarantinedWithoutLosingWorld() PASSED
+
+NewFrontiersWorldDataTest > emptyWorldDataRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > rejectedRecordsSurviveMultipleSaves() PASSED
+
+NewFrontiersWorldDataTest > deletionRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > backupFailureBlocksWritesAndPreservesData() PASSED
+
+NewFrontiersWorldDataTest > missingSchemaIsRejectedWithoutOverwrite() PASSED
+
+NewFrontiersWorldDataTest > infrastructureProjectAndRecordRoundTrip() PASSED
+
+NewFrontiersWorldDataTest > addAndRemoveMarkDirty() PASSED
+
+NewFrontiersWorldDataTest > duplicateIdsAreQuarantined() PASSED
+
+NewFrontiersWorldDataTest > duplicateConnectionIdentityIsQuarantined() PASSED
+
+NewFrontiersWorldDataTest > readOnlyDataIgnoresDirtyRequests() PASSED
+
+NewFrontiersWorldDataTest > duplicateAddIsRejected() PASSED
+
+NewFrontiersWorldDataTest > updateMarksDirtyAndRoundTrips() PASSED
+
+NewFrontiersWorldDataTest > emptyWorldDataIsWritableSchemaOne() PASSED
+
+NewFrontiersWorldDataTest > duplicateInfrastructureIdsAreQuarantined() PASSED
+
+SettlementCascadeTest > deletingSettlementRemovesPhase4Records() PASSED
+
+WorkerPersistenceTest > workerAssignmentSurvivesSaveAndLoad() PASSED
+
+SimulationSchedulerPhase9Test > zeroMaxTasksExecutesNothing() PASSED
+
+SimulationSchedulerPhase9Test > maxTasksPerTickCapsExecutionAndLeavesDeferredWork() PASSED
+
+SimulationSchedulerPhase9Test > priorityOrderIsPreservedWithinTheCap() PASSED
+
+SimulationSchedulerPhase9Test > metricsTrackMaxPerTickAndWorstWait() PASSED
+
+SimulationSchedulerPhase9Test > failureIsIsolatedAndCountedByCategory() PASSED
+
+SimulationSchedulerTest > backwardsTickClampsWithoutReRunningTasks() PASSED
+
+SimulationSchedulerTest > uniqueKeyReplacesPendingTask() PASSED
+
+SimulationSchedulerTest > orderingIsDueThenPriorityThenSequence() PASSED
+
+SimulationSchedulerTest > nullTaskIsRejected() PASSED
+
+SimulationSchedulerTest > boundedQueueRejectsOverflow() PASSED
+
+SimulationSchedulerTest > uniqueReplacementWorksWhenQueueIsFull() PASSED
+
+SimulationSchedulerTest > failingTaskIsDiscardedAndDoesNotStopTheQueue() PASSED
+
+SimulationSchedulerTest > executionBudgetIsRespected() PASSED
+
+SimulationSchedulerTest > zeroBudgetExecutesNothing() PASSED
+
+SimulationSchedulerTest > runsTaskWhenDue() PASSED
+
+SimulationSchedulerTest > cancelledTaskDoesNotExecute() PASSED
+
+SimulationSchedulerTest > futureTaskDoesNotRunEarly() PASSED
+
+SimulationSchedulerTest > clearRemovesTasksAndPreventsCatchUp() PASSED
+
+DiplomacyDomainTest > reputationIsDirectionalAndIndependent() PASSED
+
+DiplomacyDomainTest > multilateralAllianceJoinLeaveAndDissolution() PASSED
+
+DiplomacyDomainTest > agreementThresholdsParticipantsAndDuplicatePrevention() PASSED
+
+DiplomacyDomainTest > relationCategoriesAndSymmetry() PASSED
+
+DiplomacyDomainTest > fullDiplomaticStateSurvivesSaveAndLoad() PASSED
+
+DiplomacyDomainTest > tradeTreatyLifecycleAndResourcePermission() PASSED
+
+DiplomacyDomainTest > conflictLifecycleAndAllianceInteraction() PASSED
+
+DiplomacyDomainTest > agreementExpiryIsBoundedAndPersisted() PASSED
+
+DiplomacyDomainTest > relationAdjustClampsAndRecordsHistory() PASSED
+
+DiplomacyDomainTest > historyIsBoundedAndDoesNotDeleteActiveState() PASSED
+
+DiplomacyPerformanceTest > boundedHistoryAndRepeatedAgreementChurnStayBounded() PASSED
+
+ProductionRuleTest > economySerializationRoundTripsRulesAndLedger() PASSED
+
+ProductionRuleTest > ruleSerializationRoundTrips() PASSED
+
+ProductionRuleTest > invalidRulesAreRejected() PASSED
+
+ProductionRuleTest > engineDoesNotMutateOnInsufficientInput() PASSED
+
+ProductionRuleTest > defaultRulesAreStableAndBoundToSettlement() PASSED
+
+ProductionRuleTest > duplicateTransactionDoesNotDoubleProduce() PASSED
+
+ProductionRuleTest > engineConsumesInputsAndProducesOutputs() PASSED
+
+ProductionRuleTest > consumptionCannotBecomeNegative() PASSED
+
+ProductionRuleTest > disabledRuleDoesNothing() PASSED
+
+ProductionRuleTest > itemResourceIdentityIncludesComponentsAndSerialization() PASSED
+
+SettlementCurrencyTest > theJournalIsBounded() PASSED
+
+SettlementCurrencyTest > transactionSerialisationRoundTrips() PASSED
+
+SettlementCurrencyTest > overflowIsRejected() PASSED
+
+SettlementCurrencyTest > defaultBalanceIsDeterministic() PASSED
+
+SettlementCurrencyTest > aNegativeStoredBalanceIsRejected() PASSED
+
+SettlementCurrencyTest > aSaveWithoutCurrencyGetsTheDocumentedDefault() PASSED
+
+SettlementCurrencyTest > staleOrInconsistentTransactionIsRejected() PASSED
+
+SettlementCurrencyTest > aJournalThatDoesNotChainOrEndAtTheBalanceIsRejected() PASSED
+
+SettlementCurrencyTest > debitAndCreditContinueTheBalanceAndAreJournaled() PASSED
+
+SettlementCurrencyTest > transactionOfAnotherSettlementIsRejected() PASSED
+
+SettlementCurrencyTest > zeroAmountIsRejected() PASSED
+
+StockLedgerTest > failedTransactionChangesNothing() PASSED
+
+StockLedgerTest > abstractStockAddsRemovesAndRejectsInvalidQuantities() PASSED
+
+StockLedgerTest > repeatedTransactionIdIsIdempotent() PASSED
+
+StockLedgerTest > transactionWithRepeatedIdempotencySurvivesSerialization() PASSED
+
+StockLedgerTest > serializationPreservesBalancesReservationsAndTransactions() PASSED
+
+StockLedgerTest > reservedStockCannotBeConsumedByTransaction() PASSED
+
+StockLedgerTest > transactionCanOverlapInputAndOutputAndNeverGoNegative() PASSED
+
+StockLedgerTest > successfulTransactionMovesInputsToOutputs() PASSED
+
+StockLedgerTest > reservationsCannotExceedAvailableStock() PASSED
+
+StockLedgerTest > physicalEntriesRequireStorageAndSnapshotsAreImmutable() PASSED
+
+WalletServiceTest > playerToPlayerTransferIsAtomicAndReplaySafe() PASSED
+
+WalletServiceTest > playerAndSettlementBalancesAreSeparateAccounts() PASSED
+
+WalletServiceTest > overflowIsRejected() PASSED
+
+WalletServiceTest > walletSerialisationRoundTripAndMalformedData() PASSED
+
+WalletServiceTest > settlementWithdrawalRespectsOpenRailwayReservations() PASSED
+
+WalletServiceTest > insufficientFundsRejectWithoutPartialCommit() PASSED
+
+WalletServiceTest > newWalletsStartAtZeroAndPersistOnFirstUse() PASSED
+
+WalletServiceTest > playerToSettlementAndBackAreAtomicAndAuthorized() PASSED
+
+InfrastructureDefinitionLoaderTest > rejectsMalformedJsonAndMissingFields() PASSED
+
+InfrastructureDefinitionLoaderTest > loadsShippedDefinitions() PASSED
+
+InfrastructureDefinitionLoaderTest > rejectsUnknownCategoryAndCulture() PASSED
+
+InfrastructureDefinitionLoaderTest > rejectsDeclaredMaterialsThatDoNotMatchStructure() PASSED
+
+InfrastructureDefinitionLoaderTest > rejectsStorageWithoutContainerAndRoadWithoutNetwork() PASSED
+
+InfrastructureDefinitionLoaderTest > rejectsUnsupportedRotationAndUpgrades() PASSED
+
+InfrastructureDefinitionLoaderTest > loadsValidMinimalDefinition() PASSED
+
+InfrastructureDefinitionLoaderTest > duplicateDefinitionsAreRejectedAndPreviousRegistryRetained() PASSED
+
+InfrastructureExecutorTest > pendingJournalRecoveryCountsConfirmedPlacementOnce() PASSED
+
+InfrastructureExecutorTest > insufficientMaterialsStopWithoutFabrication() PASSED
+
+InfrastructureExecutorTest > buildsToCompletionAndConsumesExactMaterials() PASSED
+
+InfrastructureExecutorTest > failedPlacementRefundsMaterialAndPauses() PASSED
+
+InfrastructureExecutorTest > unloadedChunkWaitsWithoutConsumption() PASSED
+
+InfrastructureExecutorTest > executorDoesNotMutateAbstractEconomy() PASSED
+
+InfrastructureExecutorTest > alreadyPlacedBlocksDoNotConsumeAgainAfterRestart() PASSED
+
+InfrastructureExecutorTest > playerBlockPausesWithoutOverwriteOrConsumption() PASSED
+
+InfrastructureExecutorTest > perBlockBudgetProducesPartialProgress() PASSED
+
+InfrastructureNeedsTest > existingRecordSuppressesTheNeed() PASSED
+
+InfrastructureNeedsTest > requiredCategoriesFollowStageAndPopulation() PASSED
+
+InfrastructureNeedsTest > activeAndTerminalProjectsProduceDistinctStatuses() PASSED
+
+InfrastructureNeedsTest > evaluationIsDeterministicAndMatchesStageNeeds() PASSED
+
+InfrastructureNeedsTest > missingDefinitionAndProjectCapAreVisible() PASSED
+
+InfrastructurePerformanceTest > needsSiteSelectionAndConstructionStayBounded() PASSED
+
+InfrastructureProjectTest > consumedMaterialCannotExceedRequired() PASSED
+
+InfrastructureProjectTest > progressAndPendingJournalAreValidated() PASSED
+
+InfrastructureProjectTest > readyAndCompletedStatusesRequireASelectedSite() PASSED
+
+InfrastructureProjectTest > projectRoundTripsThroughTag() PASSED
+
+InfrastructureProjectTest > validTransitionsAreAcceptedAndInvalidTransitionsRejected() PASSED
+
+InfrastructureServiceTest > deadNpcCannotBeAssignedOrRespawned() PASSED
+
+InfrastructureServiceTest > damageDetectionAndDecommissionAreBoundedAndHonest() PASSED
+
+InfrastructureServiceTest > workerRequiredProjectWaitsThenAssignsAndReleases() PASSED
+
+InfrastructureServiceTest > unloadedWorldCreatesAWaitingProjectWithoutBlocks() PASSED
+
+InfrastructureServiceTest > repeatedAdvanceDoesNotDuplicateRecordsOrWaypoints() PASSED
+
+InfrastructureServiceTest > retryCreatesANewProjectOnlyForUnbuiltTerminalProjects() PASSED
+
+InfrastructureServiceTest > needGenerationIsDeduplicated() PASSED
+
+InfrastructureServiceTest > projectAndRecordSurvivePersistenceRoundTrip() PASSED
+
+InfrastructureServiceTest > approvePreparesButDoesNotPlaceBlocks() PASSED
+
+InfrastructureServiceTest > insufficientLocalMaterialsCreateAWaitingProject() PASSED
+
+InfrastructureServiceTest > autonomousRoadProjectBuildsAndRegistersVerifiedInfrastructure() PASSED
+
+InfrastructureServiceTest > conflictingWorkerAssignmentIsRejected() PASSED
+
+LogisticsPerformanceTest > largeGraphRoutePlanningAndBoundedExpiryStayBounded() PASSED
+
+LogisticsRequestTest > expiryRequiresAConfiguredTickAndNonTerminalState() PASSED
+
+LogisticsRequestTest > pendingRequestStartsWithoutMovement() PASSED
+
+LogisticsRequestTest > routeBackedStatusesRequireARouteSnapshot() PASSED
+
+LogisticsRequestTest > malformedTagIsRejected() PASSED
+
+LogisticsRequestTest > requestRoundTripsThroughTagWithRoute() PASSED
+
+LogisticsRequestTest > invalidTransitionsAreRejected() PASSED
+
+LogisticsRequestTest > servicePlanningDoesNotMutateStockOrConfirmDelivery() PASSED
+
+LogisticsRequestTest > expiryPassFailsOnlyDueNonTerminalRequests() PASSED
+
+LogisticsRequestTest > cancellationIsTerminal() PASSED
+
+LogisticsRequestTest > quantitiesAndEndpointsAreValidated() PASSED
+
+LogisticsRequestTest > repeatedPlanningDoesNotCreateDuplicateRecords() PASSED
+
+LogisticsRequestTest > validLifecycleReachesPartialAndDelivered() PASSED
+
+LogisticsRequestTest > sessionClockRollbackDoesNotInvalidatePersistedTimestamps() PASSED
+
+LogisticsRequestTest > statusAndRequesterQueriesAreDeterministic() PASSED
+
+LogisticsRequestTest > deliveredAndPartialStatusesRequireConsistentQuantities() PASSED
+
+LogisticsRequestTest > serviceLeavesRequestPendingWhenDestinationIsUnreachable() PASSED
+
+NetworkConnectionTest > filterByModeAndEnabledState() PASSED
+
+NetworkConnectionTest > bidirectionalConnectionTraversesBothWays() PASSED
+
+NetworkConnectionTest > duplicateConnectionsAreRejectedButOppositeDirectedEdgesAreAllowed() PASSED
+
+NetworkConnectionTest > invalidConnectionValuesAreRejected() PASSED
+
+NetworkConnectionTest > directedConnectionTraversesOnlySourceToDestination() PASSED
+
+NetworkConnectionTest > connectionRoundTripsThroughTag() PASSED
+
+NetworkConnectionTest > disconnectIsRejectedWhileAnActiveRouteUsesTheConnection() PASSED
+
+NetworkConnectionTest > serviceRejectsUnknownEndpointsAndCrossDimensionConnections() PASSED
+
+RoutePlannerTest > unknownEndpointReturnsInvalidStatus() PASSED
+
+RoutePlannerTest > unreachableDestinationReturnsExplicitStatus() PASSED
+
+RoutePlannerTest > disabledEdgeMakesDestinationUnreachable() PASSED
+
+RoutePlannerTest > equalCostRoutesAreDeterministicAndInsertionOrderIndependent() PASSED
+
+RoutePlannerTest > shortestRouteWinsOverLongerAlternative() PASSED
+
+RoutePlannerTest > multiHopRouteReconstructsWaypointsAndConnectionsInOrder() PASSED
+
+RoutePlannerTest > directRouteIsFoundWithTravelTimeWhenEveryEdgeProvidesOne() PASSED
+
+RoutePlannerTest > sameOriginAndDestinationReturnsAnEmptyFoundRoute() PASSED
+
+RoutePlannerTest > restrictionsAreReported() PASSED
+
+RoutePlannerTest > transportModeFilterConstrainsTheRoute() PASSED
+
+RoutePlannerTest > disabledWaypointsAndEdgesAreExcludedUnlessRequested() PASSED
+
+RoutePlannerTest > largeGraphRemainsBoundedAndDeterministic() PASSED
+
+RoutePlannerTest > cyclesTerminateAndHopLimitBoundsSearch() PASSED
+
+RoutePlannerTest > travelTimeIsUnknownWhenAnyEdgeLacksAnEstimate() PASSED
+
+WaypointTest > duplicateIdentityIsRejectedButDifferentCategoriesAreAllowed() PASSED
+
+WaypointTest > serviceCreatesUpdatesEnablesDisablesAndRemoves() PASSED
+
+WaypointTest > validWaypointRoundTripsThroughTag() PASSED
+
+WaypointTest > unknownCategoryIsRejected() PASSED
+
+WaypointTest > removalIsRejectedWhileConnectionsOrRequestsReferenceTheWaypoint() PASSED
+
+WaypointTest > invalidPositionsAreRejected() PASSED
+
+WaypointTest > settlementRemovalCascadesLogisticsRecords() PASSED
+
+WaypointTest > invalidNamesAreRejected() PASSED
+
+WaypointTest > filtersByDimensionCategoryAndEnabledState() PASSED
+
+WaypointTest > fromTagRejectsMalformedRecords() PASSED
+
+WaypointTest > unknownSettlementReferenceIsRejected() PASSED
+
+MilitaryDomainTest > unloadedThreatIsUnknownNotSafe() PASSED
+
+MilitaryDomainTest > insufficientSuppliesBlockDispatchUntilStockExists() PASSED
+
+MilitaryDomainTest > defenseMissionReservesExistingStockAndCancelReleasesIt() PASSED
+
+MilitaryDomainTest > recordsSerializeAndMalformedRecordsAreRejected() PASSED
+
+MilitaryDomainTest > organizationsAreOwnedByOneSettlementAndUniqueByName() PASSED
+
+MilitaryDomainTest > strikePlansRequireAnActiveDiplomaticConflictBetweenDifferentBlocs() PASSED
+
+MilitaryDomainTest > engagementsOnlyCountForAssetsObservedInTheMission() PASSED
+
+MilitaryDomainTest > engagementHistoryIsBounded() PASSED
+
+MilitaryDomainTest > missionTransitionsAreExplicitAndTerminalMissionsCannotChange() PASSED
+
+NpcRecordTest > missingNeedsUseInitialValues() PASSED
+
+NpcRecordTest > rejectsInvalidContentIdsAndProfession() PASSED
+
+NpcRecordTest > unknownLifeStateIsRejected() PASSED
+
+NpcRecordTest > createsValidRecordAndNormalisesFields() PASSED
+
+NpcRecordTest > serializesAllFieldsAndRoundTrips() PASSED
+
+NpcRecordTest > missingProfessionSerializesAsNone() PASSED
+
+NpcRecordTest > rejectsInvalidNames() PASSED
+
+NpcRecordTest > rejectsNegativeCreatedTick() PASSED
+
+NpcRecordTest > needsRejectOutOfRangeAndDecayWithinBounds() PASSED
+
+NpcRecordTest > dimensionAndPositionsRoundTripExactly() PASSED
+
+NpcRecordTest > npcAndEntityIdentitiesAreDistinct() PASSED
+
+IdentityValidatorTest > reportsLegacyAliasContradictoryNpcAndUnknownDiplomacyReference() PASSED
+
+PoliticalDefinitionLoaderTest > duplicateDefinitionFileIsReported() PASSED
+
+PoliticalDefinitionLoaderTest > loadsShippedDefinitionsAndMembership() PASSED
+
+PoliticalDefinitionLoaderTest > missingRequiredCultureIsRejectedAndDoesNotPublish() PASSED
+
+PoliticalRegistryTest > validationRejectsMissingRequiredDefinitionsAndDuplicateMembership() PASSED
+
+PoliticalRegistryTest > validationAllowsFutureBlocsAndCultures() PASSED
+
+PoliticalRegistryTest > invalidInstallKeepsPreviousRegistry() PASSED
+
+PoliticalRegistryTest > builtInRegistryHasThreeBlocsAndFiveCultures() PASSED
+
+PoliticalRegistryTest > identityValidationRejectsContradictionsAndResolvesLegacyAlias() PASSED
+
+PoliticalRegistryTest > preferenceLookupIsDeterministicAndSafeForUnknowns() PASSED
+
+PoliticalRegistryTest > defaultRelationsAreSymmetricNeutralAndSameBlocAllied() PASSED
+
+RailwayConstructionTest > unfundedProjectIsBlockedWithoutInventingResources() PASSED
+
+RailwayConstructionTest > crewCannotBeAssignedTwiceAndProjectNeedsCrewBeforeStart() PASSED
+
+RailwayConstructionTest > routeAndProjectRecordsRoundTripThroughWorldData() PASSED
+
+RailwayConstructionTest > failedCreateVerificationDoesNotClaimOperationalTrack() PASSED
+
+RailwayConstructionTest > unloadedChunkStopsProgressAtTheExactBlock() PASSED
+
+RailwayConstructionTest > cancellationReleasesOpenFundingButKeepsPhysicalTrack() PASSED
+
+RailwayConstructionTest > fullWorkflowPlacesRealTrackAndConsumesReservedEconomics() PASSED
+
+RailwayConstructionTest > planWithoutFeasibleTerrainCreatesDecisionButNoProject() PASSED
+
+RailwayConstructionTest > restartReconcilesAlreadyPlacedTrackWithoutDuplication() PASSED
+
+RailwayCurveGeometryTest > cornerExitIsPerpendicularToIncomingStraight() PASSED
+
+RailwayCurveGeometryTest > rightTurnMirrorsLeftTurn() PASSED
+
+RailwayCurveGeometryTest > radiusMustBePositive() PASSED
+
+RailwayCurveGeometryTest > createJointThresholdRejectsRightAnglesAndReversals() PASSED
+
+RailwayCurveGeometryTest > referenceLoopCornersAreTrueQuarterCircles() PASSED
+
+RailwayCurveGeometryTest > abruptCornerIsRejected() PASSED
+
+RailwayCurveGeometryTest > straightToCurveOnlyAcceptsTheCurveStartTangent() PASSED
+
+RailwayCurveGeometryTest > quarterCircleChordScoresAboveThreshold() PASSED
+
+RailwayCurveGeometryTest > cornerEndMatchesHandComputedLayout() PASSED
+
+RailwayDomainTest > manifestRoundTripsThroughTag() PASSED
+
+RailwayDomainTest > cargoManifestValidatesQuantitiesAndTransitions() PASSED
+
+RailwayDomainTest > stationCandidateAcceptsUnknownTerrainSentinel() PASSED
+
+RailwayDomainTest > manifestRejectsInvalidAccounting() PASSED
+
+RailwayDomainTest > assignmentStateMachineIsExplicit() PASSED
+
+RailwayDomainTest > stationAndTrainRoundTrip() PASSED
+
+RailwayFundingTest > releaseRestoresReservedBalanceWithoutChangingStock() PASSED
+
+RailwayFundingTest > reservationConsumptionAndDoubleSpendProtection() PASSED
+
+RailwayFundingTest > unavailableResourcesAreNotFabricated() PASSED
+
+RailwayGeometryCampaignTest > sCurveShiftsLaterallyAndKeepsItsHeading() PASSED
+
+RailwayGeometryCampaignTest > transitionListCoversEveryOrderedPair() PASSED
+
+RailwayGeometryCampaignTest > balloonSegmentCountMustNetAHalfTurn() PASSED
+
+RailwayGeometryCampaignTest > leftFirstSCurveMirrorsTheRightFirstOne() PASSED
+
+RailwayGeometryCampaignTest > sixSegmentBalloonAlsoTurnsTheTrainThrough180Degrees() PASSED
+
+RailwayGeometryCampaignTest > generatedTerminalIsFeasibleAndVisitsTheStationOnce() PASSED
+
+RailwayGeometryCampaignTest > stationOnTheSharedStemIsRejectedAsASecondPass() PASSED
+
+RailwayGeometryCampaignTest > shallowBranchIsSelectableButSteepBranchIsNot() PASSED
+
+RailwayGeometryCampaignTest > sCurveJointsAreTangentContinuousAndRadiusIsRequired() PASSED
+
+RailwayGeometryCampaignTest > generatedTerminalReusesNoDirectedSegment() PASSED
+
+RailwayGeometryCampaignTest > turnoutAllowsStemToEitherBranchButNotBranchToBranch() PASSED
+
+RailwayGeometryCampaignTest > stationMarkerLandsOnExactlyOneBalloonSegment() PASSED
+
+RailwayGeometryTest > straightCurveStraightDecompositionHasRealTangentsAndBackLooks() PASSED
+
+RailwayGeometryTest > terrainClassifiesBridgeTunnelAndApproachSegments() PASSED
+
+RailwayGeometryTest > uShapedRouteProducesTwoIndependentCurves() PASSED
+
+RailwayGeometryTest > geometryRoundTripsThroughNbt() PASSED
+
+RailwayGeometryTest > shortLegsAndDiagonalsAreRejected() PASSED
+
+RailwayGeometryTest > constructionProjectRoundTripsGeometryAndMigratesLegacyRecords() PASSED
+
+RailwayOperatingCostTest > deliveredUsesTheSameFormulaOnTheDeliveredQuantity() PASSED
+
+RailwayOperatingCostTest > largeInputsDoNotWrap() PASSED
+
+RailwayOperatingCostTest > negativeInputsAreRejected() PASSED
+
+RailwayOperatingCostTest > formulaIsFixedAndDeterministic() PASSED
+
+RailwayPlannerTest > longMountainPrefersTunnelOverExpensiveViaduct() PASSED
+
+RailwayPlannerTest > unloadedTerrainIsNeverTreatedAsEmpty() PASSED
+
+RailwayPlannerTest > costUsesRealResourceIdentitiesAndScalesUp() PASSED
+
+RailwayPlannerTest > planningIsDeterministic() PASSED
+
+RailwayPlannerTest > flatTerrainSelectsBuildableSurfaceTrack() PASSED
+
+RailwayPlannerTest > provenanceRejectsUnavailableResources() PASSED
+
+RailwayPlannerTest > valleySelectsBridgeAndShortBridgeCostsNothing() PASSED
+
+RailwayPlannerTest > diagonalRouteSelectsAxisAlignedCurveCompatibleGeometry() PASSED
+
+RailwayPlannerTest > obstructionForcesDetour() PASSED
+
+RailwayPlannerTest > bridgeBoundaryPolicyIsExact() PASSED
+
+RailwayPlannerTest > routeRecordsRetainCandidatesAndRejectedReasons() PASSED
+
+RailwayRollingStockCatalogTest > presetStatesAreOrientedForAxisAndDirection() PASSED
+
+RailwayRollingStockCatalogTest > bundledCatalogContainsVersionedDataSourceOfTruth() PASSED
+
+RailwayRollingStockCatalogTest > malformedCatalogsFailClosed() PASSED
+
+RailwayRollingStockCatalogTest > compositionLengthsMatchPlacedCarriageGeometry() PASSED
+
+RailwayRouteTraversalTest > throatAndBalloonWithStationOnBalloonIsFeasible() PASSED
+
+RailwayRouteTraversalTest > stationOnTheStemIsRejectedBecauseItIsPassedTwice() PASSED
+
+RailwayRouteTraversalTest > reusedDirectedSegmentIsRejected() PASSED
+
+RailwayRouteTraversalTest > turnIsRequiredWhenTheTerminalIsDeclaredAsOne() PASSED
+
+RailwayRouteTraversalTest > throughRouteMustKeepItsHeading() PASSED
+
+RailwayRouteTraversalTest > emptyRouteIsRejected() PASSED
+
+RailwayRouteTraversalTest > ninetyDegreeKinkIsRejected() PASSED
+
+RailwayRouteTraversalTest > singleJunctionRingIsRejectedByTheJointRule() PASSED
+
+RailwayStationRouteTest > stationBecomingMissingIsInvalidatedNotRecreated() PASSED
+
+RailwayStationRouteTest > stationLocationAndDuplicateValidationIsExplicit() PASSED
+
+RailwayStationRouteTest > routeRequiresRealStationsSameGraphPortsTradeAndTrain() PASSED
+
+RailwayStationRouteTest > routeRejectsDifferentGraphsAndMissingPorts() PASSED
+
+RailwayStationRouteTest > registersAndValidatesRealStationAssociations() PASSED
+
+RailwayStationVisitRecorderTest > aJourneyChangeDuringOneStopDoesNotCreateASecondVisit() PASSED
+
+RailwayStationVisitRecorderTest > dwellWithoutDepartureLeavesTheVisitOpen() PASSED
+
+RailwayStationVisitRecorderTest > twoTrainsAtOneStationAreTwoVisits() PASSED
+
+RailwayStationVisitRecorderTest > forgottenTrainKeepsHistoryButDropsTheOpenVisit() PASSED
+
+RailwayStationVisitRecorderTest > separateJourneysCountSeparately() PASSED
+
+RailwayStationVisitRecorderTest > duplicateArrivalEventsDoNotCreateASecondVisit() PASSED
+
+RailwayStationVisitRecorderTest > departureWithoutArrivalRecordsNothing() PASSED
+
+RailwayStationVisitRecorderTest > arrivalAndDepartureAreRecordedOnce() PASSED
+
+RailwayStationVisitRecorderTest > departureRecordsTheRealPositionAndNextEdge() PASSED
+
+RailwayStationVisitRecorderTest > persistedVisitsSurviveASerialisationRoundTrip() PASSED
+
+RailwayStationVisitRecorderTest > leavingAndReturningWithinOneJourneyIsAReentry() PASSED
+
+RailwayTariffServiceTest > reservationSurvivesSerialisation() PASSED
+
+RailwayTariffServiceTest > insufficientFundsIsRejectedBeforeReservation() PASSED
+
+RailwayTariffServiceTest > reconcileReleasesAnOrphanReservationAfterACrash() PASSED
+
+RailwayTariffServiceTest > concurrentStyleReservationsCannotSpendTheSameCredits() PASSED
+
+RailwayTariffServiceTest > aJournalReferencePreventsADoubleDebit() PASSED
+
+RailwayTariffServiceTest > partialDeliverySettlesOnlyTheDeliveredQuantity() PASSED
+
+RailwayTariffServiceTest > zeroDeliveryChargesNothingButClosesTheReservation() PASSED
+
+RailwayTariffServiceTest > cancellationReleasesWithoutADebit() PASSED
+
+RailwayTariffServiceTest > aSecondOpenReservationForTheSameRequestIsRejected() PASSED
+
+RailwayTariffServiceTest > reserveSettleAndCreditAreAtomicAndIdempotent() PASSED
+
+RailwayTrainServiceTest > externalScheduleChangeBlocksRestoration() PASSED
+
+RailwayTrainServiceTest > releasedTrainCanBeAssignedAgain() PASSED
+
+RailwayTrainServiceTest > applyDestinationOwnsScheduleAndReleaseRestoresIt() PASSED
+
+RailwayTrainServiceTest > duplicateAndMissingTrainRegistrationAreRejected() PASSED
+
+RailwayTrainServiceTest > discoverRegistersUnregisteredTrainsIdempotently() PASSED
+
+RailwayTrainServiceTest > trainWithoutConductorCannotBeScheduled() PASSED
+
+RailwayTrainServiceTest > releaseKeepsTrainRegisteredAndAvailable() PASSED
+
+RailwayTrainServiceTest > registerSnapshotsOriginalSchedule() PASSED
+
+SettlementRecordTest > copyRetainsValuesAndIdentity() PASSED
+
+SettlementRecordTest > rejectsInvalidContentIds() PASSED
+
+SettlementRecordTest > rejectsOverlongName() PASSED
+
+SettlementRecordTest > generatesDistinctUuids() PASSED
+
+SettlementRecordTest > malformedFieldTypeIsRejected() PASSED
+
+SettlementRecordTest > missingFieldIsRejected() PASSED
+
+SettlementRecordTest > stageUsesStableStringIdsAndRejectsUnknownValues() PASSED
+
+SettlementRecordTest > trimsName() PASSED
+
+SettlementRecordTest > dimensionRoundTrips() PASSED
+
+SettlementRecordTest > createsValidRecordAndNormalisesIds() PASSED
+
+SettlementRecordTest > blockPositionRoundTripsExactly() PASSED
+
+SettlementRecordTest > supportsExplicitUnassignedPlaceholder() PASSED
+
+SettlementRecordTest > rejectsBlankOrNullName() PASSED
+
+SettlementRecordTest > rejectsNegativeFoundedTick() PASSED
+
+SettlementRecordTest > rejectsControlCharactersInName() PASSED
+
+SettlementRecordTest > rejectsNegativePopulation() PASSED
+
+BUILD SUCCESSFUL in 3s
+6 actionable tasks: 2 executed, 4 up-to-date
+Configuration cache entry reused.

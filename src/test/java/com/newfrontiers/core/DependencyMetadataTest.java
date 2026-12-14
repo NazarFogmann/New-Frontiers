@@ -13,12 +13,11 @@ class DependencyMetadataTest {
     }
 
     @Test
-    void createSuperbWarfareAndKotlinAreRequired() throws Exception {
+    void createAndKotlinAreRequiredWhileSuperbWarfareIsOptional() throws Exception {
         String toml = metadata();
         assertRequired(toml, "create");
-        assertRequired(toml, "superbwarfare");
+        assertOptional(toml, "superbwarfare");
         assertRequired(toml, "kotlinforforge");
-        assertFalse(toml.contains("type=\"optional\""), "no optional mod dependency may remain");
         assertTrue(toml.contains("create_version_range"));
         assertTrue(toml.contains("superbwarfare_version_range"));
         assertTrue(toml.contains("kotlinforforge_version_range"));
@@ -28,6 +27,14 @@ class DependencyMetadataTest {
         String block = blockFor(toml, modId);
         assertTrue(block.contains("modId=\"" + modId + "\""), modId + " block missing");
         assertTrue(block.contains("type=\"required\""), modId + " must be required");
+        assertTrue(block.contains("ordering=\"AFTER\""), modId + " must load after New Frontiers");
+        assertFalse(block.contains("type=\"optional\""), modId + " must not be optional");
+    }
+
+    private static void assertOptional(String toml, String modId) {
+        String block = blockFor(toml, modId);
+        assertTrue(block.contains("modId=\"" + modId + "\""), modId + " block missing");
+        assertTrue(block.contains("type=\"optional\""), modId + " must be optional");
         assertTrue(block.contains("ordering=\"AFTER\""), modId + " must load after New Frontiers");
     }
 

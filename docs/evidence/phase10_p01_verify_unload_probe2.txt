@@ -1,0 +1,6 @@
+>>> newfrontiers military associate c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 b006e18d-9bee-4a51-abb9-1374b9df7423
+[New Frontiers] Associated military asset [e794b8af-6b69-44c8-960c-887b6924767b] entity=b006e18d-9bee-4a51-abb9-1374b9df7423 type=minecraft:armor_stand status=ACTIVE
+
+>>> tp Dev 20 101 20
+Teleported Dev to 20.500000, 101.000000, 20.500000
+

@@ -1,0 +1,42 @@
+>>> newfrontiers military status
+[New Frontiers] Military service: Superb Warfare=unavailable organizations=1 assets=4 nonTerminalMissions=0 ticks=3 missionsObserved=0 deferred=0 engagements=0 failedTicks=0 lastTickUs=11.0 worstTickUs=123.1
+
+>>> newfrontiers military deploy c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 20 101 20 380df991-f603-344c-a090-369bad2a924a
+[New Frontiers] Superb Warfare is not available in this runtime
+
+>>> newfrontiers settlement list
+[New Frontiers] Settlements (4, schema 10):
+ - FarTown [f668a571-473f-443f-aec0-40b60a9a5857] camp pop=1 minecraft:overworld 30000, 101, 30000
+ - FriendlyTown [885c7fbc-9d3b-4861-aaf0-c24de8628f80] camp pop=1 minecraft:overworld 0, -60, 0
+ - RivalTown [1f11aa4b-8d53-4a10-a1c8-3d6294065625] camp pop=1 minecraft:overworld 0, -60, 0
+ - Sim-0 [8a04b926-b239-42a1-82a7-1bec5f0048e5] village pop=20 minecraft:overworld 200, 64, 0
+
+>>> newfrontiers economy inspect 8a04b926-b239-42a1-82a7-1bec5f0048e5
+[New Frontiers] Economy for settlement 8a04b926-b239-42a1-82a7-1bec5f0048e5
+  minecraft:wheat: balance=2 reserved=0 available=2
+  minecraft:bread: balance=3 reserved=0 available=3
+  newfrontiers:grain_to_bread: {minecraft:wheat=3} -> {minecraft:bread=1} every 200 ticks, enabled=true
+  newfrontiers:bread_consumption: {minecraft:bread=1} -> {} every 400 ticks, enabled=true
+  currency: balance=10000 credits
+
+>>> newfrontiers military mission list
+[New Frontiers] Military missions (8):
+  [dab08de7-508f-4e45-890c-1eb8e3949a07] DEFENSE status=COMPLETED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=4} reserved=true consumed=true hostilesSeen=0 shots=0 hits=0 kills=0 no hostile entities observed in loaded area before timeout; no combat
+  [98898586-6fc5-407c-a283-8b057c1a6fa8] DEFENSE status=CANCELLED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=2} reserved=false consumed=true hostilesSeen=0 shots=0 hits=0 kills=0 cancelled; consumed supplies are not refunded
+  [ac5fba80-ce47-4171-8ee6-3e16aecbc3d8] DEFENSE status=COMPLETED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=2} reserved=true consumed=true hostilesSeen=1 shots=0 hits=0 kills=1 hostile presence cleared; observed hits=0 kills=1 shots=0
+  [3251ae27-f3a3-4c47-b305-a5102ef09056] DEFENSE status=COMPLETED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=2} reserved=true consumed=true hostilesSeen=1 shots=0 hits=0 kills=0 hostile presence cleared; observed hits=0 kills=0 shots=0
+  [d2ed956f-ad39-4145-8994-dec09a69c9ea] DEFENSE status=COMPLETED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=2} reserved=true consumed=true hostilesSeen=1 shots=0 hits=1 kills=1 hostile presence cleared; observed hits=1 kills=1 shots=0
+  [6c0dfb53-fff0-481d-b421-5ead353da3aa] DEFENSE status=CANCELLED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=99999} reserved=false consumed=false hostilesSeen=0 shots=0 hits=0 kills=0 cancelled
+  [53d7824d-afea-4ea5-8f09-131d0dee3ce7] STRIKE status=CANCELLED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=0, -60, 0 r=64 supplies={minecraft:bread=1} reserved=false consumed=false hostilesSeen=0 shots=0 hits=0 kills=0 cancelled; reserved supplies released
+  [545741cd-d353-4c32-b729-aa7cfbf8e24e] DEFENSE status=COMPLETED org=c0d67d10-5c2d-4b4b-97f5-6942e09aafb6 area=20, 101, 20 r=24 supplies={minecraft:bread=2} reserved=true consumed=true hostilesSeen=1 shots=0 hits=1 kills=1 hostile presence cleared; observed hits=1 kills=1 shots=0
+
+>>> newfrontiers simulation metrics
+[New Frontiers] New Frontiers simulation metrics
+  scheduler: passes=68 executed=16 failed=0 cancelled=0 lastExecuted=0 lastFailed=0 deferred=0 maxExecutedPerTick=3/64 queue=10 maxQueue=10 longestWaitTicks=2 lastPassUs=1.4 avgTaskUs=917.625 worstTaskUs=8608.0
+  category general: executed=10 failed=0
+  category background: executed=3 failed=0
+  category military: executed=3 failed=0
+  background: passes=3 settlementsProcessed=12 deferred=0 maxBatch=4 productionApplied=0 consumptionApplied=0 insufficientInput=0 eventsProcessed=0 eventsPending=0 eventsFailed=0 caravanPasses=3 caravanErrors=0 caravansInRecovery=0 worstPassUs=1815.3
+  runtime: samples=67 tickAvgMs=49,555 tickMedianMs=49,897 tickP95Ms=54,524 tickWorstMs=62,415 schedulerAvgUs=231,1 schedulerWorstUs=8683,9 backgroundPasses=3 backgroundAvgUs=722,2 backgroundWorstUs=1815,3 loadMs=15,2 lastSaveMs=0,0 saveCount=0 heapUsedMB=448,5
+  worldDataFileBytes=13646 settlements=4
+
