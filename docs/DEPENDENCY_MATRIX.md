@@ -51,13 +51,16 @@ Physical construction and four farm definitions were exercised.
 | Declared range in New Frontiers | `[0.8.9.2,0.9.0)` |
 | JarJar-bundled | SimpleBedrockModel 2.5.1.1, GeckoLib 4.7.5, Curios 9.2.0, Cloth Config 15.0.140, Flywheel 1.0.6, Ponder 1.0.87, Rhino 1.8.1-SNAPSHOT |
 | Licence | Code GPL-3.0 per README/metadata; assets ARR; repository also contains LGPL text (ambiguity) |
-| Required? | **YES**, by project product decision |
-| Phase 4 gameplay integration | **NONE** - required dependency, but Phase 4 adds no weapons/vehicles/AI |
-| Role | Required supported-profile dependency; no code or asset reuse |
+| Required? | **NO** since Phase 10 - `type="optional"` military integration (Phase 4-9 metadata previously marked it required; corrected in Phase 10 for safe absence fallback) |
+| Phase 4 gameplay integration | **NONE** - Phase 4 adds no weapons/vehicles/AI |
+| Phase 10 gameplay integration | Reflective adapter/event bridge for verified auto-aim turrets (`hpj_11`, `laser_tower`, `waveforce_tower`), real hit/death observation, supply-backed defense missions; see `docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md` |
+| Role | Optional military integration; no code or asset reuse; not bundled |
 
 Verified: dedicated server and client with Superb Warfare 0.8.9.2 + KFF + Create. Missing-SW launch
-rejected with `Mod ID: 'superbwarfare', Expected range: '[0.8.9.2,0.9.0)'`. Gameplay integration is
-**NOT IMPLEMENTED** in Phase 4; this is stated explicitly, not inferred from the loaded-mod list.
+was rejected in Phase 4 because metadata then marked SW required; after the Phase 10 metadata change
+a dedicated server with the SW jar removed boots successfully, logs the optional integration as
+absent, keeps core systems operational and refuses SW-requiring military actions with a clear
+message (`docs/evidence/phase10_p01_server9_nosw.log`).
 
 ### 2.3 Kotlin for Forge
 
@@ -177,7 +180,7 @@ were exercised.
 | 6 | Four-farm restart persistence | **PASS** | `evidence/phase4c_restart.log` |
 | 7 | Client — Create + SW + KFF, schema 4 world | **PASS** | `evidence/phase4c_client.log` |
 | 8 | Missing Create | **PASS — load rejected** | `evidence/phase4c_missing_create.log` |
-| 9 | Missing Superb Warfare | **PASS — load rejected** | `evidence/phase4c_missing_sw.log` |
+| 9 | Missing Superb Warfare (Phase 4 profile, historical) | **PASS - load rejected** (superseded in Phase 10: SW optional and server boots without it; see `phase10_p01_server9_nosw.log`) | `evidence/phase4c_missing_sw.log` |
 | 10 | Missing Kotlin for Forge | **PASS — load rejected** | `evidence/phase4c_missing_kff.log` |
 
 ## 5. Version policy

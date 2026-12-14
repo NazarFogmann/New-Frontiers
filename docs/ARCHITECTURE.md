@@ -1,14 +1,18 @@
 # Architecture
 
-**Status:** Phase 9 implementation (COMPLETE). Phases 0–9 are complete for their defined scopes;
-Phase 10 (Superb Warfare integration) has not started. World schema 10 covers settlements, NPCs,
-diplomacy/construction/farm/infrastructure state, the Phase 8 railway/currency/tariff/visit records
-and the Phase 9 additive background-simulation, caravan and wallet stores. Railway discovery,
-station/train association, schedule ownership, physical package staging, delivery verification,
-the live reachability gate, the P-terminal turnaround, S-curve, junction/branch network, external
-site and multi-settlement logistics, persistent station visits, restart recovery and live-graph
-operating tariffs are implemented and verified on dedicated servers. See
-`docs/PHASE8_FINAL_REPORT.md` and `docs/PHASE9_BACKGROUND_SIMULATION.md`.
+**Status:** Phase 10 implementation (COMPLETE). Phases 0-10 are complete for their defined scopes;
+Phase 11 (World Simulation & Expansion) has not started. World schema 10 covers settlements, NPCs,
+diplomacy/construction/farm/infrastructure state, the Phase 8 railway/currency/tariff/visit records,
+the Phase 9 additive background-simulation, caravan and wallet stores, and the Phase 10 additive
+military organization/asset/mission/engagement stores. Railway discovery, station/train association,
+schedule ownership, physical package staging, delivery verification, the live reachability gate,
+the P-terminal turnaround, S-curve, junction/branch network, external site and multi-settlement
+logistics, persistent station visits, restart recovery and live-graph operating tariffs are
+implemented and verified on dedicated servers. Phase 10 adds the persistent military domain, a
+reflective Superb Warfare 0.8.9.2 adapter/event bridge and supply-backed defense missions using the
+existing StockLedger (no new economy). See `docs/PHASE8_FINAL_REPORT.md`,
+`docs/PHASE9_BACKGROUND_SIMULATION.md`, `docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md` and
+`docs/phases/PHASE_10_IMPLEMENTATION.md`.
 
 ## 1. Architectural principles
 
@@ -17,8 +21,8 @@ operating tariffs are implemented and verified on dedicated servers. See
 3. Settlement state never depends on loaded chunks.
 4. Every long operation is budgeted, resumable and cancellable.
 5. Railway movement is Create's responsibility; New Frontiers plans and verifies.
-6. Integration boundaries are isolated; Create, Superb Warfare and Kotlin for Forge are required by
-   the supported profile.
+6. Integration boundaries are isolated; Create and Kotlin for Forge are required by the supported
+   profile, while Superb Warfare is an optional military integration with a safe absent fallback.
 7. Persistence is versioned and migration-aware.
 8. No silent duplication at active/background transitions.
 
@@ -46,6 +50,7 @@ com.newfrontiers
 ├── railway                      station/train/route/construction/cargo/tariff services + Create adapter
 ├── background                   Phase 9 background settlement simulation and event queue
 ├── caravan                      Phase 9 virtual overland caravans
+├── military                   Phase 10 organizations, assets, missions, reflective SW adapter/events
 └── integration                  Create/Superb Warfare detection and isolated adapters
 ```
 
@@ -67,11 +72,11 @@ the core.
 |---|---|
 | `NewFrontiers` | Mod entry, config registration, listener wiring |
 | `NewFrontiersConfig` | Diagnostics, scheduler budget/queue/task cap, Phase 9 background and caravan settings |
-| `ServerLifecycle` | Attach/detach logging, clock, scheduler, registries and Phase 9 runtime lifecycle |
+| `ServerLifecycle` | Attach/detach logging, clock, scheduler, registries and Phase 9/10 runtime lifecycle |
 | `SimulationClock` | Session tick counter; never wall-clock; resets on start |
 | `SimulationScheduler` | Bounded, deterministic, cancellable task queue; per-tick budget and task cap; categories and metrics |
 | `SimulationMetrics` | Tick avg/median/p95/worst, scheduler/background/load/save timings, heap, save count |
-| `NewFrontiersWorldData` | Overworld SavedData, schema 10, additive Phase 8/9 stores, quarantine, read-only safety |
+| `NewFrontiersWorldData` | Overworld SavedData, schema 10, additive Phase 8/9/10 stores, quarantine, read-only safety |
 | `SettlementService` | Server-side facade, creation/deletion, dirty tracking |
 
 ### 3.1 Implemented Phase 1 classes
@@ -534,22 +539,29 @@ Thresholds are configuration, with the Design Bible defaults:
 | +40..+74 | Friendship |
 | +75..+100 | Alliance |
 
-## 11. Required integration strategy
+## 11. Integration strategy (Phase 10 updated)
 
-Create, Superb Warfare and Kotlin for Forge are mandatory dependencies declared in
-`META-INF/neoforge.mods.toml`. NeoForge refuses to load the mod when any is absent, so there is no
-supported standalone mode.
+Create 6.0.10 and Kotlin for Forge 5.13.0 are required dependencies declared in
+`META-INF/neoforge.mods.toml`; NeoForge refuses to load the mod when either is absent. Superb
+Warfare 0.8.9.2 is an **optional** dependency: when absent the core simulation runs normally and
+military actions that require real SW entities/events report an explicit unavailable message.
 
-The code still keeps version-specific adapters isolated:
+The code keeps version-specific adapters isolated:
 
-- Presence is checked with `ModList` for diagnostics.
+- Presence is checked with `ModList` through `IntegrationRegistry` for diagnostics.
 - Create-specific kinetic access is confined to `CreateKineticProbe`; the generic construction code
   uses registry ids and `ConstructionWorld`/`MaterialStore` interfaces.
 - A failure to read Create's kinetic speed returns unknown power instead of crashing.
-- Version ranges are pinned in metadata.
-- Superb Warfare has **no Phase 4 gameplay integration**; it is a required dependency only.
-- Kotlin for Forge is the Kotlin runtime/provider required by the profile and by Superb Warfare; it is
-  not a gameplay-content mod.
+- Phase 10 Superb Warfare access is confined to `com.newfrontiers.military.SuperbWarfareAdapter`,
+  `ReflectiveSuperbWarfareAdapter` and `SuperbWarfareEventBridge`; no SW type appears in signatures
+  or imports, and the SW jar is never linked or bundled.
+- Version ranges are pinned in metadata; the verified SW API surface is recorded in
+  `docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md`.
+- Kotlin for Forge is the Kotlin runtime/provider required by the supported profile and by Superb
+  Warfare; it is not a gameplay-content mod.
+- Phase 10 military code does not force-load chunks, does not mutate treasury/wallets, and does not
+  simulate combat outcomes; see `docs/phases/PHASE_10_IMPLEMENTATION.md` and
+  `PHASE_10_LIMITATIONS.md`.
 
 ## 12. Threading and scheduling model
 
@@ -593,7 +605,27 @@ See `PERSISTENCE_AND_SIMULATION.md`. Short version:
 | Physical/abstract stock duplication | Economy corruption | Ledger invariants, reconciliation, tests |
 | Background simulation drift | Incorrect economies | Deterministic integration over server ticks, caps, audit logs |
 | Save size growth | Slow loads | Compact records, sharding, profiling at scale |
-| Required-mod classloading | Startup crash | Isolated adapters; NeoForge mandatory dependency metadata |
-| Superb Warfare GPL | Licensing conflict | No code reuse; separate adapter or permission |
-| Chunk ticket leaks | Permanent load | TicketController + deadlines + validation callback |
+| Required-mod classloading | Startup crash | Isolated adapters; NeoForge metadata requires Create/KFF; SW optional and reflectively loaded |
+| Superb Warfare GPL | Licensing conflict | No code reuse; reflective adapter, no linking/bundling |
+| Superb Warfare version drift | Adapter breakage | Pin `[0.8.9.2,0.9.0)`, re-audit before upgrades, dedicated verification |
+| SW vehicle chunk tickets | Live turret chunks stay loaded by SW itself | Disclosed limitation; New Frontiers calls no chunk-loading API and treats unloaded as UNLOADED |
 | Player-owned world changes | Settlement damage | Revalidation and repair policies, never blind overwrite |
+
+## 16. Phase 10 military architecture
+
+`com.newfrontiers.military` is the persistent military domain. It owns organizations, real-entity
+asset references (`ACTIVE`/`UNLOADED`/`DEAD`), supply-backed missions with validated transitions,
+bounded engagement history and threat assessment. It never applies damage, spawns fabricated
+enemies or creates a new economy. Supply reserves/consumes existing settlement `StockLedger` stock;
+treasury/wallet are untouched. A single scheduled task (`military:tick`, category `military`,
+default every 20 ticks) reconciles assets and observes active missions using loaded-chunk checks.
+
+Superb Warfare 0.8.9.2 access is isolated in `SuperbWarfareAdapter` /
+`ReflectiveSuperbWarfareAdapter` / `SuperbWarfareEventBridge`. The adapter spawns verified auto-aim
+turrets (`hpj_11`, `laser_tower`, `waveforce_tower`) reflectively and observes real hits/deaths via
+`ProjectileHitEvent$HitEntity` and vanilla `LivingDeathEvent`; attribution requires the asset entity
+or the asset owner player firing the asset's configured SW weapon projectile. With SW absent the
+adapter reports unavailable, the bridge stays inactive and commands degrade with explicit messages.
+Schema stays 10 with additive tags. Details: `docs/phases/PHASE_10_IMPLEMENTATION.md`,
+`docs/phases/PHASE_10_TEST_EVIDENCE.md`, `docs/phases/PHASE_10_LIMITATIONS.md`,
+`docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md`.

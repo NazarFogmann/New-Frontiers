@@ -1,6 +1,6 @@
 # New Frontiers — Project Overview
 
-**Document status:** Phase 9 completion baseline
+**Document status:** Phase 10 completion baseline
 **Date:** 2026-12-14
 **Target:** Minecraft Java Edition 1.21.1, NeoForge 21.1.x, Java 21
 
@@ -28,7 +28,7 @@ its code or assets. Millénaire is a design reference only.
 | Real logistics | A single waypoint graph covers roads, railways and stations; railway freight uses real Create trains only. |
 | Hybrid simulation | Loaded areas can be physical; distant settlements use compact background simulation without chunk force-loading. |
 | Server authority | The logical server owns all simulation state and all world mutation. |
-| Required integrations | Create, Superb Warfare and Kotlin for Forge are required by the supported profile; the core is not supported standalone. |
+| Integration policy | Create and Kotlin for Forge are required by the supported profile; Superb Warfare is an optional military integration with a safe absent fallback. |
 | Honest engineering | No virtual trains, no offline progress, no fabricated test results. |
 
 ## 3. Political blocs and cultural branches
@@ -56,7 +56,9 @@ Eventually the mod should provide:
 - diplomacy from trade agreements to declared war;
 - road caravans (physical nearby, abstract distant);
 - railway planning and freight executed by real Create trains;
-- optional military integration with Superb Warfare (Phase 10, not started);
+- optional military integration with Superb Warfare (Phase 10 complete: organizations, real entity
+  assets, supply-backed missions, diplomacy-restricted strike planning, reflective combat
+  observation, no-SW fallback);
 - long-running world simulation that advances only while the server runs;
 - data-driven content packs.
 
@@ -83,10 +85,16 @@ weakened or silently replaced.
 
 ## 7. Current status
 
-**Phases 0–9 are COMPLETE for their defined scopes. Phase 10 (Superb Warfare integration) has not
+**Phases 0-10 are COMPLETE for their defined scopes. Phase 11 (World Simulation & Expansion) has not
 started.** Current world-data schema is 10; later phase additions are additive and Phase 8 saves load
 unchanged.
 
+- **Phase 10 (Superb Warfare Integration):** persistent military organizations/assets/missions,
+  real Superb Warfare 0.8.9.2 turret deployment and observed projectile hit/kill attribution,
+  existing-StockLedger supply reservations/consumption (no new economic systems), diplomacy-restricted
+  strike planning, additive schema-10 tags, bounded scheduler pass, safe no-SW fallback, dedicated
+  server and physical combat verification. See `docs/phases/PHASE_10_TEST_EVIDENCE.md` and
+  `docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md`.
 - **Phase 9 (Background World Simulation & Optimization):** unloaded settlements run deterministic
   numeric production/consumption through the existing economy; active/background transitions are
   observed without loading chunks; the bounded scheduler has a per-tick budget, task cap, categories

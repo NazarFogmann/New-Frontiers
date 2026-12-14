@@ -5,9 +5,19 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
-> **Current status: Phases 0–9 COMPLETE. Phase 10 (Superb Warfare integration) has not started.**
+> **Current status: Phases 0-10 COMPLETE. Phase 11 (World Simulation & Expansion) has not started.**
 >
-> **Phase 9 (COMPLETE) — Background World Simulation & Optimization:** unloaded settlements continue
+> **Phase 10 (COMPLETE) - Superb Warfare Integration:** persistent military organizations and
+> assets, supply-backed defense missions using the existing `StockLedger` (no new economic
+> systems), diplomacy-restricted strike planning, reflective Superb Warfare 0.8.9.2 adapter and
+> combat-event observation, read-only/admin commands, additive schema-10 tags, and graceful
+> fallback when Superb Warfare is absent. Real `superbwarfare:hpj_11` projectile hits/kills against
+> real hostile entities were verified on a dedicated server, plus restart persistence, unloaded
+> entity handling, performance measurements and no-SW fallback. See
+> [`docs/phases/PHASE_10_TEST_EVIDENCE.md`](docs/phases/PHASE_10_TEST_EVIDENCE.md) and the
+> [`API audit`](docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md).
+>
+> **Phase 9 (COMPLETE) - Background World Simulation & Optimization:** unloaded settlements continue
 > deterministic numeric production/consumption through the existing `StockLedger` and production
 > rules; active/background mode is observed with `ServerLevel.isLoaded` without loading chunks;
 > bounded scheduler with a per-tick time budget, task cap, categories and workload metrics; a
@@ -27,11 +37,11 @@ world simulation.
 > [`docs/PHASE8_CURRENCY.md`](docs/PHASE8_CURRENCY.md).
 >
 > Phases 7, 6, 5, 4, 3, 2, 1 and 0 are COMPLETE for their defined scopes (see the roadmap and phase
-> reports). Schema 10 remains the current world-data schema; Phase 8/9 state uses additive tags.
+> reports). Schema 10 remains the current world-data schema; Phase 8/9/10 state uses additive tags.
 >
-> **Verification snapshot:** 435 unit tests (0 failures), 37 required GameTests, full `gradlew build`
+> **Verification snapshot:** 446 unit tests (0 failures), 40 required GameTests, full `gradlew build`
 > pass, clean-clone verification from the release bundles. Latest tags: `phase-8-final`,
-> `phase-9-final`.
+> `phase-9-final`, `phase-10-final`.
 
 ## Requirements
 
@@ -250,18 +260,54 @@ substitute for railways. Player wallets are UUID-keyed non-physical accounts sep
 treasuries; `wallet fromSettlement` is an operator-authorized treasury withdrawal. See
 [`docs/PHASE9_BACKGROUND_SIMULATION.md`](docs/PHASE9_BACKGROUND_SIMULATION.md).
 
-## Required dependencies
+Phase 10 adds:
+
+```text
+/newfrontiers military status
+/newfrontiers military org create <settlement> <name>|list|inspect <id>
+/newfrontiers military deploy <org> <x> <y> <z> <owner-player-uuid>
+/newfrontiers military associate <org> <entity-uuid>
+/newfrontiers military assets|asset <id>|reconcile
+/newfrontiers military mission create <org> <x> <y> <z> <radius> <resource> <quantity>
+/newfrontiers military mission strike <org> <target-settlement> <resource> <quantity>
+/newfrontiers military mission list|inspect <id>|dispatch <id>|cancel <id>|reserve <id>
+/newfrontiers military threat <settlement> [radius]
+/newfrontiers military engagements [mission]
+```
+
+Military organizations, assets, missions and bounded engagement history persist in additive schema-10
+tags. Defense missions reserve/consume existing settlement stock through the Phase 2 `StockLedger`;
+Phase 10 adds **no new economic systems** (no production chains, prices, markets or new money) and
+never charges the treasury or wallets. Strike plans require different blocs and an active diplomatic
+conflict, but offensive execution is not implemented. Combat is observed from real Superb Warfare
+entities/events only: no simulated damage, fake shots or fabricated enemies. A live
+`superbwarfare:hpj_11` turret requires an online owner player (Superb Warfare limitation) and real
+ammunition in its inventory. See [`docs/phases/PHASE_10_IMPLEMENTATION.md`](docs/phases/PHASE_10_IMPLEMENTATION.md)
+and [`docs/phases/PHASE_10_LIMITATIONS.md`](docs/phases/PHASE_10_LIMITATIONS.md).
+
+## Dependencies
 
 New Frontiers is **not supported as a standalone mod**. The supported profile requires:
 
-- **Create 6.0.10** for physical construction machinery and Create-powered faction farms.
-- **Superb Warfare 0.8.9.2** (`superbwarfare`) as a required project dependency. Gameplay integration is
-  planned for Phase 10 (not started); Phases 0–9 do not implement Superb Warfare mechanics.
+- **Create 6.0.10** (`create`) for physical construction machinery and Create-powered faction farms.
 - **Kotlin for Forge 5.13.0** (`kotlinforforge`) as the Kotlin language/runtime provider required by
   the profile and by Superb Warfare. It is not a gameplay-content mod.
+- **Superb Warfare 0.8.9.2** (`superbwarfare`) is an **optional** military integration. When present,
+  Phase 10 military turret deployment and combat observation activate. When absent, settlements,
+  economy, diplomacy, logistics, construction and persisted military inspection continue to work, and
+  military actions that require Superb Warfare report an explicit unavailable diagnostic.
 
-Place all three jars in `run/mods/` for local testing. Do not commit mod jars. NeoForge will refuse to
-load New Frontiers with a clear missing/unsupported mandatory dependency error if any is absent.
+Place the jars in `run/mods/` for local testing. Do not commit mod jars. NeoForge refuses to load New
+Frontiers if the required Create or Kotlin for Forge dependency is missing; Superb Warfare absence is
+handled gracefully.
+
+### Future economic design requirements (Phase 11+ input)
+
+Phase 10 intentionally creates no new economy. Any later military market/procurement phase must:
+use vanilla production chains; let settlements purchase finished Superb Warfare items with existing
+virtual currency at explicit data-driven prices, delivering real physical items/entities; derive
+demand from settlement-specific needs; enforce bounded budgets; preserve monetary stability and
+replay-safe journals; and avoid double-counting between virtual stock and physical deliveries.
 
 ## Documentation
 
@@ -298,6 +344,11 @@ Start with:
 - [`docs/PHASE8_REQUIREMENT_MATRIX.md`](docs/PHASE8_REQUIREMENT_MATRIX.md)
 - [`docs/PHASE8_FINAL_REPORT.md`](docs/PHASE8_FINAL_REPORT.md)
 - [`docs/PHASE9_BACKGROUND_SIMULATION.md`](docs/PHASE9_BACKGROUND_SIMULATION.md)
+- [`docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md`](docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md)
+- [`docs/phases/PHASE_10_PLAN.md`](docs/phases/PHASE_10_PLAN.md)
+- [`docs/phases/PHASE_10_IMPLEMENTATION.md`](docs/phases/PHASE_10_IMPLEMENTATION.md)
+- [`docs/phases/PHASE_10_TEST_EVIDENCE.md`](docs/phases/PHASE_10_TEST_EVIDENCE.md)
+- [`docs/phases/PHASE_10_LIMITATIONS.md`](docs/phases/PHASE_10_LIMITATIONS.md)
 
 The project-specific Design Bible is [`Designbible.md`](Designbible.md) (v0.1, Russian). It was read
 in full and is preserved unmodified.

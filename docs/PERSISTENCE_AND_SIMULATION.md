@@ -198,8 +198,15 @@ Current schema and additive Phase 8/9 stores:
   `playerWallets`. Malformed records are quarantined; processed-event history is bounded to 256 and
   the total queue to 1024. A Phase 8 final save loads unchanged and was verified on a dedicated
   server.
+- **Additive Phase 10 tags (schema stays 10):** `militaryOrganizations`, `militaryAssets`,
+  `militaryMissions` and `militaryEngagements`. Missing tags load empty; malformed records are
+  quarantined per record; engagement history is bounded to `MAX_MILITARY_ENGAGEMENTS = 256`
+  (oldest trimmed). No schema migration is needed for Phase 10 and Phase 9 saves load unchanged
+  (verified on a dedicated server). Military records are validated (unique IDs, organization
+  settlement/bloc linkage, mission transition validity, asset status/position bounds).
 - The scheduler queue is intentionally session-only; persistent progress is the background state,
-  event queue, caravans, wallets and ledgers. No offline catch-up is ever applied.
+  event queue, caravans, wallets, ledgers and Phase 10 military organizations/assets/missions/
+  engagements. No offline catch-up is ever applied.
 
 11. Version 0 has no migration path and is rejected rather than guessed.
 12. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3, 3→4, 4→5, 5→6, 6→7, 7→8 and 8→9.
@@ -540,4 +547,32 @@ Not implemented by design: virtual trains, fabricated cargo, offline progress or
 8. 435 unit tests and 37 required GameTests; dedicated-server evidence for unloaded production/consumption, transitions, caravan arrival/cancel/fail and restart without offline progress, wallet restart and kick/rejoin persistence, and measured 10/50/100-settlement workloads.
 
 Details and measurements: `PHASE9_BACKGROUND_SIMULATION.md`.
+
+## 17. Phase 10 implementation status (COMPLETE)
+
+1. Additive schema-10 stores `militaryOrganizations`, `militaryAssets`, `militaryMissions` and
+   `militaryEngagements` (malformed records quarantined; engagement history bounded to 256; no
+   schema migration required).
+2. Persistent organizations owned by a settlement/bloc, real entity asset references with
+   `ACTIVE`/`UNLOADED`/`DEAD` reconciliation (unloaded never treated as dead; dead never respawned),
+   and supply-backed defense missions using the existing `StockLedger` reserve/consume/release.
+3. Diplomacy-restricted strike plans (different blocs + active conflict; offensive dispatch refused).
+4. Reflective Superb Warfare 0.8.9.2 adapter/event bridge; real combat hits/kills observed from
+   `ProjectileHitEvent$HitEntity` and vanilla `LivingDeathEvent` with owner+configured-projectile
+   attribution. No new economic system, treasury/wallet mutation, force-loading API in New Frontiers
+   military code, simulated damage or offline progress.
+5. Safe absence fallback: Superb Warfare is optional in `neoforge.mods.toml`; without it the server
+   boots, the bridge stays inactive, persisted records remain readable and SW-requiring actions
+   report an explicit unavailable diagnostic.
+6. 446 unit tests (11 military domain tests) and 40 required GameTests (3 military) pass; dedicated
+   server verified real `hpj_11` combat, supply, diplomacy, unloaded/dead asset handling, restart
+   persistence, Phase 8/9 regression smoke and no-SW fallback; military pass typically 0.14-0.6 ms
+   with observed worst 3.3-4.0 ms during startup/chunk activity.
+7. Explicit limitations documented in `docs/phases/PHASE_10_LIMITATIONS.md`: Superb Warfare requires
+   an online owner player; SW's own `VehicleEntity.keepChunkLoaded` holds its vehicle chunk loaded;
+   `ShootEvent$Post` is not emitted by turrets; strike execution is planning-only; no ammo/NPC
+   procurement in Phase 10.
+
+Details: `docs/phases/PHASE_10_IMPLEMENTATION.md`, `PHASE_10_TEST_EVIDENCE.md`,
+`docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md`.
 

@@ -319,24 +319,54 @@ Remaining limitations are listed in that document (soft pass budget granularity,
 audit acknowledgements, no physical/abstract stock conversion, operator-level treasury authorization,
 no banking/credit).
 
-## Phase 10 — Superb Warfare Integration
+## Phase 10 - Superb Warfare Integration (COMPLETE)
 
-Goals:
+Status: **COMPLETE (2026-12-14)**. See `docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md` and
+`docs/phases/PHASE_10_PLAN.md`, `PHASE_10_IMPLEMENTATION.md`, `PHASE_10_TEST_EVIDENCE.md`,
+`PHASE_10_LIMITATIONS.md`.
 
-- optional `MilitaryService` adapter;
-- garrison, equipment, ammunition, supply;
-- armed NPCs and vehicles if control APIs allow;
-- damage/kill event attribution;
-- scoreboard team bridge for friend/foe;
-- military production and budget;
-- licensing decision recorded before any code-level integration.
+Delivered goals:
 
-Exit criteria:
+- optional `MilitaryService` adapter (`SuperbWarfareAdapter` / `ReflectiveSuperbWarfareAdapter`);
+- persistent organizations, real entity assets (ACTIVE/UNLOADED/DEAD), defense missions backed by
+  existing `StockLedger` reservations/consumption, and bounded engagement history;
+- real damage/kill observation through `ProjectileHitEvent$HitEntity` and `LivingDeathEvent`
+  (with owner+configured-projectile attribution verified for SW 0.8.9.2);
+- diplomacy-restricted strike planning (different blocs + active conflict; offensive execution
+  explicitly refused);
+- bounded scheduler integration (20-tick interval, military category) and metrics;
+- licensing decision recorded before code: GPL/ARR SW handled via a reflective, no-link boundary;
+- **phase addendum:** no new economic systems in Phase 10 (no production chains, price catalogs,
+  marketplaces, procurement, new money or treasury charge). Supply uses existing settlement stock;
+- safe fallback when Superb Warfare is absent (dependency metadata optional; dedicated-server
+  verified with the SW jar removed).
 
-- core works with SW absent;
-- SW present loads and military features activate;
-- combat tests pass within budget;
-- licence position is explicit and compliant.
+Exit criteria met:
+
+- core works with SW absent (dedicated server: SW optional, bridge inactive, clear unavailable
+  messages, settlement/economy/mission persistence intact);
+- SW present loads and military features activate (real `superbwarfare:hpj_11` spawned, fired real
+  `small_cannon_shell` projectiles and killed a real creeper; mission completed with observed
+  hit/kill counters);
+- combat tests pass within budget (446 unit tests, 40 required GameTests, dedicated runs;
+  military pass typical 0.14-0.6 ms, worst 3.3-4.0 ms during startup/chunk activity);
+- licence position explicit and compliant (no SW code/assets linked or bundled).
+
+Remaining explicit limitations are in `docs/phases/PHASE_10_LIMITATIONS.md` (online owner required by
+SW; SW vehicle self chunk-loading ticket; `ShootEvent` not posted by turrets; strike execution
+planning-only; no NPC arming/ammo procurement).
+
+### Future economic/military-market requirements (Phase 11+ input)
+
+Phase 10 creates no new economy. A later phase that introduces military procurement must:
+
+- keep vanilla production chains as the source of physical items;
+- sell finished Superb Warfare items for existing virtual currency at explicit, data-driven prices,
+  delivering real physical items/entities with provenance and recorded deductions;
+- derive demand from settlement-specific needs/organizations rather than a global flat catalog;
+- enforce bounded budgets and non-negative balances;
+- maintain monetary stability, auditable replay-safe journals, and bounded sinks/faucets;
+- avoid double-counting between virtual stock ledgers and physical deliveries.
 
 ## Phase 11 — World Simulation & Expansion
 

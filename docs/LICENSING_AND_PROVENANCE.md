@@ -25,7 +25,7 @@ Frontiers are not automatically covered by that template licence.
 | ModDevGradle / MDK | 2.0.150 / `6440947d` | MIT (template) | Build tooling | Template notice retained |
 | Parchment mappings | 2024.11.17 | Parchment project licence (verify before redistribution) | Development parameter names | Not shipped at runtime |
 | Create | 6.0.10 / `1526635f` | **Code MIT; assets All Rights Reserved** | Required runtime mod, source research | Do not copy assets; code reuse must retain MIT notice; not bundled |
-| Superb Warfare | 0.8.9.2 / `e0c2b27f` | **Code GPL-3.0 (README/metadata); assets ARR; LGPL text also present** | Required runtime mod, no Phase 4 gameplay integration | **No code reuse or linking**; not bundled |
+| Superb Warfare | 0.8.9.2 / `e0c2b27f` | **Code GPL-3.0 (README/metadata); assets ARR; LGPL text also present** | Optional Phase 10 military integration via reflective adapter/events only; no compile-time linking, no copied code/assets | **Reflective boundary only**; not bundled; no code reuse or linking |
 | Kotlin for Forge | 5.13.0 | LGPL-2.1-only | Required Kotlin runtime/provider for the supported profile and SW | Not bundled |
 | GeckoLib | 4.7.5 | (bundled inside SW) | Transitive via SW | Not separately distributed by us |
 | Curios | 9.2.0 | (bundled inside SW) | Transitive via SW | Not separately distributed by us |
@@ -67,9 +67,13 @@ Policy until clarified:
 2. Do not compile against SW classes in the core.
 3. Do not bundle the SW jar.
 4. Integrate only through isolated, version-specific adapters where actual code integration exists.
-5. Before Phase 10 deep integration (vehicle control, AI), obtain written clarification from the
-   author or make an explicit project-licensing decision (for example, a separate GPL-compatible
-   adapter).
+5. Phase 10 project-licensing decision: implement the Superb Warfare boundary as an isolated
+   **reflective** adapter/bridge (`com.newfrontiers.military.SuperbWarfareAdapter`,
+   `ReflectiveSuperbWarfareAdapter`, `SuperbWarfareEventBridge`) with no compile-time SW imports,
+   no linking and no copied code/assets; keep SW optional and not bundled. If stricter GPL isolation
+   is required before public distribution, extract `com.newfrontiers.military`'s SW adapter/bridge
+   into a separate optional artifact without changing the core domain. Written clarification from
+   the author remains advisable before distribution.
 
 ### 4.2 Create
 
@@ -109,6 +113,6 @@ Policy until clarified:
 - [ ] All third-party notices included in the jar or distribution.
 - [ ] No Mojang assets redistributed.
 - [ ] No Create/SW/Millénaire assets or code bundled.
-- [ ] Create, Superb Warfare and Kotlin for Forge declared as required dependencies.
+- [ ] Create and Kotlin for Forge declared as required dependencies; Superb Warfare declared as an optional integration (no jar bundled).
 - [ ] No third-party schematic included in the release; research-only file excluded.
 - [ ] Source and licence links present in the mod description/README.

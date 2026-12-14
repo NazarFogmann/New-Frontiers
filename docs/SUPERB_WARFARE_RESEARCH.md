@@ -1,5 +1,9 @@
 # Superb Warfare Integration Research
 
+> **Superseded in part by Phase 10:** see `docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md` for the
+> verified runtime API/event/NBT audit and the implemented reflective integration. Earlier notes
+> below remain historical Phase 0 research.
+
 **Mod version inspected:** 0.8.9.2 (release jar `superbwarfare-0.8.9.2-hotfix-mc1.21.1-...jar`)
 **Source branch:** `0.8.9.2-1.21` at `e0c2b27fb8bac4d6ae0708b1f0740ee5bf8dab10`
 **Minecraft:** 1.21.1
