@@ -182,3 +182,34 @@ see `docs/PHASE8_REQUIREMENT_MATRIX.md`, row "Physical P-terminal".
 The physical realization of the `J1` turnout (two Beziers diverging from one junction block within the
 29° limit) has not been constructed or traversed on a dedicated server. Until it is, the P-terminal is
 **model-verified, not physically verified**, and Phase 8 stays partial.
+
+## 7. Attempt 12: physical construction result
+
+The terminal was built on a dedicated server (world `phase8_p12_pterm3`, base `16,-60,96`).
+
+Verified physically:
+
+- stem `z=-32..0` into J1;
+- J1 shallow-Y turnout: east arm to `(8,8)`, west arm to `(-8,8)`, both placed;
+- balloon: straights `(8,8)-(16,8)`, `(24,16)-(24,24)`, `(-16,32)-(16,32)`,
+  `(-24,16)-(24,24)`, `(-16,8)-(-8,8)` and corners
+  `(16,8)->(24,16)`, `(24,24)->(16,32)`, `(-16,32)->(-24,24)`, `(-24,16)->(-16,8)`;
+- Create graph: 17 nodes, one component, 2 stations;
+- all measured joints `0.980` (quarter circle) or `1.000` (straight);
+- cross-branch transitions `-0.922` correctly refused;
+- a real 2-wagon one-way Create train assembled on the terminal (`13e42fac-7506-4f2b-bab2-a028e219efba`);
+- live station edge relocation verified (Loop station edge changed from `16,128 -> 32,128` to
+  `32,128 -> 16,128`).
+
+**Blocker (traversal not achieved):** the assembled train's leading point faces **south**, away from
+the terminal, because Create assembles opposite the station marker's target direction. Flipping the
+approach station's marker makes Create refuse assembly entirely (`Create did not assemble train
+preset`). The two-leg service (approach -> loop -> approach) therefore cannot start until the
+geometry is mirrored so the assembly direction points into the terminal.
+
+**Next experiment:** mirror the terminal in z (J1 at the south end, balloon south of the stem) and
+place the approach station north of J1, keeping the marker that assembles successfully. No other
+change is required; all measured joint values carry over by symmetry.
+
+Evidence: `phase8_p12_pterm3_server.log`, `phase8_p12_pterm3_approach.log`,
+`phase8_p12_pterm4_server.log`.
