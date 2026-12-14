@@ -39,3 +39,9 @@ logs/
 **/src/generated/**/.cache/
 repo/
 !**/src/**/repo/
+
+### Phase 11 documentation (uploaded manually outside automated commits) ###
+docs/assets/
+docs/evidence/phase11_*
+docs/phases/PHASE_11_*
+tools/__pycache__/
