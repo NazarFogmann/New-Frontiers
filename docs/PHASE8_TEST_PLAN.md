@@ -183,3 +183,14 @@ before stop: train 3c205dd1-... currentStation=null navigationActive=true
 after restart: same train, destination de3158e2-..., navigationActive=true
 after load: assignment -> DELIVERED, order 2040375561, 4 stone in destination postbox
 ```
+
+## Final continuation attempt 6 (return loop)
+
+A real ground-level oval with four Create Bezier corners and a real one-way two-carriage train was
+built on a dedicated server. Create recognized a 15-node, two-station graph and assembled the train
+(`forward=true`, `backward=false`, `doubleEnded=false`), but `startSchedule` returned no forward path
+to the north-side destination with either station primary direction. No loop traversal or cargo
+delivery is claimed.
+
+Evidence: `phase8_p6_loop_status4.log`, `phase8_p6_loop_server4.log`,
+`phase8_p6_loop_server5.log`.

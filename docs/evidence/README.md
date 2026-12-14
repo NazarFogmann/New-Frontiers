@@ -229,3 +229,13 @@ Notes:
 | `phase8_curve_construction_test.log` | required curved construction GameTest |
 | `phase8_build.log` | full build |
 
+### Phase 8 continuation attempt 6 (return loop)
+
+| File | Command / environment |
+|---|---|
+| `phase8_p6_loop_status4.log` | loop scenario assembled real one-way train and 15-node graph |
+| `phase8_p6_loop_server4.log` | loop assembly run |
+| `phase8_p6_loop_server5.log` | no Create forward path; loop traversal not achieved |
+| `phase8_p6_gametest.log` | required GameTestServer (37/37) |
+| `phase8_p6_test.log` | unit tests (331) |
+

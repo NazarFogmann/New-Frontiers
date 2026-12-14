@@ -63,6 +63,13 @@ public final class RailwayRollingStockService {
     public StationBuildResult buildStation(UUID settlementId, UUID waypointId, BlockPos stationPosition,
             BlockPos trackPosition, BlockPos portPosition, String name, RailwayStationRole role,
             long tick) throws SettlementDataException {
+        return buildStation(settlementId, waypointId, stationPosition, trackPosition, portPosition,
+                name, role, role != RailwayStationRole.DESTINATION, tick);
+    }
+
+    public StationBuildResult buildStation(UUID settlementId, UUID waypointId, BlockPos stationPosition,
+            BlockPos trackPosition, BlockPos portPosition, String name, RailwayStationRole role,
+            boolean primaryPositive, long tick) throws SettlementDataException {
         if (data.get(settlementId).isEmpty()) {
             throw new SettlementDataException("unknown settlement: " + settlementId);
         }
@@ -75,7 +82,7 @@ public final class RailwayRollingStockService {
         if (!world.place(dimension, stationPosition, STATION_BLOCK)) {
             throw new SettlementDataException("could not place Create station block");
         }
-        boolean primaryEast = role != RailwayStationRole.DESTINATION;
+        boolean primaryEast = primaryPositive;
         if (!adapter.configureStationAt(dimension, stationPosition, trackPosition, primaryEast)) {
             throw new SettlementDataException("could not configure Create station track target");
         }

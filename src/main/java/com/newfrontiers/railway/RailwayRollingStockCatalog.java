@@ -286,6 +286,23 @@ public final class RailwayRollingStockCatalog {
                     {"forward": 5, "up": 1, "state": "create:small_bogey[axis=x,waterlogged=false]"}
                   ],
                   "glue": [{"from_forward": 0, "to_forward": 5}]
+                },
+                {
+                  "id": "newfrontiers:one_way_locomotive",
+                  "version": 1,
+                  "kind": "LOCOMOTIVE",
+                  "length": 6,
+                  "gap_after": 2,
+                  "requires_conductor": true,
+                  "blocks": [
+                    {"forward": 0, "up": 1, "state": "create:small_bogey[axis=x,waterlogged=false]"},
+                    {"forward": 1, "up": 1, "state": "minecraft:barrel[facing=up]"},
+                    {"forward": 2, "up": 1, "state": "create:controls[facing=east,open=false,virtual=false,waterlogged=false]"},
+                    {"forward": 3, "up": 1, "state": "create:blaze_burner[facing=west,blaze=kindled]"},
+                    {"forward": 4, "up": 1, "state": "create:railway_casing"},
+                    {"forward": 5, "up": 1, "state": "create:small_bogey[axis=x,waterlogged=false]"}
+                  ],
+                  "glue": [{"from_forward": 0, "to_forward": 5}]
                 }
               ],
               "trains": [
@@ -293,6 +310,8 @@ public final class RailwayRollingStockCatalog {
                  "carriages": ["newfrontiers:locomotive"]},
                 {"id": "newfrontiers:light_freight", "version": 1,
                  "carriages": ["newfrontiers:locomotive", "newfrontiers:boxcar"]},
+                {"id": "newfrontiers:one_way_freight", "version": 1,
+                 "carriages": ["newfrontiers:one_way_locomotive", "newfrontiers:boxcar"]},
                 {"id": "newfrontiers:standard_freight", "version": 1,
                  "carriages": ["newfrontiers:locomotive", "newfrontiers:boxcar", "newfrontiers:tanker"]}
               ]

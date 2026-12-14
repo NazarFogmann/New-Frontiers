@@ -1,8 +1,25 @@
-# Phase 8 Final Report — Finalization Attempt 5
+# Phase 8 Final Report — Finalization Attempt 6
 
 ## A. Status
 
 # **PARTIALLY COMPLETE**
+
+Partial-5 remains valid for dedicated-server delivery and restart-during-transit. Attempt 6 added a
+real closed return-loop scenario and a one-way train preset, but the loop train could not obtain a
+Create forward path to the destination station. No loop traversal or dedicated-server curved-route
+traversal is claimed.
+
+Attempt 6 findings:
+
+- built a ground-level oval with four genuine Create Bezier corners and real straight track;
+- Create recognized a 15-node, two-station graph and assembled the real one-way catalog train;
+- the train was `AVAILABLE`, on the graph, at the source station, with `forward=true`,
+  `backward=false`, `doubleEnded=false`;
+- `startSchedule` returned no path to the destination station, both with the destination primary
+  direction positive and negative;
+- no train entered the loop and no cargo was delivered on this scenario.
+
+This is recorded as **BLOCKED / NOT VERIFIED**, not as a successful turnaround.
 
 Verified in this increment:
 
@@ -146,10 +163,17 @@ All 37 required tests passed :)
 
 ## F. Dedicated-server curved traversal and turnaround
 
-**NOT VERIFIED.** No dedicated-server route with an automatically planned curve has been constructed
-and traversed by a real train. The existing real-server scenario is a straight one-way line and does
-not install a reverse schedule. A P-shaped turnaround loop remains unimplemented; therefore the
-phase's curved real-server acceptance criterion and the requested return-turnaround behavior are open.
+**NOT VERIFIED / BLOCKED.** Attempt 6 built a real closed oval with four Bezier corners at ground
+level and assembled a real one-way two-carriage train. Create recognized a 15-node graph with two
+stations, and the train reported `forward=true`, `backward=false`, `doubleEnded=false`. However,
+`startSchedule` returned no path to the destination station with either station primary direction.
+No train traversed the loop and no cargo was delivered.
+
+Evidence: `phase8_p6_loop_status4.log`, `phase8_p6_loop_server4.log`,
+`phase8_p6_loop_server5.log`.
+
+A P-shaped turnaround/return loop is therefore not verified. The previously verified one-way
+dedicated delivery remains valid, but it does not exercise a loop.
 
 ## G. Persistence and recovery
 
@@ -178,8 +202,8 @@ phase's curved real-server acceptance criterion and the requested return-turnaro
 | External schedule preservation | **PASS** |
 | Bridge/tunnel physical construction/traversal | **PASS** |
 | Curved geometry model/planner/construction cursor | **PASS** — unit + required GameTest |
-| Dedicated-server curved route construction/traversal | **NOT VERIFIED** |
-| P-shaped turnaround/return loop | **NOT IMPLEMENTED / NOT VERIFIED** |
+| Dedicated-server curved route construction/traversal | **BLOCKED / NOT VERIFIED** - loop train had no Create path |
+| P-shaped turnaround/return loop | **IMPLEMENTED, TRAVERSAL BLOCKED / NOT VERIFIED** |
 
 ## I. Testing
 
@@ -194,15 +218,16 @@ phase's curved real-server acceptance criterion and the requested return-turnaro
 
 ## J. Remaining limitations
 
-- Dedicated-server curved route planning/construction/traversal is not executed.
-- No P-shaped turnaround; the verified dedicated-server delivery is one-way and never reverses.
+- Dedicated-server curved route construction/traversal is not executed; the return-loop scenario
+  assembled a real train on a four-curve graph but Create returned no forward path.
+- No verified P-shaped turnaround; the verified dedicated-server delivery is one-way and never reverses.
 - Create reflection remains version-pinned to 6.0.10.
 - NPC crews remain administrative/visible identities, not visible pathfinding block carriers.
 
 ## K. Release
 
-- `phase-8-partial-5` is the new preservation tag.
-- Bundle path: `E:\New Frontiers Backups\phase8\newfrontiers-phase8-partial5.bundle`.
+- `phase-8-partial-6` is the new preservation tag.
+- Bundle path: `E:\New Frontiers Backups\phase8\newfrontiers-phase8-partial6.bundle`.
 - Commit, tag object, bundle size/SHA-256 and clean-clone verification are recorded in the final
   response.
 

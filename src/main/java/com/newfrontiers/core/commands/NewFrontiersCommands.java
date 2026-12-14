@@ -72,6 +72,7 @@ import com.newfrontiers.railway.RailwayFundingReservation;
 import com.newfrontiers.railway.RailwayFundingService;
 import com.newfrontiers.railway.RailwayCarriagePreset;
 import com.newfrontiers.railway.RailwayRollingStockCatalog;
+import com.newfrontiers.railway.RailwayLoopScenarioService;
 import com.newfrontiers.railway.RailwayRollingStockService;
 import com.newfrontiers.railway.RailwayScenarioService;
 import com.newfrontiers.railway.RailwayTrainPreset;
@@ -778,6 +779,8 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("scenario")
                         .then(Commands.literal("prepare")
                                 .executes(NewFrontiersCommands::prepareRailwayScenario))
+                        .then(Commands.literal("loop")
+                                .executes(NewFrontiersCommands::prepareRailwayLoop))
                         .then(Commands.literal("status")
                                 .executes(NewFrontiersCommands::describeRailwayScenario))
                         .then(Commands.literal("trackcheck")
@@ -851,6 +854,10 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("validate")
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::validateRailwayStation)))
+                .then(Commands.literal("direction")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .then(Commands.argument("positive", BoolArgumentType.bool())
+                                        .executes(NewFrontiersCommands::setRailwayStationDirection))))
                 .then(Commands.literal("survey")
                         .then(Commands.argument("settlement", UuidArgument.uuid())
                                 .suggests(NewFrontiersCommands::suggestSettlements)
@@ -3726,6 +3733,26 @@ public final class NewFrontiersCommands {
         }
     }
 
+    private static int setRailwayStationDirection(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        boolean positive = BoolArgumentType.getBool(context, "positive");
+        RailwayStation station = service.stations().get(id).orElse(null);
+        if (station == null) {
+            source.sendFailure(Component.literal(PREFIX + "Railway station not found: " + id));
+            return 0;
+        }
+        boolean ok = service.adapter().configureStationAt(station.dimension(), station.position(),
+                station.position().offset(0, 0, -1), positive);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Station direction "
+                + (ok ? "updated" : "failed") + " positive=" + positive), false);
+        return ok ? 1 : 0;
+    }
+
     private static int inspectRailwayRoute(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         RailwayService service = railwayServiceOrFail(source);
@@ -4483,14 +4510,36 @@ public final class NewFrontiersCommands {
         }
     }
 
-    private static int describeRailwayScenario(CommandContext<CommandSourceStack> context) {
+    private static int prepareRailwayLoop(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
+        var settlements = settlementServiceOrFail(source);
+        RailwayService railway = railwayServiceOrFail(source);
+        if (settlements == null || railway == null) {
+            return 0;
+        }
+        try {
+            String message = RailwayLoopScenarioService.prepare(settlements.worldData(), railway,
+                    source.getServer(), tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Loop scenario: " + message)
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int describeRailwayScenario(CommandContext<CommandSourceStack> context) {        CommandSourceStack source = context.getSource();
         RailwayService railway = railwayServiceOrFail(source);
         if (railway == null) {
             return 0;
         }
-        source.sendSuccess(() -> Component.literal(PREFIX + RailwayScenarioService.describe(railway)),
-                false);
+        String report = RailwayLoopScenarioService.describe(railway);
+        if (report.equals("no loop scenario")) {
+            report = RailwayScenarioService.describe(railway);
+        }
+        final String finalReport = report;
+        source.sendSuccess(() -> Component.literal(PREFIX + finalReport), false);
         return 1;
     }
 
