@@ -202,3 +202,8 @@ were exercised.
 | Create version drift | Kinetic internals are not a stable API; the reflective speed probe fails closed. |
 | Create missing on an existing world | Unsupported; NeoForge rejects the load. Create blocks can disappear if a world is loaded without Create, so do not remove Create from a preserved save. |
 | Java 21 only | No Java 17/22 support; the toolchain enforces 21. |
+
+
+## Phase 11 dependency note
+
+Phase 11 reuses Create 6.0.10 and Kotlin for Forge 5.13.0 as required profile dependencies and Superb Warfare 0.8.9.2 as an optional integration (reflective finished-item catalog ids, turret team bridge, ammo observation). No new dependency was added. Bloxelizer/Planet Minecraft/PhantomMarket assets are external local data only, not dependencies; the game runs with bundled original fallback definitions when no external datapack is installed. No-SW dedicated boot remains supported.

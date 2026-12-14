@@ -576,3 +576,29 @@ Details and measurements: `PHASE9_BACKGROUND_SIMULATION.md`.
 Details: `docs/phases/PHASE_10_IMPLEMENTATION.md`, `PHASE_10_TEST_EVIDENCE.md`,
 `docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md`.
 
+
+
+## 18. Phase 11 implementation status (COMPLETE)
+
+1. Additive schema-10 stores (no schema bump, missing tags load empty, malformed records quarantined):
+   `urbanPlans`, `settlementProfiles`, `marketOffers`, `marketTransactions` (bounded 512),
+   `finishedPurchases`, `migrations`, `regionalEvents` (bounded 128), `foundings`,
+   `factionEngagements` (bounded 256); `militaryAssets` also persists optional `ammoCount`
+   (backward-compatible default 0). Phase 9/10 saves load unchanged; Phase 11 p03 save was restarted
+   on a dedicated server with 4 streets, 7 completed parcels/buildings, capacities/jobs and
+   regional profile preserved.
+2. Urban plans persist survey cells/cursor, streets, parcels, occupancy/jobs and project links.
+   Construction still uses persisted projects/buildings; unloaded chunks pause work.
+3. Markets/trades/finished purchases are UUID-keyed replay-safe; `marketTransactions` is bounded,
+   `finishedPurchases` retains purchase status/delivery/debit provenance and `offer` records keep
+   physical storage positions and bounded demand/units/budget.
+4. Regional profiles, migrations, foundings and bounded grounded events persist; migration/founding
+   receipt is idempotent and abstracts population/NPC identity without teleporting entities.
+5. Faction engagements are bounded; conflict/ceasefire state remains in Phase 5 diplomacy records;
+   scoreboard teams are rebuilt from persisted state after restart; unloaded NPCs/entities are not
+   treated as dead.
+6. Performance: synthetic bounded-pass harness measures 10/50/100 settlements; dedicated p03
+   verifies sourced assets and persistence. Caveats are documented in `PHASE_11_LIMITATIONS.md`.
+
+Details: `docs/phases/PHASE_11_IMPLEMENTATION.md`, `PHASE_11_TEST_EVIDENCE.md`,
+`PHASE_11_LIMITATIONS.md`, `docs/assets/BUILDING_ASSET_CATALOG.md`.

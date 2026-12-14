@@ -112,3 +112,8 @@ unchanged.
 
 Verification baseline: 435 unit tests (0 failures), 37 required GameTests, full build pass, clean
 clones verified from the release bundles (`phase-8-final`, `phase-9-final`).
+
+
+## Phase 11 status
+
+Phase 11 (World Simulation & Expansion) is complete: urban planning and physical construction (including external sourced schematics), bounded physical markets/finished-item purchases, regional growth/migration/founding, diplomacy-driven faction warfare, additive schema-10 persistence, tests and documentation. See `docs/phases/PHASE_11_REPORT.md` and `docs/assets/BUILDING_ASSET_CATALOG.md`. Phase 12 has not started.

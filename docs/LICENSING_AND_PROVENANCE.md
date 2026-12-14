@@ -116,3 +116,8 @@ Policy until clarified:
 - [ ] Create and Kotlin for Forge declared as required dependencies; Superb Warfare declared as an optional integration (no jar bundled).
 - [ ] No third-party schematic included in the release; research-only file excluded.
 - [ ] Source and licence links present in the mod description/README.
+
+
+## Phase 11 external building assets
+
+Phase 11 inspected Bloxelizer, Planet Minecraft NBT projects and PhantomMarket through Chrome MCP. Selected building schematics are converted only for local dedicated verification and remain under ignored `run/external_schematics/`; because site terms do not grant redistribution for third-party mods, no sourced raw or converted asset is bundled in the mod jar or repository. The external datapack import path is documented in `docs/assets/BUILDING_ASSET_CATALOG.md` and `docs/assets/BLOXELIZER_SCHEMATIC_CATALOG.md`. Original downloads, hashes, conversion commands and per-entry rejections are recorded there.

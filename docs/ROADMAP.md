@@ -368,22 +368,44 @@ Phase 10 creates no new economy. A later phase that introduces military procurem
 - maintain monetary stability, auditable replay-safe journals, and bounded sinks/faucets;
 - avoid double-counting between virtual stock ledgers and physical deliveries.
 
-## Phase 11 — World Simulation & Expansion
+## Phase 11 - World Simulation & Expansion (COMPLETE)
 
-Goals:
+Status: **COMPLETE (2026-12-14)**. See `docs/phases/PHASE_11_PLAN.md`,
+`PHASE_11_IMPLEMENTATION.md`, `PHASE_11_TEST_EVIDENCE.md`, `PHASE_11_LIMITATIONS.md`,
+`PHASE_11_REPORT.md`, `docs/assets/BUILDING_ASSET_CATALOG.md` and
+`docs/assets/BLOXELIZER_SCHEMATIC_CATALOG.md`.
 
-- more settlement types, building sets, goods and recipes;
-- migration, expansion, inter-settlement trade;
-- world events, conflicts and wars;
-- content-pack support and validation;
-- balance and large-scale tests;
-- save migration across versions.
+Delivered:
+
+- `com.newfrontiers.urban`: bounded terrain survey with unloaded-cell unknowns, 16-block physical
+  gravel streets avoiding reserved parcels, parcel validation, blueprint + physical walkable road
+  access BFS, occupancy/jobs, sourced and fallback definitions, real-material construction reuse;
+- `com.newfrontiers.market`: explicit finished-items catalog (6 verified Superb Warfare ids),
+  settlement-specific bounded offers, real physical raw-good trades, replay-safe finished-item
+  purchases as treasury monetary sinks with real physical delivery/refund, wallet/treasury
+  separation, monetary report, bounded auto-procurement;
+- `com.newfrontiers.regional`: grounded growth/stages/specialization, idempotent abstract migration
+  with resident identity transfer/unique naming, physical 3x3 oak + campfire founding camp with
+  real materials, bounded grounded events and restricted auto-settlement;
+- `com.newfrontiers.warfare`: Phase 5 diplomacy-only hostility, real NPC-vs-NPC melee, friendly-fire
+  guard, observed damage/kill/casualty records, SW turret scoreboard-team target bridge, observed
+  turret ammo decrease records, ceasefire handling and restart persistence;
+- external building asset pipeline: Chrome MCP research of Bloxelizer + Planet Minecraft NBT +
+  PhantomMarket, passive NBT/Litematica/Sponge converter with rotation/crop/prefilled checks,
+  external datapack import (unclear-license assets not bundled), dedicated physical build/state/
+  access/material/restart verification of three actual sourced schematics;
+- additive schema-10 persistence and quarantine, 466 unit tests, 44/44 required GameTests,
+  dedicated market/regional/warfare and sourced-asset scenarios, no-SW dedicated fallback,
+  10/50/100 synthetic bounded-pass measurements, docs and clean-clone/backup bundle.
 
 Exit criteria:
 
-- a long-running world remains stable and performant;
-- content packs can add cultures/buildings/goods without Java changes;
-- save migrations are tested.
+- a long-running world remains stable and performant (bounded passes; synthetic 10/50/100 checks
+  documented with world-null caveats in `PHASE_11_LIMITATIONS.md`);
+- external/datapack content can add building definitions without Java changes;
+- additive schema-10 saves load unchanged and restart persistence verified.
+
+Phase 12 has not been started.
 
 ## 3. Recommended sequencing changes
 

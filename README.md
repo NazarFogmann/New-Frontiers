@@ -5,7 +5,19 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
-> **Current status: Phases 0-10 COMPLETE. Phase 11 (World Simulation & Expansion) has not started.**
+> **Current status: Phases 0-11 COMPLETE. Phase 12 has not started.**
+>
+> **Phase 11 (COMPLETE) - World Simulation & Expansion:** autonomous urban survey/parcels, 16-block
+> physical gravel streets and walkable access paths; construction of original and externally
+> sourced schematics (Bloxelizer, PhantomMarket, Planet Minecraft) from real container materials;
+> bounded settlement markets with physical raw-good trades, priced finished Superb Warfare
+> purchases (real physical delivery, treasury sink, replay-safe, no raw-material shortcut), wallet/
+> treasury separation and monetary report; grounded growth/stages, specialization, idempotent
+> migration, physical founding camps and bounded regional events; diplomacy-driven faction
+> warfare with real NPC-vs-NPC melee, friendly-fire guard, SW turret team bridge, observed ammo
+> consumption and ceasefire handling; additive schema-10 persistence. External sourced assets are
+> documented in `docs/assets/BUILDING_ASSET_CATALOG.md` and not bundled where redistribution
+> permission is unclear. See [`docs/phases/PHASE_11_REPORT.md`](docs/phases/PHASE_11_REPORT.md).
 >
 > **Phase 10 (COMPLETE) - Superb Warfare Integration:** persistent military organizations and
 > assets, supply-backed defense missions using the existing `StockLedger` (no new economic
@@ -37,11 +49,11 @@ world simulation.
 > [`docs/PHASE8_CURRENCY.md`](docs/PHASE8_CURRENCY.md).
 >
 > Phases 7, 6, 5, 4, 3, 2, 1 and 0 are COMPLETE for their defined scopes (see the roadmap and phase
-> reports). Schema 10 remains the current world-data schema; Phase 8/9/10 state uses additive tags.
+> reports). Schema 10 remains the current world-data schema; Phase 8/9/10/11 state uses additive tags.
 >
-> **Verification snapshot:** 446 unit tests (0 failures), 40 required GameTests, full `gradlew build`
+> **Verification snapshot:** 466 unit tests (0 failures), 44 required GameTests, full `gradlew build`
 > pass, clean-clone verification from the release bundles. Latest tags: `phase-8-final`,
-> `phase-9-final`, `phase-10-final`.
+> `phase-9-final`, `phase-10-final`, `phase-11-final`.
 
 ## Requirements
 
@@ -301,13 +313,25 @@ Place the jars in `run/mods/` for local testing. Do not commit mod jars. NeoForg
 Frontiers if the required Create or Kotlin for Forge dependency is missing; Superb Warfare absence is
 handled gracefully.
 
-### Future economic design requirements (Phase 11+ input)
+### Phase 11 market/procurement economic controls
 
-Phase 10 intentionally creates no new economy. Any later military market/procurement phase must:
-use vanilla production chains; let settlements purchase finished Superb Warfare items with existing
-virtual currency at explicit data-driven prices, delivering real physical items/entities; derive
-demand from settlement-specific needs; enforce bounded budgets; preserve monetary stability and
-replay-safe journals; and avoid double-counting between virtual stock and physical deliveries.
+Phase 10 created no new economy. Phase 11 implements the allowed controls only: vanilla production
+chains remain the source of basic goods; settlements buy finished Superb Warfare items from an
+explicit catalog (`finished_items.json`) using existing treasury currency, delivering real physical
+items to a real market container without consuming raw crafting materials; demand is
+settlement-specific and bounded; budgets and price bounds are enforced; purchases are replay-safe
+monetary sinks; wallet/treasury separation is preserved; physical market stock backs raw-for-finished
+barters. No free items, unlimited demand, arbitrage loops or offline progress are implemented. See
+`docs/phases/PHASE_11_IMPLEMENTATION.md` and `docs/ECONOMY_AND_STOCK_LEDGER.md`.
+
+Phase 11 adds:
+
+```text
+/newfrontiers urban status|inspect|survey|occupancy|pass
+/newfrontiers market list|inspect|refresh|supply|purchase|monetary
+/newfrontiers regional status|events|pass|migrate|founding
+/newfrontiers warfare status|relations|engagements|refresh
+```
 
 ## Documentation
 
@@ -349,6 +373,13 @@ Start with:
 - [`docs/phases/PHASE_10_IMPLEMENTATION.md`](docs/phases/PHASE_10_IMPLEMENTATION.md)
 - [`docs/phases/PHASE_10_TEST_EVIDENCE.md`](docs/phases/PHASE_10_TEST_EVIDENCE.md)
 - [`docs/phases/PHASE_10_LIMITATIONS.md`](docs/phases/PHASE_10_LIMITATIONS.md)
+- [`docs/phases/PHASE_11_PLAN.md`](docs/phases/PHASE_11_PLAN.md)
+- [`docs/phases/PHASE_11_IMPLEMENTATION.md`](docs/phases/PHASE_11_IMPLEMENTATION.md)
+- [`docs/phases/PHASE_11_TEST_EVIDENCE.md`](docs/phases/PHASE_11_TEST_EVIDENCE.md)
+- [`docs/phases/PHASE_11_LIMITATIONS.md`](docs/phases/PHASE_11_LIMITATIONS.md)
+- [`docs/phases/PHASE_11_REPORT.md`](docs/phases/PHASE_11_REPORT.md)
+- [`docs/assets/BUILDING_ASSET_CATALOG.md`](docs/assets/BUILDING_ASSET_CATALOG.md)
+- [`docs/assets/BLOXELIZER_SCHEMATIC_CATALOG.md`](docs/assets/BLOXELIZER_SCHEMATIC_CATALOG.md)
 
 The project-specific Design Bible is [`Designbible.md`](Designbible.md) (v0.1, Russian). It was read
 in full and is preserved unmodified.

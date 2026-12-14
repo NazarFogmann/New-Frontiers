@@ -629,3 +629,30 @@ adapter reports unavailable, the bridge stays inactive and commands degrade with
 Schema stays 10 with additive tags. Details: `docs/phases/PHASE_10_IMPLEMENTATION.md`,
 `docs/phases/PHASE_10_TEST_EVIDENCE.md`, `docs/phases/PHASE_10_LIMITATIONS.md`,
 `docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md`.
+
+## 17. Phase 11 world simulation architecture
+
+Four bounded server-thread domains sit beside the existing settlement/construction/economy core:
+
+- `com.newfrontiers.urban.UrbanService` surveys settlement terrain without loading chunks, builds
+  16-block gravel streets from real gravel, plans parcels only when the blueprint and physical
+  world provide a walkable entrance-to-street path, and delegates actual block placement/material
+  extraction to the Phase 4 construction executor. Building definitions can come from bundled JSON
+  or external enabled datapacks (`structure.blocks` supports converted schematics).
+- `com.newfrontiers.market.MarketService` manages explicit catalog-priced finished-item purchases
+  and bounded physical market offers. Treasury debits are monetary sinks; raw-for-finished barter
+  uses real stored raw goods in the settlement market chest; wallet/treasury separation is
+  preserved through `WalletService`; purchases/trades are replay-safe by UUID.
+- `com.newfrontiers.regional.RegionalService` evaluates grounded growth/stage/specialization
+  conditions, advances idempotent migrations and physical founding camps (3x3 oak + campfire from
+  real source materials), and records bounded grounded events.
+- `com.newfrontiers.warfare` is split into diplomacy classification (`FactionDiplomacy`), runtime
+  state (`FactionCombatRuntime`), NPC melee target goal, vanilla event observers/friendly-fire
+  guard (`FactionCombatEvents`), and a scoreboard-team bridge/metrics service
+  (`FactionCombatService`) for Superb Warfare turret targeting. Ammo deltas are observed from real
+  vehicle inventories during military reconciliation; no ammo/damage is fabricated.
+
+`tools/schematic_convert.py` is an offline passive converter for locally downloaded
+`.litematic`, `.schem` and `.nbt` files; raw/converted external assets remain outside the mod jar
+because redistribution permissions are unclear. Details: `docs/phases/PHASE_11_IMPLEMENTATION.md`
+and `docs/assets/BUILDING_ASSET_CATALOG.md`.

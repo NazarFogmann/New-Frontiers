@@ -140,3 +140,30 @@ com.newfrontiers.integration.superbwarfare
   co-install passed, but a client co-install test is still required.
 - No formal API stability guarantee; SW is a fast-moving mod.
 - Licensing ambiguity must be resolved before any deep integration.
+
+
+## Phase 11 Superb Warfare usage (COMPLETE)
+
+Phase 11 builds on the Phase 10 reflective adapter without bundling or linking Superb Warfare code:
+
+- **Finished items:** six verified SW items are purchasable through the explicit market catalog;
+  purchases debit existing treasury currency (monetary sink) and deliver real physical items to a
+  real container; raw crafting materials are not consumed for these purchases.
+- **Turret target bridge:** during an active Phase 5 diplomatic conflict, `FactionCombatService`
+  builds scoreboard teams for conflict blocs and SW turret owners from persisted data so SW's own
+  targeting can distinguish hostile/friendly/neutral/own entities. Friendly-fire is also guarded by
+  `FactionCombatEvents`; ceasefires remove teams.
+- **Ammo observation:** `ReflectiveSuperbWarfareAdapter` reads real turret inventory ammo count into
+  `AssetSnapshot.ammoCount`; `MilitaryService.reconcileAssets` records observed decreases as
+  bounded `AMMO_CONSUMED` engagements and `AMMUNITION_CONSUMED` regional events. No ammo is minted
+  or fabricated.
+- **Real combat verified:** a live `superbwarfare:hpj_11` turret physically targeted and killed a
+  hostile faction NPC with real projectiles after SW's vanilla-enemy priority was cleared; own and
+  neutral NPCs were untouched, turret inventory dropped 32 -> 30, energy was consumed, and a
+  ceasefire stopped targeting (`phase11_p01_war_*`, server4 log).
+- **Absent SW:** dedicated no-SW boot verified graceful fallback (`Superb Warfare is absent; combat
+  event bridge stays inactive`, `military status` shows unavailable, all persisted Phase 11 state
+  and buildings remain readable).
+
+Caveat: SW turret AI still prioritizes vanilla enemy mobs over NPC targets; Phase 11 supplies teams
+and guards rather than replacing SW target AI. See `PHASE_11_LIMITATIONS.md`.

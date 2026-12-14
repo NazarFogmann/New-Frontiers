@@ -203,3 +203,31 @@ have no vanilla items and were not invented).
   `PHASE9_BACKGROUND_SIMULATION.md`.
 - **Scale measurements (Phase 9):** 10/50/100-settlement workloads measured and documented; player
   wallets, pricing markets and banking are not part of Phase 9.
+
+
+## Phase 11 operative markets and monetary controls (COMPLETE)
+
+Phase 11 adds only explicitly allowed economic mechanisms; vanilla production chains remain the source
+of basic goods and no new currencies are minted.
+
+- **Finished-item catalog:** `src/main/resources/data/newfrontiers/market/finished_items.json`
+  lists only verified Superb Warfare 0.8.9.2 items with explicit base/min/max prices:
+  `small_shell_ap` 24 (12-60), `small_shell_he` 30 (15-75), `medium_shell_ap` 48 (24-120),
+  `handgun_ammo` 8 (4-20), `rifle_ammo` 14 (7-35), `armor_plate` 90 (45-225). Prices clamp within
+  bounds; settlement-specific demand/stock adjustments are bounded.
+- **Finished purchases:** treasury currency is debited as a monetary sink (tracked in monetary
+  report), real physical items are delivered to a loaded physical container, and no raw crafting
+  materials are consumed. Purchase UUIDs are replay-safe; failed delivery refunds exactly once.
+- **Raw-for-credits offers:** existing settlement treasury credits transfer to a player wallet via
+  `WalletService`; real raw goods are removed from the player's inventory and placed in the
+  settlement market container. Wallets remain separate from treasuries.
+- **Raw-for-finished barter:** raw goods are consumed from real player inventory/container and stored
+  physically; the finished item is removed from real physical settlement market stock before
+  delivery. No unlimited demand or arbitrage loop: offer units, budgets, lifetime and per-settlement
+  demand are bounded, physical stock must exist, and transaction UUIDs are replay-safe.
+- **Monetary report:** `/newfrontiers market monetary` reports treasury total, wallet total, total
+  supply, pending debits, completed purchase sinks and transaction count.
+- **Auto-procurement:** bounded only for military organizations with settlement treasury budget;
+  still debits existing currency and delivers real physical items to real containers.
+
+Dedicated evidence in `docs/phases/PHASE_11_TEST_EVIDENCE.md` and `phase11_p01_market*.txt`.
