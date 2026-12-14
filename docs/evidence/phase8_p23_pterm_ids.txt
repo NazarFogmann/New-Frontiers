@@ -1,0 +1,3 @@
+P-READY=[18:45:12] [Server thread/INFO] [co.ne.NewFrontiers/]: P-TERMINAL READY: settlement=f48870e0-87b3-4bdd-8514-d6a5eb92264e sourceWaypoint=a6d9376d-bad0-4585-84c7-af2a82fdf64d destinationWaypoint=866d5484-380f-4b64-af53-71ddebbc80ea exitWaypoint=17e755fd-d67b-4b5b-af6f-f4aa80ee8a7a approachStation=5f78886a-91b2-4a7e-8f21-6cde48f40dbd loopStation=cc537e7d-06a4-4dfc-b9d2-a84257d20a12 exitStation=88a3e33e-be11-45de-a3b9-72ced5987de7 train=a5990e3d-ac7f-4e21-9735-7b55709ecb91 segment=8351686f-20f6-44ac-85dd-3485babeada8 base=16, -60, 96
+req1=75c4e2af-5f82-4c96-a7f7-6e3b0767afa0
+req2=ec91327e-d03c-416b-91b0-2a2884585df3

@@ -17,16 +17,18 @@ public final class RailwayDispatchService {
     private final RailwayCargoService cargo;
     private final RailwayTrainService trains;
     private final RailwayDeliveryVerifier verifier;
+    private final RailwayTariffService tariffs;
 
     public RailwayDispatchService(NewFrontiersWorldData data, CreateRailwayAdapter adapter,
             RailwayRouteService routes, RailwayCargoService cargo, RailwayTrainService trains,
-            RailwayDeliveryVerifier verifier) {
+            RailwayDeliveryVerifier verifier, RailwayTariffService tariffs) {
         this.data = Objects.requireNonNull(data, "data");
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.routes = Objects.requireNonNull(routes, "routes");
         this.cargo = Objects.requireNonNull(cargo, "cargo");
         this.trains = Objects.requireNonNull(trains, "trains");
         this.verifier = Objects.requireNonNull(verifier, "verifier");
+        this.tariffs = Objects.requireNonNull(tariffs, "tariffs");
     }
 
     public RailwayAssignment create(UUID requestId, long tick) throws SettlementDataException {
@@ -66,6 +68,48 @@ public final class RailwayDispatchService {
                     + destinationLive.name() + " through its approach side; dispatch refused");
         }
 
+        int distanceBlocks = adapter.routeDistanceBlocks(assessment.trainId(), destinationLive.id());
+        if (distanceBlocks < 0) {
+            throw new SettlementDataException(
+                    "live Create route distance is unavailable; dispatch refused");
+        }
+        if (data.get(payerSettlementId(request)).isEmpty()) {
+            throw new SettlementDataException("dispatch requester is not a known settlement");
+        }
+        UUID assignmentId = UUID.randomUUID();
+        RailwayTariffReservation tariff = tariffs.reserve(requestId, assignmentId,
+                payerSettlementId(request), destination.settlementId(), distanceBlocks,
+                manifest.requestedQuantity(), tick);
+        try {
+            return completeDispatch(request, manifest, source, destination, assessment,
+                    destinationLive, sourceLive, assignmentId, tariff, tick);
+        } catch (SettlementDataException | RuntimeException e) {
+            try {
+                tariffs.release(tariff.id(), tick, "dispatch failed before completion: "
+                        + e.getMessage());
+            } catch (SettlementDataException ignored) {
+                // the reservation stays open; reconcile releases it once the assignment is absent
+            }
+            throw e;
+        }
+    }
+
+    private UUID payerSettlementId(LogisticsRequest request) throws SettlementDataException {
+        String raw = request.requesterId() == null ? "" : request.requesterId().trim();
+        String value = raw.startsWith("settlement:")
+                ? raw.substring("settlement:".length()) : raw;
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            throw new SettlementDataException("dispatch requester is not a settlement id: " + raw);
+        }
+    }
+
+    private RailwayAssignment completeDispatch(LogisticsRequest request, CargoManifest manifest,            RailwayStation source, RailwayStation destination,
+            RailwayRouteService.Assessment assessment,
+            CreateRailwayAdapter.StationSnapshot destinationLive,
+            CreateRailwayAdapter.StationSnapshot sourceLive, UUID assignmentId,
+            RailwayTariffReservation tariff, long tick) throws SettlementDataException {
         adapter.runMailTransfer(sourceLive.id());
         data.updateCargoManifest(manifest.withTrain(assessment.trainId(), tick,
                 "physical package observed on the selected real Create train"));
@@ -74,7 +118,7 @@ public final class RailwayDispatchService {
             throw new SettlementDataException("cargo is not physically loaded on the train yet; observed "
                     + loaded.loadedQuantity() + "/" + manifest.requestedQuantity());
         }
-        LogisticsRequest liveRequest = data.logisticsRequest(requestId)
+        LogisticsRequest liveRequest = data.logisticsRequest(request.id())
                 .orElseThrow(() -> new SettlementDataException("logistics request disappeared"));
         if (liveRequest.status() == com.newfrontiers.logistics.LogisticsStatus.PENDING) {
             com.newfrontiers.logistics.RouteSnapshot snapshot =
@@ -99,7 +143,7 @@ public final class RailwayDispatchService {
                 .withState(RailwayCargoState.IN_TRANSIT, tick, "real train schedule installed");
         data.updateCargoManifest(inTransit);
 
-        RailwayAssignment assignment = new RailwayAssignment(UUID.randomUUID(), requestId,
+        RailwayAssignment assignment = new RailwayAssignment(assignmentId, request.id(),
                 assessment.trainId(), assessment.sourceStationId(), assessment.destinationStationId(),
                 inTransit.id(), RailwayAssignmentStatus.SCHEDULE_PENDING, tick, tick,
                 "real Create schedule installed");
@@ -157,6 +201,13 @@ public final class RailwayDispatchService {
         RailwayAssignment cancelled = assignment.withStatus(RailwayAssignmentStatus.CANCELLED, tick,
                 "cancelled by command; physical packages are not duplicated");
         data.updateRailwayAssignment(cancelled);
+        tariffs.forAssignment(assignmentId).ifPresent(reservation -> {
+            try {
+                tariffs.release(reservation.id(), tick, "dispatch cancelled");
+            } catch (SettlementDataException ignored) {
+                // reconcile releases the open reservation on the next poll
+            }
+        });
         if (assignment.trainId() != null) {
             try {
                 trains.release(assignment.trainId(), tick);

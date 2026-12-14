@@ -97,6 +97,14 @@ public final class RailwayCargoService {
         return manifest;
     }
 
+    private boolean stationLoaded(RailwayStation station) {
+        if (server == null || station == null) {
+            return false;
+        }
+        ServerLevel level = server.getLevel(station.dimension());
+        return level != null && level.isLoaded(station.position());
+    }
+
     /** Polls actual package locations; never infers delivery from a route or schedule. */
     public CargoManifest poll(UUID manifestId, long tick) throws SettlementDataException {
         CargoManifest manifest = data.cargoManifest(manifestId)
@@ -111,6 +119,10 @@ public final class RailwayCargoService {
         List<CreateRailwayAdapter.PortSnapshot> sourcePorts = adapter.ports(source.createStationId());
         List<CreateRailwayAdapter.PortSnapshot> destinationPorts = adapter.ports(destination.createStationId());
         if (sourcePorts.isEmpty() || destinationPorts.isEmpty()) {
+            if (!stationLoaded(source) || !stationLoaded(destination)) {
+                // Unloaded chunks are deferred, never interpreted as empty ports or lost cargo.
+                return manifest;
+            }
             return transition(manifest, RailwayCargoState.RECOVERY_REQUIRED, tick,
                     "source or destination package port is unavailable");
         }

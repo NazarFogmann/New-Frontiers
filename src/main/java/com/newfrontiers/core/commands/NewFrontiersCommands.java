@@ -93,6 +93,8 @@ import com.newfrontiers.railway.RailwayStationRole;
 import com.newfrontiers.railway.RailwayStationStatus;
 import com.newfrontiers.railway.RailwayStationSurvey;
 import com.newfrontiers.railway.RailwayStationVisitRecorder;
+import com.newfrontiers.railway.RailwayOperatingCost;
+import com.newfrontiers.railway.RailwayTariffReservation;
 import com.newfrontiers.railway.RailwayStationSurveyService;
 import com.newfrontiers.railway.RailwayTrain;
 import com.newfrontiers.railway.RailwayTrainStatus;
@@ -328,7 +330,13 @@ public final class NewFrontiersCommands {
                 .requires(NewFrontiersCommands::hasPermission)
                 .then(Commands.literal("inspect")
                         .then(Commands.argument("settlement", UuidArgument.uuid())
-                                .executes(NewFrontiersCommands::inspectEconomy)));
+                                .executes(NewFrontiersCommands::inspectEconomy)))
+                .then(Commands.literal("balance")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectCurrencyBalance)))
+                .then(Commands.literal("transactions")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::listCurrencyTransactions)));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> blocNode() {
@@ -829,6 +837,11 @@ public final class NewFrontiersCommands {
                         .then(Commands.argument("train", UuidArgument.uuid())
                                 .then(Commands.argument("station", UuidArgument.uuid())
                                         .executes(NewFrontiersCommands::gateRailwayDispatch))))
+                .then(Commands.literal("tariff")
+                        .then(Commands.literal("list").executes(NewFrontiersCommands::listRailwayTariffs))
+                        .then(Commands.literal("inspect")
+                                .then(Commands.argument("id", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::inspectRailwayTariff))))
                 .then(Commands.literal("reconcile")
                         .then(Commands.argument("manifest", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::reconcileRailwayManifest)));
@@ -1361,7 +1374,63 @@ public final class NewFrontiersCommands {
                 sendDetail(source, rule.id(), rule.inputs() + " -> " + rule.outputs()
                         + " every " + rule.intervalTicks() + " ticks, enabled=" + rule.enabled());
             }
+            sendDetail(source, "currency", "balance=" + economy.currencyBalance()
+                    + " credits");
             return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int inspectCurrencyBalance(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        EconomyService economyService = economyServiceOrFail(source);
+        if (economyService == null) {
+            return 0;
+        }
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        try {
+            SettlementEconomy economy = economyService.economy(settlementId);
+            long reserved = 0L;
+            long available = economy.currencyBalance();
+            RailwayService railway = RailwayService.current().orElse(null);
+            if (railway != null) {
+                reserved = economy.currencyBalance() - railway.tariffs().availableBalance(settlementId);
+                available = railway.tariffs().availableBalance(settlementId);
+            }
+            long reservedFinal = reserved;
+            long availableFinal = available;
+            source.sendSuccess(() -> Component.literal(PREFIX + "Currency settlement " + settlementId
+                    + ": balance=" + economy.currencyBalance() + " reserved=" + reservedFinal
+                    + " available=" + availableFinal + " credits"), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listCurrencyTransactions(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        EconomyService economyService = economyServiceOrFail(source);
+        if (economyService == null) {
+            return 0;
+        }
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        try {
+            SettlementEconomy economy = economyService.economy(settlementId);
+            List<com.newfrontiers.economy.CurrencyTransaction> transactions =
+                    economy.currencyTransactions();
+            source.sendSuccess(() -> Component.literal(PREFIX + "Currency transactions ("
+                    + transactions.size() + "):"), false);
+            for (com.newfrontiers.economy.CurrencyTransaction transaction : transactions) {
+                source.sendSuccess(() -> Component.literal(" - [" + transaction.id() + "] "
+                        + transaction.amount() + " " + transaction.reason()
+                        + " ref=" + transaction.reference() + " tick=" + transaction.tick()
+                        + " balanceAfter=" + transaction.balanceAfter()), false);
+            }
+            return transactions.size();
         } catch (SettlementDataException e) {
             source.sendFailure(Component.literal(PREFIX + e.getMessage()));
             return 0;
@@ -3520,6 +3589,51 @@ public final class NewFrontiersCommands {
                     + " " + train.status() + " scheduleOwned=" + train.scheduleOwned()), false);
         }
         return trains.size();
+    }
+
+    private static int listRailwayTariffs(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<RailwayTariffReservation> tariffs = service.tariffs().list();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway tariffs (" + tariffs.size()
+                + "): " + RailwayOperatingCost.formula()), false);
+        for (RailwayTariffReservation tariff : tariffs) {
+            source.sendSuccess(() -> Component.literal(" - [" + tariff.id() + "] request="
+                    + tariff.requestId() + " assignment=" + tariff.assignmentId()
+                    + " payer=" + tariff.payerSettlementId() + " payee=" + tariff.payeeSettlementId()
+                    + " distance=" + tariff.distanceBlocks() + " qty=" + tariff.quantity()
+                    + " reserved=" + tariff.reservedAmount() + " settled=" + tariff.settledAmount()
+                    + " refunded=" + tariff.refundedAmount() + " " + tariff.status()
+                    + ": " + tariff.message()), false);
+        }
+        return tariffs.size();
+    }
+
+    private static int inspectRailwayTariff(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        Optional<RailwayTariffReservation> tariff = service.tariffs().list().stream()
+                .filter(candidate -> candidate.id().equals(id)).findFirst();
+        if (tariff.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "No tariff reservation with id " + id));
+            return 0;
+        }
+        RailwayTariffReservation value = tariff.get();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Tariff " + value.id() + ": "
+                + RailwayOperatingCost.formula() + " distance=" + value.distanceBlocks()
+                + " qty=" + value.quantity() + " reserved=" + value.reservedAmount()
+                + " settled=" + value.settledAmount() + " refunded=" + value.refundedAmount()
+                + " status=" + value.status() + " payer=" + value.payerSettlementId()
+                + " payee=" + value.payeeSettlementId() + " assignment=" + value.assignmentId()
+                + " message=" + value.message()), false);
+        return 1;
     }
 
     private static int listRailwayStationVisits(CommandContext<CommandSourceStack> context) {

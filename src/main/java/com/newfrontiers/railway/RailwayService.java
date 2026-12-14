@@ -30,6 +30,7 @@ public final class RailwayService {
     private final RailwayStationSurveyService stationSurveys;
     private final RailwayStationVisitRecorder visits;
     private final RailwayStationVisitService visitService;
+    private final RailwayTariffService tariffs;
     private final SimulationScheduler scheduler;
     private final MinecraftServer server;
     private boolean active = true;
@@ -39,8 +40,8 @@ public final class RailwayService {
             RailwayDeliveryVerifier verifier, RailwayDispatchService dispatches,
             RailwayConstructionService construction, RailwayRollingStockService rollingStock,
             RailwayStationSurveyService stationSurveys, RailwayStationVisitRecorder visits,
-            RailwayStationVisitService visitService, SimulationScheduler scheduler,
-            MinecraftServer server) {
+            RailwayStationVisitService visitService, RailwayTariffService tariffs,
+            SimulationScheduler scheduler, MinecraftServer server) {
         this.adapter = adapter;
         this.stations = stations;
         this.trains = trains;
@@ -53,6 +54,7 @@ public final class RailwayService {
         this.stationSurveys = stationSurveys;
         this.visits = visits;
         this.visitService = visitService;
+        this.tariffs = tariffs;
         this.scheduler = scheduler;
         this.server = server;
     }
@@ -69,8 +71,9 @@ public final class RailwayService {
                 stationService, server);
         RailwayDeliveryVerifier deliveryVerifier = new RailwayDeliveryVerifier(settlements.worldData(),
                 cargoService, logistics);
+        RailwayTariffService tariffService = new RailwayTariffService(settlements.worldData());
         RailwayDispatchService dispatchService = new RailwayDispatchService(settlements.worldData(), adapter,
-                routeService, cargoService, trainService, deliveryVerifier);
+                routeService, cargoService, trainService, deliveryVerifier, tariffService);
         ServerRailwayWorld world = new ServerRailwayWorld(server);
         RailwayCostModel costModel = RailwayCostModel.defaults();
         RailwayFundingService funding = new RailwayFundingService(settlements.worldData(), costModel);
@@ -86,7 +89,7 @@ public final class RailwayService {
                 settlements.worldData(), adapter, visitRecorder, server);
         RailwayService service = new RailwayService(adapter, stationService, trainService, routeService,
                 cargoService, deliveryVerifier, dispatchService, constructionService, rollingStockService,
-                surveyService, visitRecorder, visitService, scheduler, server);
+                surveyService, visitRecorder, visitService, tariffService, scheduler, server);
         current = service;
         service.schedule();
         LOGGER.info("Railway service ready: Create available={}, {} station(s), {} train(s), "
@@ -194,6 +197,11 @@ public final class RailwayService {
                     LOGGER.error("Railway assignment poll failed for {}", id, e);
                 }
             }
+            try {
+                tariffs.reconcile(now());
+            } catch (com.newfrontiers.settlement.SettlementDataException | RuntimeException e) {
+                LOGGER.error("Railway tariff reconcile failed", e);
+            }
         } finally {
             schedule();
         }
@@ -253,5 +261,9 @@ public final class RailwayService {
 
     public RailwayStationVisitService visitService() {
         return visitService;
+    }
+
+    public RailwayTariffService tariffs() {
+        return tariffs;
     }
 }

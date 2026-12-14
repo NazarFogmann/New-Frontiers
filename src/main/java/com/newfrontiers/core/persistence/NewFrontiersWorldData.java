@@ -27,6 +27,7 @@ import com.newfrontiers.railway.RailwaySegment;
 import com.newfrontiers.railway.RailwayStation;
 import com.newfrontiers.railway.RailwayStationSurvey;
 import com.newfrontiers.railway.RailwayStationVisitRecorder;
+import com.newfrontiers.railway.RailwayTariffReservation;
 import com.newfrontiers.railway.RailwayTrain;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.politics.DiplomacyKey;
@@ -91,6 +92,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_RAILWAY_CONSTRUCTION = "railwayConstruction";
     private static final String TAG_RAILWAY_SURVEYS = "railwayStationSurveys";
     private static final String TAG_RAILWAY_STATION_VISITS = "railwayStationVisits";
+    private static final String TAG_RAILWAY_TARIFFS = "railwayTariffs";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -140,6 +142,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, RailwayConstructionProject> railwayConstructionProjects = new LinkedHashMap<>();
     private final Map<UUID, RailwayStationSurvey> railwayStationSurveys = new LinkedHashMap<>();
     private final List<RailwayStationVisitRecorder.Visit> railwayStationVisits = new ArrayList<>();
+    private final Map<UUID, RailwayTariffReservation> railwayTariffReservations = new LinkedHashMap<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -246,6 +249,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readRailwayCrews(tag);
         readRailwayStationSurveys(tag);
         readRailwayStationVisits(tag);
+        readRailwayTariffReservations(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -962,6 +966,23 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    private void readRailwayTariffReservations(CompoundTag tag) {
+        if (!(tag.get(TAG_RAILWAY_TARIFFS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                RailwayTariffReservation reservation = RailwayTariffReservation.fromTag(record);
+                if (railwayTariffReservations.putIfAbsent(reservation.id(), reservation) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate tariff reservation id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
     private boolean repairMissingEconomies() {        boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
             if (!economies.containsKey(settlementId)) {
@@ -1378,6 +1399,12 @@ public final class NewFrontiersWorldData extends SavedData {
             visitList.add(visit.toTag());
         }
         root.put(TAG_RAILWAY_STATION_VISITS, visitList);
+
+        ListTag tariffList = new ListTag();
+        for (RailwayTariffReservation reservation : railwayTariffReservations.values()) {
+            tariffList.add(reservation.toTag());
+        }
+        root.put(TAG_RAILWAY_TARIFFS, tariffList);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -2353,6 +2380,36 @@ public final class NewFrontiersWorldData extends SavedData {
                 }
             }
         }
+        markDirty();
+    }
+
+    public Optional<RailwayTariffReservation> railwayTariffReservation(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(railwayTariffReservations.get(id));
+    }
+
+    public List<RailwayTariffReservation> railwayTariffReservations() {
+        return List.copyOf(railwayTariffReservations.values());
+    }
+
+    public void addRailwayTariffReservation(RailwayTariffReservation reservation)
+            throws SettlementDataException {
+        ensureWritable();
+        if (reservation == null) {
+            throw new SettlementDataException("tariff reservation must not be null");
+        }
+        if (railwayTariffReservations.putIfAbsent(reservation.id(), reservation) != null) {
+            throw new SettlementDataException("duplicate tariff reservation id");
+        }
+        markDirty();
+    }
+
+    public void updateRailwayTariffReservation(RailwayTariffReservation reservation)
+            throws SettlementDataException {
+        ensureWritable();
+        if (reservation == null || !railwayTariffReservations.containsKey(reservation.id())) {
+            throw new SettlementDataException("unknown tariff reservation");
+        }
+        railwayTariffReservations.put(reservation.id(), reservation);
         markDirty();
     }
 

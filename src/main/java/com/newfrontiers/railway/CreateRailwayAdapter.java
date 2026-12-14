@@ -139,6 +139,12 @@ public interface CreateRailwayAdapter {
      */
     boolean canApproachStation(java.util.UUID trainId, java.util.UUID createStationId);
 
+    /**
+     * Shortest directed live-graph route distance in blocks from the train's leading point to the
+     * station's primary edge, or -1 when unreachable or unavailable. Uses real TrackEdge lengths.
+     */
+    int routeDistanceBlocks(java.util.UUID trainId, java.util.UUID createStationId);
+
     record TrainSnapshot(
             UUID id,
             String name,

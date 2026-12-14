@@ -1,3 +1,26 @@
+## Attempt 19 (current)
+
+**Settlement currency, live operating tariff, direct B -> C delivery and unloaded-site recovery.** The
+settlement economy now carries a persistent whole-credit balance with a bounded, reference-keyed audit
+journal (deterministic 10,000-credit default for pre-currency saves; schema stays 10). Dispatch
+reserves a tariff of `20 + 1*liveDistance + 2*quantity` before any cargo or schedule change, settles
+the delivered quantity on verification, and releases the rest on cancellation or failure. Journal
+references make settlement and refund idempotent; the live gate and distance check run before the
+reservation.
+
+Dedicated-server evidence (`phase8_p22_network`, train `2e60d06b`): A->B 119 credits (A
+10,000->9,881; B 10,000->10,119), **direct B->C 72 credits (B 10,119->10,047; C 10,000->10,072)** with
+3/3 stone delivered, and C->A 76 credits (C 10,072->9,996; A 9,881->9,957) with 1/1 egg delivered.
+The C->A leg was run while the site chunks were unloaded: the manifest stayed IN_TRANSIT and the tariff
+RESERVED through a real stop/restart; after the player returned and chunks reloaded the delivery
+completed exactly once. `forceload query` was empty.
+
+P-terminal (`phase8_p23_pterm`, train `a5990e3d`) and S-curve (`phase8_p24_scurve`, train
+`7cbc7aa4`) were re-run with the tariff active: 4/4 then 2/2 delivered with one loop visit and the
+eastbound departure edge; 6/6 through the S. Unit tests 399, GameTests 37/37, full build PASS.
+
+Remaining limitation: runtime station retargeting is unsupported and not required by any Phase 8
+workflow; partial delivery is unit-tested rather than physically exercised.
 ## Attempt 18 (current)
 
 **Physical S-curve, physical branch network, external-site smelting, A?B?A and a persistent station visit recorder.** Three dedicated-server scenarios now pass end to end, all with a real client present and all cargo verified from the destination postbox.
@@ -456,6 +479,8 @@ joint above. No traversal was claimed at that time.
 
 Phase 8 remains open: dedicated-server curved route construction and real train traversal, plus a
 turnaround loop if return trips are required. **Phase 9 must not begin.**
+
+
 
 
 

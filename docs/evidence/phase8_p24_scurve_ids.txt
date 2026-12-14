@@ -1,0 +1,2 @@
+S-READY=[18:49:13] [Server thread/INFO] [co.ne.NewFrontiers/]: S-CURVE SCENARIO READY: settlement=e208f16b-a938-4a65-a555-ddccc8e8833b sourceWaypoint=65bc869f-1ffb-48ec-b330-6a8efedf6c8a destinationWaypoint=aa9ba063-8283-4d61-aa39-af7b8c434e9e sourceStation=aeb65f06-ca87-45c0-bf91-b36b607c1c76 destinationStation=28266201-17c4-4d7d-ad6e-58ae887dbc4c train=7cbc7aa4-5de2-4d78-931c-2a59a6db94a7 segment=ed5a857c-d1f6-47ff-9180-c30b5353bb36 base=16, -60, 160
+req=a5915649-2e6b-4725-b62b-9ef0b603d98b

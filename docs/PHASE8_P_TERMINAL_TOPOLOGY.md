@@ -474,3 +474,73 @@ cargo manifest stayed RESERVED (0/1), train stayed AVAILABLE
 Recorder visits show the branch selections by edge: B departure `128,-60,240 -> 137,-60,240` (north
 straight eastbound), C departure `144,-60,224 -> 144,-60,208` (chord northbound), A departure
 `128,-60,192 -> 112,-60,192` (south straight westbound).
+
+## 16. Attempt 21: settlement currency and live railway tariff
+
+Each settlement now owns a persistent credit balance in its existing economy, with a bounded audit
+journal. The railway tariff is `20 + 1*distanceBlocks + 2*quantity` credits, where the distance is
+the shortest directed **live Create graph** path from the train's leading point to the destination
+station's primary edge (real `TrackEdge` lengths, the same `canTravelTo` transitions as
+`Navigation`). A dispatch reserves the quote before any mail transfer or schedule; verified delivery
+settles the delivered quantity and releases the rest; cancellation or failure releases the whole
+reservation. Journal references `tariff:<id>:payer` and `:payee` make replay idempotent.
+
+World `phase8_p22_network`, train `2e60d06b-2159-4c33-95b4-58d92811357c`:
+
+`	ext
+A -> B  distance 91  qty 4  tariff 119  A 10000 -> 9881   B 10000 -> 10119
+B -> C  distance 46  qty 3  tariff  72  B 10119 -> 10047  C 10000 -> 10072
+C -> A  distance 54  qty 1  tariff  76  C 10072 -> 9996   A  9881 ->  9957
+`
+
+All three reservations reached `SETTLED`; no duplicate debit or credit appeared. The P-terminal
+regression charged 130 + 126 credits (self-settlement fee) and the S-curve regression 123 credits.
+
+## 17. Attempt 22: direct B -> C physical delivery
+
+Using the same network and the train already positioned at Network B, a direct B -> C request was
+created, cargo was staged from B's real chest, and the live gate accepted:
+
+`	ext
+gate: Network B -> Network C Mine  ACCEPT   trainPosition=128,-59,240
+dispatch: assignment 60c225ab-b31a-4a13-a6b1-7fd04cee2f31 IN_TRANSIT
+tariff 70b986d8: distance 46, qty 3, 72 credits reserved
+after delivery: manifest d8923e2a DELIVERED 3/3 in the C postbox
+               B 10,119 -> 10,047; C 10,000 -> 10,072
+visits: B DEPARTED nextEdge=128,-60,240->137,-60,240 (north straight eastbound)
+        C ARRIVED 3251
+`
+
+The route used the north straight eastbound and the chord at J2; A was not involved in this delivery.
+
+## 18. Attempt 23: unloaded-site deferral, restart and reload
+
+From Network C the train was loaded with 1 egg from the site chest and dispatched C -> A
+(distance 54, tariff 76, payer C, payee A). Four seconds later the player was teleported to
+`4000,80,4000`. The site and route chunks unloaded:
+
+`	ext
+execute if loaded 153 -60 216 ...      -> no output (unloaded)
+forceload query                        -> no force loaded chunks
+manifest 01797e52                     -> IN_TRANSIT loaded=1/1 delivered=0
+tariff 4c368149                        -> RESERVED 76
+train                                  -> ASSIGNED
+`
+
+The server was stopped and restarted in that state. Before the player returned, the manifest was
+still `IN_TRANSIT` and the tariff still `RESERVED`: no offline progress, no false-empty, no
+recovery transition. The player returned to the network, the chunks reloaded, and the train resumed:
+
+`	ext
+manifest 01797e52 -> DELIVERED 1/1
+tariff 4c368149   -> SETTLED 76
+C 10,072 -> 9,996; A 9,881 -> 9,957
+`
+
+This also exercises `RailwayCargoService`'s new unloaded deferral: an empty port list is only a
+recovery error when the station chunk is actually loaded.
+
+A final dedicated check repeated the gate rejection with currency active: from Network D Spur the
+"dispatch refused: the selected train cannot reach Network A through its approach side" left the
+tariff list at four reservations, the A balance at 9,840 and the staged cargo RESERVED 0/1. A rejected
+route consumes no money.

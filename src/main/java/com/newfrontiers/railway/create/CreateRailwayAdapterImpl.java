@@ -1522,6 +1522,113 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
                 new StringBuilder());
     }
 
+    @Override
+    public int routeDistanceBlocks(UUID trainId, UUID createStationId) {
+        if (!available() || trainId == null || createStationId == null) {
+            return -1;
+        }
+        Object train = rawTrain(trainId);
+        Object graph = train == null ? null : read(train, TRAIN_GRAPH);
+        if (graph == null) {
+            return -1;
+        }
+        Object[] start = trainStartEdge(graph);
+        Object station = findStationById(createStationId);
+        if (start == null || station == null) {
+            return -1;
+        }
+        Object[] nodes = stationNodes(graph, station);
+        if (nodes[0] == null || nodes[1] == null) {
+            return -1;
+        }
+        double remaining = startEdgeRemaining(train, graph);
+        double distance = shortestEdgeDistance(graph, start[0], start[1], nodes[0], nodes[1],
+                remaining);
+        if (distance < 0.0 || Double.isNaN(distance) || Double.isInfinite(distance)) {
+            return -1;
+        }
+        return (int) Math.min(Integer.MAX_VALUE, Math.ceil(distance));
+    }
+
+    /** Remaining length of the leading point's current edge, or the full edge when unknown. */
+    private double startEdgeRemaining(Object train, Object graph) {
+        Object carriages = read(train, TRAIN_CARRIAGES);
+        if (!(carriages instanceof List<?> list) || list.isEmpty()) {
+            return 0.0;
+        }
+        Object point = invoke(list.get(0), CARRIAGE_LEADING_POINT);
+        Object node1 = read(point, POINT_NODE1);
+        Object node2 = read(point, POINT_NODE2);
+        Object edge = node1 == null || node2 == null ? null : connection(graph, node1, node2);
+        double length = edgeLength(edge);
+        Object position = read(point, POINT_POSITION_VALUE);
+        if (position instanceof Number number) {
+            return Math.max(0.0, length - number.doubleValue());
+        }
+        return length;
+    }
+
+    private double edgeLength(Object edge) {
+        Object value = invoke(edge, EDGE_LENGTH);
+        return value instanceof Number number ? number.doubleValue() : 0.0;
+    }
+
+    /**
+     * Dijkstra over the directed live graph using real Create edge lengths, mirroring Navigation's
+     * {@code canTravelTo} transitions. Returns -1 when the target edge is not reachable.
+     */
+    private double shortestEdgeDistance(Object graph, Object startFirst, Object startSecond,
+            Object targetFirst, Object targetSecond, double initialCost) {
+        Object initial = connection(graph, startFirst, startSecond);
+        if (initial == null) {
+            return -1.0;
+        }
+        if (startFirst == targetFirst && startSecond == targetSecond) {
+            return initialCost;
+        }
+        java.util.IdentityHashMap<Object, Double> best = new java.util.IdentityHashMap<>();
+        java.util.PriorityQueue<Object[]> queue = new java.util.PriorityQueue<>((a, b) ->
+                Double.compare((Double) a[3], (Double) b[3]));
+        double startCost = Math.max(0.0, initialCost);
+        best.put(initial, startCost);
+        queue.add(new Object[] {startFirst, startSecond, initial, startCost});
+        while (!queue.isEmpty()) {
+            Object[] current = queue.poll();
+            double cost = (Double) current[3];
+            Double known = best.get(current[2]);
+            if (known != null && cost > known + 1.0e-9) {
+                continue;
+            }
+            Object node1 = current[0];
+            Object node2 = current[1];
+            Object edge = current[2];
+            Object connections = invoke(graph, GRAPH_CONNECTIONS, node2);
+            if (!(connections instanceof Map<?, ?> map)) {
+                continue;
+            }
+            for (Map.Entry<?, ?> candidate : map.entrySet()) {
+                Object neighbor = candidate.getKey();
+                Object nextEdge = candidate.getValue();
+                if (neighbor == node1) {
+                    continue;
+                }
+                if (!Boolean.TRUE.equals(invoke(edge, EDGE_CAN_TRAVEL, nextEdge))) {
+                    continue;
+                }
+                double nextCost = cost + edgeLength(nextEdge);
+                if (node2 == targetFirst && neighbor == targetSecond) {
+                    return nextCost;
+                }
+                Double old = best.get(nextEdge);
+                if (old == null || nextCost < old - 1.0e-9) {
+                    best.put(nextEdge, nextCost);
+                    queue.add(new Object[] {node2, neighbor, nextEdge, nextCost});
+                }
+            }
+        }
+        return -1.0;
+    }
+
     private String nodePosition(Object location) {        Object vec = invoke(location, NODE_LOCATION_VEC);
         return vec instanceof net.minecraft.world.phys.Vec3 point
                 ? BlockPos.containing(point).toShortString() : "?";
