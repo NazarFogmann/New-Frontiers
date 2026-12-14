@@ -107,6 +107,9 @@ public interface CreateRailwayAdapter {
     /** Real graph node positions near a position, used for diagnostics. */
     List<BlockPos> trackGraphNodes(ResourceKey<Level> dimension, BlockPos center, int radius);
 
+    /** Bounded graph connectivity report for diagnostics. */
+    String trackGraphReport(ResourceKey<Level> dimension, BlockPos center, int radius);
+
     record TrainSnapshot(
             UUID id,
             String name,

@@ -1,0 +1,190 @@
+package com.newfrontiers.railway;
+
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.newfrontiers.NewFrontiers;
+import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import com.newfrontiers.logistics.Waypoint;
+import com.newfrontiers.logistics.WaypointCategory;
+import com.newfrontiers.settlement.SettlementDataException;
+import com.newfrontiers.settlement.SettlementRecord;
+import com.newfrontiers.settlement.SettlementStage;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+
+/** Minimal dedicated-server straight-curve-straight diagnostic route. */
+public final class RailwayCurveScenarioService {
+    public static final int STRAIGHT = 24;
+    public static final int NORTH = 16;
+    public static final int TANGENT = 8;
+
+    private static volatile Prepared last;
+
+    private RailwayCurveScenarioService() {
+    }
+
+    public static String prepare(NewFrontiersWorldData data, RailwayService railway,
+            MinecraftServer server, long tick) throws SettlementDataException {
+        ServerLevel level = server.overworld();
+        BlockPos base = findBase(level);
+        if (!build(level, base, railway.adapter())) {
+            throw new SettlementDataException("Create rejected the diagnostic curve");
+        }
+        last = null;
+        String name = "Curve-" + UUID.randomUUID().toString().substring(0, 8);
+        NewFrontiers.LOGGER.info("CURVE SCENARIO: L route at {}", base.toShortString());
+        railway.scheduler().schedule(10, 100, "railway:curve-stage",
+                () -> stage(data, railway, level, base, name, tick));
+        return "building L route at " + base.toShortString();
+    }
+
+    private static void stage(NewFrontiersWorldData data, RailwayService railway, ServerLevel level,
+            BlockPos base, String name, long tick) {
+        try {
+            BlockPos sourceStation = base.offset(8, 0, 1);
+            BlockPos destinationStation = base.offset(STRAIGHT - TANGENT + 1, 0, NORTH);
+            SettlementRecord settlement = new SettlementRecord(UUID.randomUUID(), name,
+                    "newfrontiers:north_american", "newfrontiers:new_world_union", level.dimension(),
+                    sourceStation, SettlementStage.TOWN, 20, tick);
+            data.add(settlement);
+            Waypoint source = new Waypoint(UUID.randomUUID(), "Curve Source", level.dimension(),
+                    sourceStation, settlement.id(), WaypointCategory.STORAGE, true, tick, tick, "curve");
+            Waypoint destination = new Waypoint(UUID.randomUUID(), "Curve Destination",
+                    level.dimension(), destinationStation, settlement.id(),
+                    WaypointCategory.PRODUCTION, true, tick, tick, "curve");
+            data.addWaypoint(source);
+            data.addWaypoint(destination);
+            List<BlockPos> assembly = new ArrayList<>();
+            for (int x = 8; x <= STRAIGHT; x++) {
+                assembly.add(base.offset(x, 0, 0));
+            }
+            UUID decisionId = UUID.randomUUID();
+            data.addRailwayRouteDecision(new RailwayRouteDecision(decisionId, source.id(),
+                    destination.id(), level.dimension(), source.position(), destination.position(),
+                    List.of(), "", Map.of(), 1, tick, RailwayRouteStatus.APPROVED, "curve"));
+            RailwaySegment segment = new RailwaySegment(UUID.randomUUID(), decisionId, source.id(),
+                    destination.id(), level.dimension(), RailwaySegmentKind.TRACK,
+                    RailwaySegmentStatus.OPERATIONAL, assembly, assembly.size() - 1, 0, 0, 0, tick,
+                    tick, "curve assembly straight");
+            data.addRailwaySegment(segment);
+            RailwayRollingStockService.StationBuildResult sourceBuilt = railway.rollingStock()
+                    .buildStation(settlement.id(), source.id(), sourceStation, base.offset(8, 0, 0),
+                            base.offset(8, 0, 2), "Curve Source", RailwayStationRole.SOURCE, tick);
+            RailwayRollingStockService.StationBuildResult destinationBuilt = railway.rollingStock()
+                    .buildStation(settlement.id(), destination.id(), destinationStation,
+                            base.offset(STRAIGHT - TANGENT, 0, NORTH),
+                            base.offset(STRAIGHT - TANGENT + 2, 0, NORTH), "Curve Destination",
+                            RailwayStationRole.DESTINATION, true, tick);
+            RailwayRollingStockService.TrainBuildResult train = railway.rollingStock().buildTrain(
+                    segment.id(), true, settlement.id(), "newfrontiers:light_freight", "Curve Train",
+                    tick);
+            last = new Prepared(settlement.id(), source.id(), destination.id(),
+                    sourceBuilt.association().id(), destinationBuilt.association().id(),
+                    train.train().trainId(), segment.id(), base);
+            UUID trainId = train.train().trainId();
+            railway.scheduler().schedule(20, 100, "railway:curve-validate", () -> {
+                try {
+                    railway.trains().validate(trainId, tick + 20);
+                } catch (Exception e) {
+                    NewFrontiers.LOGGER.warn("CURVE SCENARIO: validation failed: {}", e.getMessage());
+                }
+            });
+            NewFrontiers.LOGGER.info(
+                    "CURVE SCENARIO READY: sourceWaypoint={} destinationWaypoint={} "
+                            + "sourceStation={} destinationStation={} train={} base={}",
+                    source.id(), destination.id(), sourceBuilt.association().id(),
+                    destinationBuilt.association().id(), trainId, base.toShortString());
+        } catch (Exception e) {
+            NewFrontiers.LOGGER.error("CURVE SCENARIO: failed: {}", e.getMessage());
+        }
+    }
+
+    private static BlockPos findBase(ServerLevel level) throws SettlementDataException {
+        BlockPos spawn = level.getSharedSpawnPos();
+        int x = spawn.getX() + 16;
+        int z = spawn.getZ() + 16;
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        BlockPos base = new BlockPos(x, y, z);
+        if (!level.isLoaded(base) || !level.isLoaded(base.offset(STRAIGHT, 0, NORTH + 2))) {
+            throw new SettlementDataException("curve scenario chunks are not loaded");
+        }
+        return base;
+    }
+
+    private static boolean build(ServerLevel level, BlockPos base, CreateRailwayAdapter adapter) {
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        BlockState air = Blocks.AIR.defaultBlockState();
+        BlockState x = state(level, "create:track[shape=xo,waterlogged=false]");
+        BlockState z = state(level, "create:track[shape=zo,waterlogged=false]");
+        for (int dx = 0; dx <= STRAIGHT; dx++) {
+            set(level, base.offset(dx, 0, 0), x, stone, air);
+        }
+        for (int dz = TANGENT; dz <= NORTH; dz++) {
+            set(level, base.offset(STRAIGHT - TANGENT, 0, dz), z, stone, air);
+        }
+        clearSpace(level, base.offset(STRAIGHT - TANGENT + 1, 0, NORTH), stone, air);
+        clearSpace(level, base.offset(STRAIGHT - TANGENT + 2, 0, NORTH), stone, air);
+        return adapter.placeCurve(level.dimension(), base.offset(STRAIGHT, 0, 0),
+                base.offset(STRAIGHT - TANGENT, 0, TANGENT),
+                new net.minecraft.world.phys.Vec3(-1, 0, 0), new net.minecraft.world.phys.Vec3(0, 0, -1));
+    }
+
+    private static void set(ServerLevel level, BlockPos rail, BlockState track, BlockState stone,
+            BlockState air) {
+        for (int dy = 1; dy <= 4; dy++) {
+            level.setBlockAndUpdate(rail.above(dy), air);
+        }
+        level.setBlockAndUpdate(rail.below(), stone);
+        level.setBlockAndUpdate(rail, track);
+    }
+
+    private static void clearSpace(ServerLevel level, BlockPos pos, BlockState stone,
+            BlockState air) {
+        for (int dy = 1; dy <= 4; dy++) {
+            level.setBlockAndUpdate(pos.above(dy), air);
+        }
+        level.setBlockAndUpdate(pos.below(), stone);
+        level.setBlockAndUpdate(pos, air);
+    }
+
+    private static BlockState state(ServerLevel level, String value) {
+        try {
+            return BlockStateParser.parseForBlock(level.holderLookup(Registries.BLOCK), value, false)
+                    .blockState();
+        } catch (CommandSyntaxException | RuntimeException e) {
+            throw new IllegalStateException("cannot parse " + value, e);
+        }
+    }
+
+    public static String describe(RailwayService railway) {
+        Prepared prepared = last;
+        if (prepared == null) {
+            return "no curve scenario";
+        }
+        StringBuilder text = new StringBuilder("sourceWaypoint=")
+                .append(prepared.sourceWaypointId()).append(" destinationWaypoint=")
+                .append(prepared.destinationWaypointId()).append(" train=")
+                .append(prepared.trainId()).append(" base=")
+                .append(prepared.base().toShortString());
+        if (prepared.trainId() != null && railway != null) {
+            railway.adapter().train(prepared.trainId()).ifPresentOrElse(
+                    train -> text.append(" live=").append(train),
+                    () -> text.append(" live=absent"));
+        }
+        return text.toString();
+    }
+
+    public record Prepared(UUID settlementId, UUID sourceWaypointId, UUID destinationWaypointId,
+            UUID sourceStationId, UUID destinationStationId, UUID trainId, UUID segmentId,
+            BlockPos base) {
+    }
+}

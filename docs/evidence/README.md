@@ -239,3 +239,12 @@ Notes:
 | `phase8_p6_gametest.log` | required GameTestServer (37/37) |
 | `phase8_p6_test.log` | unit tests (331) |
 
+### Phase 8 continuation attempt 7 (pathfinding investigation)
+
+| File | Command / environment |
+|---|---|
+| `phase8_p7_curve_diagnostics.log` | graph nodes, stations, train state and no-path result |
+| `phase8_p7_curve_server.log` | dedicated minimal straight-curve-straight run |
+| `phase8_p7_gametest.log` | required GameTestServer (37/37) |
+| `phase8_p7_test.log` | unit tests (331) |
+

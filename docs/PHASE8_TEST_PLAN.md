@@ -194,3 +194,13 @@ delivery is claimed.
 
 Evidence: `phase8_p6_loop_status4.log`, `phase8_p6_loop_server4.log`,
 `phase8_p6_loop_server5.log`.
+
+## Final continuation attempt 7 (pathfinding investigation)
+
+The minimal dedicated-server straight-curve-straight route produced a connected seven-node graph on
+the same graph UUID for both stations, with both train directions available, but `startSchedule`
+still returned no path. Station edge points were invalidated and recreated for both primary
+directions; the rejection persisted. The loop scenario also remained unreachable.
+
+Evidence: `phase8_p7_curve_diagnostics.log`, `phase8_p7_curve_server.log`. The exact Create path
+rejection condition remains unresolved; no curved or loop traversal is claimed.

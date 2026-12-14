@@ -49,6 +49,7 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             load("com.simibubi.create.content.trains.schedule.destination.DestinationInstruction");
     private static final Class<?> EDGE_POINT_TYPE = load("com.simibubi.create.content.trains.graph.EdgePointType");
     private static final Class<?> GRAPH = load("com.simibubi.create.content.trains.graph.TrackGraph");
+    private static final Class<?> TRACK_NODE = load("com.simibubi.create.content.trains.graph.TrackNode");
     private static final Class<?> NODE_LOCATION =
             load("com.simibubi.create.content.trains.graph.TrackNodeLocation");
     private static final Class<?> STATION = load("com.simibubi.create.content.trains.station.GlobalStation");
@@ -104,6 +105,10 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             "conductor");
     private static final Method GRAPH_POINTS = method(GRAPH, "getPoints", EDGE_POINT_TYPE);
     private static final Method GRAPH_NODES = method(GRAPH, "getNodes");
+    private static final Method GRAPH_LOCATE_NODE = method(GRAPH, "locateNode", NODE_LOCATION);
+    private static final Method GRAPH_CONNECTIONS = method(GRAPH, "getConnectionsFrom",
+            TRACK_NODE);
+    private static final Method NODE_GET_LOCATION = method(TRACK_NODE, "getLocation");
     private static final Method NODE_DIMENSION = method(NODE_LOCATION, "getDimension");
     private static final Method NODE_LOCATION_VEC = method(NODE_LOCATION, "getLocation");
     private static final Field EDGE_STATION = field(EDGE_POINT_TYPE, "STATION");
@@ -787,11 +792,19 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
                     primaryEast ? "POSITIVE" : "NEGATIVE"));
             java.lang.reflect.Method createEdgePoint = edgePoint.getClass()
                     .getMethod("createEdgePoint");
+            try {
+                java.lang.reflect.Method invalidate = edgePoint.getClass()
+                        .getMethod("invalidateEdgePoint", CompoundTag.class);
+                invalidate.invoke(edgePoint, new CompoundTag());
+            } catch (ReflectiveOperationException ignored) {
+                // Older/newer Create may not expose the invalidation hook.
+            }
+            java.lang.reflect.Field currentEdgePoint = edgePoint.getClass()
+                    .getDeclaredField("edgePoint");
+            currentEdgePoint.setAccessible(true);
+            currentEdgePoint.set(edgePoint, null);
             Object created = createEdgePoint.invoke(edgePoint);
             if (created != null) {
-                java.lang.reflect.Field currentEdgePoint = edgePoint.getClass()
-                        .getDeclaredField("edgePoint");
-                currentEdgePoint.setAccessible(true);
                 currentEdgePoint.set(edgePoint, created);
             }
             if (STATION_BE_TICK != null) {
@@ -887,6 +900,11 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
                 com.newfrontiers.NewFrontiers.LOGGER.warn(
                         "Create curve rejected {} -> {}: {}", startPosition, endPosition,
                         read(info, PLACEMENT_MESSAGE));
+            } else {
+                Object manager = manager();
+                if (manager != null) {
+                    invoke(manager, MANAGER_DIRTY);
+                }
             }
             return valid;
         } catch (RuntimeException e) {
@@ -976,10 +994,10 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
         double maxDistance = (double) radius * radius;
         for (Object graph : map.values()) {
             Object nodes = invoke(graph, GRAPH_NODES);
-            if (!(nodes instanceof Map<?, ?> nodeMap)) {
+            if (!(nodes instanceof Iterable<?> nodeMap)) {
                 continue;
             }
-            for (Object nodeLocation : nodeMap.keySet()) {
+            for (Object nodeLocation : nodeMap) {
                 Object nodeDimension = invoke(nodeLocation, NODE_DIMENSION);
                 Object location = invoke(nodeLocation, NODE_LOCATION_VEC);
                 if (!dimension.equals(nodeDimension) || !(location instanceof net.minecraft.world.phys.Vec3 vec)) {
@@ -996,6 +1014,54 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             }
         }
         return result;
+    }
+
+    @Override
+    public String trackGraphReport(ResourceKey<Level> dimension, BlockPos center, int radius) {
+        StringBuilder report = new StringBuilder();
+        Object manager = manager();
+        if (!available() || manager == null || dimension == null || center == null
+                || GRAPH_NODES == null || GRAPH_LOCATE_NODE == null || GRAPH_CONNECTIONS == null) {
+            return "graph diagnostics unavailable";
+        }
+        Object graphs = read(manager, MANAGER_GRAPHS);
+        if (!(graphs instanceof Map<?, ?> map)) {
+            return "graph map unavailable";
+        }
+        double maxDistance = (double) radius * radius;
+        for (Object graph : map.values()) {
+            Object nodes = invoke(graph, GRAPH_NODES);
+            if (!(nodes instanceof Iterable<?> locations)) {
+                continue;
+            }
+            for (Object location : locations) {
+                Object dim = invoke(location, NODE_DIMENSION);
+                Object vec = invoke(location, NODE_LOCATION_VEC);
+                if (!dimension.equals(dim) || !(vec instanceof net.minecraft.world.phys.Vec3 point)
+                        || point.distanceToSqr(center.getX() + 0.5, center.getY(),
+                                center.getZ() + 0.5) > maxDistance) {
+                    continue;
+                }
+                Object node = invoke(graph, GRAPH_LOCATE_NODE, location);
+                Object connections = node == null ? null : invoke(graph, GRAPH_CONNECTIONS, node);
+                int count = connections instanceof Map<?, ?> connectionMap
+                        ? connectionMap.size() : -1;
+                report.append(BlockPos.containing(point).toShortString()).append("=").append(count)
+                        .append("(");
+                if (connections instanceof Map<?, ?> connectionMap) {
+                    for (Object neighbor : connectionMap.keySet()) {
+                        Object neighborLocation = invoke(neighbor, NODE_GET_LOCATION);
+                        Object neighborVec = neighborLocation == null ? null
+                                : invoke(neighborLocation, NODE_LOCATION_VEC);
+                        if (neighborVec instanceof net.minecraft.world.phys.Vec3 nv) {
+                            report.append(BlockPos.containing(nv).toShortString()).append(' ');
+                        }
+                    }
+                }
+                report.append(") ");
+            }
+        }
+        return report.length() == 0 ? "no graph nodes" : report.toString().trim();
     }
 
     private Object blockEntity(ResourceKey<Level> dimension, BlockPos position) {

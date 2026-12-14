@@ -1,25 +1,35 @@
-# Phase 8 Final Report — Finalization Attempt 6
+# Phase 8 Final Report — Finalization Attempt 7
 
 ## A. Status
 
 # **PARTIALLY COMPLETE**
 
-Partial-5 remains valid for dedicated-server delivery and restart-during-transit. Attempt 6 added a
-real closed return-loop scenario and a one-way train preset, but the loop train could not obtain a
-Create forward path to the destination station. No loop traversal or dedicated-server curved-route
-traversal is claimed.
+Attempt 7 investigated the Create 6.0.10 `no path` failure in detail. A minimal dedicated-server
+straight-curve-straight route and a four-curve return loop were both examined.
 
-Attempt 6 findings:
+Findings:
 
-- built a ground-level oval with four genuine Create Bezier corners and real straight track;
-- Create recognized a 15-node, two-station graph and assembled the real one-way catalog train;
-- the train was `AVAILABLE`, on the graph, at the source station, with `forward=true`,
-  `backward=false`, `doubleEnded=false`;
-- `startSchedule` returned no path to the destination station, both with the destination primary
-  direction positive and negative;
-- no train entered the loop and no cargo was delivered on this scenario.
+- The track graph is physically connected. The minimal L route produced seven nodes with correct
+  adjacency: `16->32->40->32,24->32,32->32,33`; each curve endpoint had the expected graph degree and
+  the target station resolved to the same graph UUID as the source.
+- Both stations were reported `VALID` and on the same live graph.
+- Both train directions were available: `forward=true`, `backward=true`, `doubleEnded=true` for the
+  two-way train.
+- `startSchedule` still returned no path after re-creating the station edge point, and after testing
+  both station primary directions.
+- No train moved and no cargo was delivered on the curved or loop scenarios.
 
-This is recorded as **BLOCKED / NOT VERIFIED**, not as a successful turnaround.
+The exact Create rejection condition was **not resolved**. The remaining blocker is recorded as
+**BLOCKED / NOT VERIFIED**, not as a successful traversal.
+
+Already verified from partial-5 and unchanged:
+
+- dedicated-server operator-driven delivery: **PASS**;
+- restart during real transit with exactly-once delivery: **PASS**;
+- insufficient-cargo rejection: **PASS**;
+- required curved construction GameTest: **PASS**.
+
+`phase-8-final` was not created.
 
 Verified in this increment:
 
@@ -163,17 +173,25 @@ All 37 required tests passed :)
 
 ## F. Dedicated-server curved traversal and turnaround
 
-**NOT VERIFIED / BLOCKED.** Attempt 6 built a real closed oval with four Bezier corners at ground
-level and assembled a real one-way two-carriage train. Create recognized a 15-node graph with two
-stations, and the train reported `forward=true`, `backward=false`, `doubleEnded=false`. However,
-`startSchedule` returned no path to the destination station with either station primary direction.
-No train traversed the loop and no cargo was delivered.
+**BLOCKED / NOT VERIFIED.** Attempt 7 built a minimal ground-level straight-curve-straight route and
+tested station directions, edge-point recreation, train capability, and graph connectivity.
 
-Evidence: `phase8_p6_loop_status4.log`, `phase8_p6_loop_server4.log`,
-`phase8_p6_loop_server5.log`.
+Graph diagnostic from the L route:
 
-A P-shaped turnaround/return loop is therefore not verified. The previously verified one-way
-dedicated delivery remains valid, but it does not exercise a loop.
+```text
+16,16=1(32,16)  32,16=2(16,16 40,16)  40,16=3(32,16 41,16 32,24)
+32,24=2(40,16 32,32)  32,32=2(32,24 32,33)  32,33=1(32,32)
+```
+
+Both stations were `VALID` on the same graph UUID, the train was `AVAILABLE` with a conductor, and
+both forward and backward capability were present. `startSchedule` nevertheless returned no path.
+The station edge point was invalidated and recreated before retest; both primary directions were
+tested. The rejection condition was not resolved.
+
+Evidence: `phase8_p7_curve_diagnostics.log`, `phase8_p7_curve_server.log`,
+`phase8_p6_loop_status4.log`, `phase8_p6_loop_server5.log`.
+
+No loop or curved-route traversal is claimed.
 
 ## G. Persistence and recovery
 
@@ -226,8 +244,8 @@ dedicated delivery remains valid, but it does not exercise a loop.
 
 ## K. Release
 
-- `phase-8-partial-6` is the new preservation tag.
-- Bundle path: `E:\New Frontiers Backups\phase8\newfrontiers-phase8-partial6.bundle`.
+- `phase-8-partial-7` is the new preservation tag.
+- Bundle path: `E:\New Frontiers Backups\phase8\newfrontiers-phase8-partial7.bundle`.
 - Commit, tag object, bundle size/SHA-256 and clean-clone verification are recorded in the final
   response.
 
