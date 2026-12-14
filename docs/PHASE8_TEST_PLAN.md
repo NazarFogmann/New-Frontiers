@@ -204,3 +204,8 @@ directions; the rejection persisted. The loop scenario also remained unreachable
 
 Evidence: `phase8_p7_curve_diagnostics.log`, `phase8_p7_curve_server.log`. The exact Create path
 rejection condition remains unresolved; no curved or loop traversal is claimed.
+
+A manually edited ground-level P-shaped topology produced a 14-node graph with a degree-3 junction
+at `17,16`, both stations on the same graph and a valid assembled train at the source, but
+`startSchedule` still returned no path. Evidence: `phase8_p8_manual_loop_state.log`,
+`phase8_p8_manual_loop_graph.log`, `phase8_p8_manual_loop_server.log`.

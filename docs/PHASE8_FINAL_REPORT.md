@@ -19,8 +19,11 @@ Findings:
   both station primary directions.
 - No train moved and no cargo was delivered on the curved or loop scenarios.
 
-The exact Create rejection condition was **not resolved**. The remaining blocker is recorded as
-**BLOCKED / NOT VERIFIED**, not as a successful traversal.
+The exact Create rejection condition was **not resolved**. A user-edited ground-level P-shaped
+topology was also inspected: it produced a 14-node graph with a degree-3 junction at `17,16`, both
+stations on the same graph and a train waiting at the source, but `startSchedule` still returned no
+path. No curved or loop traversal is claimed. The remaining blocker is recorded as
+**BLOCKED / NOT VERIFIED**.
 
 Already verified from partial-5 and unchanged:
 

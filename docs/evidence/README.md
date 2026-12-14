@@ -248,3 +248,11 @@ Notes:
 | `phase8_p7_gametest.log` | required GameTestServer (37/37) |
 | `phase8_p7_test.log` | unit tests (331) |
 
+### Phase 8 manual P-shaped topology inspection
+
+| File | Command / environment |
+|---|---|
+| `phase8_p8_manual_loop_state.log` | 14-node graph, two stations, one train; no path |
+| `phase8_p8_manual_loop_graph.log` | degree-3 junction at 17,16 and graph adjacency |
+| `phase8_p8_manual_loop_server.log` | dedicated server log for the manual P topology |
+
