@@ -362,3 +362,33 @@ schedule was installed and no cargo state changed.
 Not yet demonstrated with the gate in place: an accepted dispatch on a dedicated server. The two
 verified P-terminal legs were dispatched before this gate existed; the gate's reachability
 computation is the same one the `scenario approach` diagnostic has been exercising successfully.
+
+## 12. Attempt 17: accepted gate dispatch, restart during transit, visit recorder
+
+**Accepted dispatch with the live gate active.** Fresh mirrored terminal (world `phase8_p16_pterm`,
+train `2a87b27a-1901-4d87-9817-ceb0d404cfef`): staging 4 stone and dispatching the approach -> loop
+request returned `Created railway assignment status=IN_TRANSIT` through the new
+`canApproachStation` gate.
+
+**Restart during transit.** Two seconds after dispatch the train was at `[16,-59,106]`, already
+moving south from the approach station. The dedicated server was stopped gracefully, then the same
+world was started again and a client joined.
+
+`	ext
+after restart: train [2a87b27a-...] ASSIGNED scheduleOwned=true
+               manifest 22e41306 DELIVERED loaded=4/4 delivered=4
+               train near [15,-59,64] Waiting at: P Terminal Loop, Schedule Entry 0 POST TRANSIT
+`
+
+Registration, assignment, schedule ownership, manifest identity and delivery state all survived the
+restart with no duplicate delivery. Caveat: the server may have continued ticking briefly during the
+graceful shutdown, so the *post-restart completion* of the final stretch is not isolated from
+shutdown-time movement; what is proven is full state persistence and exactly-once delivery across a
+real stop/start.
+
+**Station visit recorder.** `RailwayStationVisitRecorder` records arrivals and departures keyed by
+`(trainId, stationId, journeyId)`, tolerates repeated events, measures dwell, detects a second visit
+within one journey, and can forget a released train without inventing a departure. Eight unit tests
+cover arrival/departure, duplicate events, dwell, re-entry, two trains, departure without arrival,
+separate journeys and release. Persistence is **not implemented** yet: the recorder is in-memory, and
+storing the closed visit list in `NewFrontiersWorldData` as an additive tag is the next step.

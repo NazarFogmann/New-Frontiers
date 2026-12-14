@@ -1,3 +1,7 @@
+## Attempt 17 (current)
+
+**Live-gate acceptance, restart-during-transit and the station visit recorder.** A fresh P-terminal dispatch passed the new live-graph gate (IN_TRANSIT). The server was stopped two seconds into that journey and restarted: train 2a87b27a-1901-4d87-9817-ceb0d404cfef, its assignment, schedule ownership and the 4/4 manifest all persisted, with exactly-once delivery and the train at P Terminal Loop. Shutdown-time movement was not isolated from post-restart movement. RailwayStationVisitRecorder was added with eight unit tests (arrival, departure, dwell, duplicate events, re-entry, release); its persistence is not implemented yet. Unit tests 371, GameTests 37/37, build PASS.
+
 ## Attempt 16 (current)
 
 **Live dispatch gate implemented and demonstrated rejecting an invalid live-graph dispatch.** Before installing a schedule, dispatch now verifies with Create that the train's real leading point can reach the destination station's edge through its primary side. On the dedicated server a dispatch from the P-terminal exit station toward the approach station was refused with 	he selected train cannot reach P Terminal Approach through its approach side, with no schedule and no cargo change. Acceptance with the gate in place is not yet re-demonstrated, and restart-during-transit remains NOT VERIFIED. Unit tests 363, GameTests 37/37, build PASS.
@@ -439,6 +443,7 @@ joint above. No traversal was claimed at that time.
 
 Phase 8 remains open: dedicated-server curved route construction and real train traversal, plus a
 turnaround loop if return trips are required. **Phase 9 must not begin.**
+
 
 
 
