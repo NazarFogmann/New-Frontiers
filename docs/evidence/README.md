@@ -270,3 +270,10 @@ Notes:
 | `phase8_p8_gametest.log` | required GameTestServer (37/37) |
 | `phase8_p8_test.log` | unit tests (340) |
 
+
+### Phase 8 attempt 9 (P-terminal topology)
+
+| File | Command / environment |
+|---|---|
+| `phase8_p9_test.log` | unit tests (348) including the route-traversal acceptance tests |
+| `phase8_p9_gametest.log` | required GameTestServer (37/37) |

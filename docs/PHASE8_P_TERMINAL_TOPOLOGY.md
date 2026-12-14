@@ -1,0 +1,146 @@
+# Phase 8 — P-Shaped Terminal Topology Specification
+
+Status of this document: **topology decided and model-verified; physical construction not yet implemented.**
+Every rule below is derived from Create 6.0.10 source plus the dedicated-server evidence recorded in
+`docs/research/PHASE_8_CREATE_6_0_10_PATHFINDING_ANALYSIS.md`.
+
+## 1. Required operational semantics
+
+| # | Requirement |
+|---|---|
+| 1 | The train approaches along the incoming route (`IN`) and never reverses. |
+| 2 | It enters the terminal and services the single station `S` exactly once. |
+| 3 | It continues forward beyond `S` into the turnaround. |
+| 4 | It follows a smooth P-shaped path and exits on the return route (`OUT`) facing the same way it is moving. |
+| 5 | It never passes `S` a second time — not even without stopping. |
+| 6 | No schedule reversal, control reversal, reassembly, teleport, or logical direction flip is permitted. |
+
+Requirement 5 is the hard one: it forbids `S` from sitting on any track that the turnaround reuses.
+
+## 2. Why a single-junction P is impossible
+
+A "P" that hangs a closed loop off one junction and puts `S` on the loop is the natural first idea. It
+cannot work in Create. Let the loop be tangent-continuous at the junction `J`; its two outgoing edges
+therefore leave `J` in **opposite** directions, `t` and `t+180°`. Let the stem leave `J` at `m`.
+
+`Navigation.search` accepts a transition only when the dot product of the incoming travel direction
+and the next edge's departure direction exceeds `7/8` (≈29°).
+
+- **Entry** (train arrives from the stem, travel direction `m+180°`, next edge along `t`):
+  `cos(angle(m, t) + 180°) > 7/8` ⟹ `cos(angle(m, t)) < −7/8`.
+- **Exit** (train arrives along the loop at `t+180°`, so travel direction `t`; next edge is the stem
+  at `m`): `cos(angle(t, m)) > 7/8`.
+
+Both cannot hold. A single junction requires the stem to be both more than 157° away from the loop
+tangent (to enter) and less than 29° away (to leave). This is the algebraic form of "the train would
+have to reverse".
+
+The previously measured oval evidence matches: a loop attached at one junction reports a blocked
+joint of about `−0.98`, and Create returns `no path`.
+
+## 3. Chosen topology — throat plus balloon
+
+The terminal therefore has **two junctions**, `J1` (throat entry) and `J2` (balloon rejoin), and a
+short **throat** between them. The balloon is traversed once; the throat carries the train in on one
+edge and out on the other; the station sits on the balloon.
+
+```text
+                          P3
+                    ┌─────●─────┐            balloon = P1..P5
+                 P2 ●           ● P4         (one smooth 180°-plus arc)
+                    │           │
+                    ●───────────●
+          J2 ───────┘           └─────── J1 ──────── OUT
+           ▲  throat (chord)     balloon entry          ▲
+           │                                             │
+           └──────────── IN (stem, shared) ──────────────┘
+
+  S = station, located on the balloon between J2 and P1 (drawn as P2 above)
+```
+
+- `IN`: single-track stem arriving from the south, heading north.
+- `J1`: three-way junction — stem, balloon entry, throat chord.
+- Throat: the short chord `J1 ↔ J2`; it is the track used to *leave*.
+- Balloon: `J1 → P1 → P2(S) → P3 → P4 → P5 → J2`, a smooth arc that turns the train through 180°.
+- `OUT`: the same stem, traversed in the opposite direction.
+
+### 3.1 Traversal
+
+```text
+IN ─► J1 ─► balloon arc (passes S once) ─► J2 ─► throat chord ─► J1 ─► OUT
+```
+
+| Joint | Incoming travel | Next edge departure | Dot | Verdict |
+|---|---|---|---|---|
+| IN → balloon at `J1` | north | north (balloon entry tangent) | 1.00 | accepted |
+| balloon internal joints | tangent | tangent | ≈1.00 | accepted |
+| balloon → chord at `J2` | south | south | 1.00 | accepted |
+| chord → OUT at `J1` | south | south | 1.00 | accepted |
+
+The train enters heading north and leaves heading south, having physically turned through the
+balloon. It is forward-facing throughout: the 180° change of direction is produced by the track,
+not by a control change.
+
+### 3.2 Why `S` is visited exactly once
+
+`S` is on the balloon. The balloon is traversed once and is never re-entered: after `J2` the train
+takes the chord, and at `J1` the balloon entry is a 180° turn away from the outbound direction, so
+`canTravelTo` rejects it. `S` therefore appears exactly once in the traversed edge sequence, and the
+stem (which is traversed twice, in opposite directions) carries no station.
+
+Conversely, putting `S` on the stem is **invalid**: the stem is traversed in both directions, so the
+train would pass `S` twice. This is enforced, not merely documented — see §5.
+
+### 3.3 Directed-edge accounting
+
+`Navigation.search` never reuses a directed edge. The traversal uses:
+
+1. `IN` stem edge (northbound),
+2. each balloon edge once,
+3. the throat chord (southbound),
+4. the `OUT` stem edge — the *reverse* directed object of (1), which is a distinct edge.
+
+No directed edge is reused, so the search can complete the terminal in one pass.
+
+## 4. Geometry constraints for construction
+
+| Constraint | Value | Source |
+|---|---|---|
+| Joint threshold | `dot > 7/8` | `TrackEdge.canTravelTo` |
+| Corner shape | quarter circle, end = `start + r·perp + r·t` | validated 48×32 oval, radius 8 |
+| Balloon total turn | 180° | turnaround requirement |
+| Station edge orientation | primary side = the end opposite the marker direction | `GlobalStation.canApproachFrom` |
+| Station placement | on the balloon only | requirement 5 |
+| Validated corner radius | 8 | dedicated-server evidence |
+| Minimum radius | **not established** | do not hardcode |
+
+The throat split angle at `J1` must keep both the balloon entry and the chord within 29° of the
+incoming direction. Because both leave northbound, the physical realization is a shallow turnout:
+two Beziers sharing the junction block and diverging, which is the remaining construction problem —
+see `docs/PHASE8_REQUIREMENT_MATRIX.md`, row "Physical P-terminal".
+
+## 5. Executable acceptance rules
+
+`RailwayRouteTraversal` implements the acceptance test for any planned terminal route:
+
+1. every joint satisfies `dot > 7/8`;
+2. no directed segment is reused;
+3. a station identifier appears on at most one traversed segment;
+4. the arrival heading at the end of the terminal is the opposite of the departure heading at the
+   start (a real 180° turnaround);
+5. the route is a single forward sequence — there is no point at which a segment is traversed against
+   its own departure/arrival tangents.
+
+`RailwayRouteTraversalTest` proves the model on three fixtures:
+
+| Fixture | Expected |
+|---|---|
+| Throat-and-balloon, station on the balloon | feasible, 1 station visit, turnaround |
+| Same terminal, station on the stem | rejected — station traversed twice |
+| Single-junction ring (the impossible P) | rejected — blocked joint |
+
+## 6. What remains
+
+The physical realization of the `J1` turnout (two Beziers diverging from one junction block within the
+29° limit) has not been constructed or traversed on a dedicated server. Until it is, the P-terminal is
+**model-verified, not physically verified**, and Phase 8 stays partial.

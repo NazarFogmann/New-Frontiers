@@ -9,7 +9,13 @@ Labels: **PASS**, **FAIL**, **BLOCKED**, **NOT VERIFIED**, **NOT APPLICABLE**.
 
 Command: `gradlew.bat test --console=plain`
 
-**340 tests, 0 failures.**
+**348 tests, 0 failures.**
+
+Attempt 9 added `RailwayRouteTraversalTest` (8 tests): a throat-and-balloon terminal with the station
+on the balloon is feasible, visits the station once and turns the train 180°; the same terminal with
+the station on the shared stem is rejected because the station is passed twice; a single-junction ring
+is rejected with `joint 5 blocked … dot=-1.000`; a 90° kink is rejected; a through route must keep its
+heading; a terminal must turn 180°; a reused directed segment is rejected; an empty route is rejected.
 
 Attempt 8 added `RailwayCurveGeometryTest` (9 tests): quarter-circle corner endpoints for the four
 validated corners, right-hand mirror, perpendicular exit tangents, rejection of the backwards corner
@@ -241,3 +247,9 @@ Evidence: `phase8_p8_loop_success_diagnostics.log`, `phase8_p8_loop9_server.log`
 
 Not verified: a separate reverse cargo journey (our station-role model rejects a request originating
 at a DESTINATION station), the P-shaped junction turnaround (not retested), S-curves, and junctions.
+
+## Final continuation attempt 9 (P-terminal topology)
+
+The P-shaped terminal was specified and model-verified but not built. A single-junction P is provably impossible: entry needs the stem more than 157 degrees from the loop tangent, exit needs it within 29 degrees. The chosen topology is a throat plus balloon with two junctions and the station on the balloon. RailwayRouteTraversal now enforces the acceptance rules (joint dot above 7/8, no directed-edge reuse, station passed at most once, real 180-degree turnaround).
+
+Status: **NOT IMPLEMENTED** physically, **NOT VERIFIED** on a dedicated server. Unit evidence: phase8_p9_test.log.
