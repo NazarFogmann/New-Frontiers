@@ -277,3 +277,12 @@ Notes:
 |---|---|
 | `phase8_p9_test.log` | unit tests (348) including the route-traversal acceptance tests |
 | `phase8_p9_gametest.log` | required GameTestServer (37/37) |
+
+### Phase 8 attempt 10 (J1 three-way turnout)
+
+| File | Command / environment |
+|---|---|
+| `phase8_p10_turnout_server.log` | dedicated server, `scenario turnout` |
+| `phase8_p10_turnout_summary.log` | placement result and `j1BezierConnections=2` |
+| `phase8_p10_turnout_approach.log` | joint dot products after placement |
+| `phase8_p10_turnout_graph.log` | graph adjacency around J1 |

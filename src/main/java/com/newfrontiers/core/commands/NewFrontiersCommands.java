@@ -76,7 +76,7 @@ import com.newfrontiers.railway.RailwayRollingStockCatalog;
 import com.newfrontiers.railway.RailwayLoopScenarioService;
 import com.newfrontiers.railway.RailwayRollingStockService;
 import com.newfrontiers.railway.RailwayScenarioService;
-import com.newfrontiers.railway.RailwayTrainPreset;
+import com.newfrontiers.railway.RailwayTurnoutScenarioService;import com.newfrontiers.railway.RailwayTrainPreset;
 import com.newfrontiers.railway.RailwayRouteCandidate;
 import com.newfrontiers.railway.RailwayRouteDecision;
 import com.newfrontiers.railway.RailwayRouteService;
@@ -784,6 +784,8 @@ public final class NewFrontiersCommands {
                                 .executes(NewFrontiersCommands::prepareRailwayLoop))
                         .then(Commands.literal("curve")
                                 .executes(NewFrontiersCommands::prepareRailwayCurve))
+                        .then(Commands.literal("turnout")
+                                .executes(NewFrontiersCommands::prepareRailwayTurnout))
                         .then(Commands.literal("status")
                                 .executes(NewFrontiersCommands::describeRailwayScenario))
                         .then(Commands.literal("trackcheck")
@@ -4515,6 +4517,23 @@ public final class NewFrontiersCommands {
             String message = RailwayScenarioService.prepare(settlements.worldData(), railway,
                     source.getServer(), tick(source));
             source.sendSuccess(() -> Component.literal(PREFIX + "Railway scenario: " + message)
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int prepareRailwayTurnout(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService railway = railwayServiceOrFail(source);
+        if (railway == null) {
+            return 0;
+        }
+        try {
+            String report = RailwayTurnoutScenarioService.prepare(source.getServer(), railway);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Turnout scenario: " + report)
                     .withStyle(ChatFormatting.GREEN), false);
             return 1;
         } catch (SettlementDataException e) {

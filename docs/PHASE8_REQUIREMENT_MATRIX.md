@@ -11,7 +11,7 @@ Statuses: **PASS**, **PARTIAL**, **NOT IMPLEMENTED**, **NOT VERIFIED**, **BLOCKE
 | 4 | Railway route planning | **PASS** | `RailwayRoutePlanner` flat/valley/mountain/detour cases in `RailwayPlannerTest` |
 | 5 | Terrain sampling and alternative routes | **PASS** | planner tests: bridge 0/99/100/101, obstruction detour, determinism |
 | 6 | Straight and curved track construction | **PASS** | curve GameTest; dedicated-server oval (4 quarter circles) |
-| 7 | Physical P-shaped terminal | **NOT IMPLEMENTED** | topology specified (`docs/PHASE8_P_TERMINAL_TOPOLOGY.md`) and model-verified; no blocks placed yet |
+| 7 | Physical P-shaped terminal | **PARTIAL** | J1 three-way turnout proven on a dedicated server: one block stores two Beziers, both branches navigable, branch-to-branch correctly blocked (`docs/PHASE8_P_TERMINAL_STAGE1.md`); throat, balloon, station and traversal not built |
 | 8 | S-curves | **NOT IMPLEMENTED** | no scenario, no validator wiring |
 | 9 | Junctions and branch lines | **NOT IMPLEMENTED** | only the degree-3 junction observed in the manual P world (not navigable) |
 | 10 | Directed graph reachability | **PARTIAL** | read-only `railway scenario approach` (verified on server) + `RailwayRouteTraversal` model validator (unit-tested); not enforced by the production planner |

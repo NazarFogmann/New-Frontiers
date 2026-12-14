@@ -212,6 +212,11 @@ final class FakeRailwayAdapter implements CreateRailwayAdapter {
     }
 
     @Override
+    public int curveConnectionCount(ResourceKey<Level> dimension, BlockPos trackPosition) {
+        return 0;
+    }
+
+    @Override
     public List<BlockPos> trackGraphNodes(ResourceKey<Level> dimension, BlockPos center, int radius) {
         return List.of();
     }

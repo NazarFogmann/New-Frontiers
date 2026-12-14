@@ -117,6 +117,12 @@ public interface CreateRailwayAdapter {
      */
     String stationApproachReport(ResourceKey<Level> dimension, BlockPos center, int radius);
 
+    /**
+     * Number of Bézier connections stored on the real track block entity at a position, used to
+     * prove whether a turnout block keeps two curves.
+     */
+    int curveConnectionCount(ResourceKey<Level> dimension, BlockPos trackPosition);
+
     record TrainSnapshot(
             UUID id,
             String name,

@@ -1,6 +1,27 @@
-# Phase 8 Final Report - Finalization Attempt 9
+# Phase 8 Final Report - Finalization Attempt 10
 
 ## A. Status
+
+# **J1 TURNOUT PROVEN; P-TERMINAL STILL INCOMPLETE; PHASE 8 PARTIALLY COMPLETE**
+
+Attempt 10 resolved the principal construction uncertainty of the P-terminal. A dedicated-server
+experiment proved that a single Create 6.0.10 track block can own **two Bezier connections**:
+
+```text
+turnout base=16,-60,96  eastPlaced=true  westPlaced=true  j1BezierConnections=2
+stem -> east branch  dot=0.980 ok
+stem -> west branch  dot=0.980 ok
+branch -> other branch  dot=-0.922 BLOCKED
+```
+
+Both curves survive placement, both appear as distinct directed edges in the Create graph, a train
+arriving on the stem can take either branch, and switching between branches at the junction is
+correctly refused. The turnout geometry is therefore available for the throat-and-balloon terminal.
+
+The full terminal (chord, balloon, station on the balloon, traversal gate against the physical route,
+and a real train traversal) was **not** built. Stages 2–4 of this campaign remain open.
+
+Attempt 9 outcome, retained:
 
 # **CURVED TRAVERSAL PASSES; P-TERMINAL SPECIFIED BUT NOT BUILT; PHASE 8 STILL PARTIALLY COMPLETE**
 

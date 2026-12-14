@@ -1450,8 +1450,18 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
         }
     }
 
-    private String nodePosition(Object location) {
-        Object vec = invoke(location, NODE_LOCATION_VEC);
+    @Override
+    public int curveConnectionCount(ResourceKey<Level> dimension, BlockPos trackPosition) {
+        Object blockEntity = blockEntity(dimension, trackPosition);
+        if (blockEntity == null || TRACK_BE == null || !TRACK_BE.isInstance(blockEntity)
+                || TRACK_BE_CONNECTIONS == null) {
+            return -1;
+        }
+        Object connections = invoke(blockEntity, TRACK_BE_CONNECTIONS);
+        return connections instanceof Map<?, ?> map ? map.size() : -1;
+    }
+
+    private String nodePosition(Object location) {        Object vec = invoke(location, NODE_LOCATION_VEC);
         return vec instanceof net.minecraft.world.phys.Vec3 point
                 ? BlockPos.containing(point).toShortString() : "?";
     }
