@@ -6,6 +6,10 @@ import com.newfrontiers.background.SimulationEventService;
 import com.newfrontiers.background.SimulationRuntime;
 import com.newfrontiers.caravan.CaravanService;
 import com.newfrontiers.economy.WalletService;
+import com.newfrontiers.military.MilitaryRuntime;
+import com.newfrontiers.military.MilitaryService;
+import com.newfrontiers.military.ReflectiveSuperbWarfareAdapter;
+import com.newfrontiers.military.SuperbWarfareEventBridge;
 import com.newfrontiers.construction.BuildingReloadListener;
 import com.newfrontiers.construction.ConstructionService;
 import com.newfrontiers.construction.FarmService;
@@ -95,6 +99,15 @@ public final class ServerLifecycle {
             SimulationRuntime.set(backgroundService, eventService, caravanService, walletService);
             backgroundService.start();
 
+            // Phase 10: military organizations, real Superb Warfare turret association and missions.
+            MilitaryService militaryService = new MilitaryService(settlements.worldData(),
+                    event.getServer(), new ReflectiveSuperbWarfareAdapter(), scheduler);
+            MilitaryRuntime.set(militaryService);
+            SuperbWarfareEventBridge.register(militaryService);
+            militaryService.start();
+            NewFrontiers.LOGGER.info("Military service ready: Superb Warfare available={}",
+                    militaryService.adapter().available());
+
             PoliticalRegistry registry = PoliticalRegistry.current();
             NewFrontiers.LOGGER.info("Political registry: {} bloc(s), {} culture(s), {} default relation pair(s)",
                     registry.blocs().size(), registry.cultures().size(), registry.defaultRelations().size());
@@ -130,6 +143,8 @@ public final class ServerLifecycle {
         SimulationClock.stop();
         SimulationRuntime.background().ifPresent(BackgroundSimulationService::stop);
         SimulationRuntime.clear();
+        MilitaryRuntime.current().ifPresent(MilitaryService::stop);
+        MilitaryRuntime.clear();
         FarmService.current().ifPresent(FarmService::stop);
         ConstructionService.current().ifPresent(ConstructionService::stop);
         EconomyService.current().ifPresent(EconomyService::stop);

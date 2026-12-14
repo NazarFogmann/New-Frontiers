@@ -68,6 +68,24 @@ public final class NewFrontiersConfig {
             .comment("Rolling window of server ticks used for tick-duration percentiles.")
             .defineInRange("metricsWindowTicks", 1200, 20, 72000);
 
+    // --- Phase 10 military integration -------------------------------------------------------
+
+    public static final ModConfigSpec.IntValue MILITARY_TICK_INTERVAL_TICKS = BUILDER
+            .comment("Ticks between bounded military asset/mission observation passes.")
+            .defineInRange("militaryTickIntervalTicks", 20, 5, 1200);
+
+    public static final ModConfigSpec.IntValue MILITARY_SCAN_RADIUS = BUILDER
+            .comment("Maximum radius for hostile-entity observation around a mission or settlement.")
+            .defineInRange("militaryScanRadius", 48, 4, 128);
+
+    public static final ModConfigSpec.IntValue MILITARY_MISSION_MAX_TICKS = BUILDER
+            .comment("Maximum server-running duration of an active mission before it is closed as failed or unengaged.")
+            .defineInRange("militaryMissionMaxTicks", 2400, 200, 72_000);
+
+    public static final ModConfigSpec.IntValue MILITARY_MAX_ACTIVE_MISSIONS = BUILDER
+            .comment("Maximum non-terminal military missions in the world.")
+            .defineInRange("militaryMaxActiveMissions", 16, 1, 128);
+
     // --- Phase 4 construction -------------------------------------------------------------
 
     public static final ModConfigSpec.IntValue CONSTRUCTION_INTERVAL_TICKS = BUILDER

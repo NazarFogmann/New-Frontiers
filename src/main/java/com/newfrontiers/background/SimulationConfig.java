@@ -42,4 +42,20 @@ public final class SimulationConfig {
     public static int caravanMaxActive() {
         return read(NewFrontiersConfig.CARAVAN_MAX_ACTIVE, 128);
     }
+
+    public static int militaryTickIntervalTicks() {
+        return read(NewFrontiersConfig.MILITARY_TICK_INTERVAL_TICKS, 20);
+    }
+
+    public static int militaryScanRadius() {
+        return read(NewFrontiersConfig.MILITARY_SCAN_RADIUS, 48);
+    }
+
+    public static long militaryMissionMaxTicks() {
+        return read(NewFrontiersConfig.MILITARY_MISSION_MAX_TICKS, 2400);
+    }
+
+    public static int militaryMaxActiveMissions() {
+        return read(NewFrontiersConfig.MILITARY_MAX_ACTIVE_MISSIONS, 16);
+    }
 }

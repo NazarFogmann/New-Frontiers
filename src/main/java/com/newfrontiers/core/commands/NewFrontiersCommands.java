@@ -95,6 +95,7 @@ import com.newfrontiers.railway.RailwayStationStatus;
 import com.newfrontiers.railway.RailwayStationSurvey;
 import com.newfrontiers.railway.RailwayStationVisitRecorder;
 import com.newfrontiers.railway.RailwayOperatingCost;
+import com.newfrontiers.military.MilitaryService;
 import com.newfrontiers.core.simulation.SimulationScheduler;
 import com.newfrontiers.background.SimulationRuntime;
 import com.newfrontiers.railway.RailwayTariffReservation;
@@ -166,6 +167,7 @@ public final class NewFrontiersCommands {
                 .then(simulationNode())
                 .then(caravanNode())
                 .then(walletNode())
+                .then(militaryNode())
                 .then(diagnosticsNode()));
     }
 
@@ -343,6 +345,458 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("transactions")
                         .then(Commands.argument("settlement", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::listCurrencyTransactions)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> militaryNode() {
+        return Commands.literal("military")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("status").executes(NewFrontiersCommands::militaryStatus))
+                .then(Commands.literal("org")
+                        .then(Commands.literal("create")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .then(Commands.argument("name", StringArgumentType.string())
+                                                .executes(NewFrontiersCommands::createMilitaryOrg))))
+                        .then(Commands.literal("list").executes(NewFrontiersCommands::listMilitaryOrgs))
+                        .then(Commands.literal("inspect")
+                                .then(Commands.argument("id", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::inspectMilitaryOrg))))
+                .then(Commands.literal("deploy")
+                        .then(Commands.argument("org", UuidArgument.uuid())
+                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("owner", UuidArgument.uuid())
+                                                                .executes(NewFrontiersCommands::deployMilitaryTower)))))))
+                .then(Commands.literal("associate")
+                        .then(Commands.argument("org", UuidArgument.uuid())
+                                .then(Commands.argument("entity", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::associateMilitaryEntity))))
+                .then(Commands.literal("assets").executes(NewFrontiersCommands::listMilitaryAssets))
+                .then(Commands.literal("asset")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectMilitaryAsset)))
+                .then(Commands.literal("reconcile").executes(NewFrontiersCommands::reconcileMilitaryAssets))
+                .then(Commands.literal("mission")
+                        .then(Commands.literal("create")
+                                .then(Commands.argument("org", UuidArgument.uuid())
+                                        .then(Commands.argument("x", IntegerArgumentType.integer())
+                                                .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 128))
+                                                                        .then(Commands.argument("resource", net.minecraft.commands.arguments.ResourceLocationArgument.id())
+                                                                                .then(Commands.argument("quantity", LongArgumentType.longArg(1L))
+                                                                                        .executes(NewFrontiersCommands::createDefenseMission)))))))))
+                        .then(Commands.literal("strike")
+                                .then(Commands.argument("org", UuidArgument.uuid())
+                                        .then(Commands.argument("target", UuidArgument.uuid())
+                                                .then(Commands.argument("resource", net.minecraft.commands.arguments.ResourceLocationArgument.id())
+                                                        .then(Commands.argument("quantity", LongArgumentType.longArg(1L))
+                                                                .executes(NewFrontiersCommands::createStrikePlan))))))
+                        .then(Commands.literal("list").executes(NewFrontiersCommands::listMilitaryMissions))
+                        .then(Commands.literal("inspect")
+                                .then(Commands.argument("id", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::inspectMilitaryMission)))
+                        .then(Commands.literal("dispatch")
+                                .then(Commands.argument("id", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::dispatchMilitaryMission)))
+                        .then(Commands.literal("cancel")
+                                .then(Commands.argument("id", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::cancelMilitaryMission)))
+                        .then(Commands.literal("reserve")
+                                .then(Commands.argument("id", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::reserveMilitaryMission))))
+                .then(Commands.literal("threat")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::militaryThreat)
+                                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 128))
+                                        .executes(NewFrontiersCommands::militaryThreatRadius))))
+                .then(Commands.literal("engagements")
+                        .executes(NewFrontiersCommands::militaryEngagements)
+                        .then(Commands.argument("mission", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::militaryEngagementsMission)));
+    }
+
+    private static MilitaryService militaryServiceOrFail(CommandSourceStack source) {
+        var service = com.newfrontiers.military.MilitaryRuntime.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Military service is not available"));
+            return null;
+        }
+        return service.get();
+    }
+
+    private static int militaryStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        var m = service.metrics();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Military service: Superb Warfare="
+                + (m.superbWarfareAvailable() ? "available" : "unavailable")
+                + " organizations=" + m.organizations() + " assets=" + m.assets()
+                + " nonTerminalMissions=" + m.nonTerminalMissions() + " ticks=" + m.ticks()
+                + " missionsObserved=" + m.missionsObserved() + " deferred=" + m.missionsDeferred()
+                + " engagements=" + m.engagements() + " failedTicks=" + m.failedTicks()
+                + " lastTickUs=" + m.lastTickMicros() + " worstTickUs=" + m.worstTickMicros()), false);
+        return 1;
+    }
+
+    private static int createMilitaryOrg(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            UUID settlement = UuidArgument.getUuid(context, "settlement");
+            String name = StringArgumentType.getString(context, "name");
+            var org = service.createOrganization(settlement, name, "GARRISON");
+            source.sendSuccess(() -> Component.literal(PREFIX + "Created military organization [" + org.id()
+                    + "] '" + org.name() + "' settlement=" + org.settlementId() + " bloc=" + org.blocId()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listMilitaryOrgs(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        var orgs = settlements().worldData().militaryOrganizations();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Military organizations (" + orgs.size() + "):"), false);
+        for (var org : orgs) {
+            source.sendSuccess(() -> Component.literal("  [" + org.id() + "] " + org.name() + " type="
+                    + org.type() + " status=" + org.status() + " settlement=" + org.settlementId()
+                    + " bloc=" + org.blocId()), false);
+        }
+        return orgs.size();
+    }
+
+    private static int inspectMilitaryOrg(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            UUID id = UuidArgument.getUuid(context, "id");
+            var org = service.organization(id);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Military organization [" + org.id()
+                    + "] '" + org.name() + "' type=" + org.type() + " status=" + org.status()
+                    + " settlement=" + org.settlementId() + " bloc=" + org.blocId()), false);
+            for (var asset : service.assetsForOrganization(id)) {
+                source.sendSuccess(() -> Component.literal("  asset [" + asset.id() + "] entity="
+                        + asset.entityId() + " type=" + asset.entityTypeId() + " status=" + asset.status()
+                        + " health=" + asset.health() + "/" + asset.maxHealth() + " energy=" + asset.energy()
+                        + " owner=" + asset.ownerPlayerId() + " " + asset.message()), false);
+            }
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int deployMilitaryTower(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            UUID org = UuidArgument.getUuid(context, "org");
+            BlockPos pos = new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                    IntegerArgumentType.getInteger(context, "y"),
+                    IntegerArgumentType.getInteger(context, "z"));
+            UUID owner = UuidArgument.getUuid(context, "owner");
+            var asset = service.deployTower(org, pos, owner);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Deployed military asset [" + asset.id()
+                    + "] entity=" + asset.entityId() + " type=" + asset.entityTypeId() + " status="
+                    + asset.status() + " health=" + asset.health() + " energy=" + asset.energy()
+                    + " owner=" + asset.ownerPlayerId()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int associateMilitaryEntity(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            UUID org = UuidArgument.getUuid(context, "org");
+            UUID entity = UuidArgument.getUuid(context, "entity");
+            var asset = service.associateEntity(org, entity);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Associated military asset [" + asset.id()
+                    + "] entity=" + asset.entityId() + " type=" + asset.entityTypeId() + " status="
+                    + asset.status()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listMilitaryAssets(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        var assets = settlements().worldData().militaryAssets();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Military assets (" + assets.size() + "):"), false);
+        for (var asset : assets) {
+            source.sendSuccess(() -> Component.literal("  [" + asset.id() + "] entity=" + asset.entityId()
+                    + " type=" + asset.entityTypeId() + " org=" + asset.organizationId() + " status="
+                    + asset.status() + " health=" + asset.health() + "/" + asset.maxHealth()
+                    + " energy=" + asset.energy() + " at=" + asset.position().toShortString()
+                    + " " + asset.message()), false);
+        }
+        return assets.size();
+    }
+
+    private static int inspectMilitaryAsset(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        var asset = settlements().worldData().militaryAsset(id);
+        if (asset.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "No military asset with id " + id));
+            return 0;
+        }
+        var a = asset.get();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Military asset [" + a.id() + "] entity="
+                + a.entityId() + " type=" + a.entityTypeId() + " org=" + a.organizationId()
+                + " settlement=" + a.settlementId() + " status=" + a.status() + " health=" + a.health()
+                + "/" + a.maxHealth() + " energy=" + a.energy() + " owner=" + a.ownerPlayerId()
+                + " pos=" + a.position().toShortString() + " lastObserved=" + a.lastObservedGameTime()
+                + " message=" + a.message()), false);
+        return 1;
+    }
+
+    private static int reconcileMilitaryAssets(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            service.tick();
+            source.sendSuccess(() -> Component.literal(PREFIX + "Reconciled military assets and missions"), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int createDefenseMission(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            UUID org = UuidArgument.getUuid(context, "org");
+            BlockPos area = new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                    IntegerArgumentType.getInteger(context, "y"),
+                    IntegerArgumentType.getInteger(context, "z"));
+            int radius = IntegerArgumentType.getInteger(context, "radius");
+            ItemResource resource = ItemResource.parse(net.minecraft.commands.arguments.ResourceLocationArgument
+                    .getId(context, "resource").toString());
+            long quantity = LongArgumentType.getLong(context, "quantity");
+            var mission = service.createDefenseMission(org, area, radius, resource, quantity);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Defense mission [" + mission.id()
+                    + "] status=" + mission.status() + " supplies=" + mission.supplies() + " message="
+                    + mission.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int createStrikePlan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            UUID org = UuidArgument.getUuid(context, "org");
+            UUID target = UuidArgument.getUuid(context, "target");
+            ItemResource resource = ItemResource.parse(net.minecraft.commands.arguments.ResourceLocationArgument
+                    .getId(context, "resource").toString());
+            long quantity = LongArgumentType.getLong(context, "quantity");
+            var mission = service.createStrikePlan(org, target, resource, quantity);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Strike plan [" + mission.id()
+                    + "] status=" + mission.status() + " message=" + mission.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listMilitaryMissions(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        var missions = settlements().worldData().militaryMissions();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Military missions (" + missions.size() + "):"), false);
+        for (var mission : missions) {
+            source.sendSuccess(() -> Component.literal("  [" + mission.id() + "] " + mission.type()
+                    + " status=" + mission.status() + " org=" + mission.organizationId()
+                    + " area=" + mission.area().toShortString() + " r=" + mission.radius()
+                    + " supplies=" + mission.supplies() + " reserved=" + mission.suppliesReserved()
+                    + " consumed=" + mission.suppliesConsumed() + " hostilesSeen=" + mission.hostilesSeen()
+                    + " shots=" + mission.shots() + " hits=" + mission.hits() + " kills=" + mission.kills()
+                    + " " + mission.message()), false);
+        }
+        return missions.size();
+    }
+
+    private static int inspectMilitaryMission(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        var mission = settlements().worldData().militaryMission(id);
+        if (mission.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "No military mission with id " + id));
+            return 0;
+        }
+        var m = mission.get();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Military mission [" + m.id() + "] " + m.type()
+                + " status=" + m.status() + " org=" + m.organizationId() + " settlement=" + m.settlementId()
+                + " area=" + m.area().toShortString() + " r=" + m.radius()
+                + " target=" + m.targetSettlementId() + " supplies=" + m.supplies()
+                + " reserved=" + m.suppliesReserved() + " consumed=" + m.suppliesConsumed()
+                + " observedHostiles=" + m.observedHostileIds().size() + " hostilesSeen=" + m.hostilesSeen()
+                + " shots=" + m.shots() + " hits=" + m.hits() + " kills=" + m.kills()
+                + " created=" + m.createdGameTime() + " started=" + m.startedGameTime()
+                + " completed=" + m.completedGameTime() + " message=" + m.message()), false);
+        return 1;
+    }
+
+    private static int dispatchMilitaryMission(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            var mission = service.dispatchMission(UuidArgument.getUuid(context, "id"));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Mission [" + mission.id() + "] -> "
+                    + mission.status() + ": " + mission.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int cancelMilitaryMission(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            var mission = service.cancelMission(UuidArgument.getUuid(context, "id"));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Mission [" + mission.id() + "] -> "
+                    + mission.status() + ": " + mission.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int reserveMilitaryMission(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            var mission = service.tryReserveSupplies(UuidArgument.getUuid(context, "id"));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Mission [" + mission.id() + "] -> "
+                    + mission.status() + ": " + mission.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int militaryThreat(CommandContext<CommandSourceStack> context) {
+        return militaryThreat(context, 0);
+    }
+
+    private static int militaryThreatRadius(CommandContext<CommandSourceStack> context) {
+        return militaryThreat(context, IntegerArgumentType.getInteger(context, "radius"));
+    }
+
+    private static int militaryThreat(CommandContext<CommandSourceStack> context, int radius) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        try {
+            UUID settlement = UuidArgument.getUuid(context, "settlement");
+            var assessment = service.assessThreat(settlement, radius);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Threat assessment settlement="
+                    + settlement + " status=" + assessment.status() + " hostiles="
+                    + assessment.hostileCount() + " activeConflicts=" + assessment.activeConflicts()
+                    + " ids=" + assessment.hostileIds() + " message=" + assessment.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int militaryEngagements(CommandContext<CommandSourceStack> context) {
+        return militaryEngagements(context, null);
+    }
+
+    private static int militaryEngagementsMission(CommandContext<CommandSourceStack> context) {
+        return militaryEngagements(context, UuidArgument.getUuid(context, "mission"));
+    }
+
+    private static int militaryEngagements(CommandContext<CommandSourceStack> context, UUID missionId) {
+        CommandSourceStack source = context.getSource();
+        MilitaryService service = militaryServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        var records = service.engagements(missionId);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Engagement records (" + records.size() + "):"), false);
+        for (var record : records) {
+            source.sendSuccess(() -> Component.literal("  [" + record.id() + "] " + record.type()
+                    + " mission=" + record.missionId() + " actor=" + record.actorEntityId()
+                    + " target=" + record.targetEntityId() + " time=" + record.gameTime()
+                    + " " + record.detail()), false);
+        }
+        return records.size();
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> simulationNode() {

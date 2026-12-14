@@ -32,6 +32,10 @@ import com.newfrontiers.background.SettlementSimState;
 import com.newfrontiers.background.SimulationEvent;
 import com.newfrontiers.caravan.VirtualCaravan;
 import com.newfrontiers.economy.PlayerWallet;
+import com.newfrontiers.military.EngagementRecord;
+import com.newfrontiers.military.MilitaryAsset;
+import com.newfrontiers.military.MilitaryMission;
+import com.newfrontiers.military.MilitaryOrganization;
 import com.newfrontiers.railway.RailwayTrain;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.politics.DiplomacyKey;
@@ -101,6 +105,10 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_SIMULATION_EVENTS = "simulationEvents";
     private static final String TAG_CARAVANS = "caravans";
     private static final String TAG_PLAYER_WALLETS = "playerWallets";
+    private static final String TAG_MILITARY_ORGANIZATIONS = "militaryOrganizations";
+    private static final String TAG_MILITARY_ASSETS = "militaryAssets";
+    private static final String TAG_MILITARY_MISSIONS = "militaryMissions";
+    private static final String TAG_MILITARY_ENGAGEMENTS = "militaryEngagements";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -155,6 +163,10 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, SimulationEvent> simulationEvents = new LinkedHashMap<>();
     private final Map<UUID, VirtualCaravan> caravans = new LinkedHashMap<>();
     private final Map<UUID, PlayerWallet> playerWallets = new LinkedHashMap<>();
+    private final Map<UUID, MilitaryOrganization> militaryOrganizations = new LinkedHashMap<>();
+    private final Map<UUID, MilitaryAsset> militaryAssets = new LinkedHashMap<>();
+    private final Map<UUID, MilitaryMission> militaryMissions = new LinkedHashMap<>();
+    private final List<EngagementRecord> militaryEngagements = new ArrayList<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -268,6 +280,10 @@ public final class NewFrontiersWorldData extends SavedData {
         readSimulationEvents(tag);
         readCaravans(tag);
         readPlayerWallets(tag);
+        readMilitaryOrganizations(tag);
+        readMilitaryAssets(tag);
+        readMilitaryMissions(tag);
+        readMilitaryEngagements(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -1069,6 +1085,75 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    private void readMilitaryOrganizations(CompoundTag tag) {
+        if (!(tag.get(TAG_MILITARY_ORGANIZATIONS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                MilitaryOrganization organization = MilitaryOrganization.fromTag(record);
+                if (militaryOrganizations.putIfAbsent(organization.id(), organization) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate military organization"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readMilitaryAssets(CompoundTag tag) {
+        if (!(tag.get(TAG_MILITARY_ASSETS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                MilitaryAsset asset = MilitaryAsset.fromTag(record);
+                if (militaryAssets.putIfAbsent(asset.id(), asset) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate military asset"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readMilitaryMissions(CompoundTag tag) {
+        if (!(tag.get(TAG_MILITARY_MISSIONS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                MilitaryMission mission = MilitaryMission.fromTag(record);
+                if (militaryMissions.putIfAbsent(mission.id(), mission) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate military mission"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readMilitaryEngagements(CompoundTag tag) {
+        if (!(tag.get(TAG_MILITARY_ENGAGEMENTS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                militaryEngagements.add(EngagementRecord.fromTag(record));
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+        int excess = militaryEngagements.size() - MAX_MILITARY_ENGAGEMENTS;
+        if (excess > 0) {
+            militaryEngagements.subList(0, excess).clear();
+        }
+    }
+
     private boolean repairMissingEconomies() {        boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
             if (!economies.containsKey(settlementId)) {
@@ -1516,6 +1601,30 @@ public final class NewFrontiersWorldData extends SavedData {
             walletList.add(wallet.toTag());
         }
         root.put(TAG_PLAYER_WALLETS, walletList);
+
+        ListTag organizationList = new ListTag();
+        for (MilitaryOrganization organization : militaryOrganizations.values()) {
+            organizationList.add(organization.toTag());
+        }
+        root.put(TAG_MILITARY_ORGANIZATIONS, organizationList);
+
+        ListTag assetList = new ListTag();
+        for (MilitaryAsset asset : militaryAssets.values()) {
+            assetList.add(asset.toTag());
+        }
+        root.put(TAG_MILITARY_ASSETS, assetList);
+
+        ListTag missionList = new ListTag();
+        for (MilitaryMission mission : militaryMissions.values()) {
+            missionList.add(mission.toTag());
+        }
+        root.put(TAG_MILITARY_MISSIONS, missionList);
+
+        ListTag engagementList = new ListTag();
+        for (EngagementRecord engagement : militaryEngagements) {
+            engagementList.add(engagement.toTag());
+        }
+        root.put(TAG_MILITARY_ENGAGEMENTS, engagementList);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -2626,6 +2735,111 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("wallet must not be null");
         }
         playerWallets.put(wallet.playerId(), wallet);
+        markDirty();
+    }
+
+    // --- Phase 10 military domain ------------------------------------------------------------
+
+    public static final int MAX_MILITARY_ENGAGEMENTS = 256;
+
+    public Optional<MilitaryOrganization> militaryOrganization(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(militaryOrganizations.get(id));
+    }
+
+    public List<MilitaryOrganization> militaryOrganizations() {
+        return List.copyOf(militaryOrganizations.values());
+    }
+
+    public void addMilitaryOrganization(MilitaryOrganization organization) throws SettlementDataException {
+        ensureWritable();
+        if (organization == null) {
+            throw new SettlementDataException("military organization must not be null");
+        }
+        if (militaryOrganizations.putIfAbsent(organization.id(), organization) != null) {
+            throw new SettlementDataException("duplicate military organization id");
+        }
+        markDirty();
+    }
+
+    public void updateMilitaryOrganization(MilitaryOrganization organization) throws SettlementDataException {
+        ensureWritable();
+        if (organization == null || !militaryOrganizations.containsKey(organization.id())) {
+            throw new SettlementDataException("unknown military organization");
+        }
+        militaryOrganizations.put(organization.id(), organization);
+        markDirty();
+    }
+
+    public Optional<MilitaryAsset> militaryAsset(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(militaryAssets.get(id));
+    }
+
+    public List<MilitaryAsset> militaryAssets() {
+        return List.copyOf(militaryAssets.values());
+    }
+
+    public void addMilitaryAsset(MilitaryAsset asset) throws SettlementDataException {
+        ensureWritable();
+        if (asset == null) {
+            throw new SettlementDataException("military asset must not be null");
+        }
+        if (militaryAssets.putIfAbsent(asset.id(), asset) != null) {
+            throw new SettlementDataException("duplicate military asset id");
+        }
+        markDirty();
+    }
+
+    public void updateMilitaryAsset(MilitaryAsset asset) throws SettlementDataException {
+        ensureWritable();
+        if (asset == null || !militaryAssets.containsKey(asset.id())) {
+            throw new SettlementDataException("unknown military asset");
+        }
+        militaryAssets.put(asset.id(), asset);
+        markDirty();
+    }
+
+    public Optional<MilitaryMission> militaryMission(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(militaryMissions.get(id));
+    }
+
+    public List<MilitaryMission> militaryMissions() {
+        return List.copyOf(militaryMissions.values());
+    }
+
+    public void addMilitaryMission(MilitaryMission mission) throws SettlementDataException {
+        ensureWritable();
+        if (mission == null) {
+            throw new SettlementDataException("military mission must not be null");
+        }
+        if (militaryMissions.putIfAbsent(mission.id(), mission) != null) {
+            throw new SettlementDataException("duplicate military mission id");
+        }
+        markDirty();
+    }
+
+    public void updateMilitaryMission(MilitaryMission mission) throws SettlementDataException {
+        ensureWritable();
+        if (mission == null || !militaryMissions.containsKey(mission.id())) {
+            throw new SettlementDataException("unknown military mission");
+        }
+        militaryMissions.put(mission.id(), mission);
+        markDirty();
+    }
+
+    public List<EngagementRecord> militaryEngagements() {
+        return List.copyOf(militaryEngagements);
+    }
+
+    public void addMilitaryEngagement(EngagementRecord engagement) throws SettlementDataException {
+        ensureWritable();
+        if (engagement == null) {
+            throw new SettlementDataException("engagement record must not be null");
+        }
+        militaryEngagements.add(engagement);
+        int excess = militaryEngagements.size() - MAX_MILITARY_ENGAGEMENTS;
+        if (excess > 0) {
+            militaryEngagements.subList(0, excess).clear();
+        }
         markDirty();
     }
 
