@@ -88,4 +88,54 @@ class RailwayStationVisitRecorderTest {
         assertEquals(0, recorder.openVisits().size());
         assertEquals(0, recorder.all().size());
     }
+
+    @Test
+    void departureRecordsTheRealPositionAndNextEdge() {
+        recorder.arrive(train, station, journey, 100L);
+        net.minecraft.core.BlockPos position = new net.minecraft.core.BlockPos(16, -59, 104);
+        net.minecraft.core.BlockPos edgeFrom = new net.minecraft.core.BlockPos(16, -59, 104);
+        net.minecraft.core.BlockPos edgeTo = new net.minecraft.core.BlockPos(16, -59, 96);
+        Visit departed = recorder.depart(train, station, 140L, position, edgeFrom, edgeTo)
+                .orElseThrow();
+        assertEquals(position, departed.departurePosition());
+        assertEquals(edgeFrom, departed.nextEdgeFrom());
+        assertEquals(edgeTo, departed.nextEdgeTo());
+        assertEquals(40L, departed.dwellTicks());
+    }
+
+    @Test
+    void aJourneyChangeDuringOneStopDoesNotCreateASecondVisit() {
+        Visit first = recorder.arrive(train, station, journey, 100L);
+        UUID nextJourney = UUID.randomUUID();
+        Visit second = recorder.arrive(train, station, nextJourney, 140L);
+        assertEquals(first, second);
+        assertEquals(journey, second.journeyId());
+        assertEquals(1, recorder.all().size());
+        assertEquals(1, recorder.openVisits().size());
+    }
+
+    @Test
+    void persistedVisitsSurviveASerialisationRoundTrip() {
+        recorder.arrive(train, station, journey, 100L);
+        recorder.depart(train, station, 160L, new net.minecraft.core.BlockPos(1, 2, 3),
+                new net.minecraft.core.BlockPos(1, 2, 3), new net.minecraft.core.BlockPos(1, 2, 4));
+        UUID secondStation = UUID.randomUUID();
+        recorder.arrive(train, secondStation, journey, 200L);
+
+        RailwayStationVisitRecorder restored = new RailwayStationVisitRecorder();
+        for (Visit visit : recorder.all()) {
+            restored.restore(Visit.fromTag(visit.toTag()));
+        }
+
+        assertEquals(2, restored.all().size());
+        assertEquals(1, restored.arrivals(station, journey));
+        assertEquals(1, restored.openVisits().size());
+        assertEquals(secondStation, restored.openVisits().get(0).stationId());
+        Visit closed = restored.all().stream().filter(visit -> !visit.open()).findFirst().orElseThrow();
+        assertEquals(60L, closed.dwellTicks());
+        assertEquals(new net.minecraft.core.BlockPos(1, 2, 3), closed.departurePosition());
+        assertEquals(new net.minecraft.core.BlockPos(1, 2, 3), closed.nextEdgeFrom());
+        assertEquals(new net.minecraft.core.BlockPos(1, 2, 4), closed.nextEdgeTo());
+        assertFalse(restored.hasReentered(station, journey));
+    }
 }

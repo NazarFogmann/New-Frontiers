@@ -26,6 +26,7 @@ import com.newfrontiers.railway.RailwayRouteDecision;
 import com.newfrontiers.railway.RailwaySegment;
 import com.newfrontiers.railway.RailwayStation;
 import com.newfrontiers.railway.RailwayStationSurvey;
+import com.newfrontiers.railway.RailwayStationVisitRecorder;
 import com.newfrontiers.railway.RailwayTrain;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.politics.DiplomacyKey;
@@ -89,6 +90,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_RAILWAY_CREWS = "railwayCrews";
     private static final String TAG_RAILWAY_CONSTRUCTION = "railwayConstruction";
     private static final String TAG_RAILWAY_SURVEYS = "railwayStationSurveys";
+    private static final String TAG_RAILWAY_STATION_VISITS = "railwayStationVisits";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -137,6 +139,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, RailwayCrew> railwayCrews = new LinkedHashMap<>();
     private final Map<UUID, RailwayConstructionProject> railwayConstructionProjects = new LinkedHashMap<>();
     private final Map<UUID, RailwayStationSurvey> railwayStationSurveys = new LinkedHashMap<>();
+    private final List<RailwayStationVisitRecorder.Visit> railwayStationVisits = new ArrayList<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -242,6 +245,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readRailwayFundingReservations(tag);
         readRailwayCrews(tag);
         readRailwayStationSurveys(tag);
+        readRailwayStationVisits(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -940,8 +944,25 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
-    private boolean repairMissingEconomies() {
-        boolean repaired = false;
+    /**
+     * Reads the additive station visit list. The tag is optional: worlds written before visit
+     * recording existed simply have no visits. Malformed records are quarantined, never fatal.
+     */
+    private void readRailwayStationVisits(CompoundTag tag) {
+        if (!(tag.get(TAG_RAILWAY_STATION_VISITS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                railwayStationVisits.add(RailwayStationVisitRecorder.Visit.fromTag(record));
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(record, "malformed station visit: " + e.getMessage()));
+            }
+        }
+    }
+
+    private boolean repairMissingEconomies() {        boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
             if (!economies.containsKey(settlementId)) {
                 economies.put(settlementId, SettlementEconomy.createDefault(settlementId));
@@ -1351,6 +1372,12 @@ public final class NewFrontiersWorldData extends SavedData {
             surveyList.add(survey.toTag());
         }
         root.put(TAG_RAILWAY_SURVEYS, surveyList);
+
+        ListTag visitList = new ListTag();
+        for (RailwayStationVisitRecorder.Visit visit : railwayStationVisits) {
+            visitList.add(visit.toTag());
+        }
+        root.put(TAG_RAILWAY_STATION_VISITS, visitList);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -2304,6 +2331,29 @@ public final class NewFrontiersWorldData extends SavedData {
 
     public List<RailwayStationSurvey> railwayStationSurveys() {
         return List.copyOf(railwayStationSurveys.values());
+    }
+
+    /** Persisted station visits, arrival order. */
+    public List<RailwayStationVisitRecorder.Visit> railwayStationVisits() {
+        return List.copyOf(railwayStationVisits);
+    }
+
+    /**
+     * Replaces the persisted visit list. Visits are an append-only observation log, so this is a
+     * wholesale replacement of the recorder's snapshot rather than a per-record mutation.
+     */
+    public void setRailwayStationVisits(List<RailwayStationVisitRecorder.Visit> visits)
+            throws SettlementDataException {
+        ensureWritable();
+        railwayStationVisits.clear();
+        if (visits != null) {
+            for (RailwayStationVisitRecorder.Visit visit : visits) {
+                if (visit != null) {
+                    railwayStationVisits.add(visit);
+                }
+            }
+        }
+        markDirty();
     }
 
     public void addRailwayStationSurvey(RailwayStationSurvey survey) throws SettlementDataException {

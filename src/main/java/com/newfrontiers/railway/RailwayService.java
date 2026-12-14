@@ -28,6 +28,8 @@ public final class RailwayService {
     private final RailwayConstructionService construction;
     private final RailwayRollingStockService rollingStock;
     private final RailwayStationSurveyService stationSurveys;
+    private final RailwayStationVisitRecorder visits;
+    private final RailwayStationVisitService visitService;
     private final SimulationScheduler scheduler;
     private final MinecraftServer server;
     private boolean active = true;
@@ -36,7 +38,8 @@ public final class RailwayService {
             RailwayTrainService trains, RailwayRouteService routes, RailwayCargoService cargo,
             RailwayDeliveryVerifier verifier, RailwayDispatchService dispatches,
             RailwayConstructionService construction, RailwayRollingStockService rollingStock,
-            RailwayStationSurveyService stationSurveys, SimulationScheduler scheduler,
+            RailwayStationSurveyService stationSurveys, RailwayStationVisitRecorder visits,
+            RailwayStationVisitService visitService, SimulationScheduler scheduler,
             MinecraftServer server) {
         this.adapter = adapter;
         this.stations = stations;
@@ -48,6 +51,8 @@ public final class RailwayService {
         this.construction = construction;
         this.rollingStock = rollingStock;
         this.stationSurveys = stationSurveys;
+        this.visits = visits;
+        this.visitService = visitService;
         this.scheduler = scheduler;
         this.server = server;
     }
@@ -76,17 +81,21 @@ public final class RailwayService {
                 settlements.worldData(), world, adapter, stationService, trainService);
         RailwayStationSurveyService surveyService = new RailwayStationSurveyService(
                 settlements.worldData(), world, adapter, rollingStockService);
+        RailwayStationVisitRecorder visitRecorder = new RailwayStationVisitRecorder();
+        RailwayStationVisitService visitService = new RailwayStationVisitService(
+                settlements.worldData(), adapter, visitRecorder, server);
         RailwayService service = new RailwayService(adapter, stationService, trainService, routeService,
                 cargoService, deliveryVerifier, dispatchService, constructionService, rollingStockService,
-                surveyService, scheduler, server);
+                surveyService, visitRecorder, visitService, scheduler, server);
         current = service;
         service.schedule();
         LOGGER.info("Railway service ready: Create available={}, {} station(s), {} train(s), "
-                        + "{} assignment(s), {} manifest(s)",
+                        + "{} assignment(s), {} manifest(s), {} station visit(s)",
                 adapter.available(), settlements.worldData().railwayStations().size(),
                 settlements.worldData().railwayTrains().size(),
                 settlements.worldData().railwayAssignments().size(),
-                settlements.worldData().cargoManifests().size());
+                settlements.worldData().cargoManifests().size(),
+                settlements.worldData().railwayStationVisits().size());
         return service;
     }
 
@@ -108,7 +117,21 @@ public final class RailwayService {
             return;
         }
         scheduler.scheduleUnique(40L, 14, "railway:poll", this::poll);
+        scheduler.scheduleUnique(10L, 14, "railway:visits", this::pollVisits);
         scheduler.scheduleUnique(60L, 15, "railway:construction", this::advanceConstruction);
+    }
+
+    private void pollVisits() {
+        if (!active) {
+            return;
+        }
+        try {
+            visitService.poll(now());
+        } catch (Exception e) {
+            LOGGER.error("Railway station visit observation failed", e);
+        } finally {
+            scheduler.scheduleUnique(10L, 14, "railway:visits", this::pollVisits);
+        }
     }
 
     private void advanceConstruction() {
@@ -222,5 +245,13 @@ public final class RailwayService {
 
     public RailwayStationSurveyService stationSurveys() {
         return stationSurveys;
+    }
+
+    public RailwayStationVisitRecorder visits() {
+        return visits;
+    }
+
+    public RailwayStationVisitService visitService() {
+        return visitService;
     }
 }

@@ -87,7 +87,9 @@ public final class RailwayTurnoutScenarioService {
         for (int dy = 1; dy <= 4; dy++) {
             level.setBlockAndUpdate(rail.above(dy), air);
         }
-        level.setBlockAndUpdate(rail.below(), stone);
+        for (int depth = 0; depth <= 7; depth++) {
+            level.setBlockAndUpdate(rail.below(depth), stone);
+        }
         level.setBlockAndUpdate(rail, track);
     }
 
@@ -100,3 +102,4 @@ public final class RailwayTurnoutScenarioService {
         }
     }
 }
+

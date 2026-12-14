@@ -45,7 +45,8 @@ public final class RailwayPTerminalScenarioService {
     }
 
     public record Prepared(UUID settlementId, UUID sourceWaypointId, UUID destinationWaypointId,
-            UUID approachStationId, UUID loopStationId, UUID trainId, UUID segmentId, BlockPos base) {
+            UUID exitWaypointId, UUID approachStationId, UUID loopStationId, UUID exitStationId,
+            UUID trainId, UUID segmentId, BlockPos base) {
     }
 
     public static String prepare(NewFrontiersWorldData data, RailwayService railway,
@@ -123,9 +124,9 @@ public final class RailwayPTerminalScenarioService {
                     "P Terminal Train", tick);
             placeChest(level, base.offset(3, 0, 17), 8);
             placeChest(level, base.offset(1, 0, -35), 8);
-            last = new Prepared(settlement.id(), source.id(), destination.id(),
+            last = new Prepared(settlement.id(), source.id(), destination.id(), exit.id(),
                     approachBuilt.association().id(), loopBuilt.association().id(),
-                    train.train().trainId(), segment.id(), base);
+                    exitBuilt.association().id(), train.train().trainId(), segment.id(), base);
             UUID trainId = train.train().trainId();
             railway.scheduler().schedule(20, 100, "railway:p-terminal-validate", () -> {
                 try {
@@ -137,10 +138,11 @@ public final class RailwayPTerminalScenarioService {
             });
             NewFrontiers.LOGGER.info(
                     "P-TERMINAL READY: settlement={} sourceWaypoint={} destinationWaypoint={} "
-                            + "approachStation={} loopStation={} exitStation={} train={} segment={} base={}",
-                    settlement.id(), source.id(), destination.id(), approachBuilt.association().id(),
-                    loopBuilt.association().id(), exitBuilt.association().id(), trainId, segment.id(),
-                    base.toShortString());
+                            + "exitWaypoint={} approachStation={} loopStation={} exitStation={} "
+                            + "train={} segment={} base={}",
+                    settlement.id(), source.id(), destination.id(), exit.id(),
+                    approachBuilt.association().id(), loopBuilt.association().id(),
+                    exitBuilt.association().id(), trainId, segment.id(), base.toShortString());
         } catch (Exception e) {
             NewFrontiers.LOGGER.error("P-TERMINAL SCENARIO: failed: {}", e.getMessage());
         }
@@ -229,7 +231,9 @@ public final class RailwayPTerminalScenarioService {
         for (int dy = 1; dy <= 4; dy++) {
             level.setBlockAndUpdate(rail.above(dy), air);
         }
-        level.setBlockAndUpdate(rail.below(), stone);
+        for (int depth = 0; depth <= 7; depth++) {
+            level.setBlockAndUpdate(rail.below(depth), stone);
+        }
         level.setBlockAndUpdate(rail, track);
     }
 
@@ -251,6 +255,7 @@ public final class RailwayPTerminalScenarioService {
         text.append("settlement=").append(prepared.settlementId())
                 .append(" sourceWaypoint=").append(prepared.sourceWaypointId())
                 .append(" destinationWaypoint=").append(prepared.destinationWaypointId())
+                .append(" exitWaypoint=").append(prepared.exitWaypointId())
                 .append(" approachStation=").append(prepared.approachStationId())
                 .append(" loopStation=").append(prepared.loopStationId())
                 .append(" train=").append(prepared.trainId())
@@ -264,5 +269,6 @@ public final class RailwayPTerminalScenarioService {
         return text.toString();
     }
 }
+
 
 

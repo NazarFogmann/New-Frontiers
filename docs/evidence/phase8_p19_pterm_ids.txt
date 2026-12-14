@@ -1,0 +1,12 @@
+settlement=cc1fb414-867d-431d-8544-961bced0dfd9 
+exitStation=a53693c1-3502-4266-9244-c9ee3ed7ede9 
+sourceWaypoint=a64f034e-c689-4ebb-9d2b-681ef430851c de
+segment=243bc5ad-c3b0-4030-a7d5-4cae0e0b6ae3 ba
+base=16, -60, 96
+exitWaypoint=82e09b12-6c4d-4b02-9fe9-7f6f4dcb7f09 a
+approachStation=8adab226-337b-45ba-9e4c-5199f4d82f4d 
+loopStation=dfee8146-ddf8-42b2-98cd-7bc1f17fa204 e
+train=b1cd3ba7-04da-493a-a5a1-2a4ab8b256b1 
+destinationWaypoint=e2a2aee6-c2f4-4b48-9015-d3ae50165cb0 e
+req1=954bf3c6-58fd-4b7c-9b87-db9b492ba8b9
+req2=d529eb71-e5d4-401c-83d9-86705bed0bd2

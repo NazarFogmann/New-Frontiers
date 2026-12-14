@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 
 /**
  * Station visit recorder.
@@ -15,12 +17,14 @@ import java.util.UUID;
  * dwell and departure, and detects a second visit to the same station within one journey so the
  * P-terminal one-visit rule can be enforced from recorded events instead of observation.</p>
  *
- * <p>A visit is keyed by {@code (trainId, stationId, journeyId)}. Arriving again for an open key
- * returns the existing visit and records nothing new. Arriving after that visit was closed is a
- * genuine re-entry and is counted separately.</p>
+ * <p>A visit is keyed by {@code (trainId, stationId)}: one physical stop is one visit, even if the
+ * train's assignment journey changes while it stands there. Arriving again for an open key returns
+ * the existing visit and records nothing new. Arriving after that visit was closed is a genuine
+ * re-entry and is counted separately.</p>
  *
- * <p>Persistence: this increment is in-memory only. The next step is to store the closed visit list
- * in {@code NewFrontiersWorldData} as an additive tag so the recorder survives a restart.</p>
+ * <p>Visits are serialised as plain NBT records so the recorder survives a server restart. The
+ * departure position and the next real graph node are captured from Create at departure time, which
+ * ties the recorded departure to the edge the train actually used.</p>
  */
 public final class RailwayStationVisitRecorder {
     /** Visit lifecycle. */
@@ -29,9 +33,10 @@ public final class RailwayStationVisitRecorder {
         DEPARTED
     }
 
-    /** One station visit. */
+    /** One station visit. Position fields are null while unavailable. */
     public record Visit(UUID trainId, UUID stationId, UUID journeyId, long arrivalTick,
-            long departureTick, State state) {
+            long departureTick, State state, BlockPos departurePosition, BlockPos nextEdgeFrom,
+            BlockPos nextEdgeTo) {
         public Visit {
             Objects.requireNonNull(trainId, "trainId");
             Objects.requireNonNull(stationId, "stationId");
@@ -44,6 +49,11 @@ public final class RailwayStationVisitRecorder {
             }
         }
 
+        public Visit(UUID trainId, UUID stationId, UUID journeyId, long arrivalTick,
+                long departureTick, State state) {
+            this(trainId, stationId, journeyId, arrivalTick, departureTick, state, null, null, null);
+        }
+
         public boolean open() {
             return state == State.ARRIVED;
         }
@@ -53,24 +63,67 @@ public final class RailwayStationVisitRecorder {
         }
 
         public Visit departed(long tick) {
+            return departed(tick, null, null, null);
+        }
+
+        public Visit departed(long tick, BlockPos position, BlockPos edgeFrom, BlockPos edgeTo) {
             return new Visit(trainId, stationId, journeyId, arrivalTick,
-                    Math.max(tick, arrivalTick), State.DEPARTED);
+                    Math.max(tick, arrivalTick), State.DEPARTED, position, edgeFrom, edgeTo);
+        }
+
+        public CompoundTag toTag() {
+            CompoundTag tag = new CompoundTag();
+            tag.putUUID("trainId", trainId);
+            tag.putUUID("stationId", stationId);
+            if (journeyId != null) {
+                tag.putUUID("journeyId", journeyId);
+            }
+            tag.putLong("arrivalTick", arrivalTick);
+            tag.putLong("departureTick", departureTick);
+            tag.putString("state", state.name());
+            if (departurePosition != null) {
+                tag.putLong("departurePosition", departurePosition.asLong());
+            }
+            if (nextEdgeFrom != null) {
+                tag.putLong("nextEdgeFrom", nextEdgeFrom.asLong());
+            }
+            if (nextEdgeTo != null) {
+                tag.putLong("nextEdgeTo", nextEdgeTo.asLong());
+            }
+            return tag;
+        }
+
+        public static Visit fromTag(CompoundTag tag) {
+            if (tag == null || !tag.hasUUID("trainId") || !tag.hasUUID("stationId")) {
+                throw new IllegalArgumentException("visit tag is missing train or station id");
+            }
+            UUID journey = tag.hasUUID("journeyId") ? tag.getUUID("journeyId") : null;
+            State state = State.valueOf(tag.getString("state"));
+            BlockPos departure = tag.contains("departurePosition")
+                    ? BlockPos.of(tag.getLong("departurePosition")) : null;
+            BlockPos edgeFrom = tag.contains("nextEdgeFrom")
+                    ? BlockPos.of(tag.getLong("nextEdgeFrom")) : null;
+            BlockPos edgeTo = tag.contains("nextEdgeTo")
+                    ? BlockPos.of(tag.getLong("nextEdgeTo")) : null;
+            return new Visit(tag.getUUID("trainId"), tag.getUUID("stationId"), journey,
+                    tag.getLong("arrivalTick"), tag.getLong("departureTick"), state, departure,
+                    edgeFrom, edgeTo);
         }
     }
 
     private final Map<String, Visit> open = new LinkedHashMap<>();
     private final List<Visit> closed = new ArrayList<>();
 
-    private static String key(UUID trainId, UUID stationId, UUID journeyId) {
-        return trainId + "|" + stationId + "|" + journeyId;
+    private static String key(UUID trainId, UUID stationId) {
+        return trainId + "|" + stationId;
     }
 
     /**
-     * Records an arrival. Idempotent while the visit is open: a repeated event returns the existing
-     * visit unchanged.
+     * Records an arrival. A physical stop is one visit regardless of which assignment journey is
+     * current, so an arrival while a visit is already open returns it unchanged.
      */
     public Visit arrive(UUID trainId, UUID stationId, UUID journeyId, long tick) {
-        String key = key(trainId, stationId, journeyId);
+        String key = key(trainId, stationId);
         Visit existing = open.get(key);
         if (existing != null) {
             return existing;
@@ -82,17 +135,37 @@ public final class RailwayStationVisitRecorder {
 
     /** Closes the open visit, if any. Returns empty when there is nothing to depart from. */
     public Optional<Visit> depart(UUID trainId, UUID stationId, long tick) {
-        String prefix = trainId + "|" + stationId + "|";
+        return depart(trainId, stationId, tick, null, null, null);
+    }
+
+    /**
+     * Closes the open visit and records where the train actually was when the departure was observed,
+     * together with the directed Create graph edge its leading point was traversing.
+     */
+    public Optional<Visit> depart(UUID trainId, UUID stationId, long tick, BlockPos position,
+            BlockPos edgeFrom, BlockPos edgeTo) {
+        String prefix = trainId + "|" + stationId;
+        Visit last = null;
         for (Map.Entry<String, Visit> entry : List.copyOf(open.entrySet())) {
-            if (!entry.getKey().startsWith(prefix)) {
+            if (!entry.getKey().equals(prefix)) {
                 continue;
             }
-            Visit departed = entry.getValue().departed(tick);
+            Visit departed = entry.getValue().departed(tick, position, edgeFrom, edgeTo);
             open.remove(entry.getKey());
             closed.add(departed);
-            return Optional.of(departed);
+            last = departed;
         }
-        return Optional.empty();
+        return Optional.ofNullable(last);
+    }
+
+    /** Restores a persisted visit without emitting a new event. */
+    public void restore(Visit visit) {
+        Objects.requireNonNull(visit, "visit");
+        if (visit.open()) {
+            open.putIfAbsent(key(visit.trainId(), visit.stationId()), visit);
+        } else {
+            closed.add(visit);
+        }
     }
 
     /** Number of recorded arrivals for a station within one journey. */
@@ -138,5 +211,10 @@ public final class RailwayStationVisitRecorder {
     /** Drops the open visit for a train that was released or removed, without inventing departure. */
     public void forget(UUID trainId) {
         open.entrySet().removeIf(entry -> entry.getValue().trainId().equals(trainId));
+    }
+
+    public void clear() {
+        open.clear();
+        closed.clear();
     }
 }

@@ -87,6 +87,7 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
     private static final Field POINT_NODE1 = field(TRAVELLING_POINT, "node1");
     private static final Field POINT_NODE2 = field(TRAVELLING_POINT, "node2");
     private static final Field POINT_POSITION_VALUE = field(TRAVELLING_POINT, "position");
+    private static final Method POINT_GET_POSITION = method(TRAVELLING_POINT, "getPosition", GRAPH);
     private static final Class<?> COMPONENT = load("net.minecraft.network.chat.Component");
 
     private static final Field CREATE_RAILWAYS = field(CREATE, "RAILWAYS");
@@ -1136,6 +1137,43 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             }
         }
         return result;
+    }
+
+    @Override
+    public BlockPos trainPosition(UUID trainId) {
+        Object train = rawTrain(trainId);
+        Object carriages = train == null ? null : read(train, TRAIN_CARRIAGES);
+        if (!(carriages instanceof List<?> list) || list.isEmpty()) {
+            return null;
+        }
+        Object point = invoke(list.get(0), CARRIAGE_LEADING_POINT);
+        Object graph = read(train, TRAIN_GRAPH);
+        Object value = point == null || graph == null ? null
+                : invoke(point, POINT_GET_POSITION, graph);
+        if (value instanceof net.minecraft.world.phys.Vec3 vec) {
+            return BlockPos.containing(vec);
+        }
+        return value instanceof BlockPos pos ? pos : null;
+    }
+
+    @Override
+    public Optional<EdgeSnapshot> trainLeadingEdge(UUID trainId) {
+        Object train = rawTrain(trainId);
+        Object carriages = train == null ? null : read(train, TRAIN_CARRIAGES);
+        if (!(carriages instanceof List<?> list) || list.isEmpty()) {
+            return Optional.empty();
+        }
+        Object point = invoke(list.get(0), CARRIAGE_LEADING_POINT);
+        BlockPos from = nodeBlockPos(read(point, POINT_NODE1));
+        BlockPos to = nodeBlockPos(read(point, POINT_NODE2));
+        return from == null || to == null
+                ? Optional.empty() : Optional.of(new EdgeSnapshot(from, to));
+    }
+
+    private BlockPos nodeBlockPos(Object node) {
+        Object location = node == null ? null : invoke(node, NODE_GET_LOCATION);
+        Object vec = location == null ? null : invoke(location, NODE_LOCATION_VEC);
+        return vec instanceof net.minecraft.world.phys.Vec3 value ? BlockPos.containing(value) : null;
     }
 
     @Override

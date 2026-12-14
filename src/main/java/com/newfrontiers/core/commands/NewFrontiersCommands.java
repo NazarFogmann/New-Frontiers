@@ -77,7 +77,10 @@ import com.newfrontiers.railway.RailwayLoopScenarioService;
 import com.newfrontiers.railway.RailwayRollingStockService;
 import com.newfrontiers.railway.RailwayScenarioService;
 import com.newfrontiers.railway.RailwayPTerminalScenarioService;
-import com.newfrontiers.railway.RailwayTurnoutScenarioService;import com.newfrontiers.railway.RailwayTrainPreset;
+import com.newfrontiers.railway.RailwayNetworkScenarioService;
+import com.newfrontiers.railway.RailwaySCurveScenarioService;
+import com.newfrontiers.railway.RailwayTurnoutScenarioService;
+import com.newfrontiers.railway.RailwayTrainPreset;
 import com.newfrontiers.railway.RailwayRouteCandidate;
 import com.newfrontiers.railway.RailwayRouteDecision;
 import com.newfrontiers.railway.RailwayRouteService;
@@ -89,6 +92,7 @@ import com.newfrontiers.railway.RailwayStationCandidate;
 import com.newfrontiers.railway.RailwayStationRole;
 import com.newfrontiers.railway.RailwayStationStatus;
 import com.newfrontiers.railway.RailwayStationSurvey;
+import com.newfrontiers.railway.RailwayStationVisitRecorder;
 import com.newfrontiers.railway.RailwayStationSurveyService;
 import com.newfrontiers.railway.RailwayTrain;
 import com.newfrontiers.railway.RailwayTrainStatus;
@@ -789,6 +793,10 @@ public final class NewFrontiersCommands {
                                 .executes(NewFrontiersCommands::prepareRailwayTurnout))
                         .then(Commands.literal("pterminal")
                                 .executes(NewFrontiersCommands::prepareRailwayPTerminal))
+                        .then(Commands.literal("scurve")
+                                .executes(NewFrontiersCommands::prepareRailwaySCurve))
+                        .then(Commands.literal("network")
+                                .executes(NewFrontiersCommands::prepareRailwayNetwork))
                         .then(Commands.literal("status")
                                 .executes(NewFrontiersCommands::describeRailwayScenario))
                         .then(Commands.literal("trackcheck")
@@ -813,6 +821,14 @@ public final class NewFrontiersCommands {
                                                         .executes(NewFrontiersCommands::approachReportRailwayScenario))))))
                 .then(dispatchNode())
                 .then(cargoNode())
+                .then(Commands.literal("visits")
+                        .executes(NewFrontiersCommands::listRailwayStationVisits)
+                        .then(Commands.argument("journey", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::listRailwayStationVisitsJourney)))
+                .then(Commands.literal("gate")
+                        .then(Commands.argument("train", UuidArgument.uuid())
+                                .then(Commands.argument("station", UuidArgument.uuid())
+                                        .executes(NewFrontiersCommands::gateRailwayDispatch))))
                 .then(Commands.literal("reconcile")
                         .then(Commands.argument("manifest", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::reconcileRailwayManifest)));
@@ -3506,8 +3522,53 @@ public final class NewFrontiersCommands {
         return trains.size();
     }
 
-    private static int discoverRailwayTrains(CommandContext<CommandSourceStack> context) {
-        CommandSourceStack source = context.getSource();
+    private static int listRailwayStationVisits(CommandContext<CommandSourceStack> context) {
+        return listRailwayStationVisits(context.getSource(), null);
+    }
+
+    private static int listRailwayStationVisitsJourney(CommandContext<CommandSourceStack> context) {
+        return listRailwayStationVisits(context.getSource(), UuidArgument.getUuid(context, "journey"));
+    }
+
+    private static int listRailwayStationVisits(CommandSourceStack source, UUID journey) {
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<RailwayStationVisitRecorder.Visit> visits = journey == null
+                ? service.visits().all()
+                : service.visits().visits(journey);
+        String scope = journey == null ? "all journeys" : "journey " + journey;
+        source.sendSuccess(() -> Component.literal(PREFIX + "Station visits (" + visits.size()
+                + ", " + scope + "):"), false);
+        if (visits.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  <none>"), false);
+        }
+        for (RailwayStationVisitRecorder.Visit visit : visits) {
+            String label = service.adapter().station(visit.stationId())
+                    .map(CreateRailwayAdapter.StationSnapshot::name)
+                    .orElseGet(() -> service.stations().list().stream()
+                            .filter(station -> station.createStationId().equals(visit.stationId()))
+                            .map(station -> station.id().toString())
+                            .findFirst().orElse(""));
+            String text = " - train=" + visit.trainId() + " station=" + visit.stationId()
+                    + (label.isEmpty() ? "" : " (" + label + ")")
+                    + " journey=" + visit.journeyId()
+                    + " " + visit.state()
+                    + " arrival=" + visit.arrivalTick()
+                    + " departure=" + visit.departureTick()
+                    + " dwell=" + visit.dwellTicks()
+                    + " departurePos=" + (visit.departurePosition() == null ? "-"
+                            : visit.departurePosition().toShortString())
+                    + " nextEdge=" + (visit.nextEdgeFrom() == null || visit.nextEdgeTo() == null
+                            ? "-" : visit.nextEdgeFrom().toShortString() + "->"
+                                    + visit.nextEdgeTo().toShortString());
+            source.sendSuccess(() -> Component.literal(text), false);
+        }
+        return visits.size();
+    }
+
+    private static int discoverRailwayTrains(CommandContext<CommandSourceStack> context) {        CommandSourceStack source = context.getSource();
         RailwayService service = railwayServiceOrFail(source);
         if (service == null) {
             return 0;
@@ -4604,6 +4665,61 @@ public final class NewFrontiersCommands {
         }
     }
 
+    private static int prepareRailwaySCurve(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var settlements = settlementServiceOrFail(source);
+        RailwayService railway = railwayServiceOrFail(source);
+        if (settlements == null || railway == null) {
+            return 0;
+        }
+        try {
+            String message = RailwaySCurveScenarioService.prepare(settlements.worldData(), railway,
+                    source.getServer(), tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "S-curve scenario: " + message)
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int prepareRailwayNetwork(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var settlements = settlementServiceOrFail(source);
+        RailwayService railway = railwayServiceOrFail(source);
+        if (settlements == null || railway == null) {
+            return 0;
+        }
+        try {
+            String message = RailwayNetworkScenarioService.prepare(settlements.worldData(), railway,
+                    source.getServer(), tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Network scenario: " + message)
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int gateRailwayDispatch(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService railway = railwayServiceOrFail(source);
+        if (railway == null) {
+            return 0;
+        }
+        UUID train = UuidArgument.getUuid(context, "train");
+        UUID station = UuidArgument.getUuid(context, "station");
+        boolean reachable = railway.adapter().canApproachStation(train, station);
+        String stationName = railway.adapter().station(station)
+                .map(CreateRailwayAdapter.StationSnapshot::name).orElse("<unknown station>");
+        source.sendSuccess(() -> Component.literal(PREFIX + "Live gate train " + train + " -> "
+                + stationName + " (" + station + "): " + (reachable ? "ACCEPT" : "REJECT")
+                + " trainPosition=" + railway.adapter().trainPosition(train)), false);
+        return reachable ? 1 : 0;
+    }
+
     private static int describeRailwayScenario(CommandContext<CommandSourceStack> context) {        CommandSourceStack source = context.getSource();
         RailwayService railway = railwayServiceOrFail(source);
         if (railway == null) {
@@ -4614,6 +4730,12 @@ public final class NewFrontiersCommands {
             report = RailwayCurveScenarioService.describe(railway);
         }
         if (report.equals("no curve scenario")) {
+            report = RailwaySCurveScenarioService.describe(railway);
+        }
+        if (report.equals("no S-curve scenario")) {
+            report = RailwayNetworkScenarioService.describe(railway);
+        }
+        if (report.equals("no network scenario")) {
             report = RailwayScenarioService.describe(railway);
         }
         final String finalReport = report;

@@ -1,0 +1,22 @@
+>>> newfrontiers railway visits
+[New Frontiers] Station visits (6, all journeys):
+ - train=c7e05c9f-83f9-4ba9-accf-218d1b0fd613 station=bdd57364-27a3-4c87-aa56-efc1cd77c293 (Network D Spur) journey=c918a3de-5969-4160-bf6a-9102155eac78 ARRIVED arrival=8336 departure=0 dwell=0 departurePos=- nextEdge=-
+ - train=c7e05c9f-83f9-4ba9-accf-218d1b0fd613 station=05825688-15b8-4cc7-971a-fe0e3b22f7c6 (Network A) journey=a8154fcf-aee6-3055-b57e-cd71f9cae511 DEPARTED arrival=861 departure=2891 dwell=2030 departurePos=119, -59, 192 nextEdge=128, -60, 192->112, -60, 192
+ - train=c7e05c9f-83f9-4ba9-accf-218d1b0fd613 station=e3274b60-746b-4f55-ab2d-0ba70adfac6a (Network B) journey=705ceb33-f57a-411e-b21b-f6d676dc4fd7 DEPARTED arrival=3071 departure=3411 dwell=340 departurePos=129, -59, 240 nextEdge=128, -60, 240->137, -60, 240
+ - train=c7e05c9f-83f9-4ba9-accf-218d1b0fd613 station=05825688-15b8-4cc7-971a-fe0e3b22f7c6 (Network A) journey=a8154fcf-aee6-3055-b57e-cd71f9cae511 DEPARTED arrival=3651 departure=5631 dwell=1980 departurePos=120, -59, 192 nextEdge=128, -60, 192->112, -60, 192
+ - train=c7e05c9f-83f9-4ba9-accf-218d1b0fd613 station=6acd898a-e32b-45c6-a9b3-1cf06a0cddea (Network C Mine) journey=a8154fcf-aee6-3055-b57e-cd71f9cae511 DEPARTED arrival=5891 departure=6771 dwell=880 departurePos=144, -59, 215 nextEdge=144, -60, 224->144, -60, 208
+ - train=c7e05c9f-83f9-4ba9-accf-218d1b0fd613 station=05825688-15b8-4cc7-971a-fe0e3b22f7c6 (Network A) journey=f516d5d3-f21f-4e10-b291-b832e2e06e6b DEPARTED arrival=6911 departure=7741 dwell=830 departurePos=120, -59, 192 nextEdge=128, -60, 192->112, -60, 192
+
+>>> newfrontiers railway cargo list
+[New Frontiers] Cargo manifests (6):
+ - [22ab8e3d-515d-4026-9d31-18af44721013] request=854a7e35-f42d-4ea2-95f8-d4456d8c830f DELIVERED loaded=4/4 delivered=4
+ - [01c16483-e8a1-4bbd-9bb8-0fd7a98511d6] request=cf012fb2-be97-42be-940a-e409b4e3b4ca DELIVERED loaded=2/2 delivered=2
+ - [103d7f57-cd9f-4cff-9222-106febe90cdb] request=156086b6-f380-4b32-b278-4a15a72989e7 DELIVERED loaded=3/3 delivered=3
+ - [e49c81f9-fce8-40f5-b4fd-a6830fdfbe94] request=e179edfe-e27d-419d-bf4c-ca373e90be80 DELIVERED loaded=5/5 delivered=5
+ - [8ee5277d-b95b-4419-b0cc-d7047e78cc85] request=a545f89b-baa2-40aa-8ae1-3a685499dbbb DELIVERED loaded=1/1 delivered=1
+ - [12fc4346-e321-4f3a-acd8-d41299daa870] request=aa12f168-112a-41ce-b590-c0396ce1d9cb RESERVED loaded=0/1 delivered=0
+
+>>> newfrontiers railway train list
+[New Frontiers] Registered railway trains (1):
+ - [c7e05c9f-83f9-4ba9-accf-218d1b0fd613] Unnamed Train AVAILABLE scheduleOwned=false
+

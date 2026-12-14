@@ -227,6 +227,16 @@ final class FakeRailwayAdapter implements CreateRailwayAdapter {
     }
 
     @Override
+    public BlockPos trainPosition(UUID trainId) {
+        return null;
+    }
+
+    @Override
+    public Optional<EdgeSnapshot> trainLeadingEdge(UUID trainId) {
+        return Optional.empty();
+    }
+
+    @Override
     public boolean packagePortLoaded(UUID stationId, BlockPos portPosition) {
         return true;
     }

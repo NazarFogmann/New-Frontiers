@@ -107,6 +107,15 @@ public interface CreateRailwayAdapter {
     /** Real graph node positions near a position, used for diagnostics. */
     List<BlockPos> trackGraphNodes(ResourceKey<Level> dimension, BlockPos center, int radius);
 
+    /** Real leading-point block position of a train, or null when unavailable or unloaded. */
+    BlockPos trainPosition(UUID trainId);
+
+    /** Directed graph edge the train's leading point is currently traversing, if available. */
+    Optional<EdgeSnapshot> trainLeadingEdge(UUID trainId);
+
+    record EdgeSnapshot(BlockPos from, BlockPos to) {
+    }
+
     /** Bounded graph connectivity report for diagnostics. */
     String trackGraphReport(ResourceKey<Level> dimension, BlockPos center, int radius);
 

@@ -1,3 +1,16 @@
+## Attempt 18 (current)
+
+**Physical S-curve, physical branch network, external-site smelting, A?B?A and a persistent station visit recorder.** Three dedicated-server scenarios now pass end to end, all with a real client present and all cargo verified from the destination postbox.
+
+P-terminal (world `phase8_p19_pterm`, train `b1cd3ba7-04da-493a-a5a1-2a4ab8b256b1`): 4/4 then 2/2 stone delivered; one recorded arrival at `P Terminal Loop` and one departure with the eastbound balloon edge; server stopped 3 s into leg 2 and restarted, journey completed after restart; the live gate refused the reverse dispatch from the exit.
+
+S-curve (world `phase8_p20_scurve`, train `40c4e2b9-1fd9-4333-b8d0-4dd205e8343c`): two opposite arcs with a real 24-block middle straight, all joints ?0.980 and none blocked, 6/6 stone delivered to the westbound destination. The first 8-block middle was rejected as hairpin-like and replaced.
+
+Network (world `phase8_p21_network`, train `c7e05c9f-83f9-4ba9-accf-218d1b0fd613`): three settlements and four stations on one real oval with a chord branch and a dead-end spur. A?B 4/4, B?A 2/2 (A?B?A), A?C 3/3, C?A 5/5 iron ingots produced by a real furnace smelter at the site, A?D 1/1 with a restart in transit. From the dead-end spur the live gate refused both return destinations and left the cargo RESERVED and the train AVAILABLE.
+
+`RailwayStationVisitRecorder` is now server-wired (Create `presentTrain` observed every 10 ticks), persisted as an additive `railwayStationVisits` NBT tag, and restart-tested: visits reloaded on both P-terminal and network restarts. Unit tests 374, GameTests 37/37, full build PASS.
+
+Remaining: dispatch has no monetary charge in the current architecture (reservations only), and runtime station retargeting is still not supported (construction-time orientation only).
 ## Attempt 17 (current)
 
 **Live-gate acceptance, restart-during-transit and the station visit recorder.** A fresh P-terminal dispatch passed the new live-graph gate (IN_TRANSIT). The server was stopped two seconds into that journey and restarted: train 2a87b27a-1901-4d87-9817-ceb0d404cfef, its assignment, schedule ownership and the 4/4 manifest all persisted, with exactly-once delivery and the train at P Terminal Loop. Shutdown-time movement was not isolated from post-restart movement. RailwayStationVisitRecorder was added with eight unit tests (arrival, departure, dwell, duplicate events, re-entry, release); its persistence is not implemented yet. Unit tests 371, GameTests 37/37, build PASS.
@@ -443,6 +456,7 @@ joint above. No traversal was claimed at that time.
 
 Phase 8 remains open: dedicated-server curved route construction and real train traversal, plus a
 turnaround loop if return trips are required. **Phase 9 must not begin.**
+
 
 
 

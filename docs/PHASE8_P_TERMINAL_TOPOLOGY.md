@@ -392,3 +392,85 @@ within one journey, and can forget a released train without inventing a departur
 cover arrival/departure, duplicate events, dwell, re-entry, two trains, departure without arrival,
 separate journeys and release. Persistence is **not implemented** yet: the recorder is in-memory, and
 storing the closed visit list in `NewFrontiersWorldData` as an additive tag is the next step.
+
+## 13. Attempt 18: P-terminal with the recorder wired and a restart mid-journey
+
+World `phase8_p19_pterm`, base `16,-60,96`, train `b1cd3ba7-04da-493a-a5a1-2a4ab8b256b1`.
+Create station ids: approach `1f4368c7-628d-4bc6-8b9d-37a2e32ca15f`, loop
+`c23ab3eb-276c-4869-961e-3cb2bd878f75`, exit `158dc35d-1b4f-4707-a3b3-20369ea3994a`.
+
+Leg 1 (approach > loop) accepted by the live gate and delivered 4/4 stone. The recorder holds exactly
+one arrival at the loop for that journey, then closes it when the train moves on:
+
+`	ext
+P Terminal Loop  ARRIVED 871  DEPARTED 1971  dwell 1100
+                 departurePos=16,-59,64  nextEdge=16,-60,64 -> 32,-60,64
+P Terminal Approach DEPARTED 231 -> 671  nextEdge=16,-60,128 -> 16,-60,112
+`
+
+Leg 2 (loop > exit) delivered 2/2 stone. The server was stopped 3 s after dispatch, while the train
+was at `[30,-59,64]` on the balloon, then restarted on the same world. The journey completed after
+the restart and the exit station recorded the arrival:
+
+`	ext
+after restart: 3 stations, 1 train, 2 assignments, 2 manifests, 2 visits loaded from NBT
+P Terminal Exit  ARRIVED 2524
+train AVAILABLE after release, scheduleOwned=false
+`
+
+No duplicate delivery, no duplicate loop visit. The loop was never serviced a second time. From the
+exit station the live gate correctly refused both `P Terminal Approach` and `P Terminal Loop`
+(the train faces the dead end), with no schedule installed.
+
+## 14. Attempt 19: physical S-curve
+
+World `phase8_p20_scurve`, base `16,-60,160`, train
+`40c4e2b9-1fd9-4333-b8d0-4dd205e8343c`. The line is two opposite quarter-circle Bezier arcs separated
+by a real 24-block straight, built with the same quarter-circle pattern as the verified oval:
+
+`	ext
+16,-60,160 -> 8,-60,152   (west -> north)
+8,-60,152  -> 8,-60,128   (24-block middle straight)
+8,-60,128  -> 0,-60,120   (north -> west)
+`
+
+Every joint dot is ? 0.980 and none is blocked. The live gate accepted the destination; the train ran
+the whole S and delivered 6/6 stone to `S Destination` at `[-15,-59,120]`. An earlier 8-block
+middle was rejected because the two arcs read as a hairpin; the 24-block separation removes that.
+
+## 15. Attempt 20: multi-settlement network, branch, external site and A>B>A
+
+World `phase8_p21_network`, base `96,-60,192`, train
+`c7e05c9f-83f9-4ba9-accf-218d1b0fd613`. A real oval (64?48) has a through-branch chord at x=144
+(J1/J2) and a dead-end spur at x=128 (J3); `curveConnectionCount` is 1 at each junction block.
+Settlements: A `f3560533-c0f0-45f1-b314-64c470dc226d`, B
+`302303c4-f483-4d66-8dc0-59161558d82e`, C (mine) `63c2fdfe-34f7-40d3-b64c-9c153e072b9a`.
+Stations: A `05825688-15b8-4cc7-971a-fe0e3b22f7c6`, B `e3274b60-746b-4f55-ab2d-0ba70adfac6a`,
+C `6acd898a-e32b-45c6-a9b3-1cf06a0cddea`, D `bdd57364-27a3-4c87-aa56-efc1cd77c293`.
+
+Physical deliveries (all destination postboxes verified):
+
+`	ext
+A -> B   4 stone   DELIVERED 4/4
+B -> A   2 stone   DELIVERED 2/2      (same train, A -> B -> A)
+A -> C   3 stone   DELIVERED 3/3
+C -> A   5 iron    DELIVERED 5/5      (site smelter output)
+A -> D   1 stone   DELIVERED 1/1      server stopped 3 s after departure, restarted, then completed
+`
+
+The external site is a working furnace smelter: raw iron and coal in, iron ingots out, hopper into the
+site chest. The chest held 5 iron ingots when the train called at C; all 5 were loaded and delivered to
+A. Nothing is credited without a real item.
+
+The dead-end spur is the invalid branch test. From D the live gate returns:
+
+`	ext
+D -> Network A: REJECT  trainPosition=BlockPos{x=128, y=-59, z=256}
+D -> Network B: REJECT
+dispatch refused: the selected train cannot reach Network A through its approach side
+cargo manifest stayed RESERVED (0/1), train stayed AVAILABLE
+`
+
+Recorder visits show the branch selections by edge: B departure `128,-60,240 -> 137,-60,240` (north
+straight eastbound), C departure `144,-60,224 -> 144,-60,208` (chord northbound), A departure
+`128,-60,192 -> 112,-60,192` (south straight westbound).
