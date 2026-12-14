@@ -128,8 +128,49 @@ public final class RailwayTrainService {
                 throw new SettlementDataException("schedule restoration failed: " + restored.message());
             }
         }
-        data.removeRailwayTrain(trainId);
-        return train;
+        boolean present = adapter.train(trainId).isPresent();
+        boolean usable = adapter.train(trainId)
+                .map(CreateRailwayAdapter.TrainSnapshot::hasConductor)
+                .orElse(false);
+        if (!present) {
+            // The real Create train is gone; a registration without a train would be a phantom.
+            data.removeRailwayTrain(trainId);
+            return train.withStatus(RailwayTrainStatus.UNAVAILABLE, tick,
+                    "released; real Create train no longer exists");
+        }
+        RailwayTrain released = train.released(usable ? RailwayTrainStatus.AVAILABLE
+                : RailwayTrainStatus.UNAVAILABLE, tick, usable
+                ? "released; available for a new assignment"
+                : "released; no conductor present");
+        data.updateRailwayTrain(released);
+        return released;
+    }
+
+    /** Summary of a bounded discovery pass. */
+    public record Discovery(int registered, int alreadyRegistered, int failed) {
+    }
+
+    /**
+     * Registers every real Create train that New Frontiers does not yet know about. Idempotent: a
+     * second pass registers nothing because each train is looked up by its stable Create UUID.
+     */
+    public Discovery discoverAndRegister(long tick) {
+        int registered = 0;
+        int already = 0;
+        int failed = 0;
+        for (CreateRailwayAdapter.TrainSnapshot snapshot : adapter.trains()) {
+            if (data.railwayTrain(snapshot.id()).isPresent()) {
+                already++;
+                continue;
+            }
+            try {
+                register(snapshot.id(), tick);
+                registered++;
+            } catch (SettlementDataException e) {
+                failed++;
+            }
+        }
+        return new Discovery(registered, already, failed);
     }
 
     public RailwayTrain markAssigned(UUID trainId, long tick, String message)

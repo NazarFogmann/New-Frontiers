@@ -3513,8 +3513,10 @@ public final class NewFrontiersCommands {
             return 0;
         }
         List<CreateRailwayAdapter.TrainSnapshot> trains = service.adapter().trains();
-        source.sendSuccess(() -> Component.literal(PREFIX + "Discovered Create trains (" + trains.size() + "):"),
-                false);
+        var discovery = service.trains().discoverAndRegister(tick(source));
+        source.sendSuccess(() -> Component.literal(PREFIX + "Discovered Create trains (" + trains.size()
+                + "): registered=" + discovery.registered() + " already=" + discovery.alreadyRegistered()
+                + " failed=" + discovery.failed()), false);
         for (CreateRailwayAdapter.TrainSnapshot train : trains) {
             source.sendSuccess(() -> Component.literal(" - [" + train.id() + "] " + train.name()
                     + " carriages=" + train.carriageCount() + " conductor=" + train.hasConductor()

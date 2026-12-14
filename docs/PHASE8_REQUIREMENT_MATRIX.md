@@ -11,7 +11,7 @@ Statuses: **PASS**, **PARTIAL**, **NOT IMPLEMENTED**, **NOT VERIFIED**, **BLOCKE
 | 4 | Railway route planning | **PASS** | `RailwayRoutePlanner` flat/valley/mountain/detour cases in `RailwayPlannerTest` |
 | 5 | Terrain sampling and alternative routes | **PASS** | planner tests: bridge 0/99/100/101, obstruction detour, determinism |
 | 6 | Straight and curved track construction | **PASS** | curve GameTest; dedicated-server oval (4 quarter circles) |
-| 7 | Physical P-shaped terminal | **PARTIAL** | Z-mirrored terminal built (19 nodes, all joints 0.980/1.000); real train entered the P, serviced the loop station exactly once and delivered 4/4 cargo. Outgoing leg blocked by the train-lifecycle gap after delivery. Evidence: phase8_p13_pterm_server.log |
+| 7 | Physical P-shaped terminal | **PARTIAL** | mirrored terminal built (19 nodes); train entered, serviced the loop station once and delivered 4/4 cargo; train release/discover lifecycle fixed and verified (discover registers all Create trains); outgoing leg blocked because the approach station primary is the south end while the return arrives northbound |
 | 8 | S-curves | **PARTIAL** | `RailwaySCurveGeometry` (two opposite quarter arcs, tangent-continuous, heading preserved) with unit tests; not built or traversed |
 | 9 | Junctions and branch lines | **PARTIAL** | `RailwayJunction` reachability model reproduces the measured turnout (stem???branch traversable, branch???branch refused) and the ???29?? branch limit; no physical branch traversal |
 | 10 | Directed graph reachability | **PARTIAL** | `RailwayRouteTraversal` gate now enforced by the loop construction scenario (`validateLoopTraversal`); dispatch not yet gated |
@@ -65,5 +65,6 @@ Statuses: **PASS**, **PARTIAL**, **NOT IMPLEMENTED**, **NOT VERIFIED**, **BLOCKE
 3. Dispatch a real train through it; record the station-visit count and the exit heading.
 4. Add S-curve and junction segments to `RailwayRouteTraversal` fixtures and to the planner.
 5. Only then wire `RailwayRouteTraversal` into `RailwayRoutePlanner` as a pre-construction gate.
+
 
 

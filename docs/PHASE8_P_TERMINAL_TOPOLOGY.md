@@ -250,3 +250,52 @@ return dispatch cannot select a train. The lifecycle fix (allow an idle train th
 assignment to be reassigned, and make discover re-register) is the next step.
 
 Station visit count in this campaign: **1** arrival at `P Terminal Loop` (observed stop), 0 re-entries.
+
+## 9. Attempt 14: train lifecycle fixed; outgoing leg blocked by station approach
+
+Train lifecycle defect (root cause): `RailwayTrainService.release` ended with
+`data.removeRailwayTrain(trainId)`, deleting the New Frontiers registration, and the
+`railway train discover` command only printed Create trains without registering them. A released
+train was therefore permanently unusable.
+
+Fix (verified on the dedicated server):
+
+- `release` now keeps the registration, clears schedule ownership and restores the original
+  schedule, and sets the status to AVAILABLE (or UNAVAILABLE when there is no conductor). It removes
+  the registration only when the real Create train no longer exists.
+- `RailwayTrainService.discoverAndRegister` registers every Create train that is not yet known,
+  idempotently, keyed by the stable Create UUID. The discover command reports
+  `registered / already / failed`.
+
+Evidence (world `phase8_p13_pterm`):
+
+`	ext
+train discover: Discovered Create trains (3): registered=3 already=0 failed=0
+P Terminal Train [d8636aec...] AVAILABLE scheduleOwned=false
+dispatch 391ca5e8 (Loop -> Approach): loaded 2/2 cargo, then "Create could not start the installed
+schedule; the train may lack a valid path"
+`
+
+So the lifecycle fix works: the return dispatch now finds the train and loads its cargo. The
+remaining failure is station approach orientation, not registration.
+
+Diagnosed geometry (`newfrontiers railway scenario approach 16 -60 96`):
+
+`	ext
+P Terminal Approach  edge=16,128 -> 16,112   primary=16,112  (south end)
+P Terminal Loop      edge=16,64  -> 32,64    primary=32,64   (east end)
+`
+
+The return journey arrives at the approach station travelling north (from J1 up the stem), so it
+would exit the station edge at `16,128`, but the station's primary side is `16,112`. Create
+therefore refuses the destination. The earlier leg-1 success is consistent: the loop station's
+primary is the east end, which is exactly where an eastbound train exits.
+
+Attempting to correct this at runtime with `railway station direction` proved unsafe: repeated
+relocations left the station snapshot stale (`a real Create station is missing or stale`) and the
+edge point no longer matched the registered station. The correction must be made at construction
+time.
+
+Next step: build the approach station with the marker that puts its primary at the north end (the
+mirror of the value that works for the loop station), then dispatch the return leg without any
+runtime relocation.

@@ -53,7 +53,9 @@ class RailwayTrainServiceTest {
 
         service.release(trainId, 30L);
         assertEquals(original.getString("player"), adapter.schedules.get(trainId).getString("player"));
-        assertTrue(data.railwayTrain(trainId).isEmpty());
+        RailwayTrain after = data.railwayTrain(trainId).orElseThrow();
+        assertTrue(!after.scheduleOwned());
+        assertEquals(RailwayTrainStatus.AVAILABLE, after.status());
     }
 
     @Test
@@ -85,5 +87,41 @@ class RailwayTrainServiceTest {
         service.register(trainId, 10L);
         assertThrows(SettlementDataException.class, () -> service.register(trainId, 11L));
         assertThrows(SettlementDataException.class, () -> service.register(UUID.randomUUID(), 12L));
+    }
+
+    @Test
+    void releaseKeepsTrainRegisteredAndAvailable() throws Exception {
+        service.register(trainId, 10L);
+        service.markAssigned(trainId, 20L, "assigned");
+        RailwayTrain released = service.release(trainId, 30L);
+        assertEquals(RailwayTrainStatus.AVAILABLE, released.status());
+        assertTrue(!released.scheduleOwned());
+        assertTrue(released.originalSchedule().isEmpty());
+        assertTrue(data.railwayTrain(trainId).isPresent(), "release must keep the registration");
+    }
+
+    @Test
+    void discoverRegistersUnregisteredTrainsIdempotently() throws Exception {
+        UUID second = UUID.randomUUID();
+        adapter.trains.put(second, new CreateRailwayAdapter.TrainSnapshot(second, "Second", null, null,
+                false, false, "", true, 1, UUID.randomUUID(), "ok"));
+        adapter.schedules.put(second, new CompoundTag());
+        var first = service.discoverAndRegister(10L);
+        assertEquals(2, first.registered());
+        var again = service.discoverAndRegister(11L);
+        assertEquals(0, again.registered());
+        assertEquals(2, again.alreadyRegistered());
+        assertTrue(data.railwayTrain(trainId).isPresent());
+        assertTrue(data.railwayTrain(second).isPresent());
+    }
+
+    @Test
+    void releasedTrainCanBeAssignedAgain() throws Exception {
+        service.register(trainId, 10L);
+        service.markAssigned(trainId, 20L, "first assignment");
+        service.release(trainId, 30L);
+        RailwayTrain reassigned = service.markAssigned(trainId, 40L, "second assignment");
+        assertEquals(RailwayTrainStatus.ASSIGNED, reassigned.status());
+        assertEquals("second assignment", reassigned.message());
     }
 }

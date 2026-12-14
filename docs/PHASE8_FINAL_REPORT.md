@@ -1,3 +1,7 @@
+## Attempt 14 (current)
+
+**Train lifecycle fixed and verified; P-terminal outgoing leg blocked by station approach orientation.** `release` no longer unregisters a train and `discover` now registers unregistered Create trains idempotently; the return dispatch found the train and loaded 2/2 cargo, but Create returned no path because the approach station's primary side is the south end while the return arrives northbound. Runtime `station direction` relocation proved unsafe (stale station), so the fix must be at construction time. Unit tests 363, GameTests 37/37, build PASS.
+
 ## Attempt 13 (current)
 
 **P-terminal entry and station service PASS physically; outgoing leg BLOCKED by train lifecycle.** The terminal was mirrored in Z so Create's south-facing assembly points into it. The mirrored terminal built with 19 graph nodes; a real two-wagon train entered through the turnout, traversed the balloon, stopped exactly once at the station inside the P and delivered 4/4 physical cargo (world `phase8_p13_pterm`). The outgoing leg is not verified: after delivery the train stays ASSIGNED, and releasing it unregisters it without discover re-registering it, so the return dispatch finds no train.
@@ -427,5 +431,6 @@ joint above. No traversal was claimed at that time.
 
 Phase 8 remains open: dedicated-server curved route construction and real train traversal, plus a
 turnaround loop if return trips are required. **Phase 9 must not begin.**
+
 
 

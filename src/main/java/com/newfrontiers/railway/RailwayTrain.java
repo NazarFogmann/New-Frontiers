@@ -43,6 +43,15 @@ public record RailwayTrain(
                 createdTick, Math.max(tick, createdTick), newMessage);
     }
 
+    /**
+     * Released state: the train keeps its registration so it can be reassigned, but schedule
+     * ownership and the captured schedules are cleared.
+     */
+    public RailwayTrain released(RailwayTrainStatus next, long tick, String newMessage) {
+        return new RailwayTrain(trainId, name, next, false, new CompoundTag(), new CompoundTag(),
+                createdTick, Math.max(tick, createdTick), newMessage);
+    }
+
     public RailwayTrain withSchedule(boolean owned, CompoundTag original, CompoundTag installed,
             long tick, String newMessage) {
         return new RailwayTrain(trainId, name, status, owned, original, installed, createdTick,
