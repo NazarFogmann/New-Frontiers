@@ -36,11 +36,13 @@ public final class RailwayRouteService {
         Waypoint destinationWaypoint = data.waypoint(request.destinationWaypoint())
                 .orElseThrow(() -> new SettlementDataException("request destination waypoint is missing"));
         RailwayStation source = stations.byWaypoint(sourceWaypoint.id(), RailwayStationRole.SOURCE)
+                .or(() -> stations.byWaypoint(sourceWaypoint.id(), null))
                 .orElse(null);
         if (source == null) {
             return Assessment.invalid("no valid source railway station is associated with the source waypoint");
         }
         RailwayStation destination = stations.byWaypoint(destinationWaypoint.id(), RailwayStationRole.DESTINATION)
+                .or(() -> stations.byWaypoint(destinationWaypoint.id(), null))
                 .orElse(null);
         if (destination == null) {
             return Assessment.invalid("no valid destination railway station is associated with the destination waypoint");

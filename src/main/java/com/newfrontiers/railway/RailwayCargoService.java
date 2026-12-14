@@ -49,8 +49,10 @@ public final class RailwayCargoService {
         Waypoint destinationWaypoint = data.waypoint(request.destinationWaypoint())
                 .orElseThrow(() -> new SettlementDataException("destination waypoint is missing"));
         RailwayStation source = stations.byWaypoint(sourceWaypoint.id(), RailwayStationRole.SOURCE)
+                .or(() -> stations.byWaypoint(sourceWaypoint.id(), null))
                 .orElseThrow(() -> new SettlementDataException("source station is not registered"));
         RailwayStation destination = stations.byWaypoint(destinationWaypoint.id(), RailwayStationRole.DESTINATION)
+                .or(() -> stations.byWaypoint(destinationWaypoint.id(), null))
                 .orElseThrow(() -> new SettlementDataException("destination station is not registered"));
         List<CreateRailwayAdapter.PortSnapshot> sourcePorts = adapter.ports(source.createStationId());
         if (sourcePorts.isEmpty()) {

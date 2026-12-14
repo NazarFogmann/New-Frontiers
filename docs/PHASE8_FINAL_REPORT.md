@@ -1,3 +1,7 @@
+## Attempt 13 (current)
+
+**P-terminal entry and station service PASS physically; outgoing leg BLOCKED by train lifecycle.** The terminal was mirrored in Z so Create's south-facing assembly points into it. The mirrored terminal built with 19 graph nodes; a real two-wagon train entered through the turnout, traversed the balloon, stopped exactly once at the station inside the P and delivered 4/4 physical cargo (world `phase8_p13_pterm`). The outgoing leg is not verified: after delivery the train stays ASSIGNED, and releasing it unregisters it without discover re-registering it, so the return dispatch finds no train.
+
 # Phase 8 Final Report - Finalization Attempt 11
 
 ## A. Status
@@ -7,18 +11,18 @@
 Attempt 11 turned the P-terminal specification into executable production code and extended the
 geometry layer:
 
-- `RailwayPTerminalGeometry` generates the stem → balloon → throat → stem-reversed route, enforces a
-  180° net turn (`balloonSegments ≡ 2 mod 4`), and rejects a station that is not on a balloon segment.
+- `RailwayPTerminalGeometry` generates the stem ??? balloon ??? throat ??? stem-reversed route, enforces a
+  180?? net turn (`balloonSegments ??? 2 mod 4`), and rejects a station that is not on a balloon segment.
   `RailwayRouteTraversal` confirms one station visit, no directed-edge reuse and a real turnaround.
 - `RailwaySCurveGeometry` produces a reusable two-arc S-curve whose entry, middle and exit joints are
   tangent-continuous by construction, with a heading-preservation invariant.
 - `RailwayJunction` models junction reachability from departure headings: it reproduces the measured
-  J1 turnout (stem→branch `1.00`, branch→branch `-1.00` refused) and the approximately 29° branch
+  J1 turnout (stem???branch `1.00`, branch???branch `-1.00` refused) and the approximately 29?? branch
   divergence limit, so "connected" is never treated as "switchable".
 - The traversal gate is now enforced in production: `RailwayLoopScenarioService.validateLoopTraversal`
   validates the oval's directed route before any block is placed.
 - The topology document was corrected: the impossibility proof applies to a *tangent* single-junction
-  loop. The measured shallow-Y turnout (`0.980` stem→branch) makes a one-turnout-plus-balloon
+  loop. The measured shallow-Y turnout (`0.980` stem???branch) makes a one-turnout-plus-balloon
   realisation valid, and that variant is documented.
 
 The physical terminal is still not built, so no Phase 8 traversal claim is made.
@@ -42,7 +46,7 @@ arriving on the stem can take either branch, and switching between branches at t
 correctly refused. The turnout geometry is therefore available for the throat-and-balloon terminal.
 
 The full terminal (chord, balloon, station on the balloon, traversal gate against the physical route,
-and a real train traversal) was **not** built. Stages 2–4 of this campaign remain open.
+and a real train traversal) was **not** built. Stages 2???4 of this campaign remain open.
 
 Attempt 9 outcome, retained:
 
@@ -52,17 +56,17 @@ Attempt 9 audited the whole remaining Phase 8 scope and worked the P-shaped term
 the topology up. Two concrete results:
 
 1. **The single-junction P is provably impossible in Create.** With the loop tangent-continuous at
-   the junction, entry requires the stem to be more than 157° from the loop tangent while exit
-   requires it to be within 29°. No geometry satisfies both, which is why every one-junction loop
+   the junction, entry requires the stem to be more than 157?? from the loop tangent while exit
+   requires it to be within 29??. No geometry satisfies both, which is why every one-junction loop
    produced `no path`.
 2. **The correct topology is a throat plus balloon** (`docs/PHASE8_P_TERMINAL_TOPOLOGY.md`): two
-   junctions, a short throat, a 180° balloon, and the station on the balloon only. The train enters
+   junctions, a short throat, a 180?? balloon, and the station on the balloon only. The train enters
    on one stem edge, turns through the balloon passing `S` once, returns along the throat chord and
-   leaves on the reverse stem edge — forward-facing throughout, with no directed edge reused.
+   leaves on the reverse stem edge ??? forward-facing throughout, with no directed edge reused.
 
 That topology is now encoded as an executable acceptance gate, `RailwayRouteTraversal`, which
 rejects sharp joints, reused directed edges, a station passed twice, and a "terminal" that does not
-actually turn the train through 180°. It is unit-tested against the throat-and-balloon fixture, the
+actually turn the train through 180??. It is unit-tested against the throat-and-balloon fixture, the
 invalid station-on-stem fixture, and the impossible one-junction ring.
 
 The physical P-terminal has **not** been built: the remaining problem is constructing the `J1`
@@ -75,17 +79,17 @@ Attempt 8 outcome, retained:
 Attempt 8 found and fixed the actual cause of `Create startSchedule: no path`. It was not a
 pathfinding mystery but two concrete conditions in Create's own code:
 
-1. **Joint gate** — `TrackEdge.canTravelTo` accepts the transition between consecutive edges only
-   when the dot product of Create's quarter-edge chord directions exceeds `7/8` (about 29°). The
+1. **Joint gate** ??? `TrackEdge.canTravelTo` accepts the transition between consecutive edges only
+   when the dot product of Create's quarter-edge chord directions exceeds `7/8` (about 29??). The
    original oval's corners were placed one corner radius too far out, so the arc's tangent at the
    joint pointed back down the straight. The measured joint was `-0.980` and the edge was refused
    even though the graph was fully connected.
-2. **Station approach gate** — a station is accepted as a destination only when the train leaves the
+2. **Station approach gate** ??? a station is accepted as a destination only when the train leaves the
    station's edge through `edgeLocation.getSecond()`, which is the end opposite the station marker's
    target direction. Re-targeting a placed station was also a silent no-op because Create's
    `createEdgePoint` returns the already registered point.
 
-The oval was rebuilt as a 48 × 32 rounded rectangle with four true radius-8 quarter circles, and the
+The oval was rebuilt as a 48 ?? 32 rounded rectangle with four true radius-8 quarter circles, and the
 destination marker was oriented against the arrival direction. On the dedicated server a real one-way
 Create train then started navigation, physically traversed the loop, stopped at the destination, and
 delivered a real package (`4/4` stone verified in the destination postbox).
@@ -140,7 +144,7 @@ Verified in this increment:
 - **Automatic curved multi-segment construction model**: ordered straight/curve/bridge/tunnel/approach
   geometry, automatic axis-aligned detour candidates, construction-cursor integration, real Bezier
   placement and endpoint verification, persistence and recovery.
-- A required GameTest constructs a real straight→Bezier→straight route and verifies both endpoint
+- A required GameTest constructs a real straight???Bezier???straight route and verifies both endpoint
   connections and the Create graph.
 - A required GameTest verifies automatic station surveying, the three-carriage catalog composition and
   external schedule preservation (from the previous increment).
@@ -166,7 +170,7 @@ Remaining central gap:
 | New tag | `phase-8-partial-5` (annotated) |
 | Existing tags | `phase-8-partial`, `phase-8-partial-2`, `phase-8-partial-3`, `phase-8-partial-4` untouched |
 
-## C. Dedicated-server physical delivery — PASS
+## C. Dedicated-server physical delivery ??? PASS
 
 World: superflat `phase8_p5_railway7`, dedicated server, real client connected (creative/peaceful).
 
@@ -198,7 +202,7 @@ Negative case: a 99-stone request against the same 4-stone source chest was reje
 `source container has 4 matching item(s), requested 99`; no manifest and no delivery record were
 created. File: `phase8_p5_negative_insufficient_cargo.log`.
 
-## D. Restart during real transit — PASS
+## D. Restart during real transit ??? PASS
 
 World: `phase8_p5_railway8`, same dedicated-server procedure, train `3c205dd1-41d5-42da-8d5c-ef3955677f7f`.
 
@@ -255,10 +259,10 @@ Implemented:
 
 Tests:
 
-- `RailwayGeometryTest` — decomposition, tangents, endpoint looks, NBT round-trip, U-shaped multiple
+- `RailwayGeometryTest` ??? decomposition, tangents, endpoint looks, NBT round-trip, U-shaped multiple
   curves, bridge/tunnel/approach classification, invalid geometry.
-- `RailwayPlannerTest` — a diagonal route selects axis-aligned curve-compatible geometry.
-- Required GameTest `curvedGeometryConstructsAndVerifiesRealBezier` builds a real straight→curve→
+- `RailwayPlannerTest` ??? a diagonal route selects axis-aligned curve-compatible geometry.
+- Required GameTest `curvedGeometryConstructsAndVerifiesRealBezier` builds a real straight???curve???
   straight route through the production construction cursor and verifies Create's endpoint connection
   maps.
 
@@ -285,7 +289,7 @@ outer box corner back toward the tangent point, so the arc's start tangent oppos
 48,16 -> 64,16 -> 65,16   dot =  1.000   ok          (dead-end stub)
 ```
 
-The graph was connected, both stations shared one graph UUID, and the train was available — all of
+The graph was connected, both stations shared one graph UUID, and the train was available ??? all of
 which are insufficient. Secondary blocker: a station is only approachable when the train exits its
 edge through the primary side, which is the end opposite the marker's target direction. Re-targeting
 a placed station was a no-op because `createEdgePoint` returns the existing edge point; the fix
@@ -294,19 +298,19 @@ survive.
 
 ### F.2 Validated layout
 
-48 × 32 rounded rectangle, corner radius 8, four left-hand quarter circles; straights stop one radius
+48 ?? 32 rounded rectangle, corner radius 8, four left-hand quarter circles; straights stop one radius
 short of the outer box.
 
 | Element | Coordinates (base-relative) |
 |---|---|
-| South straight | z = 0, x = 16 … 40 |
-| Corner 1 | (40,0) → (48,8), +x → +z |
-| East straight | x = 48, z = 8 … 24 |
-| Corner 2 | (48,24) → (40,32), +z → -x |
-| North straight | z = 32, x = 16 … 40 |
-| Corner 3 | (16,32) → (8,24), -x → -z |
-| West straight | x = 8, z = 8 … 24 |
-| Corner 4 | (8,8) → (16,0), -z → +x |
+| South straight | z = 0, x = 16 ??? 40 |
+| Corner 1 | (40,0) ??? (48,8), +x ??? +z |
+| East straight | x = 48, z = 8 ??? 24 |
+| Corner 2 | (48,24) ??? (40,32), +z ??? -x |
+| North straight | z = 32, x = 16 ??? 40 |
+| Corner 3 | (16,32) ??? (8,24), -x ??? -z |
+| West straight | x = 8, z = 8 ??? 24 |
+| Corner 4 | (8,8) ??? (16,0), -z ??? +x |
 
 ### F.3 Runtime evidence
 
@@ -374,21 +378,21 @@ joint above. No traversal was claimed at that time.
 |---|---|
 | Real Create track/station/train/package delivery | **PASS** |
 | Dedicated-server end-to-end delivery (operator-driven) | **PASS** |
-| Exact source/destination inventory delta | **PASS** — 4 stone extracted, 4 delivered |
-| Negative shipment (insufficient cargo) | **PASS** — rejected, no manifest/delivery |
-| Restart during real transit | **PASS** — same train, cargo, schedule and exactly-once delivery |
+| Exact source/destination inventory delta | **PASS** ??? 4 stone extracted, 4 delivered |
+| Negative shipment (insufficient cargo) | **PASS** ??? rejected, no manifest/delivery |
+| Restart during real transit | **PASS** ??? same train, cargo, schedule and exactly-once delivery |
 | Station surveying | **PASS** |
 | Data-driven rolling-stock catalog / 3 carriages | **PASS** |
 | External schedule preservation | **PASS** |
 | Bridge/tunnel physical construction/traversal | **PASS** |
-| Curved geometry model/planner/construction cursor | **PASS** — unit + required GameTest |
-| Dedicated-server curved route construction/traversal | **PASS** — 4 quarter-circle corners traversed by a real train |
-| Return-loop traversal (12-node ring) | **PASS** — navigation started, train moved, cargo delivered |
-| Curved-route cargo delivery | **PASS** — 4/4 stone verified in the destination postbox |
-| Separate reverse cargo journey | **NOT VERIFIED** — blocked by our station-role model, not by Create |
-| P-shaped turnaround (junction) | **NOT VERIFIED** — earlier layout not retested |
+| Curved geometry model/planner/construction cursor | **PASS** ??? unit + required GameTest |
+| Dedicated-server curved route construction/traversal | **PASS** ??? 4 quarter-circle corners traversed by a real train |
+| Return-loop traversal (12-node ring) | **PASS** ??? navigation started, train moved, cargo delivered |
+| Curved-route cargo delivery | **PASS** ??? 4/4 stone verified in the destination postbox |
+| Separate reverse cargo journey | **NOT VERIFIED** ??? blocked by our station-role model, not by Create |
+| P-shaped turnaround (junction) | **NOT VERIFIED** ??? earlier layout not retested |
 | S-curve / junction branching | **NOT IMPLEMENTED** |
-| Curated curve-geometry validation | **PASS** — `RailwayCurveGeometry` + 9 unit tests |
+| Curated curve-geometry validation | **PASS** ??? `RailwayCurveGeometry` + 9 unit tests |
 
 ## I. Testing
 
@@ -423,3 +427,5 @@ joint above. No traversal was claimed at that time.
 
 Phase 8 remains open: dedicated-server curved route construction and real train traversal, plus a
 turnaround loop if return trips are required. **Phase 9 must not begin.**
+
+

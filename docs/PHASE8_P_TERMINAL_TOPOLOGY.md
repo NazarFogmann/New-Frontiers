@@ -213,3 +213,40 @@ change is required; all measured joint values carry over by symmetry.
 
 Evidence: `phase8_p12_pterm3_server.log`, `phase8_p12_pterm3_approach.log`,
 `phase8_p12_pterm4_server.log`.
+
+## 8. Attempt 13: Z-mirrored terminal and the first physical traversal
+
+Mirror transformation: every layout coordinate is the attempt-12 layout reflected through `z = 0`
+at J1 (`z -> -z`, x unchanged, every direction's z component negated). The stem now runs north of
+J1 to the approach station at `z = +16` and the balloon extends south (`z` down to `-32`).
+
+Why this works: Create assembles a train opposite the station marker's target direction. With the
+marker that Create accepts for assembly, the train faces south, so the terminal must be south of the
+assembly point.
+
+Physical result (world `phase8_p13_pterm`, base `16,-60,96`):
+
+`	ext
+P-TERMINAL BUILD: mirrored=true east=true west=true c2=true c4=true c6=true c8=true j1Connections=2
+Create graph: 19 nodes, 2 stations
+Train: d8636aec-9c10-41e9-93c3-9a58385e01d9, 2 wagons, forward-only
+`
+
+Traversal leg 1 (approach -> loop station), real server movement:
+
+`	ext
+dispatch: Created railway assignment status=IN_TRANSIT
+t=6s   near [-8,-59,77]   (inside the balloon, west side)
+t=12s  near [15,-59,64]   Waiting at: P Terminal Loop
+cargo:  DELIVERED loaded=4/4 delivered=4   (4x stone)
+`
+
+The station inside the P was serviced exactly once, the train stopped there without re-entering, and
+the staged cargo was physically delivered. No teleportation, no reverse, no reassembly.
+
+Not verified: the outgoing leg. After delivery the train remains `ASSIGNED`; `railway train
+release` unregisters it and `railway train discover` reports it but does not re-register it, so the
+return dispatch cannot select a train. The lifecycle fix (allow an idle train that finished an
+assignment to be reassigned, and make discover re-register) is the next step.
+
+Station visit count in this campaign: **1** arrival at `P Terminal Loop` (observed stop), 0 re-entries.

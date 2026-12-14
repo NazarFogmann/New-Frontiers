@@ -25,27 +25,18 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
- * Physical P-shaped terminal scenario.
+ * Physical P-shaped terminal scenario, Z-mirrored so the assembled train faces into the terminal.
  *
- * <p>One proven shallow-Y turnout at {@code J1} plus a balloon that runs between the two branch ends.
- * The station sits on the balloon's long westbound straight, so it is passed exactly once per
- * terminal visit, and the train enters on the stem heading north and leaves on the same stem heading
- * south after physically turning through the balloon.</p>
+ * <p>Create assembles a train opposite the station marker's target direction. With the stem running
+ * north of J1 and the balloon south of it, the successfully assembled train points south — straight
+ * into the terminal. Every layout coordinate below is the original layout mirrored through the plane
+ * {@code z = 0} (J1): {@code z -> -z}, x unchanged, and every direction's z component negated.</p>
  *
  * <pre>
- *                        balloon (J1 -> east arm -> ... -> west arm -> J1)
- *                   (16,32) ????????????????????????????????????????????????????????????????????? (-16,32)   [station at (0,33)]
- *                      ???                                 ???
- *          (24,24)??????????????????                                 ???????????????(-24,24)
- *             ???                                               ???
- *          (24,16)                                            (-24,16)
- *             ??????????????? (8,8) ?????? east arm ?????? J1(0,0) ?????? west arm ??????(-8,8)
- *                                          ???
- *                                        stem (north/south)
+ *   station (0,+16) ── stem ── J1(0,0) ── arms ── balloon (south, z&lt;0) ── back to J1
  * </pre>
  */
 public final class RailwayPTerminalScenarioService {
-    private static final int APPROACH_Z = -4;
     private static final int BALLOON_Z = 32;
 
     private static volatile Prepared last;
@@ -66,17 +57,17 @@ public final class RailwayPTerminalScenarioService {
         }
         last = null;
         String name = "P-Terminal-" + UUID.randomUUID().toString().substring(0, 8);
-        NewFrontiers.LOGGER.info("P-TERMINAL SCENARIO: base={}", base.toShortString());
+        NewFrontiers.LOGGER.info("P-TERMINAL SCENARIO: mirrored base={}", base.toShortString());
         railway.scheduler().schedule(10, 100, "railway:p-terminal-stage",
                 () -> stage(data, railway, server, level, base, name, tick));
-        return "building P-terminal at " + base.toShortString();
+        return "building mirrored P-terminal at " + base.toShortString();
     }
 
     private static void stage(NewFrontiersWorldData data, RailwayService railway,
             MinecraftServer server, ServerLevel level, BlockPos base, String name, long tick) {
         try {
-            BlockPos approachStation = base.offset(1, 0, -16);
-            BlockPos loopStation = base.offset(0, 0, BALLOON_Z + 1);
+            BlockPos approachStation = base.offset(1, 0, 16);
+            BlockPos loopStation = base.offset(0, 0, -BALLOON_Z - 1);
             SettlementRecord settlement = new SettlementRecord(UUID.randomUUID(), name,
                     "newfrontiers:north_american", "newfrontiers:new_world_union", level.dimension(),
                     approachStation, SettlementStage.TOWN, 20, tick);
@@ -91,7 +82,7 @@ public final class RailwayPTerminalScenarioService {
             data.addWaypoint(destination);
 
             List<BlockPos> stem = new ArrayList<>();
-            for (int z = -32; z <= 0; z++) {
+            for (int z = 0; z <= 32; z++) {
                 stem.add(base.offset(0, 0, z));
             }
             UUID decisionId = UUID.randomUUID();
@@ -104,19 +95,22 @@ public final class RailwayPTerminalScenarioService {
                     "p-terminal stem");
             data.addRailwaySegment(segment);
 
+            // The approach station keeps the marker that Create accepts for assembly; the mirror makes
+            // that train face into the terminal. The loop station uses the marker whose primary side
+            // is the eastbound arrival node on the balloon's north straight.
             RailwayRollingStockService.StationBuildResult approachBuilt = railway.rollingStock()
                     .buildStation(settlement.id(), source.id(), approachStation,
-                            base.offset(0, 0, -16), base.offset(2, 0, -16),
-                            "P Terminal Approach", RailwayStationRole.SOURCE, false, tick);
+                            base.offset(0, 0, 16), base.offset(2, 0, 16),
+                            "P Terminal Approach", RailwayStationRole.SOURCE, true, tick);
             RailwayRollingStockService.StationBuildResult loopBuilt = railway.rollingStock()
                     .buildStation(settlement.id(), destination.id(), loopStation,
-                            base.offset(0, 0, BALLOON_Z), base.offset(0, 0, BALLOON_Z + 2),
-                            "P Terminal Loop", RailwayStationRole.DESTINATION, true, tick);
+                            base.offset(0, 0, -BALLOON_Z), base.offset(0, 0, -BALLOON_Z - 2),
+                            "P Terminal Loop", RailwayStationRole.DESTINATION, false, tick);
 
             RailwayRollingStockService.TrainBuildResult train = railway.rollingStock().buildTrain(
                     segment.id(), true, settlement.id(), "newfrontiers:one_way_freight",
                     "P Terminal Train", tick);
-            placeChest(level, base.offset(3, 0, -17), 8);
+            placeChest(level, base.offset(3, 0, 17), 8);
             last = new Prepared(settlement.id(), source.id(), destination.id(),
                     approachBuilt.association().id(), loopBuilt.association().id(),
                     train.train().trainId(), segment.id(), base);
@@ -140,8 +134,9 @@ public final class RailwayPTerminalScenarioService {
     }
 
     /**
-     * Builds the terminal. Every corner is a true quarter circle of radius 8 whose start block is the
-     * last block of the preceding straight, matching the validated oval construction pattern.
+     * Builds the mirrored terminal. Every corner is a true quarter circle of radius 8 whose start
+     * block is the last block of the preceding straight, matching the validated oval construction
+     * pattern. Directions are the original ones with their z component negated.
      */
     private static boolean buildTerminal(ServerLevel level, BlockPos base,
             CreateRailwayAdapter adapter) {
@@ -150,47 +145,47 @@ public final class RailwayPTerminalScenarioService {
         BlockState x = state(level, "create:track[shape=xo,waterlogged=false]");
         BlockState z = state(level, "create:track[shape=zo,waterlogged=false]");
 
-        // Stem north/south into J1. Long enough for the catalog train preset.
-        for (int dz = -32; dz <= 0; dz++) {
+        // Stem from the approach station south into J1.
+        for (int dz = 0; dz <= 32; dz++) {
             place(level, base.offset(0, 0, dz), z, stone, air);
         }
-        // Balloon straights. Their ends are the corner start/end blocks.
+        // Balloon straights, mirrored into negative z.
         for (int dx = 8; dx <= 16; dx++) {
-            place(level, base.offset(dx, 0, 8), x, stone, air);
+            place(level, base.offset(dx, 0, -8), x, stone, air);
         }
-        for (int dz = 16; dz <= 24; dz++) {
+        for (int dz = -24; dz <= -16; dz++) {
             place(level, base.offset(24, 0, dz), z, stone, air);
         }
         for (int dx = -16; dx <= 16; dx++) {
-            place(level, base.offset(dx, 0, BALLOON_Z), x, stone, air);
+            place(level, base.offset(dx, 0, -BALLOON_Z), x, stone, air);
         }
-        for (int dz = 16; dz <= 24; dz++) {
+        for (int dz = -24; dz <= -16; dz++) {
             place(level, base.offset(-24, 0, dz), z, stone, air);
         }
         for (int dx = -16; dx <= -8; dx++) {
-            place(level, base.offset(dx, 0, 8), x, stone, air);
+            place(level, base.offset(dx, 0, -8), x, stone, air);
         }
 
-        // The proven turnout: both arms leave J1 northbound to distinct endpoints.
-        boolean east = adapter.placeCurve(level.dimension(), base, base.offset(8, 0, 8),
-                new net.minecraft.world.phys.Vec3(0, 0, 1), new net.minecraft.world.phys.Vec3(1, 0, 0));
-        boolean west = adapter.placeCurve(level.dimension(), base, base.offset(-8, 0, 8),
-                new net.minecraft.world.phys.Vec3(0, 0, 1), new net.minecraft.world.phys.Vec3(-1, 0, 0));
-        // Balloon corners, all traversed left-hand so the heading chain stays continuous.
-        boolean c2 = adapter.placeCurve(level.dimension(), base.offset(16, 0, 8),
-                base.offset(24, 0, 16),
-                new net.minecraft.world.phys.Vec3(1, 0, 0), new net.minecraft.world.phys.Vec3(0, 0, 1));
-        boolean c4 = adapter.placeCurve(level.dimension(), base.offset(24, 0, 24),
-                base.offset(16, 0, BALLOON_Z),
-                new net.minecraft.world.phys.Vec3(0, 0, 1), new net.minecraft.world.phys.Vec3(-1, 0, 0));
-        boolean c6 = adapter.placeCurve(level.dimension(), base.offset(-16, 0, BALLOON_Z),
-                base.offset(-24, 0, 24),
-                new net.minecraft.world.phys.Vec3(-1, 0, 0), new net.minecraft.world.phys.Vec3(0, 0, -1));
-        boolean c8 = adapter.placeCurve(level.dimension(), base.offset(-24, 0, 16),
-                base.offset(-16, 0, 8),
+        // Turnout arms leave J1 southbound (mirrored from +z).
+        boolean east = adapter.placeCurve(level.dimension(), base, base.offset(8, 0, -8),
                 new net.minecraft.world.phys.Vec3(0, 0, -1), new net.minecraft.world.phys.Vec3(1, 0, 0));
+        boolean west = adapter.placeCurve(level.dimension(), base, base.offset(-8, 0, -8),
+                new net.minecraft.world.phys.Vec3(0, 0, -1), new net.minecraft.world.phys.Vec3(-1, 0, 0));
+        boolean c2 = adapter.placeCurve(level.dimension(), base.offset(16, 0, -8),
+                base.offset(24, 0, -16),
+                new net.minecraft.world.phys.Vec3(1, 0, 0), new net.minecraft.world.phys.Vec3(0, 0, -1));
+        boolean c4 = adapter.placeCurve(level.dimension(), base.offset(24, 0, -24),
+                base.offset(16, 0, -BALLOON_Z),
+                new net.minecraft.world.phys.Vec3(0, 0, -1), new net.minecraft.world.phys.Vec3(-1, 0, 0));
+        boolean c6 = adapter.placeCurve(level.dimension(), base.offset(-16, 0, -BALLOON_Z),
+                base.offset(-24, 0, -24),
+                new net.minecraft.world.phys.Vec3(-1, 0, 0), new net.minecraft.world.phys.Vec3(0, 0, 1));
+        boolean c8 = adapter.placeCurve(level.dimension(), base.offset(-24, 0, -16),
+                base.offset(-16, 0, -8),
+                new net.minecraft.world.phys.Vec3(0, 0, 1), new net.minecraft.world.phys.Vec3(1, 0, 0));
         NewFrontiers.LOGGER.info(
-                "P-TERMINAL BUILD: east={} west={} c2={} c4={} c6={} c8={} j1Connections={}",
+                "P-TERMINAL BUILD: mirrored=true east={} west={} c2={} c4={} c6={} c8={} "
+                        + "j1Connections={}",
                 east, west, c2, c4, c6, c8, adapter.curveConnectionCount(level.dimension(), base));
         return east && west && c2 && c4 && c6 && c8;
     }
@@ -209,7 +204,8 @@ public final class RailwayPTerminalScenarioService {
         int z = spawn.getZ() + 96;
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         BlockPos base = new BlockPos(x, y, z);
-        if (!level.isLoaded(base) || !level.isLoaded(base.offset(24, 0, BALLOON_Z + 2)) && level.isLoaded(base.offset(0, 0, -32))) {
+        if (!level.isLoaded(base) || !level.isLoaded(base.offset(24, 0, -BALLOON_Z - 2))
+                || !level.isLoaded(base.offset(0, 0, 32))) {
             throw new SettlementDataException("P-terminal chunks are not loaded");
         }
         return base;
@@ -255,5 +251,3 @@ public final class RailwayPTerminalScenarioService {
         return text.toString();
     }
 }
-
-
