@@ -1,3 +1,7 @@
+## Attempt 16 (current)
+
+**Live dispatch gate implemented and demonstrated rejecting an invalid live-graph dispatch.** Before installing a schedule, dispatch now verifies with Create that the train's real leading point can reach the destination station's edge through its primary side. On the dedicated server a dispatch from the P-terminal exit station toward the approach station was refused with 	he selected train cannot reach P Terminal Approach through its approach side, with no schedule and no cargo change. Acceptance with the gate in place is not yet re-demonstrated, and restart-during-transit remains NOT VERIFIED. Unit tests 363, GameTests 37/37, build PASS.
+
 ## Attempt 15 (current)
 
 **Full P-terminal turnaround physically PASS.** The Z-mirrored terminal with a dedicated outgoing-leg station (P Terminal Exit, primary at the north end) let one real two-wagon forward-only train enter, service the internal station exactly once, continue around the balloon, pass J1 and exit north onto the outgoing stem. Both cargo legs were physically delivered (4/4 stone then 2/2 stone). Train 7e7d13bc-0a15-4f2f-ad5b-bf53ceaefd44. The approach station keeps its assembly-side marker, which is why a separate exit station is used for the northbound arrival. Still open: restart during transit, server-side visit recorder, live dispatch gate, physical S-curves/branches, external sites, A-B-A, multi-settlement.
@@ -435,6 +439,7 @@ joint above. No traversal was claimed at that time.
 
 Phase 8 remains open: dedicated-server curved route construction and real train traversal, plus a
 turnaround loop if return trips are required. **Phase 9 must not begin.**
+
 
 
 

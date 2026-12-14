@@ -14,7 +14,7 @@ Statuses: **PASS**, **PARTIAL**, **NOT IMPLEMENTED**, **NOT VERIFIED**, **BLOCKE
 | 7 | Physical P-shaped terminal | **PASS (physical)** | mirrored terminal built; real train entered, serviced the internal station exactly once, continued around the balloon and exited north on the outgoing stem; both cargo legs delivered (4/4 and 2/2). Outgoing leg uses a dedicated exit station because the approach station must keep its assembly-side marker. Evidence: phase8_p14_pterm2_server.log |
 | 8 | S-curves | **PARTIAL** | `RailwaySCurveGeometry` (two opposite quarter arcs, tangent-continuous, heading preserved) with unit tests; not built or traversed |
 | 9 | Junctions and branch lines | **PARTIAL** | `RailwayJunction` reachability model reproduces the measured turnout (stem???branch traversable, branch???branch refused) and the ???29?? branch limit; no physical branch traversal |
-| 10 | Directed graph reachability | **PARTIAL** | `RailwayRouteTraversal` gate now enforced by the loop construction scenario (`validateLoopTraversal`); dispatch not yet gated |
+| 10 | Directed graph reachability | **PARTIAL** | `RailwayRouteTraversal` gate enforced in the loop scenario; `canApproachStation` now gates production dispatch against the live graph (rejection demonstrated on a dedicated server, acceptance not yet re-demonstrated) |
 | 11 | Station approach and departure orientation | **PASS** | `configureStationAt` target direction + edge-point relocation; loop run required the destination marker against travel |
 | 12 | Rolling-stock preset catalog | **PASS** | versioned JSON catalog, one-way preset, catalog tests |
 | 13 | Physical locomotive/carriage assembly | **PASS** | 3-carriage catalog GameTest; 2-carriage loop train assembled and moved |
@@ -65,6 +65,7 @@ Statuses: **PASS**, **PARTIAL**, **NOT IMPLEMENTED**, **NOT VERIFIED**, **BLOCKE
 3. Dispatch a real train through it; record the station-visit count and the exit heading.
 4. Add S-curve and junction segments to `RailwayRouteTraversal` fixtures and to the planner.
 5. Only then wire `RailwayRouteTraversal` into `RailwayRoutePlanner` as a pre-construction gate.
+
 
 
 

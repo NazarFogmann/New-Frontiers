@@ -61,6 +61,10 @@ public final class RailwayDispatchService {
                 .orElseThrow(() -> new SettlementDataException("destination Create station is unavailable"));
         CreateRailwayAdapter.StationSnapshot sourceLive = adapter.station(source.createStationId())
                 .orElseThrow(() -> new SettlementDataException("source Create station is unavailable"));
+        if (!adapter.canApproachStation(assessment.trainId(), destinationLive.id())) {
+            throw new SettlementDataException("live Create graph: the selected train cannot reach "
+                    + destinationLive.name() + " through its approach side; dispatch refused");
+        }
 
         adapter.runMailTransfer(sourceLive.id());
         data.updateCargoManifest(manifest.withTrain(assessment.trainId(), tick,

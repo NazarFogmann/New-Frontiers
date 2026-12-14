@@ -123,6 +123,13 @@ public interface CreateRailwayAdapter {
      */
     int curveConnectionCount(ResourceKey<Level> dimension, BlockPos trackPosition);
 
+    /**
+     * Live-graph dispatch gate: true only when the train's actual leading point can reach the
+     * station's edge in the direction that ends at the station's primary side. Fails closed when the
+     * train, its graph, or the station is unavailable.
+     */
+    boolean canApproachStation(java.util.UUID trainId, java.util.UUID createStationId);
+
     record TrainSnapshot(
             UUID id,
             String name,

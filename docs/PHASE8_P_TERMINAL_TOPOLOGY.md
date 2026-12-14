@@ -337,3 +337,28 @@ forward-only 180-degree turnaround with no reversal, no teleport and no second v
 station.
 
 Not done: restart during transit, a server-side visit recorder, and the live dispatch gate.
+
+## 11. Attempt 16: live dispatch gate
+
+RailwayDispatchService.create now asks Create, before installing any schedule, whether the selected
+train's real leading point can reach the destination station's edge in the direction that ends at the
+station's primary side (CreateRailwayAdapter.canApproachStation). The check uses the same
+canTravelTo expansion as Navigation.search, fails closed when the train, graph or station is
+unavailable, and runs before unMailTransfer, cargo state changes or schedule installation.
+
+Dedicated-server rejection evidence (world `phase8_p14_pterm2`, train
+`7e7d13bc-0a15-4f2f-ad5b-bf53ceaefd44` at `P Terminal Exit`):
+
+`	ext
+newfrontiers railway dispatch create 5c76cb53 (Exit -> Approach)
+live Create graph: the selected train cannot reach P Terminal Approach through its approach side;
+dispatch refused
+`
+
+That is correct behaviour: the train faces north on the outgoing stem and the approach station's
+primary side is its south end, so the destination is genuinely unreachable without reversing. No
+schedule was installed and no cargo state changed.
+
+Not yet demonstrated with the gate in place: an accepted dispatch on a dedicated server. The two
+verified P-terminal legs were dispatched before this gate existed; the gate's reachability
+computation is the same one the `scenario approach` diagnostic has been exercising successfully.

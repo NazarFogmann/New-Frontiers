@@ -1461,6 +1461,29 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
         return connections instanceof Map<?, ?> map ? map.size() : -1;
     }
 
+    @Override
+    public boolean canApproachStation(java.util.UUID trainId, java.util.UUID createStationId) {
+        if (!available() || trainId == null || createStationId == null) {
+            return false;
+        }
+        Object train = rawTrain(trainId);
+        Object graph = train == null ? null : read(train, TRAIN_GRAPH);
+        if (graph == null) {
+            return false;
+        }
+        Object[] start = trainStartEdge(graph);
+        Object station = findStationById(createStationId);
+        if (start == null || station == null) {
+            return false;
+        }
+        Object[] nodes = stationNodes(graph, station);
+        if (nodes[0] == null || nodes[1] == null) {
+            return false;
+        }
+        return reachableEdge(graph, start[0], start[1], nodes[0], nodes[1],
+                new StringBuilder());
+    }
+
     private String nodePosition(Object location) {        Object vec = invoke(location, NODE_LOCATION_VEC);
         return vec instanceof net.minecraft.world.phys.Vec3 point
                 ? BlockPos.containing(point).toShortString() : "?";

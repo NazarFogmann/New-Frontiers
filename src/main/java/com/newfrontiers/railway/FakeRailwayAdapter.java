@@ -217,6 +217,11 @@ final class FakeRailwayAdapter implements CreateRailwayAdapter {
     }
 
     @Override
+    public boolean canApproachStation(java.util.UUID trainId, java.util.UUID createStationId) {
+        return true;
+    }
+
+    @Override
     public List<BlockPos> trackGraphNodes(ResourceKey<Level> dimension, BlockPos center, int radius) {
         return List.of();
     }
