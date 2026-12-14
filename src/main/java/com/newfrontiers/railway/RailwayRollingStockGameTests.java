@@ -41,7 +41,8 @@ public final class RailwayRollingStockGameTests {
         }
     }
 
-    @GameTest(template = "railway_platform", timeoutTicks = 500, required = true)
+    @GameTest(template = "railway_platform", timeoutTicks = 500, required = true,
+            batch = "catalog")
     public static void catalogCompositionAssemblesThreeRealCarriages(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockState track = state(level, "create:track[shape=xo,waterlogged=false]");
