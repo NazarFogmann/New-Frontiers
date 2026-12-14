@@ -175,7 +175,9 @@ public final class NpcService {
                 record.homePosition().getZ() + 0.5D,
                 0.0F,
                 0.0F);
-        entity.setNoAi(true);
+        // Phase 11: AI is enabled so faction-hostile residents can pathfind and fight with real
+        // melee attacks; no random wandering goal is registered, so peaceful NPCs remain idle.
+        entity.setNoAi(false);
         entity.setPersistenceRequired();
         entity.setCustomName(Component.literal(record.name()));
         entity.setCustomNameVisible(true);

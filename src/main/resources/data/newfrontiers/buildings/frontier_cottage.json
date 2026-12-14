@@ -1,0 +1,34 @@
+{
+  "id": "newfrontiers:frontier_cottage",
+  "display_name": "Frontier Cottage",
+  "description": "Compact timber dwelling providing four residential places.",
+  "category": "HOUSING",
+  "stage": "camp",
+  "cultures": [],
+  "blocs": [],
+  "placement_policy": "AIR_ONLY",
+  "purpose": "housing",
+  "unique": false,
+  "requires_create": false,
+  "priority": 105,
+  "source": "New Frontiers Phase 11 autonomous urban catalogue",
+  "version": 1,
+  "zone": "residential",
+  "entrance_offset": [2, 1, 0],
+  "residential_capacity": 4,
+  "workplace_jobs": 0,
+  "structure": {
+    "size": [5, 4, 5],
+    "operations": [
+      {"from": [0, 0, 0], "to": [4, 0, 4], "block": "minecraft:oak_planks"},
+      {"from": [0, 1, 0], "to": [4, 2, 4], "hollow": true, "block": "minecraft:oak_planks"},
+      {"from": [0, 1, 0], "to": [4, 1, 4], "hollow": true, "block": "minecraft:cobblestone"},
+      {"from": [1, 2, 0], "to": [1, 2, 0], "block": "minecraft:glass"},
+      {"from": [3, 2, 0], "to": [3, 2, 0], "block": "minecraft:glass"},
+      {"from": [0, 2, 2], "to": [0, 2, 2], "block": "minecraft:glass"},
+      {"from": [4, 2, 2], "to": [4, 2, 2], "block": "minecraft:glass"},
+      {"from": [2, 1, 0], "to": [2, 2, 0], "block": "minecraft:air"},
+      {"from": [0, 3, 0], "to": [4, 3, 4], "block": "minecraft:oak_planks"}
+    ]
+  }
+}

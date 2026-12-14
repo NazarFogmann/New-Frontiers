@@ -108,6 +108,19 @@ public final class ServerLifecycle {
             NewFrontiers.LOGGER.info("Military service ready: Superb Warfare available={}",
                     militaryService.adapter().available());
 
+            // Phase 11: urban development, physical markets, regional simulation and faction warfare.
+            com.newfrontiers.market.MarketService marketService = com.newfrontiers.market.MarketService.start(
+                    settlements, scheduler, event.getServer(), walletService);
+            com.newfrontiers.urban.UrbanService urbanService = com.newfrontiers.urban.UrbanService.start(
+                    settlements, scheduler, event.getServer(), ConstructionService.current().orElse(null));
+            com.newfrontiers.regional.RegionalService regionalService =
+                    com.newfrontiers.regional.RegionalService.start(settlements, scheduler, event.getServer());
+            com.newfrontiers.warfare.FactionCombatService factionCombatService =
+                    com.newfrontiers.warfare.FactionCombatService.start(settlements, scheduler, event.getServer());
+            NewFrontiers.LOGGER.info("Phase 11 world simulation ready: urban={}, market={}, regional={}, warfare={}",
+                    urbanService != null, marketService != null, regionalService != null,
+                    factionCombatService != null);
+
             PoliticalRegistry registry = PoliticalRegistry.current();
             NewFrontiers.LOGGER.info("Political registry: {} bloc(s), {} culture(s), {} default relation pair(s)",
                     registry.blocs().size(), registry.cultures().size(), registry.defaultRelations().size());
@@ -143,6 +156,16 @@ public final class ServerLifecycle {
         SimulationClock.stop();
         SimulationRuntime.background().ifPresent(BackgroundSimulationService::stop);
         SimulationRuntime.clear();
+        com.newfrontiers.warfare.FactionCombatService.current().ifPresent(
+                com.newfrontiers.warfare.FactionCombatService::stop);
+        com.newfrontiers.warfare.FactionCombatService.clear();
+        com.newfrontiers.regional.RegionalService.current().ifPresent(
+                com.newfrontiers.regional.RegionalService::stop);
+        com.newfrontiers.regional.RegionalService.clear();
+        com.newfrontiers.market.MarketService.current().ifPresent(com.newfrontiers.market.MarketService::stop);
+        com.newfrontiers.market.MarketService.clear();
+        com.newfrontiers.urban.UrbanService.current().ifPresent(com.newfrontiers.urban.UrbanService::stop);
+        com.newfrontiers.urban.UrbanService.clear();
         MilitaryRuntime.current().ifPresent(MilitaryService::stop);
         MilitaryRuntime.clear();
         FarmService.current().ifPresent(FarmService::stop);

@@ -244,6 +244,74 @@ public final class ConstructionService {
         return project;
     }
 
+    /**
+     * Phase 11 variant: plans a building at an explicit urban parcel origin and material container.
+     * Site and compatibility validation remain authoritative; physical execution stays in
+     * {@link ProjectExecutor}.
+     */
+    public ConstructionProject planAt(UUID settlementId, ResourceLocation buildingId, BlockPos origin,
+            BlockPos storagePos) throws SettlementDataException {
+        SettlementRecord settlement = data.get(settlementId)
+                .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+        BuildingRegistry registry = registry();
+        BuildingDefinition definition = registry.get(buildingId)
+                .orElseThrow(() -> new SettlementDataException("unknown building: " + buildingId));
+        ResourceLocation culture = ResourceLocation.tryParse(settlement.cultureId());
+        ResourceLocation bloc = ResourceLocation.tryParse(settlement.blocId());
+        if (!definition.isCompatible(culture, bloc)) {
+            throw new SettlementDataException("building " + buildingId
+                    + " is not compatible with the settlement culture/bloc");
+        }
+        if (definition.requiredStage().ordinal() > settlement.stage().ordinal()) {
+            throw new SettlementDataException("building " + buildingId + " requires stage "
+                    + definition.requiredStage().id() + " but settlement is " + settlement.stage().id());
+        }
+        if (definition.requiresCreate()
+                && !com.newfrontiers.integration.IntegrationRegistry.isLoaded(
+                        com.newfrontiers.integration.IntegrationRegistry.CREATE)) {
+            throw new SettlementDataException("building " + buildingId + " requires Create, which is not installed");
+        }
+        if (data.projects().stream().filter(project -> !project.status().isTerminal())
+                .count() >= NewFrontiersConfig.CONSTRUCTION_MAX_ACTIVE_PROJECTS.get()) {
+            throw new SettlementDataException("world already has the maximum number of active projects");
+        }
+        boolean duplicate = data.projectsForSettlement(settlementId).stream()
+                .filter(project -> !project.status().isTerminal())
+                .anyMatch(project -> project.buildingId().equals(definition.id())
+                        && project.origin().equals(origin));
+        if (duplicate) {
+            throw new SettlementDataException("an active project already builds " + definition.id()
+                    + " at " + origin.toShortString());
+        }
+        boolean uniqueCompleted = definition.unique() && data.buildingsForSettlement(settlementId).stream()
+                .anyMatch(building -> building.buildingId().equals(definition.id()));
+        if (uniqueCompleted) {
+            throw new SettlementDataException("unique building already exists: " + definition.id());
+        }
+        ServerLevel level = server.getLevel(settlement.dimension());
+        if (level == null || origin == null || !level.isLoaded(origin)) {
+            throw new SettlementDataException("urban parcel origin chunk is not loaded; never force-loading");
+        }
+        SiteWorld siteWorld = new ServerSiteWorld(world, settlement.dimension(), occupiedPositions(settlement.dimension()));
+        if (!SiteSelector.validate(origin, definition.structure().size(), definition.placementPolicy(), siteWorld)) {
+            throw new SettlementDataException("urban parcel failed physical site validation at " + origin.toShortString());
+        }
+        BlockPos storage = storagePos != null && level.isLoaded(storagePos)
+                && world.materialStore(settlement.dimension(), storagePos) != null
+                ? storagePos : null;
+        ProjectStatus status = storage == null ? ProjectStatus.WAITING_FOR_MATERIALS : ProjectStatus.READY;
+        String message = storage == null ? "urban parcel planned; waiting for a loaded material container"
+                : "urban parcel access validated; construction queued";
+        long tick = com.newfrontiers.core.simulation.SimulationClock.ticksThisSession();
+        ConstructionProject project = new ConstructionProject(UUID.randomUUID(), settlementId,
+                definition.id(), settlement.dimension(), origin, storage == null ? origin : storage,
+                status, 0, definition.materials(), java.util.Map.of(), tick, tick, message, definition.priority());
+        data.addProject(project);
+        LOGGER.info("Planned urban {} for settlement {} at {}", definition.id(), settlementId,
+                origin.toShortString());
+        return project;
+    }
+
     public Optional<ConstructionProject> project(UUID id) {
         return data.project(id);
     }

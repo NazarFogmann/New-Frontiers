@@ -37,6 +37,12 @@ public interface SuperbWarfareAdapter {
 
     record AssetSnapshot(UUID entityId, String entityTypeId, BlockPos position, float health,
             float maxHealth, int energy, int maxEnergy, boolean active, boolean wreck,
-            boolean hasPassenger, UUID ownerPlayerId, String weaponSummary) {
+            boolean hasPassenger, UUID ownerPlayerId, String weaponSummary, int ammoCount) {
+        public AssetSnapshot(UUID entityId, String entityTypeId, BlockPos position, float health,
+                float maxHealth, int energy, int maxEnergy, boolean active, boolean wreck,
+                boolean hasPassenger, UUID ownerPlayerId, String weaponSummary) {
+            this(entityId, entityTypeId, position, health, maxHealth, energy, maxEnergy, active, wreck,
+                    hasPassenger, ownerPlayerId, weaponSummary, 0);
+        }
     }
 }

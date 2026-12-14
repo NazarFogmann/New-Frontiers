@@ -1,0 +1,32 @@
+{
+  "id": "newfrontiers:garrison_barracks",
+  "display_name": "Garrison Barracks",
+  "description": "Defensive garrison building supporting military readiness and two jobs.",
+  "category": "MILITARY",
+  "stage": "camp",
+  "cultures": [],
+  "blocs": [],
+  "placement_policy": "AIR_ONLY",
+  "purpose": "garrison",
+  "unique": false,
+  "requires_create": false,
+  "priority": 150,
+  "source": "New Frontiers Phase 11 autonomous urban catalogue",
+  "version": 1,
+  "zone": "military",
+  "entrance_offset": [3, 1, 0],
+  "functional_offsets": [[2, 1, 2], [4, 1, 2]],
+  "residential_capacity": 0,
+  "workplace_jobs": 2,
+  "structure": {
+    "size": [7, 4, 5],
+    "operations": [
+      {"from": [0, 0, 0], "to": [6, 0, 4], "block": "minecraft:stone_bricks"},
+      {"from": [0, 1, 0], "to": [6, 2, 4], "hollow": true, "block": "minecraft:stone_bricks"},
+      {"from": [3, 1, 0], "to": [3, 2, 0], "block": "minecraft:air"},
+      {"from": [2, 1, 2], "to": [2, 1, 2], "block": "minecraft:chest"},
+      {"from": [4, 1, 2], "to": [4, 1, 2], "block": "minecraft:chest"},
+      {"from": [0, 3, 0], "to": [6, 3, 4], "block": "minecraft:stone_bricks"}
+    ]
+  }
+}

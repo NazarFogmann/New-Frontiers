@@ -36,6 +36,15 @@ import com.newfrontiers.military.EngagementRecord;
 import com.newfrontiers.military.MilitaryAsset;
 import com.newfrontiers.military.MilitaryMission;
 import com.newfrontiers.military.MilitaryOrganization;
+import com.newfrontiers.market.FinishedPurchase;
+import com.newfrontiers.market.MarketOffer;
+import com.newfrontiers.market.MarketTransaction;
+import com.newfrontiers.regional.MigrationRecord;
+import com.newfrontiers.regional.RegionalEventRecord;
+import com.newfrontiers.regional.SettlementFounding;
+import com.newfrontiers.regional.SettlementProfile;
+import com.newfrontiers.urban.UrbanPlan;
+import com.newfrontiers.warfare.FactionEngagementRecord;
 import com.newfrontiers.railway.RailwayTrain;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.politics.DiplomacyKey;
@@ -109,6 +118,15 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_MILITARY_ASSETS = "militaryAssets";
     private static final String TAG_MILITARY_MISSIONS = "militaryMissions";
     private static final String TAG_MILITARY_ENGAGEMENTS = "militaryEngagements";
+    private static final String TAG_URBAN_PLANS = "urbanPlans";
+    private static final String TAG_SETTLEMENT_PROFILES = "settlementProfiles";
+    private static final String TAG_MARKET_OFFERS = "marketOffers";
+    private static final String TAG_MARKET_TRANSACTIONS = "marketTransactions";
+    private static final String TAG_FINISHED_PURCHASES = "finishedPurchases";
+    private static final String TAG_MIGRATIONS = "migrations";
+    private static final String TAG_REGIONAL_EVENTS = "regionalEvents";
+    private static final String TAG_FOUNDINGS = "foundings";
+    private static final String TAG_FACTION_ENGAGEMENTS = "factionEngagements";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -167,6 +185,15 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, MilitaryAsset> militaryAssets = new LinkedHashMap<>();
     private final Map<UUID, MilitaryMission> militaryMissions = new LinkedHashMap<>();
     private final List<EngagementRecord> militaryEngagements = new ArrayList<>();
+    private final Map<UUID, UrbanPlan> urbanPlans = new LinkedHashMap<>();
+    private final Map<UUID, SettlementProfile> settlementProfiles = new LinkedHashMap<>();
+    private final Map<UUID, MarketOffer> marketOffers = new LinkedHashMap<>();
+    private final Map<UUID, MarketTransaction> marketTransactions = new LinkedHashMap<>();
+    private final Map<UUID, FinishedPurchase> finishedPurchases = new LinkedHashMap<>();
+    private final Map<UUID, MigrationRecord> migrations = new LinkedHashMap<>();
+    private final List<RegionalEventRecord> regionalEvents = new ArrayList<>();
+    private final Map<UUID, SettlementFounding> foundings = new LinkedHashMap<>();
+    private final List<FactionEngagementRecord> factionEngagements = new ArrayList<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -284,6 +311,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readMilitaryAssets(tag);
         readMilitaryMissions(tag);
         readMilitaryEngagements(tag);
+        readPhase11(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -1625,6 +1653,8 @@ public final class NewFrontiersWorldData extends SavedData {
             engagementList.add(engagement.toTag());
         }
         root.put(TAG_MILITARY_ENGAGEMENTS, engagementList);
+
+        savePhase11(root);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -3062,6 +3092,333 @@ public final class NewFrontiersWorldData extends SavedData {
 
     public List<SettlementEconomy> economies() {
         return List.copyOf(economies.values());
+    }
+
+    // --- Phase 11 urban, market, regional and warfare stores (additive schema 10) ------------
+
+    public static final int MAX_MARKET_TRANSACTIONS = 512;
+    public static final int MAX_REGIONAL_EVENTS = 128;
+    public static final int MAX_FACTION_ENGAGEMENTS = 256;
+
+    private void readPhase11(CompoundTag tag) {
+        forEachCompound(tag.get(TAG_URBAN_PLANS), raw -> {
+            try {
+                UrbanPlan plan = UrbanPlan.fromTag(raw);
+                if (urbanPlans.putIfAbsent(plan.settlementId(), plan) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate urban plan"));
+                }
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_SETTLEMENT_PROFILES), raw -> {
+            try {
+                SettlementProfile profile = SettlementProfile.fromTag(raw);
+                if (settlementProfiles.putIfAbsent(profile.settlementId(), profile) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate settlement profile"));
+                }
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_MARKET_OFFERS), raw -> {
+            try {
+                MarketOffer offer = MarketOffer.fromTag(raw);
+                if (marketOffers.putIfAbsent(offer.id(), offer) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate market offer"));
+                }
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_MARKET_TRANSACTIONS), raw -> {
+            try {
+                MarketTransaction txn = MarketTransaction.fromTag(raw);
+                if (marketTransactions.putIfAbsent(txn.id(), txn) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate market transaction"));
+                }
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        while (marketTransactions.size() > MAX_MARKET_TRANSACTIONS) {
+            UUID first = marketTransactions.keySet().iterator().next();
+            marketTransactions.remove(first);
+        }
+        forEachCompound(tag.get(TAG_FINISHED_PURCHASES), raw -> {
+            try {
+                FinishedPurchase purchase = FinishedPurchase.fromTag(raw);
+                if (finishedPurchases.putIfAbsent(purchase.id(), purchase) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate finished purchase"));
+                }
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_MIGRATIONS), raw -> {
+            try {
+                MigrationRecord migration = MigrationRecord.fromTag(raw);
+                if (migrations.putIfAbsent(migration.id(), migration) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate migration"));
+                }
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_REGIONAL_EVENTS), raw -> {
+            try {
+                regionalEvents.add(RegionalEventRecord.fromTag(raw));
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        trimList(regionalEvents, MAX_REGIONAL_EVENTS);
+        forEachCompound(tag.get(TAG_FOUNDINGS), raw -> {
+            try {
+                SettlementFounding founding = SettlementFounding.fromTag(raw);
+                if (foundings.putIfAbsent(founding.id(), founding) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate founding"));
+                }
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_FACTION_ENGAGEMENTS), raw -> {
+            try {
+                factionEngagements.add(FactionEngagementRecord.fromTag(raw));
+            } catch (RuntimeException e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        trimList(factionEngagements, MAX_FACTION_ENGAGEMENTS);
+    }
+
+    private static <T> void trimList(List<T> list, int max) {
+        int excess = list.size() - max;
+        if (excess > 0) {
+            list.subList(0, excess).clear();
+        }
+    }
+
+    private interface RawConsumer {
+        void accept(CompoundTag raw);
+    }
+
+    private static void forEachCompound(Object value, RawConsumer consumer) {
+        if (!(value instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i) instanceof CompoundTag compound) {
+                consumer.accept(compound);
+            }
+        }
+    }
+
+    private void savePhase11(CompoundTag root) {
+        ListTag plans = new ListTag();
+        for (UrbanPlan plan : urbanPlans.values()) {
+            plans.add(plan.toTag());
+        }
+        root.put(TAG_URBAN_PLANS, plans);
+        ListTag profiles = new ListTag();
+        for (SettlementProfile profile : settlementProfiles.values()) {
+            profiles.add(profile.toTag());
+        }
+        root.put(TAG_SETTLEMENT_PROFILES, profiles);
+        ListTag offers = new ListTag();
+        for (MarketOffer offer : marketOffers.values()) {
+            offers.add(offer.toTag());
+        }
+        root.put(TAG_MARKET_OFFERS, offers);
+        ListTag transactions = new ListTag();
+        for (MarketTransaction txn : marketTransactions.values()) {
+            transactions.add(txn.toTag());
+        }
+        root.put(TAG_MARKET_TRANSACTIONS, transactions);
+        ListTag purchases = new ListTag();
+        for (FinishedPurchase purchase : finishedPurchases.values()) {
+            purchases.add(purchase.toTag());
+        }
+        root.put(TAG_FINISHED_PURCHASES, purchases);
+        ListTag migrationList = new ListTag();
+        for (MigrationRecord migration : migrations.values()) {
+            migrationList.add(migration.toTag());
+        }
+        root.put(TAG_MIGRATIONS, migrationList);
+        ListTag events = new ListTag();
+        for (RegionalEventRecord event : regionalEvents) {
+            events.add(event.toTag());
+        }
+        root.put(TAG_REGIONAL_EVENTS, events);
+        ListTag foundingList = new ListTag();
+        for (SettlementFounding founding : foundings.values()) {
+            foundingList.add(founding.toTag());
+        }
+        root.put(TAG_FOUNDINGS, foundingList);
+        ListTag factionList = new ListTag();
+        for (FactionEngagementRecord engagement : factionEngagements) {
+            factionList.add(engagement.toTag());
+        }
+        root.put(TAG_FACTION_ENGAGEMENTS, factionList);
+    }
+
+    public Optional<UrbanPlan> urbanPlan(UUID settlementId) {
+        return settlementId == null ? Optional.empty() : Optional.ofNullable(urbanPlans.get(settlementId));
+    }
+
+    public List<UrbanPlan> urbanPlans() {
+        return List.copyOf(urbanPlans.values());
+    }
+
+    public void putUrbanPlan(UrbanPlan plan) throws SettlementDataException {
+        ensureWritable();
+        if (plan == null) {
+            throw new SettlementDataException("urban plan must not be null");
+        }
+        urbanPlans.put(plan.settlementId(), plan);
+        markDirty();
+    }
+
+    public Optional<SettlementProfile> settlementProfile(UUID settlementId) {
+        return settlementId == null ? Optional.empty() : Optional.ofNullable(settlementProfiles.get(settlementId));
+    }
+
+    public List<SettlementProfile> settlementProfiles() {
+        return List.copyOf(settlementProfiles.values());
+    }
+
+    public void putSettlementProfile(SettlementProfile profile) throws SettlementDataException {
+        ensureWritable();
+        if (profile == null) {
+            throw new SettlementDataException("settlement profile must not be null");
+        }
+        settlementProfiles.put(profile.settlementId(), profile);
+        markDirty();
+    }
+
+    public Optional<MarketOffer> marketOffer(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(marketOffers.get(id));
+    }
+
+    public List<MarketOffer> marketOffers() {
+        return List.copyOf(marketOffers.values());
+    }
+
+    public List<MarketOffer> marketOffersForSettlement(UUID settlementId) {
+        return marketOffers.values().stream().filter(o -> o.settlementId().equals(settlementId)).toList();
+    }
+
+    public void putMarketOffer(MarketOffer offer) throws SettlementDataException {
+        ensureWritable();
+        if (offer == null) {
+            throw new SettlementDataException("market offer must not be null");
+        }
+        marketOffers.put(offer.id(), offer);
+        markDirty();
+    }
+
+    public Optional<MarketTransaction> marketTransaction(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(marketTransactions.get(id));
+    }
+
+    public List<MarketTransaction> marketTransactions() {
+        return List.copyOf(marketTransactions.values());
+    }
+
+    public boolean addMarketTransaction(MarketTransaction transaction) throws SettlementDataException {
+        ensureWritable();
+        if (transaction == null) {
+            throw new SettlementDataException("market transaction must not be null");
+        }
+        if (marketTransactions.putIfAbsent(transaction.id(), transaction) != null) {
+            return false;
+        }
+        while (marketTransactions.size() > MAX_MARKET_TRANSACTIONS) {
+            UUID first = marketTransactions.keySet().iterator().next();
+            marketTransactions.remove(first);
+        }
+        markDirty();
+        return true;
+    }
+
+    public Optional<FinishedPurchase> finishedPurchase(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(finishedPurchases.get(id));
+    }
+
+    public List<FinishedPurchase> finishedPurchases() {
+        return List.copyOf(finishedPurchases.values());
+    }
+
+    public void putFinishedPurchase(FinishedPurchase purchase) throws SettlementDataException {
+        ensureWritable();
+        if (purchase == null) {
+            throw new SettlementDataException("finished purchase must not be null");
+        }
+        finishedPurchases.put(purchase.id(), purchase);
+        markDirty();
+    }
+
+    public Optional<MigrationRecord> migration(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(migrations.get(id));
+    }
+
+    public List<MigrationRecord> migrations() {
+        return List.copyOf(migrations.values());
+    }
+
+    public void putMigration(MigrationRecord migration) throws SettlementDataException {
+        ensureWritable();
+        if (migration == null) {
+            throw new SettlementDataException("migration must not be null");
+        }
+        migrations.put(migration.id(), migration);
+        markDirty();
+    }
+
+    public List<RegionalEventRecord> regionalEvents() {
+        return List.copyOf(regionalEvents);
+    }
+
+    public void addRegionalEvent(RegionalEventRecord event) throws SettlementDataException {
+        ensureWritable();
+        if (event == null) {
+            throw new SettlementDataException("regional event must not be null");
+        }
+        regionalEvents.add(event);
+        trimList(regionalEvents, MAX_REGIONAL_EVENTS);
+        markDirty();
+    }
+
+    public Optional<SettlementFounding> founding(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(foundings.get(id));
+    }
+
+    public List<SettlementFounding> foundings() {
+        return List.copyOf(foundings.values());
+    }
+
+    public void putFounding(SettlementFounding founding) throws SettlementDataException {
+        ensureWritable();
+        if (founding == null) {
+            throw new SettlementDataException("founding must not be null");
+        }
+        foundings.put(founding.id(), founding);
+        markDirty();
+    }
+
+    public List<FactionEngagementRecord> factionEngagements() {
+        return List.copyOf(factionEngagements);
+    }
+
+    public void addFactionEngagement(FactionEngagementRecord engagement) throws SettlementDataException {
+        ensureWritable();
+        if (engagement == null) {
+            throw new SettlementDataException("faction engagement must not be null");
+        }
+        factionEngagements.add(engagement);
+        trimList(factionEngagements, MAX_FACTION_ENGAGEMENTS);
+        markDirty();
     }
 
     private void ensureWritable() throws SettlementDataException {

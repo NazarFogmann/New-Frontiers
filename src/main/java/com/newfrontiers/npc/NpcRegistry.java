@@ -29,6 +29,8 @@ public final class NpcRegistry {
         event.put(NPC.get(), net.minecraft.world.entity.PathfinderMob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0D)
                 .add(Attributes.MOVEMENT_SPEED, 0.25D)
+                .add(Attributes.ATTACK_DAMAGE, 4.0D)
+                .add(Attributes.FOLLOW_RANGE, 24.0D)
                 .build());
     }
 }

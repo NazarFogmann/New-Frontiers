@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "currency": "newfrontiers:credit",
+  "comment": "Explicit Phase 11 finished-item catalogue. Only verified installed item registry ids are listed. Raw crafting materials are not consumed for these purchases.",
+  "items": [
+    {
+      "item": "superbwarfare:small_shell_ap",
+      "display_name": "Small Caliber Armor Piercing Shells",
+      "category": "AMMUNITION",
+      "base_price": 24,
+      "min_price": 12,
+      "max_price": 60,
+      "unit": "item"
+    },
+    {
+      "item": "superbwarfare:small_shell_he",
+      "display_name": "Small Caliber High Explosive Shells",
+      "category": "AMMUNITION",
+      "base_price": 30,
+      "min_price": 15,
+      "max_price": 75,
+      "unit": "item"
+    },
+    {
+      "item": "superbwarfare:medium_shell_ap",
+      "display_name": "Medium Caliber Armor Piercing Shells",
+      "category": "AMMUNITION",
+      "base_price": 48,
+      "min_price": 24,
+      "max_price": 120,
+      "unit": "item"
+    },
+    {
+      "item": "superbwarfare:handgun_ammo",
+      "display_name": "Handgun Ammunition",
+      "category": "AMMUNITION",
+      "base_price": 8,
+      "min_price": 4,
+      "max_price": 20,
+      "unit": "item"
+    },
+    {
+      "item": "superbwarfare:rifle_ammo",
+      "display_name": "Rifle Ammunition",
+      "category": "AMMUNITION",
+      "base_price": 14,
+      "min_price": 7,
+      "max_price": 35,
+      "unit": "item"
+    },
+    {
+      "item": "superbwarfare:armor_plate",
+      "display_name": "Armor Plate",
+      "category": "ARMOR",
+      "base_price": 90,
+      "min_price": 45,
+      "max_price": 225,
+      "unit": "item"
+    }
+  ]
+}

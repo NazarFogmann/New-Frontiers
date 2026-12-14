@@ -168,6 +168,10 @@ public final class NewFrontiersCommands {
                 .then(caravanNode())
                 .then(walletNode())
                 .then(militaryNode())
+                .then(urbanNode())
+                .then(marketNode())
+                .then(regionalNode())
+                .then(warfareNode())
                 .then(diagnosticsNode()));
     }
 
@@ -1486,6 +1490,602 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("poll")
                         .then(Commands.argument("manifest", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::pollRailwayCargo)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> urbanNode() {
+        return Commands.literal("urban")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("status")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::urbanStatus)))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::urbanStatus)))
+                .then(Commands.literal("survey")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::urbanSurvey)))
+                .then(Commands.literal("occupancy")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::urbanOccupancy)))
+                .then(Commands.literal("pass")
+                        .executes(NewFrontiersCommands::urbanPass));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> marketNode() {
+        return Commands.literal("market")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("list")
+                        .executes(NewFrontiersCommands::marketListAll)
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::marketListSettlement)))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("offer", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::marketInspect)))
+                .then(Commands.literal("refresh")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::marketRefresh)))
+                .then(Commands.literal("supply")
+                        .then(Commands.argument("offer", UuidArgument.uuid())
+                                .then(Commands.argument("units", IntegerArgumentType.integer(1, 64))
+                                        .executes(NewFrontiersCommands::marketSupplyAuto)
+                                        .then(Commands.argument("transaction", UuidArgument.uuid())
+                                                .executes(NewFrontiersCommands::marketSupplyFixed)))))
+                .then(Commands.literal("purchase")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .then(Commands.argument("item", ResourceLocationArgument.id())
+                                        .then(Commands.argument("quantity", IntegerArgumentType.integer(1, 4096))
+                                                .then(Commands.argument("transaction", UuidArgument.uuid())
+                                                        .executes(NewFrontiersCommands::marketPurchase))))))
+                .then(Commands.literal("monetary")
+                        .executes(NewFrontiersCommands::marketMonetary));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> regionalNode() {
+        return Commands.literal("regional")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("status")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::regionalStatus)))
+                .then(Commands.literal("events")
+                        .executes(NewFrontiersCommands::regionalEvents))
+                .then(Commands.literal("pass")
+                        .executes(NewFrontiersCommands::regionalPass))
+                .then(Commands.literal("migrate")
+                        .then(Commands.argument("origin", UuidArgument.uuid())
+                                .then(Commands.argument("destination", UuidArgument.uuid())
+                                        .then(Commands.argument("population", IntegerArgumentType.integer(1, 16))
+                                                .executes(NewFrontiersCommands::regionalMigrate)))))
+                .then(Commands.literal("migration-advance")
+                        .then(Commands.argument("migration", UuidArgument.uuid())
+                                .then(Commands.argument("ticks", IntegerArgumentType.integer(1, 12000))
+                                        .executes(NewFrontiersCommands::regionalMigrationAdvance))))
+                .then(Commands.literal("found")
+                        .then(Commands.argument("source", UuidArgument.uuid())
+                                .then(Commands.argument("name", StringArgumentType.string())
+                                        .then(Commands.argument("x", IntegerArgumentType.integer())
+                                                .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                                .executes(NewFrontiersCommands::regionalFound)))))))
+                .then(Commands.literal("founding-advance")
+                        .then(Commands.argument("founding", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::regionalFoundingAdvance)
+                                .then(Commands.argument("blocks", IntegerArgumentType.integer(1, 64))
+                                        .executes(NewFrontiersCommands::regionalFoundingAdvanceBlocks))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> warfareNode() {
+        return Commands.literal("warfare")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("status").executes(NewFrontiersCommands::warfareStatus))
+                .then(Commands.literal("relations")
+                        .then(Commands.argument("a", ResourceLocationArgument.id())
+                                .then(Commands.argument("b", ResourceLocationArgument.id())
+                                        .executes(NewFrontiersCommands::warfareRelations))))
+                .then(Commands.literal("engagements")
+                        .executes(NewFrontiersCommands::warfareEngagementsAll)
+                        .then(Commands.argument("bloc", ResourceLocationArgument.id())
+                                .executes(NewFrontiersCommands::warfareEngagementsBloc)))
+                .then(Commands.literal("refresh").executes(NewFrontiersCommands::warfareRefresh));
+    }
+
+    private static com.newfrontiers.core.persistence.NewFrontiersWorldData phase11Data(
+            CommandSourceStack source) {
+        Optional<SettlementService> service = SettlementService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Settlement registry is not loaded"));
+            return null;
+        }
+        return service.get().worldData();
+    }
+
+    private static int urbanStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var settlement = data.get(settlementId);
+        if (settlement.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
+            return 0;
+        }
+        var service = com.newfrontiers.urban.UrbanService.current().orElse(null);
+        var plan = data.urbanPlan(settlementId).orElse(service == null ? null : service.planFor(settlement.get()));
+        source.sendSuccess(() -> Component.literal(PREFIX + "Urban " + settlement.get().name()
+                + " boundary=" + (plan == null ? "-" : plan.boundaryRadius())
+                + " survey=" + (plan == null ? "-" : plan.surveyCursor() + "/" + plan.totalSurveyCells()
+                + (plan.surveyComplete() ? " complete" : " pending"))
+                + " cells=" + (plan == null ? 0 : plan.cells().size())
+                + " buildable=" + (plan == null ? 0 : plan.cells().stream().filter(c -> c.buildable()).count())
+                + " streets=" + (plan == null ? 0 : plan.streets().size())
+                + " parcels=" + (plan == null ? 0 : plan.parcels().size())
+                + " residentialCapacity=" + (service == null ? "?" : service.residentialCapacity(settlementId))
+                + " jobs=" + (service == null ? "?" : service.workplaceCapacity(settlementId))), false);
+        if (plan != null) {
+            for (var street : plan.streets()) {
+                source.sendSuccess(() -> Component.literal("  street [" + street.id() + "] "
+                        + street.status() + " " + street.placed() + "/" + street.total()
+                        + " at " + street.startX() + "," + street.y() + "," + street.z()), false);
+            }
+            for (var parcel : plan.parcels()) {
+                source.sendSuccess(() -> Component.literal("  parcel [" + parcel.id() + "] " + parcel.status()
+                        + " " + parcel.buildingId() + " zone=" + parcel.zone()
+                        + " origin=" + parcel.origin().toShortString()
+                        + " entrance=" + parcel.entrance().toShortString()
+                        + " project=" + parcel.projectId()), false);
+            }
+        }
+        for (var building : data.buildingsForSettlement(settlementId)) {
+            source.sendSuccess(() -> Component.literal("  building [" + building.id() + "] " + building.buildingId()
+                    + " origin=" + building.origin().toShortString()), false);
+        }
+        return 1;
+    }
+
+    private static int urbanSurvey(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.urban.UrbanService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Urban service is not loaded"));
+            return 0;
+        }
+        try {
+            var plan = service.forceSurvey(UuidArgument.getUuid(context, "settlement"));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Survey complete: samples=" + plan.cells().size()
+                    + " buildable=" + plan.cells().stream().filter(c -> c.buildable()).count()
+                    + " unloadedUnknown=" + plan.cells().stream().filter(c -> !c.loaded()).count()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int urbanOccupancy(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var service = com.newfrontiers.urban.UrbanService.current().orElse(null);
+        if (service != null && data.get(settlementId).isPresent()) {
+            service.assignOccupancy(data.get(settlementId).get(), service.now());
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Occupancy for " + settlementId
+                + " residentialCapacity=" + (service == null ? "?" : service.residentialCapacity(settlementId))
+                + " workplaceJobs=" + (service == null ? "?" : service.workplaceCapacity(settlementId))), false);
+        for (com.newfrontiers.npc.NpcRecord npc : data.npcsForSettlement(settlementId)) {
+            source.sendSuccess(() -> Component.literal("  npc [" + npc.id() + "] " + npc.name()
+                    + " state=" + npc.lifeState().id() + " profession=" + npc.professionId()
+                    + " home=" + npc.homePosition().toShortString()
+                    + " workplace=" + (npc.workplacePosition() == null ? "-" : npc.workplacePosition().toShortString())), false);
+        }
+        return 1;
+    }
+
+    private static int urbanPass(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.urban.UrbanService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Urban service is not loaded"));
+            return 0;
+        }
+        var result = service.processOnce(16, 8);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Urban pass: surveyed=" + result.surveyedSamples()
+                + " streetBlocks=" + result.streetBlocksPlaced() + " parcelsCompleted=" + result.parcelsCompleted()), false);
+        return 1;
+    }
+
+    private static int marketListAll(CommandContext<CommandSourceStack> context) {
+        return listMarketOffers(context.getSource(), null);
+    }
+
+    private static int marketListSettlement(CommandContext<CommandSourceStack> context) {
+        return listMarketOffers(context.getSource(), UuidArgument.getUuid(context, "settlement"));
+    }
+
+    private static int listMarketOffers(CommandSourceStack source, UUID settlementId) {
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        List<com.newfrontiers.market.MarketOffer> offers = settlementId == null ? data.marketOffers()
+                : data.marketOffersForSettlement(settlementId);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Market offers (" + offers.size() + "):"), false);
+        for (var offer : offers) {
+            source.sendSuccess(() -> Component.literal("  [" + offer.id() + "] " + offer.type()
+                    + " status=" + offer.status() + " settlement=" + offer.settlementId()
+                    + " request=" + offer.requestItem() + " x" + offer.rawQuantity()
+                    + " reward=" + (offer.rewardItem() == null ? offer.creditPrice() + " credits"
+                    : offer.rewardItem() + " x" + offer.rewardItemCount())
+                    + " units=" + offer.remainingUnits() + "/" + offer.maxUnits()
+                    + " budget=" + offer.budgetRemaining() + " demand=" + offer.demandLevel()
+                    + " storage=" + offer.storagePos().toShortString()), false);
+        }
+        return 1;
+    }
+
+    private static int marketInspect(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        UUID offerId = UuidArgument.getUuid(context, "offer");
+        var offer = data.marketOffer(offerId);
+        if (offer.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown market offer: " + offerId));
+            return 0;
+        }
+        var o = offer.get();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Offer [" + o.id() + "] " + o.type() + " " + o.status()
+                + " settlement=" + o.settlementId() + " request=" + o.requestItem() + " x" + o.rawQuantity()
+                + " rewardItem=" + o.rewardItem() + " rewardCount=" + o.rewardItemCount()
+                + " creditPrice=" + o.creditPrice() + " budget=" + o.budgetRemaining()
+                + " remaining=" + o.remainingUnits() + "/" + o.maxUnits() + " demand=" + o.demandLevel()
+                + " storage=" + o.storagePos().toShortString() + " expires=" + o.expiresTick()
+                + " message=" + o.message()), false);
+        return 1;
+    }
+
+    private static int marketRefresh(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.market.MarketService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Market service is not loaded"));
+            return 0;
+        }
+        try {
+            int count = service.refreshOffers(service.now(), 64);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Market refresh touched " + count
+                    + " settlement(s); offers=" + service.data().marketOffers().size()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int marketSupplyAuto(CommandContext<CommandSourceStack> context) {
+        return executeMarketSupply(context, UUID.randomUUID());
+    }
+
+    private static int marketSupplyFixed(CommandContext<CommandSourceStack> context) {
+        return executeMarketSupply(context, UuidArgument.getUuid(context, "transaction"));
+    }
+
+    private static int executeMarketSupply(CommandContext<CommandSourceStack> context, UUID transactionId) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.market.MarketService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Market service is not loaded"));
+            return 0;
+        }
+        if (!(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)) {
+            source.sendFailure(Component.literal(PREFIX + "Market supply must be executed as a real player"));
+            return 0;
+        }
+        UUID offerId = UuidArgument.getUuid(context, "offer");
+        int units = IntegerArgumentType.getInteger(context, "units");
+        try {
+            var txn = service.trade(transactionId, offerId, player.getUUID(), units,
+                    new com.newfrontiers.market.PlayerInventoryAccess(player.getInventory()), service.now());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Market trade " + txn.id() + " " + txn.type()
+                    + " request=" + txn.requestItem() + " x" + txn.requestQuantity()
+                    + " rewardItem=" + txn.rewardItem() + " x" + txn.rewardQuantity()
+                    + " credits=" + txn.credits() + " player=" + txn.playerId()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int marketPurchase(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.market.MarketService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Market service is not loaded"));
+            return 0;
+        }
+        var data = service.data();
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var settlement = data.get(settlementId);
+        if (settlement.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
+            return 0;
+        }
+        var server = source.getServer();
+        var level = server.getLevel(settlement.get().dimension());
+        if (level == null) {
+            source.sendFailure(Component.literal(PREFIX + "Settlement dimension unavailable"));
+            return 0;
+        }
+        BlockPos destination = service.marketContainerPos(settlement.get())
+                .orElseGet(() -> com.newfrontiers.market.MarketService.findNearbyContainer(
+                        level, settlement.get().center(), 8));
+        if (destination == null) {
+            source.sendFailure(Component.literal(PREFIX + "No loaded physical destination container near settlement"));
+            return 0;
+        }
+        ResourceLocation item = ResourceLocationArgument.getId(context, "item");
+        int quantity = IntegerArgumentType.getInteger(context, "quantity");
+        UUID transaction = UuidArgument.getUuid(context, "transaction");
+        try {
+            var purchase = service.purchaseFinished(transaction, settlementId, item, quantity, destination,
+                    service.now());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Purchase " + purchase.id() + " status="
+                    + purchase.status() + " item=" + purchase.itemId() + " x" + purchase.quantity()
+                    + " unitPrice=" + purchase.unitPrice() + " total=" + purchase.totalCost()
+                    + " debited=" + purchase.debited() + " destination=" + purchase.destinationPos().toShortString()
+                    + " message=" + purchase.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int marketMonetary(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.market.MarketService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Market service is not loaded"));
+            return 0;
+        }
+        var report = service.monetaryReport();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Monetary report: settlements=" + report.settlements()
+                + " treasuryTotal=" + report.treasuryTotal() + " walletTotal=" + report.walletTotal()
+                + " totalSupply=" + report.totalSupply() + " pendingDebits=" + report.pendingDebits()
+                + " completedPurchaseSinks=" + report.completedPurchaseSinks()
+                + " transactions=" + report.transactions() + " openOffers=" + report.openOffers()), false);
+        return 1;
+    }
+
+    private static int regionalStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        var service = com.newfrontiers.regional.RegionalService.current().orElse(null);
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var settlement = data.get(settlementId);
+        if (settlement.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
+            return 0;
+        }
+        var profile = data.settlementProfile(settlementId).orElse(null);
+        int food = service == null ? 0 : service.foodStock(settlementId);
+        int housing = service == null ? 0 : service.residentialCapacity(settlementId,
+                com.newfrontiers.construction.BuildingRegistry.current());
+        int jobs = service == null ? 0 : service.workplaceJobs(settlementId,
+                com.newfrontiers.construction.BuildingRegistry.current());
+        source.sendSuccess(() -> Component.literal(PREFIX + "Regional " + settlement.get().name()
+                + " stage=" + settlement.get().stage().id() + " population=" + settlement.get().population()
+                + " food=" + food + " housingCapacity=" + housing + " jobs=" + jobs
+                + " specialization=" + (profile == null ? "UNASSESSED" : profile.specialization())
+                + " reason=" + (profile == null ? "-" : profile.reason())
+                + " migrations=" + data.migrations().stream().filter(m -> m.originSettlementId().equals(settlementId)
+                || m.destinationSettlementId().equals(settlementId)).count()
+                + " foundings=" + data.foundings().stream().filter(f -> f.sourceSettlementId().equals(settlementId)
+                || f.targetCenter().equals(settlement.get().center())).count()), false);
+        return 1;
+    }
+
+    private static int regionalEvents(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        var events = data.regionalEvents();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Regional events (" + events.size() + "):"), false);
+        for (var event : events) {
+            source.sendSuccess(() -> Component.literal("  [" + event.id() + "] t=" + event.tick()
+                    + " settlement=" + event.settlementId() + " " + event.type()
+                    + " cause=" + event.cause() + " effect=" + event.effect()
+                    + " recovery=" + event.recovery()), false);
+        }
+        return 1;
+    }
+
+    private static int regionalPass(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.regional.RegionalService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Regional service is not loaded"));
+            return 0;
+        }
+        var result = service.processOnce(16, 60);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Regional pass: profiled=" + result.profilesUpdated()
+                + " grown=" + result.settlementsGrown() + " migrations=" + result.migrationsCompleted()
+                + " foundings=" + result.foundingsCompleted() + " events=" + result.events()), false);
+        return 1;
+    }
+
+    private static int regionalMigrate(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.regional.RegionalService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Regional service is not loaded"));
+            return 0;
+        }
+        try {
+            var migration = service.planMigration(UuidArgument.getUuid(context, "origin"),
+                    UuidArgument.getUuid(context, "destination"),
+                    IntegerArgumentType.getInteger(context, "population"), service.now());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Migration [" + migration.id() + "] status="
+                    + migration.status() + " population=" + migration.population()
+                    + " remainingTicks=" + migration.remainingTicks()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int regionalMigrationAdvance(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.regional.RegionalService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Regional service is not loaded"));
+            return 0;
+        }
+        try {
+            var migration = service.advanceMigration(UuidArgument.getUuid(context, "migration"),
+                    IntegerArgumentType.getInteger(context, "ticks"), service.now());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Migration [" + migration.id() + "] status="
+                    + migration.status() + " remainingTicks=" + migration.remainingTicks()
+                    + " message=" + migration.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int regionalFound(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.regional.RegionalService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Regional service is not loaded"));
+            return 0;
+        }
+        try {
+            BlockPos target = new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                    IntegerArgumentType.getInteger(context, "y"), IntegerArgumentType.getInteger(context, "z"));
+            var founding = service.planFounding(UuidArgument.getUuid(context, "source"),
+                    StringArgumentType.getString(context, "name"), target, service.now());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Founding [" + founding.id() + "] status="
+                    + founding.status() + " target=" + founding.targetCenter().toShortString()
+                    + " materialContainer=" + founding.storagePos().toShortString()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int regionalFoundingAdvance(CommandContext<CommandSourceStack> context) {
+        return regionalFoundingAdvanceInternal(context, 32);
+    }
+
+    private static int regionalFoundingAdvanceBlocks(CommandContext<CommandSourceStack> context) {
+        return regionalFoundingAdvanceInternal(context, IntegerArgumentType.getInteger(context, "blocks"));
+    }
+
+    private static int regionalFoundingAdvanceInternal(CommandContext<CommandSourceStack> context, int blocks) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.regional.RegionalService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Regional service is not loaded"));
+            return 0;
+        }
+        try {
+            var founding = service.advanceFounding(UuidArgument.getUuid(context, "founding"), blocks, service.now());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Founding [" + founding.id() + "] status="
+                    + founding.status() + " progress=" + founding.blockIndex() + "/" + founding.totalBlocks()
+                    + " message=" + founding.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int warfareStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        var service = com.newfrontiers.warfare.FactionCombatService.current().orElse(null);
+        var m = service == null ? null : service.metrics();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Faction warfare: engagements="
+                + data.factionEngagements().size() + " activeConflicts=" + data.conflicts().stream()
+                .filter(c -> c.status() == com.newfrontiers.diplomacy.ConflictStatus.ACTIVE).count()
+                + " teams=" + (m == null ? "?" : m.teamAssignments())
+                + " passes=" + (m == null ? "?" : m.passes())
+                + " observedDamageEvents=" + (m == null ? "?" : m.observedDamageEvents())
+                + " observedDamageTotal=" + (m == null ? "?" : m.observedDamageTotal())), false);
+        return 1;
+    }
+
+    private static int warfareRelations(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        ResourceLocation a = ResourceLocationArgument.getId(context, "a");
+        ResourceLocation b = ResourceLocationArgument.getId(context, "b");
+        var relation = com.newfrontiers.warfare.FactionDiplomacy.classify(data, a.toString(), b.toString());
+        source.sendSuccess(() -> Component.literal(PREFIX + "Faction relation " + a + " vs " + b
+                + ": " + relation + " hostile=" + (relation == com.newfrontiers.warfare.FactionDiplomacy.Relation.AT_WAR)), false);
+        return 1;
+    }
+
+    private static int warfareEngagementsAll(CommandContext<CommandSourceStack> context) {
+        return listWarfareEngagements(context.getSource(), null);
+    }
+
+    private static int warfareEngagementsBloc(CommandContext<CommandSourceStack> context) {
+        return listWarfareEngagements(context.getSource(),
+                ResourceLocationArgument.getId(context, "bloc").toString());
+    }
+
+    private static int listWarfareEngagements(CommandSourceStack source, String bloc) {
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        var records = data.factionEngagements().stream()
+                .filter(e -> bloc == null || bloc.equals(e.actorBloc()) || bloc.equals(e.targetBloc()))
+                .toList();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Faction engagements (" + records.size() + "):"), false);
+        for (var e : records) {
+            source.sendSuccess(() -> Component.literal("  [" + e.id() + "] t=" + e.tick() + " " + e.type()
+                    + " actor=" + e.actorEntityId() + "(" + e.actorBloc() + ") target=" + e.targetEntityId()
+                    + "(" + e.targetBloc() + ") amount=" + e.amount() + " weapon=" + e.weapon()
+                    + " detail=" + e.detail()), false);
+        }
+        return 1;
+    }
+
+    private static int warfareRefresh(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.warfare.FactionCombatService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Faction combat service is not loaded"));
+            return 0;
+        }
+        int assignments = service.refreshTeams();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Refreshed faction scoreboard teams: assignments="
+                + assignments), false);
+        return 1;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> diagnosticsNode() {

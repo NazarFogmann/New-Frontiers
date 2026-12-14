@@ -30,7 +30,24 @@ public record BuildingDefinition(
         FarmSpec farmSpec,
         String source,
         int version,
-        int priority) {
+        int priority,
+        BlockPos entranceOffset,
+        List<BlockPos> functionalOffsets,
+        int residentialCapacity,
+        int workplaceJobs,
+        String zone) {
+
+    /** Backwards-compatible constructor for Phase 4-10 building definitions without Phase 11 metadata. */
+    public BuildingDefinition(ResourceLocation id, String displayName, String description,
+            SettlementStage requiredStage, Set<ResourceLocation> compatibleCultures,
+            Set<ResourceLocation> compatibleBlocs, StructureBlueprint structure,
+            Map<ItemResource, Integer> materials, BuildingCategory category, PlacementPolicy placementPolicy,
+            String purpose, boolean unique, boolean requiresCreate, FarmSpec farmSpec, String source,
+            int version, int priority) {
+        this(id, displayName, description, requiredStage, compatibleCultures, compatibleBlocs, structure,
+                materials, category, placementPolicy, purpose, unique, requiresCreate, farmSpec, source,
+                version, priority, null, List.of(), 0, 0, "");
+    }
 
     public BuildingDefinition {
         Objects.requireNonNull(id, "id");
@@ -65,6 +82,36 @@ public record BuildingDefinition(
         if (priority < 0) {
             throw new IllegalArgumentException("priority must not be negative");
         }
+        if (entranceOffset == null) {
+            int z = 0;
+            int y = structure.size().getY() > 1 ? 1 : 0;
+            entranceOffset = new BlockPos(structure.size().getX() / 2, y, z);
+        }
+        if (entranceOffset.getX() < 0 || entranceOffset.getY() < 0 || entranceOffset.getZ() < 0
+                || entranceOffset.getX() >= structure.size().getX()
+                || entranceOffset.getY() >= structure.size().getY()
+                || entranceOffset.getZ() >= structure.size().getZ()) {
+            throw new IllegalArgumentException("entrance offset outside structure");
+        }
+        if (functionalOffsets == null || functionalOffsets.isEmpty()) {
+            functionalOffsets = List.of();
+        } else {
+            var copy = new java.util.ArrayList<BlockPos>();
+            for (BlockPos offset : functionalOffsets) {
+                if (offset == null || offset.getX() < 0 || offset.getY() < 0 || offset.getZ() < 0
+                        || offset.getX() >= structure.size().getX()
+                        || offset.getY() >= structure.size().getY()
+                        || offset.getZ() >= structure.size().getZ()) {
+                    throw new IllegalArgumentException("functional offset outside structure");
+                }
+                copy.add(offset);
+            }
+            functionalOffsets = List.copyOf(copy);
+        }
+        if (residentialCapacity < 0 || workplaceJobs < 0) {
+            throw new IllegalArgumentException("building capacity/jobs must not be negative");
+        }
+        zone = zone == null ? "" : zone.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private static Set<ResourceLocation> immutableSet(Set<ResourceLocation> values) {

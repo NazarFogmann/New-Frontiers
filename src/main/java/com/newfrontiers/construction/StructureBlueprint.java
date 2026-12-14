@@ -96,7 +96,24 @@ public final class StructureBlueprint {
         }
         String trimmed = blockState.trim();
         int propertyStart = trimmed.indexOf('[');
-        return propertyStart >= 0 ? trimmed.substring(0, propertyStart) : trimmed;
+        String id = propertyStart >= 0 ? trimmed.substring(0, propertyStart) : trimmed;
+        return switch (id) {
+            case "minecraft:oak_wall_sign" -> "minecraft:oak_sign";
+            case "minecraft:spruce_wall_sign" -> "minecraft:spruce_sign";
+            case "minecraft:birch_wall_sign" -> "minecraft:birch_sign";
+            case "minecraft:jungle_wall_sign" -> "minecraft:jungle_sign";
+            case "minecraft:acacia_wall_sign" -> "minecraft:acacia_sign";
+            case "minecraft:dark_oak_wall_sign" -> "minecraft:dark_oak_sign";
+            case "minecraft:crimson_wall_sign" -> "minecraft:crimson_sign";
+            case "minecraft:warped_wall_sign" -> "minecraft:warped_sign";
+            case "minecraft:bamboo_wall_sign" -> "minecraft:bamboo_sign";
+            case "minecraft:wall_torch" -> "minecraft:torch";
+            case "minecraft:redstone_wall_torch" -> "minecraft:redstone_torch";
+            case "minecraft:soul_wall_torch" -> "minecraft:soul_torch";
+            case "minecraft:wall_banner", "minecraft:white_wall_banner" -> "minecraft:white_banner";
+            case "minecraft:redstone_wire" -> "minecraft:redstone";
+            default -> id;
+        };
     }
 
     /** True for states that consume no item and can be placed as pure air/fluid. */

@@ -190,7 +190,8 @@ public final class MilitaryService implements SuperbWarfareEventBridge.CombatSin
                 organization.settlementId(), snap.entityId(), snap.entityTypeId(), level.dimension(),
                 snap.position(), MilitaryAssetStatus.ACTIVE, snap.health(), snap.maxHealth(),
                 snap.energy(), ownerPlayerId, now, now, now,
-                "spawned real Superb Warfare " + snap.entityTypeId() + "; " + snap.weaponSummary());
+                "spawned real Superb Warfare " + snap.entityTypeId() + "; " + snap.weaponSummary(),
+                snap.ammoCount());
         data.addMilitaryAsset(asset);
         LOGGER.info("Military asset {} ({}) deployed for organization {} at {} with owner {}",
                 asset.id(), snap.entityTypeId(), organizationId, snap.position().toShortString(),
@@ -223,7 +224,7 @@ public final class MilitaryService implements SuperbWarfareEventBridge.CombatSin
                     organization.settlementId(), snap.entityId(), snap.entityTypeId(),
                     level.dimension(), snap.position(), MilitaryAssetStatus.ACTIVE, snap.health(),
                     snap.maxHealth(), snap.energy(), snap.ownerPlayerId(), now, now, now,
-                    "associated loaded real entity; " + snap.weaponSummary());
+                    "associated loaded real entity; " + snap.weaponSummary(), snap.ammoCount());
             data.addMilitaryAsset(asset);
             return asset;
         }
@@ -265,8 +266,17 @@ public final class MilitaryService implements SuperbWarfareEventBridge.CombatSin
                 MilitaryAssetStatus next = wrecked ? MilitaryAssetStatus.DEAD : MilitaryAssetStatus.ACTIVE;
                 String message = wrecked ? "observed wrecked/dead in loaded chunk"
                         : "observed alive; " + snap.weaponSummary();
+                int consumed = Math.max(0, asset.ammoCount() - snap.ammoCount());
+                if (consumed > 0 && asset.status() == MilitaryAssetStatus.ACTIVE) {
+                    var faction = com.newfrontiers.warfare.FactionCombatService.current().orElse(null);
+                    if (faction != null) {
+                        faction.recordAmmoConsumption(consumed, "asset=" + asset.id() + " entity="
+                                + asset.entityId() + " previous=" + asset.ammoCount()
+                                + " remaining=" + snap.ammoCount());
+                    }
+                }
                 data.updateMilitaryAsset(asset.observed(next, snap.position(), snap.health(),
-                        snap.maxHealth(), snap.energy(), now, message));
+                        snap.maxHealth(), snap.energy(), snap.ammoCount(), now, message));
             } else {
                 data.updateMilitaryAsset(asset.observed(MilitaryAssetStatus.DEAD, asset.position(),
                         0.0f, asset.maxHealth(), 0, now,

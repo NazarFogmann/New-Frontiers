@@ -9,6 +9,7 @@ import com.newfrontiers.infrastructure.InfrastructureReloadListener;
 import com.newfrontiers.npc.NpcRegistry;
 import com.newfrontiers.npc.NpcService;
 import com.newfrontiers.politics.PoliticalReloadListener;
+import com.newfrontiers.warfare.FactionCombatEvents;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -44,6 +45,9 @@ public final class NewFrontiers {
         NeoForge.EVENT_BUS.addListener(NewFrontiersCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(NpcService::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(NpcService::onLivingDeath);
+        NeoForge.EVENT_BUS.addListener(FactionCombatEvents::onIncomingDamage);
+        NeoForge.EVENT_BUS.addListener(FactionCombatEvents::onDamagePost);
+        NeoForge.EVENT_BUS.addListener(FactionCombatEvents::onDeath);
         NeoForge.EVENT_BUS.addListener(PoliticalReloadListener::onAddReloadListener);
         NeoForge.EVENT_BUS.addListener(BuildingReloadListener::onAddReloadListener);
         NeoForge.EVENT_BUS.addListener(InfrastructureReloadListener::onAddReloadListener);

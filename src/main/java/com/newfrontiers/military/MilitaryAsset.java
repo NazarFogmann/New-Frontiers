@@ -31,7 +31,18 @@ public record MilitaryAsset(
         long createdGameTime,
         long updatedGameTime,
         long lastObservedGameTime,
-        String message) {
+        String message,
+        int ammoCount) {
+
+    /** Backwards-compatible constructor for Phase 10 records without ammunition observation. */
+    public MilitaryAsset(UUID id, UUID organizationId, UUID settlementId, UUID entityId, String entityTypeId,
+            ResourceKey<Level> dimension, BlockPos position, MilitaryAssetStatus status, float health,
+            float maxHealth, int energy, UUID ownerPlayerId, long createdGameTime, long updatedGameTime,
+            long lastObservedGameTime, String message) {
+        this(id, organizationId, settlementId, entityId, entityTypeId, dimension, position, status, health,
+                maxHealth, energy, ownerPlayerId, createdGameTime, updatedGameTime, lastObservedGameTime,
+                message, 0);
+    }
 
     public MilitaryAsset {
         Objects.requireNonNull(id, "id");
@@ -46,14 +57,20 @@ public record MilitaryAsset(
             throw new IllegalArgumentException("asset times must not be negative");
         }
         message = message == null ? "" : message;
+        ammoCount = Math.max(0, ammoCount);
     }
 
     public MilitaryAsset observed(MilitaryAssetStatus next, BlockPos pos, float nextHealth,
             float nextMaxHealth, int nextEnergy, long gameTime, String nextMessage) {
+        return observed(next, pos, nextHealth, nextMaxHealth, nextEnergy, ammoCount, gameTime, nextMessage);
+    }
+
+    public MilitaryAsset observed(MilitaryAssetStatus next, BlockPos pos, float nextHealth,
+            float nextMaxHealth, int nextEnergy, int nextAmmoCount, long gameTime, String nextMessage) {
         return new MilitaryAsset(id, organizationId, settlementId, entityId, entityTypeId, dimension,
                 pos == null ? position : pos, next, nextHealth, nextMaxHealth, nextEnergy,
                 ownerPlayerId, createdGameTime, Math.max(gameTime, updatedGameTime),
-                Math.max(gameTime, lastObservedGameTime), nextMessage);
+                Math.max(gameTime, lastObservedGameTime), nextMessage, nextAmmoCount);
     }
 
     public CompoundTag toTag() {
@@ -76,6 +93,7 @@ public record MilitaryAsset(
         tag.putLong("updatedGameTime", updatedGameTime);
         tag.putLong("lastObservedGameTime", lastObservedGameTime);
         tag.putString("message", message);
+        tag.putInt("ammoCount", ammoCount);
         return tag;
     }
 
@@ -95,7 +113,8 @@ public record MilitaryAsset(
                     tag.getFloat("maxHealth"), tag.getInt("energy"),
                     tag.hasUUID("ownerPlayerId") ? tag.getUUID("ownerPlayerId") : null,
                     tag.getLong("createdGameTime"), tag.getLong("updatedGameTime"),
-                    tag.getLong("lastObservedGameTime"), tag.getString("message"));
+                    tag.getLong("lastObservedGameTime"), tag.getString("message"),
+                    tag.contains("ammoCount") ? tag.getInt("ammoCount") : 0);
         } catch (SettlementDataException e) {
             throw e;
         } catch (RuntimeException e) {

@@ -1,12 +1,16 @@
 package com.newfrontiers.npc;
 
+import com.newfrontiers.warfare.FactionCombatRuntime;
+import com.newfrontiers.warfare.NpcFactionTargetGoal;
 import java.util.Optional;
 import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.level.Level;
 
 /**
@@ -60,6 +64,21 @@ public class NpcEntity extends PathfinderMob {
 
     @Override
     protected void registerGoals() {
-        // Phase 2 representation is intentionally passive.
+        // Phase 11: faction-aware target selection and real vanilla melee pathfinding combat.
+        // Friendly/neutral/unknown targets are rejected before target assignment and damage.
+        this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.0D, true));
+        this.targetSelector.addGoal(1, new NpcFactionTargetGoal(this));
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (this.level() != null && !this.level().isClientSide && this.tickCount % 5 == 0) {
+            LivingEntity target = this.getTarget();
+            if (target != null && !FactionCombatRuntime.isValidNpcTarget(this, target)) {
+                this.setTarget(null);
+                this.getNavigation().stop();
+            }
+        }
     }
 }

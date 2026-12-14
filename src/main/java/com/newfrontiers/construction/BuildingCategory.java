@@ -8,5 +8,7 @@ public enum BuildingCategory {
     STORAGE,
     WORKSHOP,
     INFRASTRUCTURE,
-    MILITARY
+    MILITARY,
+    COMMERCIAL,
+    PUBLIC
 }

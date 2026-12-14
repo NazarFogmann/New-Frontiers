@@ -13,6 +13,10 @@
   "priority": 100,
   "source": "Original Phase 4 New Frontiers design",
   "version": 1,
+  "zone": "residential",
+  "entrance_offset": [3, 1, 0],
+  "residential_capacity": 4,
+  "workplace_jobs": 0,
   "structure": {
     "size": [7, 5, 7],
     "operations": [

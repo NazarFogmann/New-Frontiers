@@ -133,6 +133,10 @@ public final class BuildingDefinitionLoader {
         if (requiresCreate && farm == null) {
             diagnostics.add(error(id, "requires_create building must define farm metadata"));
         }
+        BlockPos entranceOffset = optionalOffset(json, "entrance_offset", id, diagnostics);
+        List<BlockPos> functionalOffsets = optionalOffsets(json, "functional_offsets", id, diagnostics);
+        int residentialCapacity = json.has("residential_capacity") ? json.get("residential_capacity").getAsInt() : 0;
+        int workplaceJobs = json.has("workplace_jobs") ? json.get("workplace_jobs").getAsInt() : 0;
 
         try {
             return new BuildingDefinition(
@@ -152,7 +156,12 @@ public final class BuildingDefinitionLoader {
                     farm,
                     string(json, "source", ""),
                     json.has("version") ? json.get("version").getAsInt() : 1,
-                    json.has("priority") ? json.get("priority").getAsInt() : 100);
+                    json.has("priority") ? json.get("priority").getAsInt() : 100,
+                    entranceOffset,
+                    functionalOffsets,
+                    residentialCapacity,
+                    workplaceJobs,
+                    string(json, "zone", ""));
         } catch (RuntimeException e) {
             diagnostics.add(error(id, e.getMessage()));
             return null;
@@ -169,23 +178,46 @@ public final class BuildingDefinitionLoader {
         Vec3i size = new Vec3i(sizeArray.get(0).getAsInt(), sizeArray.get(1).getAsInt(),
                 sizeArray.get(2).getAsInt());
         List<StructureBlueprint.Operation> operations = new ArrayList<>();
-        if (!json.has("operations") || !json.get("operations").isJsonArray()) {
-            diagnostics.add(error(id, "structure operations must be an array"));
+        boolean hasOperations = json.has("operations") && json.get("operations").isJsonArray();
+        boolean hasBlocks = json.has("blocks") && json.get("blocks").isJsonArray();
+        if (!hasOperations && !hasBlocks) {
+            diagnostics.add(error(id, "structure operations or blocks must be an array"));
             return null;
         }
-        for (JsonElement element : json.getAsJsonArray("operations")) {
-            JsonObject operation = element.getAsJsonObject();
-            JsonArray from = operation.getAsJsonArray("from");
-            JsonArray to = operation.getAsJsonArray("to");
-            if (from == null || to == null || from.size() != 3 || to.size() != 3) {
-                diagnostics.add(error(id, "structure operation from/to must be [x,y,z]"));
+        if (hasOperations) {
+            for (JsonElement element : json.getAsJsonArray("operations")) {
+                JsonObject operation = element.getAsJsonObject();
+                JsonArray from = operation.getAsJsonArray("from");
+                JsonArray to = operation.getAsJsonArray("to");
+                if (from == null || to == null || from.size() != 3 || to.size() != 3) {
+                    diagnostics.add(error(id, "structure operation from/to must be [x,y,z]"));
+                    return null;
+                }
+                operations.add(new StructureBlueprint.Operation(
+                        from.get(0).getAsInt(), from.get(1).getAsInt(), from.get(2).getAsInt(),
+                        to.get(0).getAsInt(), to.get(1).getAsInt(), to.get(2).getAsInt(),
+                        operation.get("block").getAsString(),
+                        operation.has("hollow") && operation.get("hollow").getAsBoolean()));
+            }
+        }
+        if (hasBlocks) {
+            if (json.getAsJsonArray("blocks").size() > 20000) {
+                diagnostics.add(error(id, "structure block list exceeds 20000 entries"));
                 return null;
             }
-            operations.add(new StructureBlueprint.Operation(
-                    from.get(0).getAsInt(), from.get(1).getAsInt(), from.get(2).getAsInt(),
-                    to.get(0).getAsInt(), to.get(1).getAsInt(), to.get(2).getAsInt(),
-                    operation.get("block").getAsString(),
-                    operation.has("hollow") && operation.get("hollow").getAsBoolean()));
+            for (JsonElement element : json.getAsJsonArray("blocks")) {
+                JsonObject block = element.getAsJsonObject();
+                JsonArray pos = block.getAsJsonArray("pos");
+                if (pos == null || pos.size() != 3 || !block.has("block")) {
+                    diagnostics.add(error(id, "structure block entry needs pos[x,y,z] and block"));
+                    return null;
+                }
+                int x = pos.get(0).getAsInt();
+                int y = pos.get(1).getAsInt();
+                int z = pos.get(2).getAsInt();
+                operations.add(new StructureBlueprint.Operation(x, y, z, x, y, z,
+                        block.get("block").getAsString(), false));
+            }
         }
         try {
             return new StructureBlueprint(size, operations);
@@ -289,6 +321,40 @@ public final class BuildingDefinitionLoader {
             }
         }
         return new BuildingDefinition.FarmSpec(output, kinetic, required, outputs, waterSource);
+    }
+
+    private static BlockPos optionalOffset(JsonObject json, String key, ResourceLocation id,
+            List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        if (!json.has(key)) {
+            return null;
+        }
+        if (!json.get(key).isJsonArray() || json.getAsJsonArray(key).size() != 3) {
+            diagnostics.add(error(id, key + " must be [x,y,z]"));
+            return null;
+        }
+        JsonArray array = json.getAsJsonArray(key);
+        return new BlockPos(array.get(0).getAsInt(), array.get(1).getAsInt(), array.get(2).getAsInt());
+    }
+
+    private static List<BlockPos> optionalOffsets(JsonObject json, String key, ResourceLocation id,
+            List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        List<BlockPos> result = new ArrayList<>();
+        if (!json.has(key)) {
+            return result;
+        }
+        if (!json.get(key).isJsonArray()) {
+            diagnostics.add(error(id, key + " must be an array of [x,y,z]"));
+            return result;
+        }
+        for (JsonElement element : json.getAsJsonArray(key)) {
+            if (!element.isJsonArray() || element.getAsJsonArray().size() != 3) {
+                diagnostics.add(error(id, key + " entries must be [x,y,z]"));
+                continue;
+            }
+            JsonArray array = element.getAsJsonArray();
+            result.add(new BlockPos(array.get(0).getAsInt(), array.get(1).getAsInt(), array.get(2).getAsInt()));
+        }
+        return result;
     }
 
     private static BlockPos offset(

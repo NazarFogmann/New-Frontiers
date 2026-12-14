@@ -24,6 +24,8 @@ public final class SettlementPlanner {
             BuildingCategory.AGRICULTURE,
             BuildingCategory.STORAGE,
             BuildingCategory.WORKSHOP,
+            BuildingCategory.COMMERCIAL,
+            BuildingCategory.PUBLIC,
             BuildingCategory.INFRASTRUCTURE,
             BuildingCategory.MILITARY);
 

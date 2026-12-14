@@ -164,9 +164,10 @@ public final class ReflectiveSuperbWarfareAdapter implements SuperbWarfareAdapte
                 ownerId = uuid;
             }
             String weaponSummary = summarizeWeapon(entity);
+            int ammoCount = readInventoryCount(entity);
             return Optional.of(new AssetSnapshot(entity.getUUID(), typeId, entity.blockPosition(),
                     health, maxHealth, energy, maxEnergy, active, wreck, hasPassenger, ownerId,
-                    weaponSummary));
+                    weaponSummary, ammoCount));
         } catch (Throwable e) {
             return Optional.empty();
         }
@@ -197,6 +198,29 @@ public final class ReflectiveSuperbWarfareAdapter implements SuperbWarfareAdapte
             return "damage=" + damage + " ammoCost=" + ammoCost + " projectile=" + projectileId;
         } catch (Throwable e) {
             return "";
+        }
+    }
+
+    /** Observes the real vehicle container item count (ammunition and other carried items). */
+    private int readInventoryCount(Entity entity) {
+        try {
+            Method sizeMethod = method(entity.getClass(), "getContainerSize");
+            Method itemMethod = method(entity.getClass(), "getItem", int.class);
+            if (sizeMethod == null || itemMethod == null) {
+                return 0;
+            }
+            Object sizeValue = sizeMethod.invoke(entity);
+            int size = sizeValue instanceof Number number ? Math.max(0, Math.min(256, number.intValue())) : 0;
+            int total = 0;
+            for (int slot = 0; slot < size; slot++) {
+                Object stack = itemMethod.invoke(entity, slot);
+                if (stack instanceof net.minecraft.world.item.ItemStack itemStack && !itemStack.isEmpty()) {
+                    total += itemStack.getCount();
+                }
+            }
+            return total;
+        } catch (Throwable e) {
+            return 0;
         }
     }
 
