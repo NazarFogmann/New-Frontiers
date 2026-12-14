@@ -1,35 +1,38 @@
 # New Frontiers — Project Overview
 
-**Document status:** Phase 10 completion baseline
+**Document status:** synchronized with Phase 11 completion
 **Date:** 2026-12-14
-**Target:** Minecraft Java Edition 1.21.1, NeoForge 21.1.x, Java 21
+**Target:** Minecraft Java Edition 1.21.1, NeoForge 21.1.x (verified 21.1.268), Java 21
+**Current world schema:** 10 (Phase 8–11 state additive; malformed records quarantined)
 
 ## 1. What New Frontiers is
 
-New Frontiers is an independent Minecraft mod about colonisation, settlement growth, production,
-trade, diplomacy and warfare in an alternative-history frontier world inspired by the late
-nineteenth and early twentieth centuries.
+New Frontiers is an independent Minecraft mod about colonisation, autonomous settlement growth,
+urban development, physical construction, production, trade, diplomacy, logistics and faction
+warfare in an alternative-history frontier world inspired by the late nineteenth and early
+twentieth centuries.
 
 The world contains **three political blocs** and **five cultural branches**. Settlements are
-founded, grow, specialise, build their own infrastructure, trade over a waypoint network, and can
-cooperate or fight. The player can act as explorer, trader, industrialist, diplomat, mercenary or
-founder, but the world must not depend on the player being present.
+founded, grow, specialise, plan and physically build streets/buildings/infrastructure, trade over
+a waypoint/railway network, and can cooperate or fight. The player can act as explorer, trader,
+industrialist, diplomat, mercenary or founder, while the simulation remains server-authoritative
+and does not require the player to be present in every settlement.
 
-The mod is *not* a fork of Millénaire, does not depend on Millénaire at runtime, and does not copy
-its code or assets. Millénaire is a design reference only.
+The mod is not a fork of Millénaire, does not depend on Millénaire at runtime, and does not copy
+its code or assets; Millénaire is a design reference only.
 
 ## 2. Design pillars
 
 | Pillar | Meaning |
 |---|---|
-| Autonomous settlements | Settlements evaluate needs, choose projects and build without per-project player approval. |
-| Persistent population | Residents have stable identities independent of their current entity representation. |
-| Living economy | Physical items, storage, production, consumption, prices, contracts and transport are linked. |
-| Real logistics | A single waypoint graph covers roads, railways and stations; railway freight uses real Create trains only. |
-| Hybrid simulation | Loaded areas can be physical; distant settlements use compact background simulation without chunk force-loading. |
-| Server authority | The logical server owns all simulation state and all world mutation. |
-| Integration policy | Create and Kotlin for Forge are required by the supported profile; Superb Warfare is an optional military integration with a safe absent fallback. |
-| Honest engineering | No virtual trains, no offline progress, no fabricated test results. |
+| Autonomous settlements | Settlements survey terrain, choose needs/projects and build without per-project player approval. |
+| Persistent population | NPC records have stable UUID identities independent of current entity representation; unloaded entities are unresolved, not dead. |
+| Living economy | Vanilla production, abstract stock ledger, physical containers/inventories, settlement treasuries, player wallets, bounded markets and real physical item delivery are explicit and separate. |
+| Real logistics | Waypoints/network routing, logistics requests, virtual overland caravans and real Create railway freight are distinct; only verified physical deliveries count as rail cargo deliveries. |
+| Hybrid simulation | Loaded areas can be physical; distant settlements use compact bounded background simulation without chunk force-loading or offline progress. |
+| Server authority | Logical server owns simulation state and world mutation; world blocks/containers/entities/combat are authoritative. |
+| Integration policy | Create and Kotlin for Forge are required by the supported profile; Superb Warfare is an optional reflective integration with safe absent fallback. |
+| Honest engineering | No virtual trains, no free items/fabricated combat/offline progress, bounded work, additive persistence, documented limitations. |
 
 ## 3. Political blocs and cultural branches
 
@@ -41,79 +44,67 @@ its code or assets. Millénaire is a design reference only.
 | Eastern Pact | Chinese | Dense settlements, markets, rice, tea, silk, porcelain, paper, canals |
 | Eastern Pact | Soviet | Industrial towns, mines, factories, rail hubs, central planning, defence |
 
-The Chinese and Soviet branches share a bloc but are distinct cultures with separate architecture,
-goods, NPC identities and production chains.
+Definitions use actual vanilla items/resources; goods without vanilla items were not invented as
+fake registry entries.
 
-## 4. Scope of the target experience
+## 4. Delivered scope (Phases 0–11 COMPLETE)
 
-Eventually the mod should provide:
+- **Phases 0–5:** foundation/build/persistence/scheduler, settlements, durable NPCs, stock ledger/
+  production, cultures/blocs, physical construction/Create farms, diplomacy (relations,
+  reputation, treaties, alliances, conflicts/ceasefires, history).
+- **Phases 6–7:** waypoint/logistics core and autonomous infrastructure definitions/projects/
+  validation/records.
+- **Phase 8:** real Create railway integration (trains, stations, schedules, physical packages,
+  construction, cargo, persistent visits, live dispatch gate, restart recovery, settlement
+  currency and live-graph operating tariffs).
+- **Phase 9:** bounded background simulation for loaded/unloaded settlements, persistent event
+  queue, provenance-safe virtual caravans, UUID-keyed player wallets separate from treasuries, and
+  10/50/100-settlement measurements.
+- **Phase 10:** optional Superb Warfare 0.8.9.2 reflective integration: military organizations,
+  real-entity assets with active/unloaded/dead reconciliation, supply-backed defense missions using
+  existing stock, diplomacy-restricted planning-only strikes, real hit/kill observation, schema-10
+  additive tags and no-SW fallback.
+- **Phase 11:** world simulation and expansion: bounded chunk-safe urban survey/streets/parcels/
+  physical walkable access/occupancy/jobs; explicit six-item finished Superb Warfare catalog,
+  bounded physical market offers/raw trades/replay-safe treasury-financed purchases with physical
+  delivery/refunds/monetary sinks/wallet-treasury separation/monetary report; grounded regional
+  growth/stages/specialization, idempotent migration, physical oak+campfire founding camps, bounded
+  events; diplomacy-driven NPC-vs-NPC melee, friendly-fire prevention, observed damage/kill/
+  casualty/ammo records, Superb Warfare turret team bridge, ceasefire handling; external building
+  asset pipeline/converter for three locally verified sourced schematics with unclear-license
+  assets not bundled and external datapack import.
 
-- autonomous settlement foundation, growth and specialisation;
-- persistent NPC populations with professions, needs and employment;
-- cultural building sets and production profiles;
-- physical and abstract economy with contracts and freight;
-- player-independent construction of buildings, roads, bridges, tunnels and stations;
-- diplomacy from trade agreements to declared war;
-- road caravans (physical nearby, abstract distant);
-- railway planning and freight executed by real Create trains;
-- optional military integration with Superb Warfare (Phase 10 complete: organizations, real entity
-  assets, supply-backed missions, diplomacy-restricted strike planning, reflective combat
-  observation, no-SW fallback);
-- long-running world simulation that advances only while the server runs;
-- data-driven content packs.
+## 5. Explicit non-goals and limitations
 
-## 5. Explicit non-goals for Phase 0
+- **Phase 12 has NOT started.** No Phase 12 implementation is defined or claimed.
+- No offline progress, settlement chunk force-loading, virtual trains, timer-based rail delivery,
+  fabricated combat/damage/loot/ammo or free items.
+- External sourced schematics cover only two house definitions and one small workshop/residence;
+  storage, commercial, civic and military categories use original custom fallback definitions.
+- External assets are not bundled because redistribution permission is unclear; several
+  Bloxelizer exports did not complete. Detailed research is in local ignored
+  `docs/assets/BUILDING_ASSET_CATALOG.md` / `BLOXELIZER_SCHEMATIC_CATALOG.md`.
+- Phase 11 final-version physical `AMMO_CONSUMED` capture is unit-tested only; Superb Warfare
+  turret AI still prioritizes vanilla hostile mobs over NPC targets; performance testing at
+  10/50/100 settlements is synthetic bounded-pass overhead, not normal-tick world profiling.
+- No complete economic equilibrium/anti-inflation guarantee, GUI, banking, NPC gun/vehicle AI or
+  generic physical↔abstract stock bridge is implemented.
 
-Phase 0 delivers none of the gameplay systems above. It delivers:
+## 6. Current verification baseline
 
-- a verified build and launch foundation;
-- documented, sourced technical research;
-- architecture, persistence and simulation designs;
-- a dependency and licensing matrix;
-- a phased roadmap;
-- a clean Git repository and recoverable backup.
+- **466 unit tests passed, 0 failed**; **44/44 required GameTests passed** on final code and clean
+  clone (with local Create/KFF/SW jars supplied in `run/mods/`).
+- Dedicated-server verification covered sourced external builds/material consumption/block states/
+  restart persistence, market trades/purchases/replay/monetary sinks, growth/migration/founding,
+  real NPC combat, real Superb Warfare turret combat and ceasefire cleanup, and no-SW fallback.
+- Phase 11 reports/evidence/asset catalogs remain locally under ignored `docs/phases/PHASE_11_*`,
+  `docs/evidence/phase11_*`, `docs/assets/` for manual handling; public tracked docs summarize the
+  verified behavior and limitations. Historical phase reports remain tracked under `docs/`.
 
-## 6. Primary sources of requirements
+## 7. Primary requirements and sources
 
-1. `Designbible.md` (New Frontiers Design Bible v0.1, 2026-12-13, Russian) — the project-specific
-   design authority. It was read in full before any architectural decision.
-2. The Phase 0 brief supplied with the project.
-3. Verified NeoForge, Minecraft and Create source code (see `TECHNICAL_RESEARCH.md`).
-
-Where the brief and the Design Bible overlap, both are preserved. No established requirement was
-weakened or silently replaced.
-
-## 7. Current status
-
-**Phases 0-10 are COMPLETE for their defined scopes. Phase 11 (World Simulation & Expansion) has not
-started.** Current world-data schema is 10; later phase additions are additive and Phase 8 saves load
-unchanged.
-
-- **Phase 10 (Superb Warfare Integration):** persistent military organizations/assets/missions,
-  real Superb Warfare 0.8.9.2 turret deployment and observed projectile hit/kill attribution,
-  existing-StockLedger supply reservations/consumption (no new economic systems), diplomacy-restricted
-  strike planning, additive schema-10 tags, bounded scheduler pass, safe no-SW fallback, dedicated
-  server and physical combat verification. See `docs/phases/PHASE_10_TEST_EVIDENCE.md` and
-  `docs/audits/SUPERB_WARFARE_0_8_9_2_API_AUDIT.md`.
-- **Phase 9 (Background World Simulation & Optimization):** unloaded settlements run deterministic
-  numeric production/consumption through the existing economy; active/background transitions are
-  observed without loading chunks; the bounded scheduler has a per-tick budget, task cap, categories
-  and workload metrics; a persistent coalescing event queue; provenance-safe virtual overland
-  caravans; UUID-keyed player wallets with atomic treasury transfers; 10/50/100-settlement
-  measurements and dedicated-server verification. See `PHASE9_BACKGROUND_SIMULATION.md`.
-- **Phase 8 (Create Railway Integration):** real Create trains/stations/schedules/packages, physical
-  P-terminal turnaround with a single internal station service, physical S-curve, junction/branch
-  network, external production-site and multi-settlement logistics, persistent station visits, live
-  dispatch gate, restart recovery, settlement currency and live-graph operating tariffs. See
-  `PHASE8_FINAL_REPORT.md` and `PHASE8_REQUIREMENT_MATRIX.md`.
-- **Phases 0–7:** research/foundation, settlements, NPCs/economy, factions/cultures, autonomous
-  construction/farms, diplomacy, waypoint/logistics core and autonomous infrastructure — all complete
-  for their documented scopes; see the phase reports and `ROADMAP.md`.
-
-Verification baseline: 435 unit tests (0 failures), 37 required GameTests, full build pass, clean
-clones verified from the release bundles (`phase-8-final`, `phase-9-final`).
-
-
-## Phase 11 status
-
-Phase 11 (World Simulation & Expansion) is complete: urban planning and physical construction (including external sourced schematics), bounded physical markets/finished-item purchases, regional growth/migration/founding, diplomacy-driven faction warfare, additive schema-10 persistence, tests and documentation. See `docs/phases/PHASE_11_REPORT.md` and `docs/assets/BUILDING_ASSET_CATALOG.md`. Phase 12 has not started.
+1. `Designbible.md` (New Frontiers Design Bible v0.1, 2026-12-13, Russian) — project-specific
+   design authority, preserved unmodified.
+2. Phase briefs and corrective addenda supplied during development.
+3. Verified NeoForge/Minecraft/Create/Superb Warfare findings in tracked documentation and local
+   Phase 10/11 research/evidence logs.

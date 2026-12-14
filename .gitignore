@@ -40,7 +40,11 @@ logs/
 repo/
 !**/src/**/repo/
 
-### Phase 11 documentation (uploaded manually outside automated commits) ###
+### Local-only evidence, runtime artifacts and backups ###
+crash-reports/
+*.bundle
+*.log
+*.pyc
 docs/assets/
 docs/evidence/phase11_*
 docs/phases/PHASE_11_*

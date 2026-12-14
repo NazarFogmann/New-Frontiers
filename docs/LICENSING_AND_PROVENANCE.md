@@ -1,6 +1,6 @@
 # Licensing and Provenance
 
-**Date:** 2026-12-13
+**Date:** 2026-12-15 (Phase 11 documentation synchronization; original research 2026-12-13)
 
 ## 1. New Frontiers' own licence
 
@@ -118,6 +118,27 @@ Policy until clarified:
 - [ ] Source and licence links present in the mod description/README.
 
 
-## Phase 11 external building assets
+## 7. Phase 11 external building assets (COMPLETE, local-only)
 
-Phase 11 inspected Bloxelizer, Planet Minecraft NBT projects and PhantomMarket through Chrome MCP. Selected building schematics are converted only for local dedicated verification and remain under ignored `run/external_schematics/`; because site terms do not grant redistribution for third-party mods, no sourced raw or converted asset is bundled in the mod jar or repository. The external datapack import path is documented in `docs/assets/BUILDING_ASSET_CATALOG.md` and `docs/assets/BLOXELIZER_SCHEMATIC_CATALOG.md`. Original downloads, hashes, conversion commands and per-entry rejections are recorded there.
+Phase 11 inspected **Bloxelizer** (`bloxelizer.com/schematics`), **Planet Minecraft NBT projects**
+(`planetminecraft.com/projects/tag/nbt/`) and **PhantomMarket**
+(`market.phantom-node.com/explore`) through Chrome MCP. Terms inspected:
+
+- Bloxelizer terms: creators retain build rights; no explicit redistribution grant into
+  third-party mods was found.
+- Planet Minecraft terms: creators retain copyright; site content may not be redistributed outside
+  the site without permission; individual submissions may add terms. Selected
+  `Simple House (.nbt)` had no explicit mod-redistribution grant.
+- PhantomMarket terms: creators retain IP; use without explicit permission is prohibited.
+
+Selected sourced schematics were converted only for local dedicated verification and remain under
+the ignored local directory `run/external_schematics/` plus a local external datapack. No sourced
+raw or converted asset is bundled in the mod jar or repository because redistribution permission
+is unclear. The `tools/schematic_convert.py` converter and external datapack loader path allow a
+user to import locally obtained/permitted assets without Java changes. The three verified sourced
+builds cover two house definitions and one small workshop/residence; storage, commercial, civic
+and military categories use original custom definitions, not third-party assets.
+
+Detailed per-entry provenance, terms, hashes, conversion commands and rejections are retained
+locally (ignored by Git for manual handling) in `docs/assets/BUILDING_ASSET_CATALOG.md` and
+`docs/assets/BLOXELIZER_SCHEMATIC_CATALOG.md`.
