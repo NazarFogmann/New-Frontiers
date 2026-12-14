@@ -1,6 +1,7 @@
 # Phase 4 — Third-Party Credits and Asset Restrictions
 
-**Project status:** private/personal project. This does not cancel third-party licence terms.
+**Project status:** open-source source repository; original New Frontiers materials are licensed
+under the MIT License (`LICENSE`). This does not cancel third-party licence terms.
 
 ## Adopted third-party assets
 

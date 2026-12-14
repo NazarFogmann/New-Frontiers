@@ -30,7 +30,7 @@
 | Superb Warfare weapons/vehicles/AI in play | **NOT VERIFIED** | Load-time compatibility only |
 | Client co-install with Create + SW | **NOT VERIFIED** | Only dedicated server co-install tested |
 | Modern Millénaire source/licence | **BLOCKED** | Only the 1.7.10-era public repository was found |
-| Final project licence | **PENDING USER DECISION** | Current value is the MDK default, All Rights Reserved |
+| Final project licence | **RESOLVED (2026-12-15)** | MIT License adopted for original New Frontiers materials (`LICENSE`, `mod_license=MIT`); this Phase 0 report originally recorded the MDK placeholder before the decision |
 | Client with optional mods | **NOT VERIFIED** | Not required for Phase 0 foundation |
 
 ## 2. Environment
@@ -100,7 +100,9 @@ No destructive system changes were required. No new JDK install was needed.
 - Create: code MIT, assets All Rights Reserved.
 - Superb Warfare: GPL-3.0 code (ambiguous LGPL text also present), ARR assets.
 - Millénaire: no licence found.
-- New Frontiers: All Rights Reserved placeholder; a final licence decision is required.
+- New Frontiers: original project materials are now licensed under the MIT License (root `LICENSE`,
+  `mod_license=MIT`); third-party dependencies and external assets retain their own terms. This
+  Phase 0 report originally recorded the MDK placeholder before the license decision.
 - No third-party code or assets were copied; mod jars are not committed or bundled.
 - Details: `docs/LICENSING_AND_PROVENANCE.md`.
 

@@ -223,7 +223,22 @@ Phase 11 detailed local-only material (ignored by Git, retained in the working d
 - `docs/evidence/phase11_*` logs/transcripts
 - Local downloaded/converted schematics under `run/external_schematics/`
 
-## Licence
+## License
 
-All Rights Reserved (placeholder) — a final project licence must be chosen before public
-distribution. See [`docs/LICENSING_AND_PROVENANCE.md`](docs/LICENSING_AND_PROVENANCE.md).
+Original New Frontiers project materials — including original Java source code, project-authored
+resources/data definitions, project-authored documentation, build scripts/tools owned by the
+project, and original tests — are licensed under the **MIT License** (SPDX: `MIT`). The full
+standard license text is in the repository root [`LICENSE`](LICENSE) file.
+
+Community members may inspect, modify, fork, and redistribute the project under the permissions
+and conditions of the MIT License. The project owner does **not** plan to publish official compiled
+`.jar` releases or maintain an official binary distribution channel. Community-maintained forks
+and builds are not official New Frontiers releases endorsed by the project owner, and community
+redistribution is not prohibited by the project.
+
+The MIT License applies only to original New Frontiers materials. Third-party dependencies
+(Minecraft, NeoForge, Create, Superb Warfare, Kotlin for Forge, and other upstream components) and
+any externally sourced building assets retain their own licenses and terms; they are **not**
+relicensed as MIT by this project. See
+[`docs/LICENSING_AND_PROVENANCE.md`](docs/LICENSING_AND_PROVENANCE.md) for the full scope,
+third-party notices, external-asset policy and community-modification guidance.
