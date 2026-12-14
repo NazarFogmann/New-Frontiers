@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -30,10 +31,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class RailwayPhysicalDeliveryGameTests {
     private static final BlockPos SOURCE_STATION = new BlockPos(0, 2, 1);
     private static final BlockPos SOURCE_TRACK = new BlockPos(0, 2, 0);
-    private static final BlockPos DEST_STATION = new BlockPos(12, 2, 1);
-    private static final BlockPos DEST_TRACK = new BlockPos(12, 2, 0);
+    private static final BlockPos DEST_STATION = new BlockPos(20, 2, 1);
+    private static final BlockPos DEST_TRACK = new BlockPos(20, 2, 0);
     private static final BlockPos SOURCE_PORT = new BlockPos(0, 2, 2);
-    private static final BlockPos DEST_PORT = new BlockPos(12, 2, 2);
+    private static final BlockPos DEST_PORT = new BlockPos(20, 2, 2);
     private static final int PACKAGE_ORDER = 42;
     private static final int PACKAGE_COUNT = 4;
 
@@ -65,6 +66,11 @@ public final class RailwayPhysicalDeliveryGameTests {
             throws Exception {
         ServerLevel level = helper.getLevel();
         NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        for (int x = 2; x <= 12; x++) {
+            for (int y = 1; y <= 3; y++) {
+                helper.setBlock(new BlockPos(x, y, 4), Blocks.AIR);
+            }
+        }
         SettlementRecord settlement = new SettlementRecord(UUID.randomUUID(), "Autonomous Builders",
                 "newfrontiers:north_american", "newfrontiers:new_world_union", level.dimension(),
                 helper.absolutePos(new BlockPos(2, 1, 4)), SettlementStage.TOWN, 20, 0L);
@@ -200,7 +206,7 @@ public final class RailwayPhysicalDeliveryGameTests {
         BlockState track = state(level, "create:track[shape=xo,waterlogged=false]");
         BlockState stone = state(level, "minecraft:stone");
         BlockState station = state(level, "create:track_station");
-        for (int x = 0; x <= 15; x++) {
+        for (int x = 0; x <= 23; x++) {
             helper.setBlock(new BlockPos(x, 1, 0), stone);
             helper.setBlock(new BlockPos(x, 2, 0), track);
         }
@@ -225,7 +231,16 @@ public final class RailwayPhysicalDeliveryGameTests {
                     state(level, "create:blaze_burner[facing=west,blaze=kindled]"));
             helper.setBlock(new BlockPos(5, 3, 0),
                     state(level, "create:controls[facing=west,open=false,virtual=false,waterlogged=false]"));
+            helper.setBlock(new BlockPos(9, 3, 0),
+                    state(level, "create:small_bogey[axis=x,waterlogged=false]"));
+            helper.setBlock(new BlockPos(14, 3, 0),
+                    state(level, "create:small_bogey[axis=x,waterlogged=false]"));
+            helper.setBlock(new BlockPos(10, 3, 0), state(level, "create:railway_casing"));
+            helper.setBlock(new BlockPos(11, 3, 0), state(level, "minecraft:barrel[facing=up]"));
+            helper.setBlock(new BlockPos(12, 3, 0), state(level, "minecraft:barrel[facing=up]"));
+            helper.setBlock(new BlockPos(13, 3, 0), state(level, "create:railway_casing"));
             placeGlue(helper, new BlockPos(1, 3, 0), new BlockPos(6, 3, 0));
+            placeGlue(helper, new BlockPos(9, 3, 0), new BlockPos(14, 3, 0));
             UUID owner = UUID.randomUUID();
             var assembled = adapter.assembleTrainAt(level.dimension(),
                     helper.absolutePos(SOURCE_STATION), owner);
@@ -243,7 +258,7 @@ public final class RailwayPhysicalDeliveryGameTests {
             UUID trainId) {
         ServerLevel level = helper.getLevel();
         CreateRailwayAdapter.TrainSnapshot train = adapter.train(trainId).orElse(null);
-        if (train == null || train.carriageCount() < 1 || !train.hasConductor()) {
+        if (train == null || train.carriageCount() < 2 || !train.hasConductor()) {
             helper.fail("assembled train is incomplete: " + train);
             return;
         }

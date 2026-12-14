@@ -87,6 +87,13 @@ public interface CreateRailwayAdapter {
     /** Places a real Create super-glue entity spanning two positions. */
     boolean glueArea(ResourceKey<Level> dimension, BlockPos first, BlockPos second);
 
+    /**
+     * Places a genuine Create curve between two existing track endpoints. The look vectors select
+     * the track axes at each endpoint. Returns true only when Create accepted the connection.
+     */
+    boolean placeCurve(ResourceKey<Level> dimension, BlockPos startPosition, BlockPos endPosition,
+            net.minecraft.world.phys.Vec3 startLook, net.minecraft.world.phys.Vec3 endLook);
+
     record TrainSnapshot(
             UUID id,
             String name,

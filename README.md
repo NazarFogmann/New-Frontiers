@@ -7,10 +7,11 @@ world simulation.
 
 > **Phase 8 status (PARTIALLY COMPLETE):** terrain-aware route planning, abstract construction funding,
 > progressive real Create track construction, real station/rolling-stock assembly, real schedule
-> execution and verified physical package delivery are implemented. Required GameTests demonstrate a
-> complete real train delivery (4 stone, order 42) and autonomous construction of a real track segment.
-> Remaining gaps: automatic curved/Bezier track placement, a full wagon/preset catalog, automatic
-> station surveying, and a dedicated-server manual delivery. Schema 9 is migrated and verified.
+> execution, verified physical package delivery, real 90-degree Bezier curves, a two-carriage
+> locomotive + freight wagon train, and physical bridge/tunnel construction are implemented and
+> verified by required GameTests. Remaining gaps: automatic curved multi-segment route construction,
+> a general preset catalog, automatic station surveying, dedicated-server manual delivery,
+> restart-during-transit and live schedule modification. Schema 9 is migrated and verified.
 >
 > **Phase 7 status (COMPLETE):** data-driven autonomous infrastructure with deterministic needs,
 > deduplicated projects, bounded site selection, real local-container material accounting,

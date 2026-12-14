@@ -135,3 +135,18 @@ package order and contents.
   track. Terrain planning still evaluates detours and reports them, but a diagonal detour is not
   physically buildable by the current builder.
 - Chunk loading is never forced; unloaded construction stops and is retried.
+
+## 8. Curved track placement (added after live verification)
+
+Create's real curve flow is accessible without simulating a click:
+
+1. TrackBlockItem.select(LevelAccessor, BlockPos start, Vec3 look, ItemStack) stores a TrackPlacement.ConnectingFrom data component on the track item.
+2. TrackPlacement.tryConnect(Level, Player, BlockPos end, BlockState endState, ItemStack, boolean girder, boolean maximiseTurn) computes the curve from the stored start and places it.
+3. The physical curve is a BezierConnection stored on the endpoint TrackBlockEntity objects, not a row of intermediate straight blocks.
+
+A server-side ServerPlayer with creative abilities supplies the end look direction. The adapter calls the real methods and returns success only when PlacementInfo.valid is true. A required GameTest places a 90-degree curve and verifies both endpoint connection maps.
+
+## 9. Multi-carriage assembly
+
+Create assembles one carriage per pair of bogeys. Multiple glued carriage bodies along the station assembly track produce multiple Carriage objects in one genuine Train. The working 2-carriage test uses bogeys at local positions 1/6 (locomotive) and 9/14 (freight wagon), with a gap between the glue regions. Create reports both carriages and the train moves and carries cargo normally.
+

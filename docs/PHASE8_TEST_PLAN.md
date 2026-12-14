@@ -26,7 +26,7 @@ New coverage:
 
 Command: `gradlew.bat runGameTestServer`
 
-**31 required tests, all passed.**
+**34 required tests, all passed.**
 
 New physical test: `RailwayPhysicalDeliveryGameTests.assembleRealCreateTrain` (required, 1200-tick
 window, `railway_platform` structure):
@@ -53,8 +53,8 @@ ASSEMBLY EXP: package loaded and schedule installed ...
 ASSEMBLY EXP: arrived train=... currentStation=...
 destPackages=[PackageSnapshot[address=Destination, orderId=42, contents=[4 minecraft:stone]]]
 delivered=true
-========= 31 GAME TESTS COMPLETE =========
-All 31 required tests passed :)
+========= 34 GAME TESTS COMPLETE =========
+All 34 required tests passed :)
 ```
 
 This is a real Minecraft server test world with real Create trains, real track, real schedules, real
@@ -114,3 +114,29 @@ Evidence: `docs/evidence/phase8_server.log`, `phase8_client*.log`, `phase8_resta
 - NPC crews are persistent administrative/visible identities, not block-carrying pathfinding workers.
 - No dedicated-server manual delivery was performed; the required GameTest is the real-world
   delivery evidence.
+
+## Newly verified requirements (partial-3)
+
+| Requirement | Result |
+|---|---|
+| Real Create 90-degree Bezier curve placement | **PASS** — required RailwayCurveGameTests |
+| Curve-to-straight connection through real TrackBlockEntity connections | **PASS** |
+| Multi-carriage train assembly (locomotive + freight wagon) | **PASS** — 2 carriages |
+| Multi-carriage delivery of physical cargo | **PASS** |
+| Physical short bridge deck and supports | **PASS** — required GameTest |
+| Short bridge under 100 blocks zero abstract cost | **PASS** |
+| Physical tunnel clearance and track through a ridge | **PASS** — required GameTest |
+| Create track graph recognition of bridge/tunnel | **PASS** |
+| Automatic station site surveying | **NOT IMPLEMENTED** |
+| Dedicated-server manual delivery | **NOT VERIFIED** |
+| Restart during real transit | **NOT VERIFIED** |
+| Live player schedule modification | **NOT VERIFIED** |
+
+Curve evidence:
+
+``text
+CURVE TEST: start=true end=true corner=true curveBlocks=0 connected=true
+`` 
+
+Create represents the physical curve as a real Bezier connection stored on the endpoint TrackBlockEntity objects; there are no intermediate straight track blocks. The test verifies both endpoint connections.
+

@@ -56,6 +56,14 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             load("com.simibubi.create.content.trains.station.StationBlockEntity");
     private static final Class<?> SUPER_GLUE =
             load("com.simibubi.create.content.contraptions.glue.SuperGlueEntity");
+    private static final Class<?> TRACK_ITEM =
+            load("com.simibubi.create.content.trains.track.TrackBlockItem");
+    private static final Class<?> TRACK_PLACEMENT =
+            load("com.simibubi.create.content.trains.track.TrackPlacement");
+    private static final Class<?> TRACK_INTERFACE =
+            load("com.simibubi.create.content.trains.track.ITrackBlock");
+    private static final Class<?> PLACEMENT_INFO =
+            load("com.simibubi.create.content.trains.track.TrackPlacement$PlacementInfo");
     private static final Class<?> PACKAGE_PORT = load("com.simibubi.create.content.trains.station.GlobalPackagePort");
     private static final Class<?> PACKAGE_ITEM = load("com.simibubi.create.content.logistics.box.PackageItem");
     private static final Class<?> PACKAGE_PORT_BE =
@@ -116,6 +124,15 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
     private static final Method STATION_BE_ASSEMBLE = method(STATION_BE, "assemble", UUID.class);
     private static final Method STATION_BE_ATTACH = method(STATION_BE, "attachPackagePort",
             PACKAGE_PORT_BE);
+    private static final Method TRACK_SELECT = method(TRACK_ITEM, "select",
+            net.minecraft.world.level.LevelAccessor.class, BlockPos.class,
+            net.minecraft.world.phys.Vec3.class, ItemStack.class);
+    private static final Method TRACK_TRY_CONNECT = method(TRACK_PLACEMENT, "tryConnect",
+            Level.class, net.minecraft.world.entity.player.Player.class, BlockPos.class,
+            net.minecraft.world.level.block.state.BlockState.class, ItemStack.class, boolean.class,
+            boolean.class);
+    private static final Field PLACEMENT_VALID = declaredField(PLACEMENT_INFO, "valid");
+    private static final Field PLACEMENT_MESSAGE = declaredField(PLACEMENT_INFO, "message");
     private static final Field CARRIAGE_STORAGE = field(CARRIAGE, "storage");
     private static final Method STORAGE_ITEMS = method(CARRIAGE_STORAGE == null ? null
             : CARRIAGE_STORAGE.getType(), "getAllItems");
@@ -779,6 +796,70 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
         }
     }
 
+    @Override
+    public boolean placeCurve(ResourceKey<Level> dimension, BlockPos startPosition,
+            BlockPos endPosition, net.minecraft.world.phys.Vec3 startLook,
+            net.minecraft.world.phys.Vec3 endLook) {
+        if (!available() || dimension == null || startPosition == null || endPosition == null
+                || startLook == null || endLook == null || TRACK_SELECT == null
+                || TRACK_TRY_CONNECT == null || PLACEMENT_VALID == null) {
+            com.newfrontiers.NewFrontiers.LOGGER.warn(
+                    "Create curve unavailable: available={} select={} connect={} valid={}",
+                    available(), TRACK_SELECT != null, TRACK_TRY_CONNECT != null,
+                    PLACEMENT_VALID != null);
+            return false;
+        }
+        net.minecraft.server.level.ServerLevel level = server.getLevel(dimension);
+        if (level == null || !level.isLoaded(startPosition) || !level.isLoaded(endPosition)) {
+            com.newfrontiers.NewFrontiers.LOGGER.warn("Create curve positions are not loaded");
+            return false;
+        }
+        net.minecraft.world.level.block.state.BlockState endState = level.getBlockState(endPosition);
+        if (!TRACK_INTERFACE.isInstance(endState.getBlock())) {
+            com.newfrontiers.NewFrontiers.LOGGER.warn("Create curve end block is not track: {}",
+                    endState);
+            return false;
+        }
+        try {
+            net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(
+                    net.minecraft.core.registries.BuiltInRegistries.ITEM.get(
+                            net.minecraft.resources.ResourceLocation.parse("create:track")), 64);
+            com.mojang.authlib.GameProfile profile = new com.mojang.authlib.GameProfile(
+                    UUID.randomUUID(), "NewFrontiersCurveBuilder");
+            net.minecraft.server.level.ServerPlayer player = new net.minecraft.server.level.ServerPlayer(
+                    server, level, profile, net.minecraft.server.level.ClientInformation.createDefault());
+            player.getAbilities().instabuild = true;
+            player.setPos(endPosition.getX() + 0.5, endPosition.getY(), endPosition.getZ() + 0.5);
+            net.minecraft.world.phys.Vec3 normalized = endLook.normalize();
+            player.setYRot((float) Math.toDegrees(Math.atan2(-normalized.x, normalized.z)));
+            player.setXRot((float) -Math.toDegrees(Math.asin(normalized.y)));
+            player.getInventory().selected = 0;
+            player.getInventory().setItem(0, stack);
+            Object selected = invokeStatic(TRACK_SELECT, level, startPosition, startLook, stack);
+            if (!Boolean.TRUE.equals(selected)) {
+                com.newfrontiers.NewFrontiers.LOGGER.warn(
+                        "Create curve selection failed at {}", startPosition);
+                return false;
+            }
+            Object info = invokeStatic(TRACK_TRY_CONNECT, level, player, endPosition, endState, stack,
+                    false, false);
+            if (info == null) {
+                com.newfrontiers.NewFrontiers.LOGGER.warn(
+                        "Create curve tryConnect threw for {} -> {}", startPosition, endPosition);
+                return false;
+            }
+            boolean valid = Boolean.TRUE.equals(read(info, PLACEMENT_VALID));
+            if (!valid) {
+                com.newfrontiers.NewFrontiers.LOGGER.warn(
+                        "Create curve rejected {} -> {}: {}", startPosition, endPosition,
+                        read(info, PLACEMENT_MESSAGE));
+            }
+            return valid;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     private Object blockEntity(ResourceKey<Level> dimension, BlockPos position) {
         if (server == null || dimension == null || position == null) {
             return null;
@@ -918,8 +999,20 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
         }
     }
 
-    private static Method method(Class<?> owner, String name, Class<?>... parameterTypes) {
+    private static Field declaredField(Class<?> owner, String name) {
         if (owner == null) {
+            return null;
+        }
+        try {
+            Field field = owner.getDeclaredField(name);
+            field.setAccessible(true);
+            return field;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Method method(Class<?> owner, String name, Class<?>... parameterTypes) {        if (owner == null) {
             return null;
         }
         try {

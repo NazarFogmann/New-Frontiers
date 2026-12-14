@@ -158,3 +158,22 @@ A schedule, arrival, or route is never delivery evidence by itself.
   carry every rail or place blocks through visible pathing.
 - A dedicated-server manual railway was not built; the physical delivery is verified by the required
   GameTest in a real Minecraft server test world.
+
+## 11. Curved track (new)
+
+CreateRailwayAdapter.placeCurve uses Create's actual placement path: TrackBlockItem.select stores the start ConnectingFrom data component, then TrackPlacement.tryConnect computes and places a real BezierConnection between two existing track endpoints. A server-side fake player supplies the end-axis look direction; the operation is creative and does not simulate a player click. The adapter validates the endpoint blocks, calls the real Create placement code and returns true only when Create reports the connection valid.
+
+The required RailwayCurveGameTests builds an east-west straight, a north-south straight and a 90-degree curve, then verifies both endpoint TrackBlockEntity connection maps contain each other. Create stores the curve as a Bezier connection on the endpoint block entities; there are no intermediate straight blocks along the arc.
+
+## 12. Multi-carriage rolling stock (new)
+
+The physical delivery test now assembles a two-carriage train: a locomotive with bogeys, casing, barrel, forward/backward controls and a lit Blaze Burner conductor, plus a freight wagon with its own bogeys, two cargo barrels and casing. Each carriage has its own real Super Glue region. Create reports two carriages, and the train moves and delivers the same physical package.
+
+## 13. Bridge and tunnel physical verification (new)
+
+RailwayEngineeringGameTests constructs a real valley and a real ridge on the test platform. The bridge test uses the production planner/funding/crew/construction workflow, selects a short BRIDGE candidate, verifies zero bridge cost, places a real deck and supports, and validates the Create graph. The tunnel test drives RailwayTrackBuilder with a TUNNEL segment, carves a real 3x3 tunnel through stone, places real track and validates the Create graph.
+
+## 14. Remaining Phase 8 gaps
+
+Automatic station site surveying, dedicated-server manual delivery, restart-during-transit and live player schedule modification remain incomplete/unverified. See the final report.
+

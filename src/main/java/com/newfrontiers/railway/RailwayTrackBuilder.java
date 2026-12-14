@@ -198,6 +198,9 @@ public final class RailwayTrackBuilder {
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dy = 0; dy <= 2; dy++) {
                     BlockPos pos = rail.offset(dx, dy, dz);
+                    if (world.blockIdAt(dimension, pos).equals(TRACK_BLOCK)) {
+                        continue;
+                    }
                     if (!world.place(dimension, pos, "minecraft:air")) {
                         return Result.failed(Outcome.FAILED, index, "could not clear tunnel volume");
                     }

@@ -199,3 +199,15 @@ Notes:
 | `phase8_assembly_exp.log` | successful real Create assembly/delivery development log |
 | `phase8_build.log` | full build |
 
+
+### Phase 8 finalization attempt (curves, multi-carriage, engineering)
+
+| File | Command / environment |
+|---|---|
+| `phase8_test.log` | unit tests (317) |
+| `phase8_gametest.log` | required GameTestServer (34/34) |
+| `phase8_curve_test.log` | real Bezier curve GameTest |
+| `phase8_multicar_exp.log` | two-carriage delivery experiment |
+| `phase8_engineering_test.log` | physical bridge/tunnel GameTests |
+| `phase8_build.log` | full build |
+

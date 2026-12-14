@@ -232,8 +232,11 @@ Delivered:
 - real rolling-stock assembly from bogeys, controls, a Blaze Burner conductor, cargo barrel and glue;
 - real Create schedule installation/start, train movement, physical package loading/unloading and
   verified destination delivery;
+- real Create 90-degree Bezier curve placement and endpoint connection verification;
+- two-carriage locomotive + freight wagon assembly and physical delivery;
+- physical short-bridge and tunnel construction GameTests;
 - schema 9 with real 7→8 and 8→9 migrations and backups;
-- commands, 317 unit tests and 31 required GameTests.
+- commands, 317 unit tests and 34 required GameTests.
 
 Verified by required Minecraft GameTests:
 
@@ -243,8 +246,8 @@ Verified by required Minecraft GameTests:
 
 Not completed / not verified:
 
-- automatic curved/Bezier track placement (physical builder is straight axis-aligned only);
-- a full wagon/preset catalog (initial locomotive preset only);
+- automatic curved multi-segment route planning/construction;
+- a general data-driven rolling-stock preset catalog;
 - automatic station surveying from terrain (station positions are command-supplied);
 - a dedicated-server manual delivery (the required GameTest is the real-world delivery evidence);
 - restart-during-transit and live player schedule modification scenarios.

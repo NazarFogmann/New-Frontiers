@@ -188,6 +188,13 @@ final class FakeRailwayAdapter implements CreateRailwayAdapter {
         return true;
     }
 
+    @Override
+    public boolean placeCurve(ResourceKey<Level> dimension, BlockPos startPosition,
+            BlockPos endPosition, net.minecraft.world.phys.Vec3 startLook,
+            net.minecraft.world.phys.Vec3 endLook) {
+        return true;
+    }
+
     void movePackageToTrain(UUID stationId, BlockPos portPosition, UUID trainId) {
         List<PackageSnapshot> source = ports.getOrDefault(stationId, Map.of())
                 .getOrDefault(portPosition, new ArrayList<>());
