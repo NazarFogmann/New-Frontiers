@@ -28,12 +28,12 @@ import net.minecraft.world.level.levelgen.Heightmap;
  * Physical P-shaped terminal scenario, Z-mirrored so the assembled train faces into the terminal.
  *
  * <p>Create assembles a train opposite the station marker's target direction. With the stem running
- * north of J1 and the balloon south of it, the successfully assembled train points south — straight
+ * north of J1 and the balloon south of it, the successfully assembled train points south ??? straight
  * into the terminal. Every layout coordinate below is the original layout mirrored through the plane
  * {@code z = 0} (J1): {@code z -> -z}, x unchanged, and every direction's z component negated.</p>
  *
  * <pre>
- *   station (0,+16) ── stem ── J1(0,0) ── arms ── balloon (south, z&lt;0) ── back to J1
+ *   station (0,+16) ?????? stem ?????? J1(0,0) ?????? arms ?????? balloon (south, z&lt;0) ?????? back to J1
  * </pre>
  */
 public final class RailwayPTerminalScenarioService {
@@ -80,9 +80,13 @@ public final class RailwayPTerminalScenarioService {
                     true, tick, tick, "p-terminal");
             data.addWaypoint(source);
             data.addWaypoint(destination);
+            Waypoint exit = new Waypoint(UUID.randomUUID(), "P Terminal Exit",
+                    level.dimension(), base.offset(1, 0, 28), settlement.id(),
+                    WaypointCategory.PRODUCTION, true, tick, tick, "p-terminal");
+            data.addWaypoint(exit);
 
             List<BlockPos> stem = new ArrayList<>();
-            for (int z = 0; z <= 32; z++) {
+            for (int z = 0; z <= 48; z++) {
                 stem.add(base.offset(0, 0, z));
             }
             UUID decisionId = UUID.randomUUID();
@@ -106,11 +110,19 @@ public final class RailwayPTerminalScenarioService {
                     .buildStation(settlement.id(), destination.id(), loopStation,
                             base.offset(0, 0, -BALLOON_Z), base.offset(0, 0, -BALLOON_Z - 2),
                             "P Terminal Loop", RailwayStationRole.DESTINATION, false, tick);
+            // The outgoing-leg station sits north of the approach station on the same stem segment.
+            // A negative marker makes its primary side the north end, which is where a train coming
+            // back up the stem exits the segment.
+            RailwayRollingStockService.StationBuildResult exitBuilt = railway.rollingStock()
+                    .buildStation(settlement.id(), exit.id(), base.offset(1, 0, 28),
+                            base.offset(0, 0, 28), base.offset(2, 0, 28),
+                            "P Terminal Exit", RailwayStationRole.DESTINATION, false, tick);
 
             RailwayRollingStockService.TrainBuildResult train = railway.rollingStock().buildTrain(
                     segment.id(), true, settlement.id(), "newfrontiers:one_way_freight",
                     "P Terminal Train", tick);
             placeChest(level, base.offset(3, 0, 17), 8);
+            placeChest(level, base.offset(1, 0, -35), 8);
             last = new Prepared(settlement.id(), source.id(), destination.id(),
                     approachBuilt.association().id(), loopBuilt.association().id(),
                     train.train().trainId(), segment.id(), base);
@@ -125,9 +137,10 @@ public final class RailwayPTerminalScenarioService {
             });
             NewFrontiers.LOGGER.info(
                     "P-TERMINAL READY: settlement={} sourceWaypoint={} destinationWaypoint={} "
-                            + "approachStation={} loopStation={} train={} segment={} base={}",
+                            + "approachStation={} loopStation={} exitStation={} train={} segment={} base={}",
                     settlement.id(), source.id(), destination.id(), approachBuilt.association().id(),
-                    loopBuilt.association().id(), trainId, segment.id(), base.toShortString());
+                    loopBuilt.association().id(), exitBuilt.association().id(), trainId, segment.id(),
+                    base.toShortString());
         } catch (Exception e) {
             NewFrontiers.LOGGER.error("P-TERMINAL SCENARIO: failed: {}", e.getMessage());
         }
@@ -146,7 +159,7 @@ public final class RailwayPTerminalScenarioService {
         BlockState z = state(level, "create:track[shape=zo,waterlogged=false]");
 
         // Stem from the approach station south into J1.
-        for (int dz = 0; dz <= 32; dz++) {
+        for (int dz = 0; dz <= 48; dz++) {
             place(level, base.offset(0, 0, dz), z, stone, air);
         }
         // Balloon straights, mirrored into negative z.
@@ -205,7 +218,7 @@ public final class RailwayPTerminalScenarioService {
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         BlockPos base = new BlockPos(x, y, z);
         if (!level.isLoaded(base) || !level.isLoaded(base.offset(24, 0, -BALLOON_Z - 2))
-                || !level.isLoaded(base.offset(0, 0, 32))) {
+                || !level.isLoaded(base.offset(0, 0, 48))) {
             throw new SettlementDataException("P-terminal chunks are not loaded");
         }
         return base;
@@ -251,3 +264,5 @@ public final class RailwayPTerminalScenarioService {
         return text.toString();
     }
 }
+
+

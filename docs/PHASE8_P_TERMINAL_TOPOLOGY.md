@@ -299,3 +299,41 @@ time.
 Next step: build the approach station with the marker that puts its primary at the north end (the
 mirror of the value that works for the loop station), then dispatch the return leg without any
 runtime relocation.
+
+## 10. Attempt 15: complete P-terminal turnaround verified
+
+Station primary sides at construction (world `phase8_p14_pterm2`, base `16,-60,96`):
+
+`	ext
+P Terminal Approach  edge=16,128 -> 16,112   primary=16,112  (assembles the south-facing train)
+P Terminal Loop      edge=16,64  -> 32,64    primary=32,64   (eastbound arrival)
+P Terminal Exit      edge=16,112 -> 16,128   primary=16,128  (northbound arrival)
+`
+
+The approach station must keep the marker that Create accepts for assembly, which puts its primary at
+the south end. A northbound return therefore cannot use it as a destination; a small adjustment sets
+the station's marker before assembly and Create refuses the train. The working solution is a
+dedicated outgoing-leg station (`P Terminal Exit`) placed north of the approach station on the same
+stem segment, built with the marker that puts its primary at the north end. The train stops there
+after coming back up the stem, which is the outgoing leg.
+
+Physical evidence, one continuous train (`7e7d13bc-0a15-4f2f-ad5b-bf53ceaefd44`, 2 wagons,
+forward-only):
+
+`	ext
+Leg 1 approach -> loop : IN_TRANSIT, moved through J1 and the west balloon
+                          t=12s  Waiting at: P Terminal Loop   (internal station, visit 1)
+                          cargo  4/4 stone DELIVERED
+release + reassign     : train released, registration kept, AVAILABLE
+Leg 2 loop -> exit     : IN_TRANSIT
+                          t=6s   near [29,-59,88]  (east balloon, continuing forward)
+                          t=12s  Waiting at: P Terminal Exit  (north of J1, outgoing stem)
+                          cargo  2/2 stone DELIVERED
+`
+
+So the train entered the terminal, serviced the internal station exactly once, continued around the
+remaining balloon and the east arm, passed J1 and exited north onto the outgoing stem — a real
+forward-only 180-degree turnaround with no reversal, no teleport and no second visit to the internal
+station.
+
+Not done: restart during transit, a server-side visit recorder, and the live dispatch gate.

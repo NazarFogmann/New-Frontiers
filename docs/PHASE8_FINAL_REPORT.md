@@ -1,3 +1,7 @@
+## Attempt 15 (current)
+
+**Full P-terminal turnaround physically PASS.** The Z-mirrored terminal with a dedicated outgoing-leg station (P Terminal Exit, primary at the north end) let one real two-wagon forward-only train enter, service the internal station exactly once, continue around the balloon, pass J1 and exit north onto the outgoing stem. Both cargo legs were physically delivered (4/4 stone then 2/2 stone). Train 7e7d13bc-0a15-4f2f-ad5b-bf53ceaefd44. The approach station keeps its assembly-side marker, which is why a separate exit station is used for the northbound arrival. Still open: restart during transit, server-side visit recorder, live dispatch gate, physical S-curves/branches, external sites, A-B-A, multi-settlement.
+
 ## Attempt 14 (current)
 
 **Train lifecycle fixed and verified; P-terminal outgoing leg blocked by station approach orientation.** `release` no longer unregisters a train and `discover` now registers unregistered Create trains idempotently; the return dispatch found the train and loaded 2/2 cargo, but Create returned no path because the approach station's primary side is the south end while the return arrives northbound. Runtime `station direction` relocation proved unsafe (stale station), so the fix must be at construction time. Unit tests 363, GameTests 37/37, build PASS.
@@ -431,6 +435,7 @@ joint above. No traversal was claimed at that time.
 
 Phase 8 remains open: dedicated-server curved route construction and real train traversal, plus a
 turnaround loop if return trips are required. **Phase 9 must not begin.**
+
 
 
 

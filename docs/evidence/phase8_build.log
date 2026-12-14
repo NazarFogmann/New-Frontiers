@@ -1,7 +1,7 @@
 Reusing configuration cache.
+> Task :processTestResources NO-SOURCE
 > Task :generateModMetadata UP-TO-DATE
 > Task :jarJar NO-SOURCE
-> Task :processTestResources NO-SOURCE
 > Task :processResources UP-TO-DATE
 > Task :createMinecraftArtifacts UP-TO-DATE
 > Task :compileJava UP-TO-DATE
@@ -14,6 +14,6 @@ Reusing configuration cache.
 > Task :assemble
 > Task :build
 
-BUILD SUCCESSFUL in 770ms
+BUILD SUCCESSFUL in 874ms
 7 actionable tasks: 1 executed, 6 up-to-date
 Configuration cache entry reused.
