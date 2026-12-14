@@ -33,8 +33,11 @@ import net.minecraft.world.level.levelgen.Heightmap;
  * reach the destination, and return along the other side without reversing.</p>
  */
 public final class RailwayLoopScenarioService {
+    /** Outer x extent of the loop test track. */
     public static final int LENGTH = 48;
-    public static final int WIDTH = 16;
+    /** Outer z extent of the loop test track. */
+    public static final int WIDTH = 32;
+    /** Corner radius; every corner is a true quarter circle of this radius. */
     public static final int TANGENT = 8;
 
     private static volatile Prepared last;
@@ -60,8 +63,8 @@ public final class RailwayLoopScenarioService {
     private static void stage(NewFrontiersWorldData data, RailwayService railway,
             MinecraftServer server, ServerLevel level, BlockPos base, String name, long tick) {
         try {
-            BlockPos sourceStation = base.offset(8, 0, 1);
-            BlockPos destinationStation = base.offset(24, 0, WIDTH + TANGENT + 1);
+            BlockPos sourceStation = base.offset(24, 0, 1);
+            BlockPos destinationStation = base.offset(28, 0, WIDTH + 1);
             SettlementRecord settlement = new SettlementRecord(UUID.randomUUID(), name,
                     "newfrontiers:north_american", "newfrontiers:new_world_union", level.dimension(),
                     sourceStation, SettlementStage.TOWN, 20, tick);
@@ -74,7 +77,7 @@ public final class RailwayLoopScenarioService {
             data.addWaypoint(source);
             data.addWaypoint(destination);
             List<BlockPos> assemblyPath = new ArrayList<>();
-            for (int x = 8; x <= LENGTH; x++) {
+            for (int x = TANGENT * 2; x <= LENGTH - TANGENT; x++) {
                 assemblyPath.add(base.offset(x, 0, 0));
             }
             UUID decisionId = UUID.randomUUID();
@@ -87,18 +90,21 @@ public final class RailwayLoopScenarioService {
                     tick, tick, "loop assembly straight");
             data.addRailwaySegment(segment);
             RailwayRollingStockService.StationBuildResult sourceBuilt = railway.rollingStock()
-                    .buildStation(settlement.id(), source.id(), sourceStation, base.offset(8, 0, 0),
-                            base.offset(8, 0, 2), "Loop Source", RailwayStationRole.SOURCE, tick);
+                    .buildStation(settlement.id(), source.id(), sourceStation, base.offset(24, 0, 0),
+                            base.offset(24, 0, 2), "Loop Source", RailwayStationRole.SOURCE, tick);
             RailwayRollingStockService.StationBuildResult destinationBuilt = railway.rollingStock()
                     .buildStation(settlement.id(), destination.id(), destinationStation,
-                            base.offset(24, 0, WIDTH + TANGENT), base.offset(24, 0, WIDTH + TANGENT + 2),
-                            "Loop Destination", RailwayStationRole.DESTINATION, true, tick);
-            // North-side station: trains approach from the east, so the station faces east.
+                            base.offset(28, 0, WIDTH), base.offset(28, 0, WIDTH + 2),
+                            "Loop Destination", RailwayStationRole.DESTINATION, false, tick);
+            // The assembled train's leading point travels west along the south straight, so it runs
+            // the loop counter-clockwise and reaches the north straight travelling east. The
+            // destination marker's primary side must therefore be the east end of its edge, which
+            // is what a negative target direction produces for a +x track axis.
             RailwayRollingStockService.TrainBuildResult train = railway.rollingStock().buildTrain(
                     segment.id(), true, settlement.id(), "newfrontiers:one_way_freight",
                     "Loop Train", tick);
-            placeChest(level, base.offset(8, 0, -1), 8);
-            placeChest(level, base.offset(26, 0, WIDTH + TANGENT + 2), 8);
+            placeChest(level, base.offset(24, 0, 3), 8);
+            placeChest(level, base.offset(28, 0, WIDTH + 3), 8);
             last = new Prepared(settlement.id(), source.id(), destination.id(),
                     sourceBuilt.association().id(), destinationBuilt.association().id(),
                     train.train().trainId(), segment.id(), base);
@@ -135,7 +141,7 @@ public final class RailwayLoopScenarioService {
         int z = spawn.getZ() + 16;
         int railY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         BlockPos base = new BlockPos(x, railY, z);
-        if (!level.isLoaded(base) || !level.isLoaded(base.offset(LENGTH, 0, WIDTH + TANGENT + 2))) {
+        if (!level.isLoaded(base) || !level.isLoaded(base.offset(LENGTH, 0, WIDTH + 2))) {
             throw new SettlementDataException("loop scenario chunks are not loaded");
         }
         return base;
@@ -146,28 +152,61 @@ public final class RailwayLoopScenarioService {
         BlockState air = Blocks.AIR.defaultBlockState();
         BlockState x = state(level, "create:track[shape=xo,waterlogged=false]");
         BlockState z = state(level, "create:track[shape=zo,waterlogged=false]");
-        for (int dx = 0; dx <= LENGTH; dx++) {
+        java.util.List<String> geometryProblems = validateLoopGeometry();
+        if (!geometryProblems.isEmpty()) {
+            NewFrontiers.LOGGER.error("LOOP SCENARIO: refusing invalid curve geometry: {}",
+                    geometryProblems);
+            return false;
+        }
+        // Rounded rectangle: two x-axis straights, two z-axis straights, four quarter-circle corners.
+        // Each straight stops one corner radius short of the outer box so the corner arc is tangent
+        // to both straights and the train's direction of travel is continuous through the joint.
+        for (int dx = TANGENT * 2; dx <= LENGTH - TANGENT; dx++) {
             set(level, base.offset(dx, 0, 0), x, stone, air);
+            set(level, base.offset(dx, 0, WIDTH), x, stone, air);
         }
-        for (int dx = TANGENT * 2; dx <= LENGTH - TANGENT * 2; dx++) {
-            set(level, base.offset(dx, 0, WIDTH + TANGENT), x, stone, air);
-        }
-        for (int dz = TANGENT; dz <= WIDTH; dz++) {
-            set(level, base.offset(LENGTH - TANGENT, 0, dz), z, stone, air);
+        for (int dz = TANGENT; dz <= WIDTH - TANGENT; dz++) {
+            set(level, base.offset(LENGTH, 0, dz), z, stone, air);
             set(level, base.offset(TANGENT, 0, dz), z, stone, air);
         }
-        return adapter.placeCurve(level.dimension(), base.offset(LENGTH, 0, 0),
-                base.offset(LENGTH - TANGENT, 0, TANGENT),
-                new net.minecraft.world.phys.Vec3(-1, 0, 0), new net.minecraft.world.phys.Vec3(0, 0, -1))
-                && adapter.placeCurve(level.dimension(), base.offset(LENGTH - TANGENT, 0, WIDTH),
-                base.offset(LENGTH - TANGENT * 2, 0, WIDTH + TANGENT),
-                new net.minecraft.world.phys.Vec3(0, 0, -1), new net.minecraft.world.phys.Vec3(1, 0, 0))
-                && adapter.placeCurve(level.dimension(), base.offset(TANGENT * 2, 0, WIDTH + TANGENT),
-                base.offset(TANGENT, 0, WIDTH),
+        return adapter.placeCurve(level.dimension(), base.offset(LENGTH - TANGENT, 0, 0),
+                base.offset(LENGTH, 0, TANGENT),
                 new net.minecraft.world.phys.Vec3(1, 0, 0), new net.minecraft.world.phys.Vec3(0, 0, 1))
+                && adapter.placeCurve(level.dimension(), base.offset(LENGTH, 0, WIDTH - TANGENT),
+                base.offset(LENGTH - TANGENT, 0, WIDTH),
+                new net.minecraft.world.phys.Vec3(0, 0, 1), new net.minecraft.world.phys.Vec3(-1, 0, 0))
+                && adapter.placeCurve(level.dimension(), base.offset(TANGENT * 2, 0, WIDTH),
+                base.offset(TANGENT, 0, WIDTH - TANGENT),
+                new net.minecraft.world.phys.Vec3(-1, 0, 0), new net.minecraft.world.phys.Vec3(0, 0, -1))
                 && adapter.placeCurve(level.dimension(), base.offset(TANGENT, 0, TANGENT),
-                base.offset(0, 0, 0),
-                new net.minecraft.world.phys.Vec3(0, 0, 1), new net.minecraft.world.phys.Vec3(-1, 0, 0));
+                base.offset(TANGENT * 2, 0, 0),
+                new net.minecraft.world.phys.Vec3(0, 0, -1), new net.minecraft.world.phys.Vec3(1, 0, 0));
+    }
+
+    /**
+     * Validates the four planned corners against the Create rules derived from
+     * {@code TrackEdge.canTravelTo}; any corner that is not a true quarter circle tangent to both
+     * straights is refused before a single track block is placed.
+     */
+    static java.util.List<String> validateLoopGeometry() {
+        java.util.List<String> problems = new java.util.ArrayList<>();
+        problems.addAll(RailwayCurveGeometry.validateCorner(
+                new RailwayCurveGeometry.Point(LENGTH - TANGENT, 0),
+                RailwayCurveGeometry.Direction.EAST,
+                new RailwayCurveGeometry.Point(LENGTH, TANGENT), TANGENT, true));
+        problems.addAll(RailwayCurveGeometry.validateCorner(
+                new RailwayCurveGeometry.Point(LENGTH, WIDTH - TANGENT),
+                RailwayCurveGeometry.Direction.NORTH,
+                new RailwayCurveGeometry.Point(LENGTH - TANGENT, WIDTH), TANGENT, true));
+        problems.addAll(RailwayCurveGeometry.validateCorner(
+                new RailwayCurveGeometry.Point(TANGENT * 2, WIDTH),
+                RailwayCurveGeometry.Direction.WEST,
+                new RailwayCurveGeometry.Point(TANGENT, WIDTH - TANGENT), TANGENT, true));
+        problems.addAll(RailwayCurveGeometry.validateCorner(
+                new RailwayCurveGeometry.Point(TANGENT, TANGENT),
+                RailwayCurveGeometry.Direction.SOUTH,
+                new RailwayCurveGeometry.Point(TANGENT * 2, 0), TANGENT, true));
+        return java.util.List.copyOf(problems);
     }
 
     private static void set(ServerLevel level, BlockPos rail, BlockState track, BlockState stone,

@@ -110,6 +110,13 @@ public interface CreateRailwayAdapter {
     /** Bounded graph connectivity report for diagnostics. */
     String trackGraphReport(ResourceKey<Level> dimension, BlockPos center, int radius);
 
+    /**
+     * Bounded report of Create's own pathfinding gates: each station's primary edge side,
+     * whether it can be approached from either adjacent node, and the per-joint
+     * {@code TrackEdge.canTravelTo} dot products used by {@code Navigation.search}.
+     */
+    String stationApproachReport(ResourceKey<Level> dimension, BlockPos center, int radius);
+
     record TrainSnapshot(
             UUID id,
             String name,

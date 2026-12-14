@@ -83,7 +83,7 @@ public final class RailwayCurveScenarioService {
                     .buildStation(settlement.id(), destination.id(), destinationStation,
                             base.offset(STRAIGHT - TANGENT, 0, NORTH),
                             base.offset(STRAIGHT - TANGENT + 2, 0, NORTH), "Curve Destination",
-                            RailwayStationRole.DESTINATION, true, tick);
+                            RailwayStationRole.DESTINATION, false, tick);
             RailwayRollingStockService.TrainBuildResult train = railway.rollingStock().buildTrain(
                     segment.id(), true, settlement.id(), "newfrontiers:light_freight", "Curve Train",
                     tick);

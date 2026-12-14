@@ -49,6 +49,14 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             load("com.simibubi.create.content.trains.schedule.destination.DestinationInstruction");
     private static final Class<?> EDGE_POINT_TYPE = load("com.simibubi.create.content.trains.graph.EdgePointType");
     private static final Class<?> GRAPH = load("com.simibubi.create.content.trains.graph.TrackGraph");
+    private static final Class<?> EDGE = load("com.simibubi.create.content.trains.graph.TrackEdge");
+    private static final Class<?> COUPLE = load("net.createmod.catnip.data.Couple");
+    private static final Class<?> TRACK_TARGETING =
+            load("com.simibubi.create.content.trains.track.TrackTargetingBehaviour");
+    private static final Class<?> GRAPH_LOCATION =
+            load("com.simibubi.create.content.trains.graph.TrackGraphLocation");
+    private static final Class<?> TRACK_EDGE_POINT =
+            load("com.simibubi.create.content.trains.signal.TrackEdgePoint");
     private static final Class<?> TRACK_NODE = load("com.simibubi.create.content.trains.graph.TrackNode");
     private static final Class<?> NODE_LOCATION =
             load("com.simibubi.create.content.trains.graph.TrackNodeLocation");
@@ -72,6 +80,13 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
     private static final Class<?> PACKAGE_PORT_BE =
             load("com.simibubi.create.content.logistics.packagePort.PackagePortBlockEntity");
     private static final Class<?> CARRIAGE = load("com.simibubi.create.content.trains.entity.Carriage");
+    private static final Class<?> TRAVELLING_POINT =
+            load("com.simibubi.create.content.trains.entity.TravellingPoint");
+    private static final Method CARRIAGE_LEADING_POINT = method(CARRIAGE, "getLeadingPoint");
+    private static final Method CARRIAGE_TRAILING_POINT = method(CARRIAGE, "getTrailingPoint");
+    private static final Field POINT_NODE1 = field(TRAVELLING_POINT, "node1");
+    private static final Field POINT_NODE2 = field(TRAVELLING_POINT, "node2");
+    private static final Field POINT_POSITION_VALUE = field(TRAVELLING_POINT, "position");
     private static final Class<?> COMPONENT = load("net.minecraft.network.chat.Component");
 
     private static final Field CREATE_RAILWAYS = field(CREATE, "RAILWAYS");
@@ -106,11 +121,34 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
     private static final Method GRAPH_POINTS = method(GRAPH, "getPoints", EDGE_POINT_TYPE);
     private static final Method GRAPH_NODES = method(GRAPH, "getNodes");
     private static final Method GRAPH_LOCATE_NODE = method(GRAPH, "locateNode", NODE_LOCATION);
+    private static final Method GRAPH_GET_POINT = method(GRAPH, "getPoint", EDGE_POINT_TYPE,
+            UUID.class);
+    private static final Method GRAPH_REMOVE_POINT = method(GRAPH, "removePoint", EDGE_POINT_TYPE,
+            UUID.class);
+    private static final Method GRAPH_ADD_POINT = method(GRAPH, "addPoint", EDGE_POINT_TYPE,
+            TRACK_EDGE_POINT);
+    private static final Method TARGETING_GRAPH_LOCATION = method(TRACK_TARGETING,
+            "determineGraphLocation");
+    private static final Field GRAPH_LOCATION_GRAPH = field(GRAPH_LOCATION, "graph");
+    private static final Field GRAPH_LOCATION_EDGE = field(GRAPH_LOCATION, "edge");
+    private static final Field GRAPH_LOCATION_POSITION = field(GRAPH_LOCATION, "position");
+    private static final Method POINT_SET_LOCATION = method(TRACK_EDGE_POINT, "setLocation", COUPLE,
+            double.class);
     private static final Method GRAPH_CONNECTIONS = method(GRAPH, "getConnectionsFrom",
             TRACK_NODE);
     private static final Method NODE_GET_LOCATION = method(TRACK_NODE, "getLocation");
     private static final Method NODE_DIMENSION = method(NODE_LOCATION, "getDimension");
     private static final Method NODE_LOCATION_VEC = method(NODE_LOCATION, "getLocation");
+    private static final Method EDGE_DIRECTION = method(EDGE, "getDirection", boolean.class);
+    private static final Method EDGE_LENGTH = method(EDGE, "getLength");
+    private static final Method EDGE_CAN_TRAVEL = method(EDGE, "canTravelTo", EDGE);
+    private static final Method COUPLE_FIRST = method(COUPLE, "getFirst");
+    private static final Method COUPLE_SECOND = method(COUPLE, "getSecond");
+    private static final Field POINT_EDGE_LOCATION = field(STATION, "edgeLocation");
+    private static final Field POINT_POSITION = field(STATION, "position");
+    private static final Method STATION_IS_PRIMARY = method(STATION, "isPrimary", TRACK_NODE);
+    private static final Method STATION_CAN_APPROACH = method(STATION, "canApproachFrom",
+            TRACK_NODE);
     private static final Field EDGE_STATION = field(EDGE_POINT_TYPE, "STATION");
     private static final Field STATION_ID = field(STATION, "id");
     private static final Field STATION_NAME = field(STATION, "name");
@@ -790,8 +828,18 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             Class<?> axisDirection = Class.forName("net.minecraft.core.Direction$AxisDirection");
             targetDirection.set(edgePoint, Enum.valueOf((Class) axisDirection,
                     primaryEast ? "POSITIVE" : "NEGATIVE"));
+            if (relocateExistingEdgePoint(edgePoint)) {
+                if (STATION_BE_TICK != null) {
+                    invoke(blockEntity, STATION_BE_TICK);
+                }
+                invoke(blockEntity, STATION_BE_REFRESH);
+                return true;
+            }
             java.lang.reflect.Method createEdgePoint = edgePoint.getClass()
                     .getMethod("createEdgePoint");
+            Object previous = existingEdgePoint(edgePoint);
+            Object previousName = previous == null ? null : read(previous, STATION_NAME);
+            dropExistingEdgePoint(edgePoint);
             try {
                 java.lang.reflect.Method invalidate = edgePoint.getClass()
                         .getMethod("invalidateEdgePoint", CompoundTag.class);
@@ -806,6 +854,9 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             Object created = createEdgePoint.invoke(edgePoint);
             if (created != null) {
                 currentEdgePoint.set(edgePoint, created);
+                if (previousName instanceof String name && !name.isBlank()) {
+                    write(created, STATION_NAME, name);
+                }
             }
             if (STATION_BE_TICK != null) {
                 invoke(blockEntity, STATION_BE_TICK);
@@ -815,6 +866,77 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
         } catch (ReflectiveOperationException e) {
             return false;
         }
+    }
+
+    /**
+     * Moves an already-registered station edge point to the edge location implied by the current
+     * target track and target direction, preserving the point identity so the station name, package
+     * ports and reservations survive a re-target.
+     */
+    private boolean relocateExistingEdgePoint(Object behaviour) {
+        if (TARGETING_GRAPH_LOCATION == null || GRAPH_LOCATION_GRAPH == null
+                || GRAPH_LOCATION_EDGE == null || GRAPH_LOCATION_POSITION == null
+                || POINT_SET_LOCATION == null || GRAPH_ADD_POINT == null
+                || GRAPH_REMOVE_POINT == null) {
+            return false;
+        }
+        Object existing = existingEdgePoint(behaviour);
+        Object type = read(null, EDGE_STATION);
+        Object id = read(behaviour, declaredField(behaviour.getClass(), "id"));
+        if (existing == null || type == null || !(id instanceof UUID)) {
+            return false;
+        }
+        Object location = invoke(behaviour, TARGETING_GRAPH_LOCATION);
+        Object graph = read(location, GRAPH_LOCATION_GRAPH);
+        Object edge = read(location, GRAPH_LOCATION_EDGE);
+        Object position = read(location, GRAPH_LOCATION_POSITION);
+        if (graph == null || edge == null || !(position instanceof Double value)) {
+            return false;
+        }
+        invoke(graph, GRAPH_REMOVE_POINT, type, id);
+        invoke(existing, POINT_SET_LOCATION, edge, value);
+        invoke(graph, GRAPH_ADD_POINT, type, existing);
+        return true;
+    }
+
+    /**
+     * Removes an already-registered station edge point before re-creating it.
+     *
+     * <p>{@code TrackTargetingBehaviour.createEdgePoint()} returns any point already stored in the
+     * graph under the behaviour id, so re-targeting without removing it leaves the station attached
+     * to its previous edge and previous primary side. Create's own removal path detaches the point
+     * from both directed edges' edge data.</p>
+     */
+    private void dropExistingEdgePoint(Object behaviour) {
+        Object id = read(behaviour, declaredField(behaviour.getClass(), "id"));
+        Object graphs = manager() == null ? null : read(manager(), MANAGER_GRAPHS);
+        Object type = read(null, EDGE_STATION);
+        if (!(id instanceof UUID pointId) || !(graphs instanceof Map<?, ?> map) || type == null
+                || GRAPH_GET_POINT == null || GRAPH_REMOVE_POINT == null) {
+            return;
+        }
+        for (Object graph : map.values()) {
+            if (invoke(graph, GRAPH_GET_POINT, type, pointId) != null) {
+                invoke(graph, GRAPH_REMOVE_POINT, type, pointId);
+            }
+        }
+    }
+
+    private Object existingEdgePoint(Object behaviour) {
+        Object id = read(behaviour, declaredField(behaviour.getClass(), "id"));
+        Object graphs = manager() == null ? null : read(manager(), MANAGER_GRAPHS);
+        Object type = read(null, EDGE_STATION);
+        if (!(id instanceof UUID pointId) || !(graphs instanceof Map<?, ?> map) || type == null
+                || GRAPH_GET_POINT == null) {
+            return null;
+        }
+        for (Object graph : map.values()) {
+            Object point = invoke(graph, GRAPH_GET_POINT, type, pointId);
+            if (point != null) {
+                return point;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -1062,6 +1184,280 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             }
         }
         return report.length() == 0 ? "no graph nodes" : report.toString().trim();
+    }
+
+    @Override
+    public String stationApproachReport(ResourceKey<Level> dimension, BlockPos center, int radius) {
+        if (!available() || dimension == null || center == null || EDGE == null || COUPLE == null
+                || POINT_EDGE_LOCATION == null || EDGE_DIRECTION == null
+                || STATION_IS_PRIMARY == null || STATION_CAN_APPROACH == null) {
+            return "approach diagnostics unavailable";
+        }
+        Object manager = manager();
+        Object graphs = manager == null ? null : read(manager, MANAGER_GRAPHS);
+        if (!(graphs instanceof Map<?, ?> map)) {
+            return "graph map unavailable";
+        }
+        Object stationType = read(null, EDGE_STATION);
+        double maxDistance = (double) radius * radius;
+        StringBuilder stations = new StringBuilder();
+        StringBuilder joints = new StringBuilder();
+        List<Object[]> stationList = new ArrayList<>();
+        for (Object graph : map.values()) {
+            Object points = invoke(graph, GRAPH_POINTS, stationType);
+            if (points instanceof Collection<?> collection) {
+                for (Object station : collection) {
+                    Object[] nodes = stationNodes(graph, station);
+                    stationList.add(new Object[] {graph, station, nodes[0], nodes[1]});
+                    stations.append(stationApproachLine(graph, station)).append(" | ");
+                }
+            }
+            Object nodes = invoke(graph, GRAPH_NODES);
+            if (!(nodes instanceof Iterable<?> locations)) {
+                continue;
+            }
+            for (Object location : locations) {
+                Object vec = invoke(location, NODE_LOCATION_VEC);
+                if (!dimension.equals(invoke(location, NODE_DIMENSION))
+                        || !(vec instanceof net.minecraft.world.phys.Vec3 point)
+                        || point.distanceToSqr(center.getX() + 0.5, center.getY(),
+                                center.getZ() + 0.5) > maxDistance) {
+                    continue;
+                }
+                appendJoints(graph, invoke(graph, GRAPH_LOCATE_NODE, location), joints);
+            }
+        }
+        StringBuilder reach = new StringBuilder();
+        java.util.Set<Object> seenGraphs = java.util.Collections
+                .newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Object[] target : stationList) {
+            Object graph = target[0];
+            if (!seenGraphs.add(graph)) {
+                continue;
+            }
+            Object[] start = trainStartEdge(graph);
+            if (start == null) {
+                reach.append("no train on graph | ");
+                continue;
+            }
+            reach.append("front ").append(trackNodePosition(start[0])).append('>')
+                    .append(trackNodePosition(start[1])).append(": ");
+            for (Object[] candidate : stationList) {
+                if (candidate[0] != graph) {
+                    continue;
+                }
+                boolean reachable = reachableEdge(graph, start[0], start[1], candidate[2],
+                        candidate[3], new StringBuilder());
+                reach.append(String.valueOf(read(candidate[1], STATION_NAME))).append("=")
+                        .append(reachable).append(" | ");
+            }
+        }
+        return "stations: " + (stations.length() == 0 ? "none" : stations)
+                + " || joints: " + (joints.length() == 0 ? "none" : joints)
+                + " || reach: " + (reach.length() == 0 ? "none" : reach)
+                + " || trains: " + trainPointsReport(map);
+    }
+
+    private String trainPointsReport(Map<?, ?> graphs) {
+        Object trains = manager() == null ? null : read(manager(), MANAGER_TRAINS);
+        if (!(trains instanceof Map<?, ?> trainMap) || trainMap.isEmpty()) {
+            return "none";
+        }
+        StringBuilder report = new StringBuilder();
+        for (Object train : trainMap.values()) {
+            Object graph = read(train, TRAIN_GRAPH);
+            Object carriages = read(train, TRAIN_CARRIAGES);
+            if (!(carriages instanceof List<?> list) || list.isEmpty()) {
+                report.append(read(train, TRAIN_ID)).append(" no-carriages | ");
+                continue;
+            }
+            report.append(read(train, TRAIN_ID))
+                    .append(" doubleEnded=").append(read(train, TRAIN_DOUBLE_ENDED))
+                    .append(" frontConductor=").append(invoke(train, TRAIN_FORWARD_CONDUCTOR))
+                    .append(" backConductor=").append(invoke(train, TRAIN_BACKWARD_CONDUCTOR))
+                    .append(" carriages=").append(list.size());
+            appendPoint(report, graph, " front=", invoke(list.get(0), CARRIAGE_LEADING_POINT));
+            appendPoint(report, graph, " back=",
+                    invoke(list.get(list.size() - 1), CARRIAGE_TRAILING_POINT));
+            report.append(" | ");
+        }
+        return report.toString();
+    }
+
+    private void appendPoint(StringBuilder report, Object graph, String label, Object point) {
+        if (point == null) {
+            report.append(" ").append(label).append("none");
+            return;
+        }
+        Object node1 = read(point, POINT_NODE1);
+        Object node2 = read(point, POINT_NODE2);
+        Object edge = node1 == null || node2 == null ? null : connection(graph, node1, node2);
+        report.append(" ").append(label).append(trackNodePosition(node1)).append('>')
+                .append(trackNodePosition(node2))
+                .append(" pos=").append(read(point, POINT_POSITION_VALUE))
+                .append(" edge=").append(edge == null ? "MISSING" : "ok");
+    }
+
+    private Object[] stationNodes(Object graph, Object station) {        Object edgeLocation = read(station, POINT_EDGE_LOCATION);
+        Object first = invoke(edgeLocation, COUPLE_FIRST);
+        Object second = invoke(edgeLocation, COUPLE_SECOND);
+        return new Object[] {
+                first == null ? null : invoke(graph, GRAPH_LOCATE_NODE, first),
+                second == null ? null : invoke(graph, GRAPH_LOCATE_NODE, second)};
+    }
+
+    /** The directed edge the train's leading point is on, exactly as Create's forward search uses. */
+    private Object[] trainStartEdge(Object graph) {
+        Object trains = manager() == null ? null : read(manager(), MANAGER_TRAINS);
+        if (!(trains instanceof Map<?, ?> map)) {
+            return null;
+        }
+        for (Object train : map.values()) {
+            if (read(train, TRAIN_GRAPH) != graph) {
+                continue;
+            }
+            Object carriages = read(train, TRAIN_CARRIAGES);
+            if (!(carriages instanceof List<?> list) || list.isEmpty()) {
+                continue;
+            }
+            Object front = invoke(list.get(0), CARRIAGE_LEADING_POINT);
+            Object node1 = read(front, POINT_NODE1);
+            Object node2 = read(front, POINT_NODE2);
+            if (node1 != null && node2 != null) {
+                return new Object[] {node1, node2};
+            }
+        }
+        return null;
+    }
+
+    private Object connection(Object graph, Object from, Object to) {
+        Object connections = invoke(graph, GRAPH_CONNECTIONS, from);
+        return connections instanceof Map<?, ?> map ? map.get(to) : null;
+    }
+
+    /**
+     * Mirrors {@code Navigation.search}: expands only through {@code TrackEdge.canTravelTo},
+     * never reuses a directed edge, and reports whether the directed edge
+     * {@code targetFirst -> targetSecond} is reachable from {@code startFirst -> startSecond}.
+     */
+    private boolean reachableEdge(Object graph, Object startFirst, Object startSecond,
+            Object targetFirst, Object targetSecond, StringBuilder trace) {
+        if (startFirst == null || startSecond == null || targetFirst == null
+                || targetSecond == null) {
+            trace.append(" nullNodes;");
+            return false;
+        }
+        Object initial = connection(graph, startFirst, startSecond);
+        if (initial == null) {
+            trace.append(" noStartEdge;");
+            return false;
+        }
+        java.util.Set<Object> visited = java.util.Collections
+                .newSetFromMap(new java.util.IdentityHashMap<>());
+        visited.add(initial);
+        java.util.ArrayDeque<Object[]> frontier = new java.util.ArrayDeque<>();
+        frontier.add(new Object[] {startFirst, startSecond, initial});
+        int expanded = 0;
+        while (!frontier.isEmpty()) {
+            Object[] entry = frontier.poll();
+            Object node1 = entry[0];
+            Object node2 = entry[1];
+            Object edge = entry[2];
+            expanded++;
+            if (expanded <= 24) {
+                trace.append(trackNodePosition(node1)).append('>')
+                        .append(trackNodePosition(node2)).append(' ');
+            }
+            if (node1 == targetFirst && node2 == targetSecond) {
+                trace.append(" hit after ").append(expanded).append(";");
+                return true;
+            }
+            Object connections = invoke(graph, GRAPH_CONNECTIONS, node2);
+            if (!(connections instanceof Map<?, ?> map)) {
+                continue;
+            }
+            for (Map.Entry<?, ?> candidate : map.entrySet()) {
+                Object neighbor = candidate.getKey();
+                Object nextEdge = candidate.getValue();
+                if (neighbor == node1 || visited.contains(nextEdge)) {
+                    continue;
+                }
+                if (!Boolean.TRUE.equals(invoke(edge, EDGE_CAN_TRAVEL, nextEdge))) {
+                    continue;
+                }
+                visited.add(nextEdge);
+                frontier.add(new Object[] {node2, neighbor, nextEdge});
+            }
+        }
+        trace.append(" exhausted after ").append(expanded).append(";");
+        return false;
+    }
+
+    private String stationApproachLine(Object graph, Object station) {
+        Object edgeLocation = read(station, POINT_EDGE_LOCATION);
+        Object first = invoke(edgeLocation, COUPLE_FIRST);
+        Object second = invoke(edgeLocation, COUPLE_SECOND);
+        Object node1 = first == null ? null : invoke(graph, GRAPH_LOCATE_NODE, first);
+        Object node2 = second == null ? null : invoke(graph, GRAPH_LOCATE_NODE, second);
+        Object edge = null;
+        if (node1 != null && node2 != null) {
+            Object connections = invoke(graph, GRAPH_CONNECTIONS, node1);
+            if (connections instanceof Map<?, ?> map) {
+                edge = map.get(node2);
+            }
+        }
+        return String.valueOf(read(station, STATION_NAME))
+                + " edge=" + nodePosition(first) + "->" + nodePosition(second)
+                + " pos=" + read(station, POINT_POSITION)
+                + " len=" + invoke(edge, EDGE_LENGTH)
+                + " primaryIsSecond=" + Boolean.TRUE.equals(invoke(station, STATION_IS_PRIMARY, node2))
+                + " approachFirst=" + Boolean.TRUE.equals(invoke(station, STATION_CAN_APPROACH, node1))
+                + " approachSecond=" + Boolean.TRUE.equals(invoke(station, STATION_CAN_APPROACH, node2));
+    }
+
+    private void appendJoints(Object graph, Object node, StringBuilder report) {
+        Object connections = invoke(graph, GRAPH_CONNECTIONS, node);
+        if (!(connections instanceof Map<?, ?> from)) {
+            return;
+        }
+        for (Map.Entry<?, ?> current : from.entrySet()) {
+            Object middle = current.getKey();
+            Object leavingEdge = current.getValue();
+            Object outDirection = invoke(leavingEdge, EDGE_DIRECTION, false);
+            if (!(outDirection instanceof net.minecraft.world.phys.Vec3 leaving)) {
+                continue;
+            }
+            Object nextConnections = invoke(graph, GRAPH_CONNECTIONS, middle);
+            if (!(nextConnections instanceof Map<?, ?> next)) {
+                continue;
+            }
+            for (Map.Entry<?, ?> candidate : next.entrySet()) {
+                if (candidate.getKey() == node) {
+                    continue;
+                }
+                Object enteringEdge = candidate.getValue();
+                Object inDirection = invoke(enteringEdge, EDGE_DIRECTION, true);
+                if (!(inDirection instanceof net.minecraft.world.phys.Vec3 entering)) {
+                    continue;
+                }
+                double dot = leaving.dot(entering);
+                report.append(trackNodePosition(middle)).append(" dot=")
+                        .append(String.format(java.util.Locale.ROOT, "%.3f", dot))
+                        .append(Boolean.TRUE.equals(invoke(leavingEdge, EDGE_CAN_TRAVEL, enteringEdge))
+                                ? " ok -> " : " BLOCKED -> ")
+                        .append(trackNodePosition(candidate.getKey())).append(" | ");
+            }
+        }
+    }
+
+    private String nodePosition(Object location) {
+        Object vec = invoke(location, NODE_LOCATION_VEC);
+        return vec instanceof net.minecraft.world.phys.Vec3 point
+                ? BlockPos.containing(point).toShortString() : "?";
+    }
+
+    private String trackNodePosition(Object node) {
+        return node == null ? "?" : nodePosition(invoke(node, NODE_GET_LOCATION));
     }
 
     private Object blockEntity(ResourceKey<Level> dimension, BlockPos position) {

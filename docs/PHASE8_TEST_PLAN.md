@@ -9,7 +9,12 @@ Labels: **PASS**, **FAIL**, **BLOCKED**, **NOT VERIFIED**, **NOT APPLICABLE**.
 
 Command: `gradlew.bat test --console=plain`
 
-**331 tests, 0 failures.**
+**340 tests, 0 failures.**
+
+Attempt 8 added `RailwayCurveGeometryTest` (9 tests): quarter-circle corner endpoints for the four
+validated corners, right-hand mirror, perpendicular exit tangents, rejection of the backwards corner
+(the original oval defect), Create's `7/8` joint threshold (90° joint and doubled-back tangent
+refused), quarter-circle chord acceptance, straight→curve tangent check, and radius validation.
 
 New coverage:
 
@@ -209,3 +214,30 @@ A manually edited ground-level P-shaped topology produced a 14-node graph with a
 at `17,16`, both stations on the same graph and a valid assembled train at the source, but
 `startSchedule` still returned no path. Evidence: `phase8_p8_manual_loop_state.log`,
 `phase8_p8_manual_loop_graph.log`, `phase8_p8_manual_loop_server.log`.
+
+## Final continuation attempt 8 (curved traversal and return loop)
+
+**PASS.** The `no path` failure was traced to two Create conditions: `TrackEdge.canTravelTo` refuses
+joints whose quarter-edge chord dot product is not above `7/8`, and `GlobalStation.canApproachFrom`
+only accepts a station when the train exits its edge through the primary side.
+
+Observed failing and passing gates:
+
+| Observation | Result |
+|---|---|
+| Original oval corner `48,16 -> 64,16 -> 56,24` | `dot=-0.980` BLOCKED |
+| Corrected oval joints | `0.980` / `1.000`, all accepted |
+| `reach` from the train's real leading point to both stations | `true` |
+| Dispatch | `IN_TRANSIT`, `navigationActive=true` |
+| Train after traversal | `POST_TRANSIT`, near `[43,-59,48]`, rear point on corner arc |
+| Cargo manifest | `DELIVERED loaded=4/4 delivered=4` |
+| Destination postbox | package addressed `Loop Destination`, 4× stone |
+
+Validated layout: 48 × 32 rounded rectangle, radius 8, four left-hand quarter circles, straights
+stopping one radius short of the outer box.
+
+Evidence: `phase8_p8_loop_success_diagnostics.log`, `phase8_p8_loop9_server.log`,
+`phase8_p8_loop9_client.log`, `phase8_p8_return_limitation.log`.
+
+Not verified: a separate reverse cargo journey (our station-role model rejects a request originating
+at a DESTINATION station), the P-shaped junction turnaround (not retested), S-curves, and junctions.

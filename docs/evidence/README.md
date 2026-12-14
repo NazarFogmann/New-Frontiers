@@ -256,3 +256,17 @@ Notes:
 | `phase8_p8_manual_loop_graph.log` | degree-3 junction at 17,16 and graph adjacency |
 | `phase8_p8_manual_loop_server.log` | dedicated server log for the manual P topology |
 
+### Phase 8 attempt 8 (curved traversal and return loop)
+
+| File | Command / environment |
+|---|---|
+| `phase8_p8_loop_success_diagnostics.log` | stations, joints, directed reach, train points, cargo and destination postbox after the successful run |
+| `phase8_p8_loop6_approach.log` | first station/joint report (`primaryIsSecond`, initial orientations) |
+| `phase8_p8_loop6_approach_flip2.log` | measured failing joint `48,16 -> 64,16 -> 56,24 dot=-0.980` on the original oval |
+| `phase8_p8_loop7_server.log`, `phase8_p8_loop7_client.log` | dedicated server + client, corrected geometry build and first `IN_TRANSIT` dispatch |
+| `phase8_p8_loop8_server.log`, `phase8_p8_loop8_client.log` | dedicated server + client, full traversal and cargo delivery |
+| `phase8_p8_loop9_server.log`, `phase8_p8_loop9_client.log` | final-code rerun: reach `true` for both stations |
+| `phase8_p8_return_limitation.log` | reverse request rejected by the station-role model (not by Create) |
+| `phase8_p8_gametest.log` | required GameTestServer (37/37) |
+| `phase8_p8_test.log` | unit tests (340) |
+

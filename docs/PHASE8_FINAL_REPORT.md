@@ -1,8 +1,35 @@
-# Phase 8 Final Report — Finalization Attempt 7
+# Phase 8 Final Report - Finalization Attempt 8
 
 ## A. Status
 
-# **PARTIALLY COMPLETE**
+# **CURVED TRAVERSAL NOW PASSES; PHASE 8 STILL PARTIALLY COMPLETE**
+
+Attempt 8 found and fixed the actual cause of `Create startSchedule: no path`. It was not a
+pathfinding mystery but two concrete conditions in Create's own code:
+
+1. **Joint gate** — `TrackEdge.canTravelTo` accepts the transition between consecutive edges only
+   when the dot product of Create's quarter-edge chord directions exceeds `7/8` (about 29°). The
+   original oval's corners were placed one corner radius too far out, so the arc's tangent at the
+   joint pointed back down the straight. The measured joint was `-0.980` and the edge was refused
+   even though the graph was fully connected.
+2. **Station approach gate** — a station is accepted as a destination only when the train leaves the
+   station's edge through `edgeLocation.getSecond()`, which is the end opposite the station marker's
+   target direction. Re-targeting a placed station was also a silent no-op because Create's
+   `createEdgePoint` returns the already registered point.
+
+The oval was rebuilt as a 48 × 32 rounded rectangle with four true radius-8 quarter circles, and the
+destination marker was oriented against the arrival direction. On the dedicated server a real one-way
+Create train then started navigation, physically traversed the loop, stopped at the destination, and
+delivered a real package (`4/4` stone verified in the destination postbox).
+
+Previously verified and unchanged: dedicated-server operator-driven delivery, restart during real
+transit with exactly-once delivery, insufficient-cargo rejection, required curved construction
+GameTest.
+
+Still not verified: a separate reverse cargo journey, S-curves, a P-shaped junction turnaround, and
+junction branching. `phase-8-final` was not created.
+
+Previous attempt (7) findings, retained for history:
 
 Attempt 7 investigated the Create 6.0.10 `no path` failure in detail. A minimal dedicated-server
 straight-curve-straight route and a four-curve return loop were both examined.
@@ -174,27 +201,91 @@ CURVE BUILD TEST: status=COMPLETED curves=1 connected=true cursor=41 total=41
 All 37 required tests passed :)
 ```
 
-## F. Dedicated-server curved traversal and turnaround
+## F. Dedicated-server curved traversal and return loop
 
-**BLOCKED / NOT VERIFIED.** Attempt 7 built a minimal ground-level straight-curve-straight route and
-tested station directions, edge-point recreation, train capability, and graph connectivity.
+**PASS.** Attempt 8 rebuilt the return loop as a rounded rectangle; a genuine one-way Create train
+started navigation, traversed the loop, stopped at the destination and delivered real cargo.
 
-Graph diagnostic from the L route:
+### F.1 Root cause (verified against Create source and runtime)
+
+`Navigation.search` expands only through edges accepted by `TrackEdge.canTravelTo`, which compares
+quarter-edge chord directions with a `> 7/8` threshold. The original corner arcs were placed from the
+outer box corner back toward the tangent point, so the arc's start tangent opposed travel:
+
+```text
+48,16 -> 64,16 -> 56,24   dot = -0.980   BLOCKED     (original oval)
+48,16 -> 64,16 -> 65,16   dot =  1.000   ok          (dead-end stub)
+```
+
+The graph was connected, both stations shared one graph UUID, and the train was available — all of
+which are insufficient. Secondary blocker: a station is only approachable when the train exits its
+edge through the primary side, which is the end opposite the marker's target direction. Re-targeting
+a placed station was a no-op because `createEdgePoint` returns the existing edge point; the fix
+relocates the existing point (`removePoint`, `setLocation`, `addPoint`) so name and package ports
+survive.
+
+### F.2 Validated layout
+
+48 × 32 rounded rectangle, corner radius 8, four left-hand quarter circles; straights stop one radius
+short of the outer box.
+
+| Element | Coordinates (base-relative) |
+|---|---|
+| South straight | z = 0, x = 16 … 40 |
+| Corner 1 | (40,0) → (48,8), +x → +z |
+| East straight | x = 48, z = 8 … 24 |
+| Corner 2 | (48,24) → (40,32), +z → -x |
+| North straight | z = 32, x = 16 … 40 |
+| Corner 3 | (16,32) → (8,24), -x → -z |
+| West straight | x = 8, z = 8 … 24 |
+| Corner 4 | (8,8) → (16,0), -z → +x |
+
+### F.3 Runtime evidence
+
+```text
+Loop Source        edge=48,16 -> 32,16   primary=32,16
+Loop Destination   edge=32,48 -> 48,48   primary=48,48
+joints: every transition 0.980 (quarter circle) or 1.000 (straight); no BLOCKED joint
+reach: front 32,48>48,48: Loop Source=true | Loop Destination=true
+```
+
+```text
+dispatch status=IN_TRANSIT, navigationActive=true, destination=<Loop Destination>
+train after traversal: near [43, -59, 48], scheduleState=POST_TRANSIT
+train rear point on the north-west corner arc: 24,41 > 32,48 pos=9.31
+cargo manifest b782a8c2: DELIVERED loaded=4/4 delivered=4
+destination postbox 44,-60,50: cardboard package, address "Loop Destination", contents 4x stone
+```
+
+The rear carriage point resting on the corner arc is independent physical evidence that the train
+actually travelled through a curve rather than across a shortcut.
+
+Evidence: `phase8_p8_loop_success_diagnostics.log`, `phase8_p8_loop9_server.log`,
+`phase8_p8_return_limitation.log`, plus the original failing diagnostics
+`phase8_p8_loop6_approach_flip2.log` (`-0.980` joint) and `phase8_p8_loop6_approach.log`.
+
+### F.4 Limitations kept
+
+- A separate **reverse cargo journey** is not verified: a request from the destination waypoint back
+  to the source is rejected by our own station-role model (`source station is not registered`), not by
+  Create. The reverse *path* is accepted by Create (`Loop Source=true` from the train's leading point
+  at the destination), but no reverse run was physically executed.
+- The earlier manually edited P-shaped topology (`phase8_p8_manual_loop_*`) still shows `no path`; it
+  was not retested with the corrected corner geometry and station orientation.
+
+### F.5 Attempt 7 history (superseded)
+
+Attempt 7 built a minimal ground-level straight-curve-straight route and a four-curve oval. Both
+reported `no path`. The L route's graph was connected:
 
 ```text
 16,16=1(32,16)  32,16=2(16,16 40,16)  40,16=3(32,16 41,16 32,24)
 32,24=2(40,16 32,32)  32,32=2(32,24 32,33)  32,33=1(32,32)
 ```
 
-Both stations were `VALID` on the same graph UUID, the train was `AVAILABLE` with a conductor, and
-both forward and backward capability were present. `startSchedule` nevertheless returned no path.
-The station edge point was invalidated and recreated before retest; both primary directions were
-tested. The rejection condition was not resolved.
-
-Evidence: `phase8_p7_curve_diagnostics.log`, `phase8_p7_curve_server.log`,
-`phase8_p6_loop_status4.log`, `phase8_p6_loop_server5.log`.
-
-No loop or curved-route traversal is claimed.
+The L route's failure is now attributed to the station approach gate (its destination's primary side
+pointed away from travel and the re-target was a no-op), while the oval's failure was the hairpin
+joint above. No traversal was claimed at that time.
 
 ## G. Persistence and recovery
 
@@ -223,14 +314,19 @@ No loop or curved-route traversal is claimed.
 | External schedule preservation | **PASS** |
 | Bridge/tunnel physical construction/traversal | **PASS** |
 | Curved geometry model/planner/construction cursor | **PASS** — unit + required GameTest |
-| Dedicated-server curved route construction/traversal | **BLOCKED / NOT VERIFIED** - loop train had no Create path |
-| P-shaped turnaround/return loop | **IMPLEMENTED, TRAVERSAL BLOCKED / NOT VERIFIED** |
+| Dedicated-server curved route construction/traversal | **PASS** — 4 quarter-circle corners traversed by a real train |
+| Return-loop traversal (12-node ring) | **PASS** — navigation started, train moved, cargo delivered |
+| Curved-route cargo delivery | **PASS** — 4/4 stone verified in the destination postbox |
+| Separate reverse cargo journey | **NOT VERIFIED** — blocked by our station-role model, not by Create |
+| P-shaped turnaround (junction) | **NOT VERIFIED** — earlier layout not retested |
+| S-curve / junction branching | **NOT IMPLEMENTED** |
+| Curated curve-geometry validation | **PASS** — `RailwayCurveGeometry` + 9 unit tests |
 
 ## I. Testing
 
 | Category | Result |
 |---|---|
-| Unit tests | **331, 0 failures** |
+| Unit tests | **340, 0 failures** |
 | Required GameTests | **37/37 passed** |
 | Full build | **PASS** |
 | Dedicated-server startup | **PASS** |
@@ -239,16 +335,19 @@ No loop or curved-route traversal is claimed.
 
 ## J. Remaining limitations
 
-- Dedicated-server curved route construction/traversal is not executed; the return-loop scenario
-  assembled a real train on a four-curve graph but Create returned no forward path.
-- No verified P-shaped turnaround; the verified dedicated-server delivery is one-way and never reverses.
+- A separate reverse cargo journey is not verified; our station-role model rejects a request that
+  starts at a DESTINATION station. Create's pathfinder does accept the reverse path.
+- No verified P-shaped turnaround or junction branching; the earlier manual P layout was not retested
+  with the corrected corner geometry and station orientation.
+- Only corner radius 8 was validated. No minimum radius is asserted.
+- S-curves, short intervening straights and elevated curves are not tested.
 - Create reflection remains version-pinned to 6.0.10.
 - NPC crews remain administrative/visible identities, not visible pathfinding block carriers.
 
 ## K. Release
 
-- `phase-8-partial-7` is the new preservation tag.
-- Bundle path: `E:\New Frontiers Backups\phase8\newfrontiers-phase8-partial7.bundle`.
+- `phase-8-partial-8` is the new preservation tag.
+- Bundle path: `E:\New Frontiers Backups\phase8\newfrontiers-phase8-partial8.bundle`.
 - Commit, tag object, bundle size/SHA-256 and clean-clone verification are recorded in the final
   response.
 

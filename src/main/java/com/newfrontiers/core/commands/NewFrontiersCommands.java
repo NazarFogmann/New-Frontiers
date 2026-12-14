@@ -800,7 +800,12 @@ public final class NewFrontiersCommands {
                                 .then(Commands.argument("x", IntegerArgumentType.integer())
                                         .then(Commands.argument("y", IntegerArgumentType.integer())
                                                 .then(Commands.argument("z", IntegerArgumentType.integer())
-                                                        .executes(NewFrontiersCommands::graphReportRailwayScenario))))))
+                                                        .executes(NewFrontiersCommands::graphReportRailwayScenario)))))
+                        .then(Commands.literal("approach")
+                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                        .executes(NewFrontiersCommands::approachReportRailwayScenario))))))
                 .then(dispatchNode())
                 .then(cargoNode())
                 .then(Commands.literal("reconcile")
@@ -4611,6 +4616,20 @@ public final class NewFrontiersCommands {
                 IntegerArgumentType.getInteger(context, "y"),
                 IntegerArgumentType.getInteger(context, "z"));
         String report = railway.adapter().trackGraphReport(source.getLevel().dimension(), pos, 200);
+        source.sendSuccess(() -> Component.literal(PREFIX + report), false);
+        return 1;
+    }
+
+    private static int approachReportRailwayScenario(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService railway = railwayServiceOrFail(source);
+        if (railway == null) {
+            return 0;
+        }
+        BlockPos pos = new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                IntegerArgumentType.getInteger(context, "y"),
+                IntegerArgumentType.getInteger(context, "z"));
+        String report = railway.adapter().stationApproachReport(source.getLevel().dimension(), pos, 200);
         source.sendSuccess(() -> Component.literal(PREFIX + report), false);
         return 1;
     }
