@@ -86,6 +86,7 @@ public final class RailwayRouteTraversal {
         }
 
         Set<String> usedKeys = new HashSet<>();
+        java.util.Map<String, Integer> stationPasses = new java.util.HashMap<>();
         int stationVisits = 0;
         for (int i = 0; i < route.size(); i++) {
             Segment segment = route.get(i);
@@ -94,9 +95,10 @@ public final class RailwayRouteTraversal {
             }
             if (segment.passesStation()) {
                 stationVisits++;
-                if (stationVisits > 1) {
+                int passes = stationPasses.merge(segment.stationId(), 1, Integer::sum);
+                if (passes > 1) {
                     problems.add("station " + segment.stationId()
-                            + " is passed " + stationVisits + " times");
+                            + " is passed " + passes + " times");
                 }
             }
             if (i > 0) {

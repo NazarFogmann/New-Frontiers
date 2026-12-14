@@ -1,6 +1,29 @@
-# Phase 8 Final Report - Finalization Attempt 10
+# Phase 8 Final Report - Finalization Attempt 11
 
 ## A. Status
+
+# **P-TERMINAL ROUTE MODELLED AND GATED; S-CURVE AND JUNCTION MODELS ADDED; PHYSICAL TERMINAL STILL ABSENT; PHASE 8 PARTIALLY COMPLETE**
+
+Attempt 11 turned the P-terminal specification into executable production code and extended the
+geometry layer:
+
+- `RailwayPTerminalGeometry` generates the stem → balloon → throat → stem-reversed route, enforces a
+  180° net turn (`balloonSegments ≡ 2 mod 4`), and rejects a station that is not on a balloon segment.
+  `RailwayRouteTraversal` confirms one station visit, no directed-edge reuse and a real turnaround.
+- `RailwaySCurveGeometry` produces a reusable two-arc S-curve whose entry, middle and exit joints are
+  tangent-continuous by construction, with a heading-preservation invariant.
+- `RailwayJunction` models junction reachability from departure headings: it reproduces the measured
+  J1 turnout (stem→branch `1.00`, branch→branch `-1.00` refused) and the approximately 29° branch
+  divergence limit, so "connected" is never treated as "switchable".
+- The traversal gate is now enforced in production: `RailwayLoopScenarioService.validateLoopTraversal`
+  validates the oval's directed route before any block is placed.
+- The topology document was corrected: the impossibility proof applies to a *tangent* single-junction
+  loop. The measured shallow-Y turnout (`0.980` stem→branch) makes a one-turnout-plus-balloon
+  realisation valid, and that variant is documented.
+
+The physical terminal is still not built, so no Phase 8 traversal claim is made.
+
+Attempt 10 outcome, retained:
 
 # **J1 TURNOUT PROVEN; P-TERMINAL STILL INCOMPLETE; PHASE 8 PARTIALLY COMPLETE**
 
@@ -371,7 +394,7 @@ joint above. No traversal was claimed at that time.
 
 | Category | Result |
 |---|---|
-| Unit tests | **348, 0 failures** |
+| Unit tests | **360, 0 failures** |
 | Required GameTests | **37/37 passed** |
 | Full build | **PASS** |
 | Dedicated-server startup | **PASS** |
@@ -391,8 +414,8 @@ joint above. No traversal was claimed at that time.
 
 ## K. Release
 
-- `phase-8-partial-9` is the new preservation tag.
-- Bundle path: `E:\New Frontiers Backups\phase8\newfrontiers-phase8-partial9.bundle`.
+- `phase-8-partial-11` is the new preservation tag.
+- Bundle path: `E:\New Frontiers Backups\phase8\newfrontiers-phase8-partial11.bundle`.
 - Commit, tag object, bundle size/SHA-256 and clean-clone verification are recorded in the final
   response.
 

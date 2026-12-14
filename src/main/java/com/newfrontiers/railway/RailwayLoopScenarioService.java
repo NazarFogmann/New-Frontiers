@@ -206,6 +206,40 @@ public final class RailwayLoopScenarioService {
                 new RailwayCurveGeometry.Point(TANGENT, TANGENT),
                 RailwayCurveGeometry.Direction.SOUTH,
                 new RailwayCurveGeometry.Point(TANGENT * 2, 0), TANGENT, true));
+        problems.addAll(validateLoopTraversal());
+        return java.util.List.copyOf(problems);
+    }
+
+    /**
+     * Runs the forward-only traversal gate over the oval's directed route. This is the production
+     * enforcement point for {@link RailwayRouteTraversal}: if a future edit makes the straights and
+     * corners incoherent, the scenario refuses to build instead of placing an unnavigable loop.
+     */
+    static java.util.List<String> validateLoopTraversal() {
+        java.util.List<RailwayRouteTraversal.Segment> ring = java.util.List.of(
+                RailwayRouteTraversal.Segment.of("south", RailwayCurveGeometry.Direction.EAST,
+                        RailwayCurveGeometry.Direction.EAST).withStation("Loop Source"),
+                RailwayRouteTraversal.Segment.of("corner.se", RailwayCurveGeometry.Direction.EAST,
+                        RailwayCurveGeometry.Direction.NORTH),
+                RailwayRouteTraversal.Segment.of("east", RailwayCurveGeometry.Direction.NORTH,
+                        RailwayCurveGeometry.Direction.NORTH),
+                RailwayRouteTraversal.Segment.of("corner.ne", RailwayCurveGeometry.Direction.NORTH,
+                        RailwayCurveGeometry.Direction.WEST),
+                RailwayRouteTraversal.Segment.of("north", RailwayCurveGeometry.Direction.WEST,
+                        RailwayCurveGeometry.Direction.WEST).withStation("Loop Destination"),
+                RailwayRouteTraversal.Segment.of("corner.nw", RailwayCurveGeometry.Direction.WEST,
+                        RailwayCurveGeometry.Direction.SOUTH),
+                RailwayRouteTraversal.Segment.of("west", RailwayCurveGeometry.Direction.SOUTH,
+                        RailwayCurveGeometry.Direction.SOUTH),
+                RailwayRouteTraversal.Segment.of("corner.sw", RailwayCurveGeometry.Direction.SOUTH,
+                        RailwayCurveGeometry.Direction.EAST));
+        RailwayRouteTraversal.Result result = RailwayRouteTraversal.validate(ring, false);
+        java.util.List<String> problems = new java.util.ArrayList<>(result.problems());
+        // The oval carries two stations on two different straights; each is passed exactly once.
+        if (result.stationVisits() != 2) {
+            problems.add("oval must pass two distinct stations once each, saw "
+                    + result.stationVisits());
+        }
         return java.util.List.copyOf(problems);
     }
 

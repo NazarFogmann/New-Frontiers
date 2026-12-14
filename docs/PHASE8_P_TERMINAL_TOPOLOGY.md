@@ -17,11 +17,18 @@ Every rule below is derived from Create 6.0.10 source plus the dedicated-server 
 
 Requirement 5 is the hard one: it forbids `S` from sitting on any track that the turnaround reuses.
 
-## 2. Why a single-junction P is impossible
+## 2. Why a *tangent* single-junction P is impossible
+
+> **Scope correction (attempt 11).** This proof applies to a loop that is **tangent-continuous** at
+> the junction, whose two loop arms therefore leave in opposite directions. A **shallow Y** whose
+> arms leave in the *same* direction (measured at `0.980` on the J1 turnout) is a valid
+> single-junction realization: the train enters on one arm and returns on the other, arriving at the
+> junction heading back toward the stem. §3.4 records that variant.
 
 A "P" that hangs a closed loop off one junction and puts `S` on the loop is the natural first idea. It
-cannot work in Create. Let the loop be tangent-continuous at the junction `J`; its two outgoing edges
-therefore leave `J` in **opposite** directions, `t` and `t+180°`. Let the stem leave `J` at `m`.
+cannot work in Create **when the loop leaves the junction tangentially**. Let the loop be
+tangent-continuous at the junction `J`; its two outgoing edges therefore leave `J` in **opposite**
+directions, `t` and `t+180°`. Let the stem leave `J` at `m`.
 
 `Navigation.search` accepts a transition only when the dot product of the incoming travel direction
 and the next edge's departure direction exceeds `7/8` (≈29°).
@@ -101,6 +108,37 @@ train would pass `S` twice. This is enforced, not merely documented — see §5.
 4. the `OUT` stem edge — the *reverse* directed object of (1), which is a distinct edge.
 
 No directed edge is reused, so the search can complete the terminal in one pass.
+
+## 3.4 Shallow-Y realisation (buildable variant)
+
+The measured J1 turnout is a shallow Y: the stem and both branches leave the junction node in the
+same direction (`stem -> branch 0.980`, `branch -> other branch -0.922`). That makes a simpler
+terminal possible:
+
+```text
+              balloon (E -> ... -> W, 180 degrees)
+          E ●───────────────────────────────● W
+             \                             /
+              \  east arm       west arm  /
+               \                       /
+            J1 ●─────── stem ────────● IN / OUT
+```
+
+- `IN`: stem, arriving north.
+- `J1`: the proven three-way turnout.
+- east arm: `J1 -> E`, departing north, arriving east.
+- balloon: `E -> ... -> W`, arriving at `W` heading east.
+- west arm: `W -> J1`, departing `W` heading east, arriving `J1` heading south.
+- `OUT`: the same stem, southbound.
+
+Joints: `stem -> east arm 0.980`, balloon joints `~1.00`, `balloon -> west arm 1.00`,
+`west arm -> stem 0.980`. The train enters north, turns through the balloon, leaves south, and passes
+the station once. `W` is a degree-2 node, not a second junction, so the topology is "one turnout plus
+a balloon" rather than "two junctions plus a chord".
+
+`RailwayPTerminalGeometry` models this generically: `stem.in`, `balloon.1..n`, `chord` (the return
+throat arm), `stem.out`. The `chord` segment is the return arm whenever the realisation has no
+separate J2.
 
 ## 4. Geometry constraints for construction
 
