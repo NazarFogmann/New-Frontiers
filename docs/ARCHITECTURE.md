@@ -1,10 +1,12 @@
 # Architecture
 
-**Status:** Phase 8 implementation (PARTIALLY COMPLETE). Persistent settlements, NPCs, schema-9
+**Status:** Phase 8 implementation (PARTIALLY COMPLETE). Persistent settlements, NPCs, schema-10
 diplomacy/construction/farm/infrastructure state, political/cultural definitions and abstract stock
 exist. Railway discovery, station/train association, schedule ownership, physical package staging and
-delivery verification boundaries are implemented. A real Create train/station/cargo delivery has not
-been demonstrated in this environment; see `docs/PHASE8_FINAL_REPORT.md`.
+delivery verification boundaries are implemented. Real Create train/station/cargo delivery, curves,
+bridge/tunnel construction, automatic station surveying and a data-driven rolling-stock catalog are
+verified by required GameTests; dedicated-server manual delivery, restart-during-transit and automatic
+curved multi-segment construction remain open. See `docs/PHASE8_FINAL_REPORT.md`.
 
 ## 1. Architectural principles
 
@@ -412,15 +414,17 @@ only legitimately produced or stocked resources through the existing `StockLedge
 unloaded chunks and non-natural obstacles, and never advances after a failure. Completed track is
 validated against a real Create track graph.
 
-`RailwayRollingStockService` builds a real station and package port, and assembles a genuine Create
-carriage from real bogeys, train casing, controls, a lit Blaze Burner conductor, a cargo barrel and a
-real Super Glue entity. Required GameTests verify autonomous construction of real track and a complete
-physical delivery: a real package of 4 stone is loaded from a source postbox, carried by a real Create
-train on a real schedule, unloaded into a destination postbox, and verified by order id and contents.
+`RailwayRollingStockService` builds a real station and package port, and assembles genuine Create
+carriages from a versioned data-driven catalog (real bogeys, train casing, controls, a lit Blaze Burner
+conductor, cargo barrels/tanks and real Super Glue spans). Required GameTests verify autonomous
+construction of real track, a complete physical delivery: a real package of 4 stone is loaded from a
+source postbox, carried by a real Create train on a real schedule, unloaded into a destination postbox,
+and verified by order id and contents. The same delivery route crosses a physical bridge span and
+passes through a physical tunnel cross-section.
 
-Remaining gaps are documented: automatic curved/Bezier track, a full wagon/preset catalog, automatic
-station surveying, and a dedicated-server manual delivery. The phase remains **PARTIALLY COMPLETE**
-until those expansion criteria are satisfied; no virtual train or fabricated cargo is used.
+Remaining gaps are documented: automatic curved multi-segment construction, dedicated-server manual
+delivery and restart-during-transit. The phase remains **PARTIALLY COMPLETE** until those expansion
+criteria are satisfied; no virtual train or fabricated cargo is used.
 
 ## 10. Diplomacy
 

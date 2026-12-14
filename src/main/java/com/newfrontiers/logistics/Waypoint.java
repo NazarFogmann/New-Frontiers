@@ -100,6 +100,12 @@ public record Waypoint(
                 createdTick, Math.max(tick, 0L), note);
     }
 
+    /** Moves the logical point to a newly surveyed physical site. */
+    public Waypoint withPosition(BlockPos nextPosition, long tick) {
+        return new Waypoint(id, name, dimension, nextPosition, settlementId, category, enabled,
+                createdTick, Math.max(tick, 0L), note);
+    }
+
     public Waypoint withMetadata(String nextName, WaypointCategory nextCategory, UUID nextSettlementId,
             String nextNote, long tick) {
         return new Waypoint(id, nextName, dimension, position, nextSettlementId, nextCategory, enabled,

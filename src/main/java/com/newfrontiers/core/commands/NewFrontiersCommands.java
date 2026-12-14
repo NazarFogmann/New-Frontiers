@@ -69,7 +69,10 @@ import com.newfrontiers.railway.RailwayDeliveryVerifier;
 import com.newfrontiers.railway.RailwayDispatchService;
 import com.newfrontiers.railway.RailwayFundingReservation;
 import com.newfrontiers.railway.RailwayFundingService;
+import com.newfrontiers.railway.RailwayCarriagePreset;
+import com.newfrontiers.railway.RailwayRollingStockCatalog;
 import com.newfrontiers.railway.RailwayRollingStockService;
+import com.newfrontiers.railway.RailwayTrainPreset;
 import com.newfrontiers.railway.RailwayRouteCandidate;
 import com.newfrontiers.railway.RailwayRouteDecision;
 import com.newfrontiers.railway.RailwayRouteService;
@@ -77,8 +80,11 @@ import com.newfrontiers.railway.RailwaySegment;
 import com.newfrontiers.railway.RailwaySegmentKind;
 import com.newfrontiers.railway.RailwayService;
 import com.newfrontiers.railway.RailwayStation;
+import com.newfrontiers.railway.RailwayStationCandidate;
 import com.newfrontiers.railway.RailwayStationRole;
 import com.newfrontiers.railway.RailwayStationStatus;
+import com.newfrontiers.railway.RailwayStationSurvey;
+import com.newfrontiers.railway.RailwayStationSurveyService;
 import com.newfrontiers.railway.RailwayTrain;
 import com.newfrontiers.railway.RailwayTrainStatus;
 import com.newfrontiers.npc.NpcDataException;
@@ -755,7 +761,18 @@ public final class NewFrontiersCommands {
                                                 .then(Commands.argument("settlement", UuidArgument.uuid())
                                                         .suggests(NewFrontiersCommands::suggestSettlements)
                                                         .then(Commands.argument("name", StringArgumentType.greedyString())
-                                                                .executes(NewFrontiersCommands::buildRailwayRollingStock)))))))
+                                                                .executes(NewFrontiersCommands::buildRailwayRollingStock))))))
+                        .then(Commands.literal("build-preset")
+                                .then(Commands.argument("segment", UuidArgument.uuid())
+                                        .then(Commands.argument("fromStart", BoolArgumentType.bool())
+                                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                                        .then(Commands.argument("preset", StringArgumentType.word())
+                                                                .suggests(NewFrontiersCommands::suggestRollingStockPresets)
+                                                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                                        .executes(NewFrontiersCommands::buildRailwayRollingStockPreset)))))))
+                        .then(Commands.literal("presets")
+                                .executes(NewFrontiersCommands::listRollingStockPresets)))
                 .then(dispatchNode())
                 .then(cargoNode())
                 .then(Commands.literal("reconcile")
@@ -816,7 +833,26 @@ public final class NewFrontiersCommands {
                                                                                                                         .executes(NewFrontiersCommands::buildRailwayStation))))))))))))))
                 .then(Commands.literal("validate")
                         .then(Commands.argument("id", UuidArgument.uuid())
-                                .executes(NewFrontiersCommands::validateRailwayStation)));
+                                .executes(NewFrontiersCommands::validateRailwayStation)))
+                .then(Commands.literal("survey")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("waypoint", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestWaypoints)
+                                        .then(Commands.argument("segment", UuidArgument.uuid())
+                                                .then(Commands.argument("fromStart", BoolArgumentType.bool())
+                                                        .then(Commands.argument("radius",
+                                                                        IntegerArgumentType.integer(1, 64))
+                                                                .executes(NewFrontiersCommands::surveyRailwayStation)))))))
+                .then(Commands.literal("survey-build")
+                        .then(Commands.argument("survey", UuidArgument.uuid())
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(NewFrontiersCommands::buildSurveyedRailwayStation))))
+                .then(Commands.literal("survey-list")
+                        .executes(NewFrontiersCommands::listRailwayStationSurveys))
+                .then(Commands.literal("survey-inspect")
+                        .then(Commands.argument("survey", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectRailwayStationSurvey)));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> dispatchNode() {
@@ -4211,6 +4247,104 @@ public final class NewFrontiersCommands {
         }
     }
 
+    private static int surveyRailwayStation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        UUID waypointId = UuidArgument.getUuid(context, "waypoint");
+        UUID segmentId = UuidArgument.getUuid(context, "segment");
+        boolean fromStart = BoolArgumentType.getBool(context, "fromStart");
+        int radius = IntegerArgumentType.getInteger(context, "radius");
+        try {
+            RailwayStationSurvey survey = service.stationSurveys().survey(settlementId, waypointId,
+                    segmentId, fromStart, radius, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Station survey [" + survey.id()
+                    + "] status=" + survey.status() + " candidates=" + survey.candidates().size()
+                    + ": " + survey.message()), false);
+            if (survey.selected() != null) {
+                sendDetail(source, "selectedStation", survey.selected().stationPosition().toShortString());
+                sendDetail(source, "selectedTrack", survey.selected().trackPosition().toShortString());
+                sendDetail(source, "selectedPort", survey.selected().portPosition().toShortString());
+                sendDetail(source, "score", Integer.toString(survey.selected().score()));
+            }
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int buildSurveyedRailwayStation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID surveyId = UuidArgument.getUuid(context, "survey");
+        String name = StringArgumentType.getString(context, "name");
+        try {
+            RailwayRollingStockService.StationBuildResult result = service.stationSurveys()
+                    .build(surveyId, name, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Built surveyed station [" + name
+                    + "] id=" + result.snapshot().id() + " association="
+                    + result.association().id()).withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listRailwayStationSurveys(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        List<RailwayStationSurvey> surveys = service.stationSurveys().list();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Station surveys (" + surveys.size()
+                + "):"), false);
+        for (RailwayStationSurvey survey : surveys) {
+            source.sendSuccess(() -> Component.literal(" - [" + survey.id() + "] " + survey.status()
+                    + " selected=" + (survey.selected() == null ? "none"
+                            : survey.selected().stationPosition().toShortString())
+                    + " candidates=" + survey.candidates().size()), false);
+        }
+        return surveys.size();
+    }
+
+    private static int inspectRailwayStationSurvey(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID surveyId = UuidArgument.getUuid(context, "survey");
+        RailwayStationSurvey survey = service.stationSurveys().get(surveyId).orElse(null);
+        if (survey == null) {
+            source.sendFailure(Component.literal(PREFIX + "Station survey not found: " + surveyId));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Station survey " + surveyId
+                + " status=" + survey.status()), false);
+        sendDetail(source, "settlement", survey.settlementId().toString());
+        sendDetail(source, "waypoint", survey.waypointId().toString());
+        sendDetail(source, "segment", survey.segmentId().toString());
+        sendDetail(source, "radius", Integer.toString(survey.radius()));
+        sendDetail(source, "message", survey.message());
+        for (RailwayStationCandidate candidate : survey.candidates()) {
+            source.sendSuccess(() -> Component.literal(" - " + candidate.stationPosition().toShortString()
+                    + " score=" + candidate.score() + " feasible=" + candidate.feasible()
+                    + " track=" + candidate.trackPosition().toShortString()
+                    + " port=" + candidate.portPosition().toShortString()
+                    + (candidate.feasible() ? "" : " reason=" + candidate.reason())), false);
+        }
+        return 1;
+    }
+
     private static int buildRailwayStation(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         RailwayService service = railwayServiceOrFail(source);
@@ -4258,6 +4392,62 @@ public final class NewFrontiersCommands {
             source.sendFailure(Component.literal(PREFIX + e.getMessage()));
             return 0;
         }
+    }
+
+    private static int buildRailwayRollingStockPreset(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID segmentId = UuidArgument.getUuid(context, "segment");
+        boolean fromStart = BoolArgumentType.getBool(context, "fromStart");
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        String preset = StringArgumentType.getString(context, "preset");
+        String name = StringArgumentType.getString(context, "name");
+        try {
+            RailwayRollingStockService.TrainBuildResult result = service.rollingStock().buildTrain(
+                    segmentId, fromStart, settlementId, preset, name, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Assembled real Create train ["
+                    + result.train().trainId() + "] from preset [" + preset + "] at "
+                    + result.station().id() + " with " + result.placed().size() + " block(s)")
+                    .withStyle(ChatFormatting.GREEN), false);
+            return 1;
+        } catch (SettlementDataException | IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listRollingStockPresets(CommandContext<CommandSourceStack> context) {        CommandSourceStack source = context.getSource();
+        RailwayService service = railwayServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        RailwayRollingStockCatalog catalog = service.rollingStock().catalog();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Rolling-stock catalog v" + catalog.version()
+                + " (default=" + catalog.defaultTrainPreset() + ")"), false);
+        for (RailwayTrainPreset preset : catalog.trains()) {
+            source.sendSuccess(() -> Component.literal(" - train [" + preset.id() + "] carriages="
+                    + preset.carriages().size() + " path=" + catalog.totalPathLength(preset)), false);
+        }
+        for (RailwayCarriagePreset carriage : catalog.carriages()) {
+            source.sendSuccess(() -> Component.literal(" - carriage [" + carriage.id() + "] "
+                    + carriage.kind() + " length=" + carriage.length()), false);
+        }
+        return catalog.trains().size() + catalog.carriages().size();
+    }
+
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>
+            suggestRollingStockPresets(CommandContext<CommandSourceStack> context,
+                    com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        RailwayService service = RailwayService.current().orElse(null);
+        if (service != null) {
+            for (RailwayTrainPreset preset : service.rollingStock().catalog().trains()) {
+                builder.suggest(preset.id());
+            }
+        }
+        return builder.buildFuture();
     }
 
     private static BlockPos readPosition(CommandContext<CommandSourceStack> context, String x,

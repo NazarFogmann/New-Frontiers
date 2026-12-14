@@ -3,10 +3,11 @@
 ## Status
 
 **Verified scope:** real Create station construction, real train assembly, real schedule execution,
-real physical package cargo, verified destination delivery, and autonomous progressive construction of
-real track are implemented and verified in required Minecraft GameTests. Terrain planning, abstract
-funding and persistence are implemented. Automatic curved-track placement is not implemented; the
-physical builder supports straight axis-aligned routes.
+real physical package cargo, verified destination delivery, autonomous progressive construction of
+real track, automatic bounded station surveying, and a data-driven rolling-stock catalog are
+implemented and verified in required Minecraft GameTests. Terrain planning, abstract funding and
+persistence are implemented. A single Bezier curve primitive and its endpoint connections are verified;
+the planner/builder still do not emit automatic curved multi-segment routes.
 
 ## 1. Layering
 
@@ -104,16 +105,17 @@ after a short delay. Unloaded chunks block the cursor; nothing is force-loaded.
 track and primary direction, names it, places a real postbox package port, sets the port address,
 attaches the port to the station, and registers the station-to-waypoint association.
 
-`buildTrain` places the initial locomotive preset:
+`buildTrain` selects a versioned train preset from `RailwayRollingStockCatalog`:
 
-- two small bogeys on an east-west track;
-- a barrel for real cargo capacity;
-- forward and backward Train Controls;
-- a lit Blaze Burner conductor between them;
-- a real Super Glue entity spanning the carriage.
+- the bundled catalog resource is the source of truth; a validated built-in copy is the fallback;
+- a carriage preset defines relative block placements, heights, carriage length, gap and Super Glue
+  spans;
+- preset states are authored east-west and rotated for north-south track;
+- the default preset remains the original single locomotive;
+- `newfrontiers:standard_freight` composes locomotive + boxcar + tanker (three real carriages).
 
-It then calls Create's genuine station assembly, discovers the new train UUID, and registers schedule
-ownership.
+Each carriage gets its own real Super Glue span. The service then calls Create's genuine station
+assembly, discovers the new train UUID, and registers schedule ownership.
 
 ## 7. Schedule ownership
 
@@ -147,17 +149,30 @@ A schedule, arrival, or route is never delivery evidence by itself.
 - no virtual trains or fabricated cargo;
 - reflection centralized and fail-closed.
 
-## 10. Explicit limitations
+## 10. Automatic station surveying (new)
 
-- Automatic curved/Bezier track placement is not implemented; straight axis-aligned construction only.
-- The initial locomotive preset is narrow (east-west, one carriage); a broader preset catalog is
-  planned.
-- Automatic station surveying of terrain is not implemented; station positions are supplied by the
-  operator/administrator command.
+`RailwayStationSurveyService` generates a bounded candidate list along an existing planned/constructed
+segment on both perpendicular sides, within a radius of 1–64. Each candidate checks loaded chunks, real
+`create:track`, a real Create graph, replaceable station/port space, no block entities, and terrain that
+is level with the rail. Candidates are scored deterministically and rejection reasons are persisted.
+`RailwayStationSurvey` stores every candidate, the selected feasible index, planner version and built
+association.
+
+`railway station survey`, `survey-build`, `survey-list` and `survey-inspect` expose the lifecycle. The
+required GameTest `automaticStationSurveyBuildsRegisteredStation` generates a site, builds a real
+station, and verifies Create registration and persistence.
+
+## 11. Explicit limitations
+
+- Automatic curved/Bezier track placement exists as a verified primitive, but the planner/builder do
+  not emit curved multi-segment routes.
+- Rolling stock is now a validated data-driven catalog, but only the built-in locomotive/boxcar/tanker
+  presets have physical tests.
+- A dedicated-server manual player delivery remains unverified.
+- Restart during real transit remains unverified; artificial floating-track harnesses were not
+  accepted as evidence.
 - NPC construction crews are persistent administrative/visible identities; they do not physically
   carry every rail or place blocks through visible pathing.
-- A dedicated-server manual railway was not built; the physical delivery is verified by the required
-  GameTest in a real Minecraft server test world.
 
 ## 11. Curved track (new)
 
@@ -175,5 +190,7 @@ RailwayEngineeringGameTests constructs a real valley and a real ridge on the tes
 
 ## 14. Remaining Phase 8 gaps
 
-Automatic station site surveying, dedicated-server manual delivery, restart-during-transit and live player schedule modification remain incomplete/unverified. See the final report.
+A dedicated-server manual player delivery, restart during real transit, and automatic curved
+multi-segment construction remain incomplete/unverified. Live player schedule modification is verified
+at the real Create schedule level by a required GameTest. See the final report.
 

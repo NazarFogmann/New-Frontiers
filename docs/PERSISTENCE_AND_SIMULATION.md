@@ -492,16 +492,18 @@ Not implemented by design: bridges, tunnels, multi-segment roads, stations, rail
 
 Implemented:
 
-1. Schema 9 with route decisions, segments, construction projects, crews, funding reservations and all earlier railway/cargo records; real 7→8 and 8→9 migrations with backups.
+1. Schema 10 with route decisions, segments, construction projects, crews, funding reservations, station surveys and all earlier railway/cargo records; real 7→8, 8→9 and 9→10 migrations with backups.
 2. Bounded terrain-aware route planning (surface, detour, bridge, tunnel, mixed), explicit short-bridge zero-cost policy, inspectable resource cost model and provenance checks.
 3. Atomic funding reservations and consumption through the existing stock ledger; no fabricated balances.
 4. Persistent NPC construction crews and progressive real Create track placement with pending-operation recovery and track-graph verification.
 5. Real station/package-port construction with the isolated reflective adapter.
-6. Real rolling-stock assembly from bogeys, train casing, controls, a live Blaze Burner conductor, a cargo barrel and real Super Glue.
+6. Real rolling-stock assembly from a versioned data-driven catalog, including a three-carriage locomotive + boxcar + tanker composition.
 7. Real Create schedule installation/start, real train movement, real package loading/unloading and verified destination delivery.
-8. 317 unit tests and 31 required GameTests. Required GameTests verify autonomous construction of real track and a complete physical 4-stone delivery.
+8. Bounded automatic station-site surveying with persisted candidates, scoring and rejection reasons.
+9. Real Create schedule-conflict detection that preserves a player-modified schedule.
+10. 323 unit tests and 36 required GameTests. Required GameTests verify autonomous construction of real track, a complete physical 4-stone delivery, curves, bridge/tunnel construction, station surveying and the catalog composition.
 
-Remaining gaps: automatic curved/Bezier track placement, a broader wagon/preset catalog, automatic station surveying and a dedicated-server manual delivery. The phase remains PARTIALLY COMPLETE until those expansion criteria are verified.
+Remaining gaps: automatic curved multi-segment construction, dedicated-server manual delivery and restart-during-transit. The phase remains PARTIALLY COMPLETE until those expansion criteria are verified.
 
 Not implemented: virtual trains, fabricated cargo, offline progress or simulated arrivals.
 

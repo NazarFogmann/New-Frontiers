@@ -25,6 +25,7 @@ import com.newfrontiers.railway.RailwayFundingReservation;
 import com.newfrontiers.railway.RailwayRouteDecision;
 import com.newfrontiers.railway.RailwaySegment;
 import com.newfrontiers.railway.RailwayStation;
+import com.newfrontiers.railway.RailwayStationSurvey;
 import com.newfrontiers.railway.RailwayTrain;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.politics.DiplomacyKey;
@@ -58,7 +59,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 9;
+    public static final int CURRENT_SCHEMA_VERSION = 10;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
     private static final String TAG_SETTLEMENTS = "settlements";
@@ -87,6 +88,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_RAILWAY_FUNDING = "railwayFunding";
     private static final String TAG_RAILWAY_CREWS = "railwayCrews";
     private static final String TAG_RAILWAY_CONSTRUCTION = "railwayConstruction";
+    private static final String TAG_RAILWAY_SURVEYS = "railwayStationSurveys";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -103,7 +105,8 @@ public final class NewFrontiersWorldData extends SavedData {
             5, NewFrontiersWorldData::migrateV5ToV6,
             6, NewFrontiersWorldData::migrateV6ToV7,
             7, NewFrontiersWorldData::migrateV7ToV8,
-            8, NewFrontiersWorldData::migrateV8ToV9);
+            8, NewFrontiersWorldData::migrateV8ToV9,
+            9, NewFrontiersWorldData::migrateV9ToV10);
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -133,6 +136,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, RailwayFundingReservation> railwayFundingReservations = new LinkedHashMap<>();
     private final Map<UUID, RailwayCrew> railwayCrews = new LinkedHashMap<>();
     private final Map<UUID, RailwayConstructionProject> railwayConstructionProjects = new LinkedHashMap<>();
+    private final Map<UUID, RailwayStationSurvey> railwayStationSurveys = new LinkedHashMap<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -237,6 +241,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readRailwayConstructionProjects(tag);
         readRailwayFundingReservations(tag);
         readRailwayCrews(tag);
+        readRailwayStationSurveys(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -251,6 +256,7 @@ public final class NewFrontiersWorldData extends SavedData {
                         + "{} infrastructure record(s), {} railway station(s), {} railway train(s), "
                         + "{} assignment(s), {} manifest(s), {} route decision(s), {} segment(s), "
                         + "{} construction project(s), {} funding reservation(s), {} crew(s), "
+                        + "{} station survey(s), "
                         + "{} quarantined record(s){}",
                 schemaVersion,
                 settlements.size(),
@@ -270,6 +276,7 @@ public final class NewFrontiersWorldData extends SavedData {
                 railwayConstructionProjects.size(),
                 railwayFundingReservations.size(),
                 railwayCrews.size(),
+                railwayStationSurveys.size(),
                 rejected.size(),
                 migrated ? " (migrated from schema " + migratedFromVersion + ")" : "");
     }
@@ -904,6 +911,35 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    private void readRailwayStationSurveys(CompoundTag tag) {
+        if (!(tag.get(TAG_RAILWAY_SURVEYS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                RailwayStationSurvey survey = RailwayStationSurvey.fromTag(record);
+                if (!settlements.containsKey(survey.settlementId())) {
+                    rejected.add(new RejectedRecord(record, "station survey references unknown settlement"));
+                    continue;
+                }
+                if (!waypoints.containsKey(survey.waypointId())) {
+                    rejected.add(new RejectedRecord(record, "station survey references unknown waypoint"));
+                    continue;
+                }
+                if (!railwaySegments.containsKey(survey.segmentId())) {
+                    rejected.add(new RejectedRecord(record, "station survey references unknown segment"));
+                    continue;
+                }
+                if (railwayStationSurveys.putIfAbsent(survey.id(), survey) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate station survey id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
     private boolean repairMissingEconomies() {
         boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
@@ -1079,6 +1115,16 @@ public final class NewFrontiersWorldData extends SavedData {
             migrated.put(TAG_RAILWAY_CONSTRUCTION, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 9);
+        return migrated;
+    }
+
+    /** Real 9→10 migration: preserve all Phase 8 state and add the station survey store. */
+    private static CompoundTag migrateV9ToV10(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (!migrated.contains(TAG_RAILWAY_SURVEYS, Tag.TAG_LIST)) {
+            migrated.put(TAG_RAILWAY_SURVEYS, new ListTag());
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 10);
         return migrated;
     }
 
@@ -1299,6 +1345,12 @@ public final class NewFrontiersWorldData extends SavedData {
             constructionList.add(project.toTag());
         }
         root.put(TAG_RAILWAY_CONSTRUCTION, constructionList);
+
+        ListTag surveyList = new ListTag();
+        for (RailwayStationSurvey survey : railwayStationSurveys.values()) {
+            surveyList.add(survey.toTag());
+        }
+        root.put(TAG_RAILWAY_SURVEYS, surveyList);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -2246,6 +2298,54 @@ public final class NewFrontiersWorldData extends SavedData {
         return Optional.ofNullable(removed);
     }
 
+    public Optional<RailwayStationSurvey> railwayStationSurvey(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(railwayStationSurveys.get(id));
+    }
+
+    public List<RailwayStationSurvey> railwayStationSurveys() {
+        return List.copyOf(railwayStationSurveys.values());
+    }
+
+    public void addRailwayStationSurvey(RailwayStationSurvey survey) throws SettlementDataException {
+        ensureWritable();
+        if (survey == null) {
+            throw new SettlementDataException("station survey must not be null");
+        }
+        if (!settlements.containsKey(survey.settlementId())
+                || !waypoints.containsKey(survey.waypointId())) {
+            throw new SettlementDataException("station survey references unknown settlement/waypoint");
+        }
+        if (!railwaySegments.containsKey(survey.segmentId())) {
+            throw new SettlementDataException("station survey references unknown segment");
+        }
+        if (railwayStationSurveys.putIfAbsent(survey.id(), survey) != null) {
+            throw new SettlementDataException("duplicate station survey id");
+        }
+        markDirty();
+    }
+
+    public void updateRailwayStationSurvey(RailwayStationSurvey survey) throws SettlementDataException {
+        ensureWritable();
+        if (survey == null || !railwayStationSurveys.containsKey(survey.id())) {
+            throw new SettlementDataException("unknown station survey");
+        }
+        railwayStationSurveys.put(survey.id(), survey);
+        markDirty();
+    }
+
+    public Optional<RailwayStationSurvey> removeRailwayStationSurvey(UUID id)
+            throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        RailwayStationSurvey removed = railwayStationSurveys.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
     public Optional<SettlementRecord> remove(UUID id) throws SettlementDataException {
         ensureWritable();
         if (id == null) {
@@ -2327,10 +2427,20 @@ public final class NewFrontiersWorldData extends SavedData {
                 }
                 return false;
             });
-            railwaySegments.values().removeIf(segment ->
-                    removedRouteDecisions.contains(segment.routeDecisionId())
-                            || removedWaypoints.contains(segment.sourceWaypointId())
-                            || removedWaypoints.contains(segment.destinationWaypointId()));
+            java.util.Set<UUID> removedSegments = new java.util.LinkedHashSet<>();
+            railwaySegments.values().removeIf(segment -> {
+                if (removedRouteDecisions.contains(segment.routeDecisionId())
+                        || removedWaypoints.contains(segment.sourceWaypointId())
+                        || removedWaypoints.contains(segment.destinationWaypointId())) {
+                    removedSegments.add(segment.id());
+                    return true;
+                }
+                return false;
+            });
+            railwayStationSurveys.values().removeIf(survey ->
+                    survey.settlementId().equals(id)
+                            || removedWaypoints.contains(survey.waypointId())
+                            || removedSegments.contains(survey.segmentId()));
             markDirty();
         }
         return Optional.ofNullable(removed);

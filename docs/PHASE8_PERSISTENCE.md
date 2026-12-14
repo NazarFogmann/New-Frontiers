@@ -1,8 +1,8 @@
-# Phase 8 — Railway Persistence (Schema 9)
+# Phase 8 — Railway Persistence (Schema 10)
 
-**Schema:** `9` (`8 → 9` migration)
+**Schema:** `10` (`8 → 9 → 10` migrations)
 **Preserves:** all Phase 3–8 settlement, economy, diplomacy, construction, farm, waypoint, network,
-logistics, infrastructure, railway station/train/assignment/cargo state.
+logistics, infrastructure, railway station/train/assignment/cargo/survey state.
 
 ## Added stores
 
@@ -56,6 +56,20 @@ enforced by the record constructor.
 Validation: settlement and project must exist; consumed quantity never exceeds reserved; a `CONSUMED`
 reservation must equal the reserved amounts.
 
+### `railwayStationSurveys`
+
+`RailwayStationSurvey`:
+
+- survey, settlement, waypoint and segment UUIDs;
+- dimension, origin, radius;
+- bounded candidate list with station/track/port positions, score, feasibility, rejection reason,
+  terrain height and distance;
+- selected candidate index, planner version, created tick, status, built station association and
+  message.
+
+Validation: settlement, waypoint and segment must exist; candidates are bounded; the selected
+candidate must be feasible; malformed surveys are quarantined.
+
 ### `railwayCrews`
 
 `RailwayCrew`:
@@ -67,18 +81,20 @@ reservation must equal the reserved amounts.
 Validation: settlement must exist; a non-null project reference must exist; duplicate ids are
 quarantined.
 
-## Migration 8 → 9
+## Migration 8 → 9 → 10
 
-Pure NBT transform:
+Pure NBT transforms:
 
 1. copy the original root;
 2. add empty `railwayRoutes`, `railwaySegments`, `railwayFunding`, `railwayCrews` and
    `railwayConstruction` lists if absent;
-3. set `schemaVersion = 9`.
+3. set `schemaVersion = 9`;
+4. add an empty `railwayStationSurveys` list if absent;
+5. set `schemaVersion = 10`.
 
-The migration is idempotent. Existing Phase 8 station/train/assignment/manifest records and all earlier
-phase data are preserved. A migration backup is written before the first save; failure blocks writes
-and preserves the original tag.
+Both migrations are idempotent. Existing Phase 8 station/train/assignment/manifest records and all
+earlier phase data are preserved. A migration backup is written before the first save; failure blocks
+writes and preserves the original tag.
 
 ## Restart and recovery
 
@@ -100,6 +116,7 @@ future schema remains read-only and is never downgraded. Schema 0 remains unsupp
 
 ## Evidence
 
-- Unit tests: 317 tests, 0 failures.
-- GameTests: 30 required tests, including a real physical Create delivery.
+- Unit tests: 323 tests, 0 failures.
+- GameTests: 36 required tests, including a real physical Create delivery and a catalog-composed
+  three-carriage train.
 - Dedicated/server migration evidence is recorded under `docs/evidence/phase8_*`.

@@ -227,7 +227,7 @@ class NewFrontiersWorldDataTest {
     @Test
     void futureSchemaIsReadOnlyAndNotDowngraded() throws Exception {
         CompoundTag root = rootWith(record("Future"));
-        root.putInt("schemaVersion", 10);
+        root.putInt("schemaVersion", 11);
         root.putString("marker", "must survive");
 
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
@@ -236,7 +236,7 @@ class NewFrontiersWorldDataTest {
         assertEquals(0, loaded.settlementCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(10, saved.getInt("schemaVersion"));
+        assertEquals(11, saved.getInt("schemaVersion"));
         assertEquals("must survive", saved.getString("marker"));
         assertEquals("must survive", loaded.save(new CompoundTag(), null).getString("marker"));
 
@@ -336,9 +336,9 @@ class NewFrontiersWorldDataTest {
     @Test
     void loadReportsReadOnlySchema() {
         CompoundTag root = rootWith();
-        root.putInt("schemaVersion", 10);
+        root.putInt("schemaVersion", 11);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
-        assertEquals(10, loaded.schemaVersion());
+        assertEquals(11, loaded.schemaVersion());
         assertTrue(loaded.isReadOnly());
     }
 

@@ -204,10 +204,13 @@ Notes:
 
 | File | Command / environment |
 |---|---|
-| `phase8_test.log` | unit tests (317) |
-| `phase8_gametest.log` | required GameTestServer (34/34) |
+| `phase8_test.log` | unit tests (323) |
+| `phase8_gametest.log` | required GameTestServer (36/36) |
 | `phase8_curve_test.log` | real Bezier curve GameTest |
 | `phase8_multicar_exp.log` | two-carriage delivery experiment |
 | `phase8_engineering_test.log` | physical bridge/tunnel GameTests |
+| `phase8_survey_test.log` | automatic station survey GameTest |
+| `phase8_catalog_test.log` | three-carriage catalog and external schedule change GameTest |
+| `phase8_traversal_test.log` | delivery traversal over the physical bridge and tunnel |
 | `phase8_build.log` | full build |
 

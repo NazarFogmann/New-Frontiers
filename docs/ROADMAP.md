@@ -229,28 +229,33 @@ Delivered:
 - persistent route decisions, segments, construction projects, crews and funding reservations;
 - progressive real Create track placement with pending-operation recovery and graph verification;
 - real station and package-port construction;
-- real rolling-stock assembly from bogeys, controls, a Blaze Burner conductor, cargo barrel and glue;
+- real rolling-stock assembly from a versioned data-driven catalog;
+- a physically assembled three-carriage locomotive + boxcar + tanker composition;
 - real Create schedule installation/start, train movement, physical package loading/unloading and
   verified destination delivery;
 - real Create 90-degree Bezier curve placement and endpoint connection verification;
 - two-carriage locomotive + freight wagon assembly and physical delivery;
-- physical short-bridge and tunnel construction GameTests;
-- schema 9 with real 7→8 and 8→9 migrations and backups;
-- commands, 317 unit tests and 34 required GameTests.
+- physical short-bridge and tunnel construction GameTests, with the delivery train physically crossing
+  the bridge and passing through the tunnel;
+- bounded automatic station-site surveying with persisted candidates, scoring and rejection reasons;
+- real Create schedule-conflict detection that preserves a player-modified schedule;
+- schema 10 with real 7→8, 8→9 and 9→10 migrations and backups;
+- commands, 323 unit tests and 36 required GameTests.
 
 Verified by required Minecraft GameTests:
 
 - autonomous construction of a real track segment;
 - a complete physical delivery of 4 stone (order 42) from a source postbox to a destination postbox by
-  a genuine Create train.
+  a genuine Create train;
+- automatic surveying and physical registration of a station;
+- a three-carriage catalog composition;
+- external Create schedule modification being detected and preserved.
 
 Not completed / not verified:
 
 - automatic curved multi-segment route planning/construction;
-- a general data-driven rolling-stock preset catalog;
-- automatic station surveying from terrain (station positions are command-supplied);
-- a dedicated-server manual delivery (the required GameTest is the real-world delivery evidence);
-- restart-during-transit and live player schedule modification scenarios.
+- dedicated-server manual delivery;
+- restart-during-transit scenarios.
 
 Phase 8 remains open for these expansion criteria; Phase 9 must not start.
 

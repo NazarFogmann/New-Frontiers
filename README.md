@@ -8,10 +8,11 @@ world simulation.
 > **Phase 8 status (PARTIALLY COMPLETE):** terrain-aware route planning, abstract construction funding,
 > progressive real Create track construction, real station/rolling-stock assembly, real schedule
 > execution, verified physical package delivery, real 90-degree Bezier curves, a two-carriage
-> locomotive + freight wagon train, and physical bridge/tunnel construction are implemented and
-> verified by required GameTests. Remaining gaps: automatic curved multi-segment route construction,
-> a general preset catalog, automatic station surveying, dedicated-server manual delivery,
-> restart-during-transit and live schedule modification. Schema 9 is migrated and verified.
+> locomotive + freight wagon train, physical bridge/tunnel construction, bounded automatic station
+> surveying, a versioned data-driven rolling-stock catalog, and real Create schedule-conflict
+> preservation are implemented and verified by required GameTests. Remaining gaps: automatic curved
+> multi-segment route construction, dedicated-server manual delivery and restart-during-transit.
+> Schema 10 is migrated and verified.
 >
 > **Phase 7 status (COMPLETE):** data-driven autonomous infrastructure with deterministic needs,
 > deduplicated projects, bounded site selection, real local-container material accounting,
@@ -196,6 +197,11 @@ Phase 8 adds:
 /newfrontiers railway construction list|inspect|approve|fund|start|advance|validate|pause|resume|cancel|estimate ...
 /newfrontiers railway crew list|create|assign|release ...
 /newfrontiers railway rollingstock build <segment> <fromStart> <settlement> <name>
+/newfrontiers railway rollingstock build-preset <segment> <fromStart> <settlement> <preset> <name>
+/newfrontiers railway rollingstock presets
+/newfrontiers railway station survey <settlement> <waypoint> <segment> <fromStart> <radius>
+/newfrontiers railway station survey-build <survey> <name>
+/newfrontiers railway station survey-list|survey-inspect ...
 /newfrontiers railway dispatch list|inspect|create|poll|cancel ...
 /newfrontiers railway cargo list|inspect|stage|poll ...
 /newfrontiers railway reconcile <manifest>

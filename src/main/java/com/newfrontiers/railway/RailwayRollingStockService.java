@@ -3,6 +3,7 @@ package com.newfrontiers.railway;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.logistics.Waypoint;
 import com.newfrontiers.settlement.SettlementDataException;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -14,12 +15,14 @@ import net.minecraft.world.level.Level;
 /**
  * Autonomous station and rolling-stock construction using real Create blocks and real assembly.
  *
- * <p>The initial locomotive preset is intentionally narrow: it is a genuine one-carriage train with
- * two small bogeys, a cargo barrel, forward/backward train controls and a lit blaze burner
- * conductor. It requires an east-west track with at least seven planned positions. Unsupported
- * geometry fails closed instead of placing an unassemblable structure.</p>
+ * <p>Carriage geometry comes from the versioned {@link RailwayRollingStockCatalog}. The default
+ * preset is the original single locomotive, but freight compositions such as locomotive + boxcar +
+ * tanker are described entirely by data. Presets are placed on a contiguous straight segment and
+ * assembled through Create's genuine station assembly. Unsupported geometry fails closed instead of
+ * placing an unassemblable structure.</p>
  */
 public final class RailwayRollingStockService {
+    /** Path positions needed by the original locomotive-only preset, including the station track. */
     public static final int LOCOMOTIVE_LENGTH = 7;
     public static final String STATION_BLOCK = "create:track_station";
     public static final String TRACK_BLOCK = RailwayTrackBuilder.TRACK_BLOCK;
@@ -31,10 +34,18 @@ public final class RailwayRollingStockService {
     private final CreateRailwayAdapter adapter;
     private final RailwayStationService stations;
     private final RailwayTrainService trains;
+    private final RailwayRollingStockCatalog catalog;
 
     public RailwayRollingStockService(NewFrontiersWorldData data, RailwayWorld world,
             CreateRailwayAdapter adapter, RailwayStationService stations, RailwayTrainService trains) {
-        if (data == null || world == null || adapter == null || stations == null || trains == null) {
+        this(data, world, adapter, stations, trains, RailwayRollingStockCatalog.loadBundled());
+    }
+
+    public RailwayRollingStockService(NewFrontiersWorldData data, RailwayWorld world,
+            CreateRailwayAdapter adapter, RailwayStationService stations, RailwayTrainService trains,
+            RailwayRollingStockCatalog catalog) {
+        if (data == null || world == null || adapter == null || stations == null || trains == null
+                || catalog == null) {
             throw new IllegalArgumentException("rolling stock service dependencies are required");
         }
         this.data = data;
@@ -42,6 +53,11 @@ public final class RailwayRollingStockService {
         this.adapter = adapter;
         this.stations = stations;
         this.trains = trains;
+        this.catalog = catalog;
+    }
+
+    public RailwayRollingStockCatalog catalog() {
+        return catalog;
     }
 
     public StationBuildResult buildStation(UUID settlementId, UUID waypointId, BlockPos stationPosition,
@@ -82,15 +98,25 @@ public final class RailwayRollingStockService {
 
     public TrainBuildResult buildTrain(UUID segmentId, boolean fromStart, UUID settlementId,
             String name, long tick) throws SettlementDataException {
+        return buildTrain(segmentId, fromStart, settlementId, catalog.defaultTrainPreset(), name, tick);
+    }
+
+    public TrainBuildResult buildTrain(UUID segmentId, boolean fromStart, UUID settlementId,
+            String presetId, String name, long tick) throws SettlementDataException {
         RailwaySegment segment = data.railwaySegment(segmentId)
                 .orElseThrow(() -> new SettlementDataException("unknown railway segment: " + segmentId));
+        RailwayTrainPreset preset = catalog.train(presetId);
         List<BlockPos> path = fromStart ? segment.path() : segment.path().reversed();
-        if (path.size() < LOCOMOTIVE_LENGTH) {
-            throw new SettlementDataException("segment is too short for the locomotive preset");
+        int required = catalog.totalPathLength(preset);
+        if (path.size() < required) {
+            throw new SettlementDataException("segment is too short for train preset " + presetId
+                    + " (needs " + required + " positions, has " + path.size() + ")");
         }
-        if (!isEastWest(path)) {
+        boolean alongX = isStraight(path, true);
+        boolean alongZ = isStraight(path, false);
+        if (!alongX && !alongZ) {
             throw new SettlementDataException(
-                    "the initial locomotive preset requires an east-west straight segment");
+                    "rolling-stock presets require a contiguous straight segment");
         }
         RailwayStation station = data.railwayStations().stream()
                 .filter(candidate -> candidate.waypointId().equals(
@@ -105,41 +131,40 @@ public final class RailwayRollingStockService {
             throw new SettlementDataException("station is not adjacent to the segment path");
         }
         int start = path.indexOf(stationTrack);
-        if (start < 0 || start + LOCOMOTIVE_LENGTH > path.size()) {
-            throw new SettlementDataException("not enough track beyond the station for the locomotive");
+        if (start < 0 || start + required > path.size()) {
+            throw new SettlementDataException("not enough track beyond the station for train preset "
+                    + presetId);
         }
-        int direction = path.get(start + 1).getX() > stationTrack.getX() ? 1 : -1;
-        int y = stationTrack.getY();
-        BlockPos bogeyA = new BlockPos(stationTrack.getX() + direction, y + 1, stationTrack.getZ());
-        BlockPos bogeyB = new BlockPos(stationTrack.getX() + direction * 6, y + 1, stationTrack.getZ());
-        BlockPos cargo = new BlockPos(stationTrack.getX() + direction * 2, y + 1, stationTrack.getZ());
-        BlockPos controlsForward = new BlockPos(stationTrack.getX() + direction * 3, y + 1,
-                stationTrack.getZ());
-        BlockPos conductor = new BlockPos(stationTrack.getX() + direction * 4, y + 1,
-                stationTrack.getZ());
-        BlockPos controlsBackward = new BlockPos(stationTrack.getX() + direction * 5, y + 1,
-                stationTrack.getZ());
+        int direction = direction(path, start);
         ResourceKey<Level> dimension = segment.dimension();
-        if (!place(dimension, bogeyA, "create:small_bogey[axis=x,waterlogged=false]")
-                || !place(dimension, bogeyB, "create:small_bogey[axis=x,waterlogged=false]")
-                || !place(dimension, cargo, "minecraft:barrel[facing=up]")
-                || !place(dimension, controlsForward, "create:controls[facing="
-                        + (direction > 0 ? "east" : "west")
-                        + ",open=false,virtual=false,waterlogged=false]")
-                || !place(dimension, conductor, "create:blaze_burner[facing="
-                        + (direction > 0 ? "west" : "east") + ",blaze=kindled]")
-                || !place(dimension, controlsBackward, "create:controls[facing="
-                        + (direction > 0 ? "west" : "east")
-                        + ",open=false,virtual=false,waterlogged=false]")) {
-            throw new SettlementDataException("could not place the locomotive preset");
-        }
-        if (!adapter.glueArea(dimension, bogeyA, bogeyB)) {
-            throw new SettlementDataException("could not glue the locomotive carriage");
+        List<BlockPos> placed = new ArrayList<>();
+        int carriageOffset = 1;
+        for (String carriageId : preset.carriages()) {
+            RailwayCarriagePreset carriage = catalog.carriage(carriageId);
+            for (RailwayCarriagePreset.BlockPlacement block : carriage.blocks()) {
+                BlockPos position = offset(stationTrack, alongX, direction,
+                        carriageOffset + block.forward(), block.up());
+                if (!place(dimension, position, orient(block.state(), alongX, direction))) {
+                    throw new SettlementDataException("could not place carriage block for "
+                            + carriageId + " at " + position.toShortString());
+                }
+                placed.add(position);
+            }
+            for (RailwayCarriagePreset.GlueSpan span : carriage.glue()) {
+                BlockPos first = offset(stationTrack, alongX, direction,
+                        carriageOffset + span.fromForward(), 1);
+                BlockPos last = offset(stationTrack, alongX, direction,
+                        carriageOffset + span.toForward(), 1);
+                if (!adapter.glueArea(dimension, first, last)) {
+                    throw new SettlementDataException("could not glue carriage " + carriageId);
+                }
+            }
+            carriageOffset += carriage.length() + carriage.gapAfter();
         }
         Optional<UUID> assembled = adapter.assembleTrainAt(dimension, stationSnapshot.position(),
                 UUID.randomUUID());
         if (assembled.isEmpty()) {
-            throw new SettlementDataException("Create did not assemble the locomotive");
+            throw new SettlementDataException("Create did not assemble train preset " + presetId);
         }
         RailwayTrain train = trains.register(assembled.get(), tick);
         if (name != null && !name.isBlank()) {
@@ -156,17 +181,70 @@ public final class RailwayRollingStockService {
                 // The train is still real and registered; only its display name is cosmetic.
             }
         }
-        return new TrainBuildResult(train, station, List.of(bogeyA, bogeyB, cargo, controlsForward,
-                conductor, controlsBackward));
+        return new TrainBuildResult(train, station, List.copyOf(placed));
+    }
+
+    private static BlockPos offset(BlockPos stationTrack, boolean alongX, int direction,
+            int forward, int up) {
+        return alongX
+                ? new BlockPos(stationTrack.getX() + direction * forward, stationTrack.getY() + up,
+                        stationTrack.getZ())
+                : new BlockPos(stationTrack.getX(), stationTrack.getY() + up,
+                        stationTrack.getZ() + direction * forward);
+    }
+
+    private static int direction(List<BlockPos> path, int index) {
+        BlockPos current = path.get(index);
+        BlockPos next = path.get(Math.min(index + 1, path.size() - 1));
+        if (next.getX() != current.getX()) {
+            return next.getX() > current.getX() ? 1 : -1;
+        }
+        return next.getZ() > current.getZ() ? 1 : -1;
+    }
+
+    /**
+     * Rewrites a preset state for the live axis and travel direction. Preset states are authored for
+     * an east-west line travelling east; east is the forward direction and west the backward one.
+     */
+    static String orient(String state, boolean alongX, int direction) {
+        String oriented = state.replace("facing=east", "facing=__FWD__")
+                .replace("facing=west", "facing=__BACK__");
+        String forward;
+        String backward;
+        if (alongX) {
+            forward = direction > 0 ? "east" : "west";
+            backward = direction > 0 ? "west" : "east";
+        } else {
+            oriented = oriented.replace("axis=x", "axis=z");
+            forward = direction > 0 ? "south" : "north";
+            backward = direction > 0 ? "north" : "south";
+        }
+        return oriented.replace("__FWD__", forward).replace("__BACK__", backward);
     }
 
     private boolean place(ResourceKey<Level> dimension, BlockPos pos, String state) {
         return world.isChunkLoaded(dimension, pos) && world.place(dimension, pos, state);
     }
 
-    private static boolean isEastWest(List<BlockPos> path) {
-        int z = path.getFirst().getZ();
-        return path.stream().allMatch(point -> point.getZ() == z);
+    /** True when the path is contiguous and runs along a single horizontal axis. */
+    private static boolean isStraight(List<BlockPos> path, boolean alongX) {
+        if (path.size() < 2) {
+            return false;
+        }
+        for (int index = 1; index < path.size(); index++) {
+            BlockPos previous = path.get(index - 1);
+            BlockPos current = path.get(index);
+            int dx = Math.abs(current.getX() - previous.getX());
+            int dz = Math.abs(current.getZ() - previous.getZ());
+            if (dx + dz != 1 || current.getY() != previous.getY()) {
+                return false;
+            }
+        }
+        int fixedZ = path.getFirst().getZ();
+        int fixedX = path.getFirst().getX();
+        return alongX
+                ? path.stream().allMatch(point -> point.getZ() == fixedZ)
+                : path.stream().allMatch(point -> point.getX() == fixedX);
     }
 
     private static BlockPos nearestPathPoint(List<BlockPos> path, BlockPos station) {

@@ -217,9 +217,41 @@ class NewFrontiersWorldDataMigrationTest {
     }
 
     @Test
+    void schema9MigratesTo10PreservingRailwayStateAndAddingSurveyStore() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord settlement = settlement("Phase Nine");
+        data.add(settlement);
+        Waypoint a = new Waypoint(java.util.UUID.randomUUID(), "A", Level.OVERWORLD, new BlockPos(1, 64, 1),
+                settlement.id(), WaypointCategory.STORAGE, true, 1L, 1L, "");
+        Waypoint b = new Waypoint(java.util.UUID.randomUUID(), "B", Level.OVERWORLD, new BlockPos(9, 64, 1),
+                settlement.id(), WaypointCategory.PRODUCTION, true, 1L, 1L, "");
+        data.addWaypoint(a);
+        data.addWaypoint(b);
+        java.util.UUID decisionId = java.util.UUID.randomUUID();
+        data.addRailwayRouteDecision(new com.newfrontiers.railway.RailwayRouteDecision(decisionId, a.id(), b.id(),
+                Level.OVERWORLD, a.position(), b.position(), java.util.List.of(), "", java.util.Map.of(), 1, 1L,
+                com.newfrontiers.railway.RailwayRouteStatus.APPROVED, "test"));
+        data.addRailwaySegment(new com.newfrontiers.railway.RailwaySegment(java.util.UUID.randomUUID(), decisionId,
+                a.id(), b.id(), Level.OVERWORLD, com.newfrontiers.railway.RailwaySegmentKind.TRACK,
+                com.newfrontiers.railway.RailwaySegmentStatus.PLANNED,
+                java.util.List.of(a.position(), b.position()), 8, 0, 0, 0, 1L, 1L, "test"));
+        CompoundTag root = data.save(new CompoundTag(), null);
+        root.putInt("schemaVersion", 9);
+        root.remove("railwayStationSurveys");
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
+        assertTrue(loaded.wasMigrated());
+        assertEquals(9, loaded.migratedFromVersion());
+        assertEquals(1, loaded.railwayRouteDecisions().size());
+        assertEquals(1, loaded.railwaySegments().size());
+        assertTrue(loaded.railwayStationSurveys().isEmpty());
+    }
+
+    @Test
     void futureSchemaStillWinsOverMigration() {
         CompoundTag root = v1Root(settlement("Future"));
-        root.putInt("schemaVersion", 10);
+        root.putInt("schemaVersion", 11);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
 
         assertFalse(loaded.isWritable());

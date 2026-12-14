@@ -27,6 +27,7 @@ public final class RailwayService {
     private final RailwayDispatchService dispatches;
     private final RailwayConstructionService construction;
     private final RailwayRollingStockService rollingStock;
+    private final RailwayStationSurveyService stationSurveys;
     private final SimulationScheduler scheduler;
     private boolean active = true;
 
@@ -34,7 +35,7 @@ public final class RailwayService {
             RailwayTrainService trains, RailwayRouteService routes, RailwayCargoService cargo,
             RailwayDeliveryVerifier verifier, RailwayDispatchService dispatches,
             RailwayConstructionService construction, RailwayRollingStockService rollingStock,
-            SimulationScheduler scheduler) {
+            RailwayStationSurveyService stationSurveys, SimulationScheduler scheduler) {
         this.adapter = adapter;
         this.stations = stations;
         this.trains = trains;
@@ -44,6 +45,7 @@ public final class RailwayService {
         this.dispatches = dispatches;
         this.construction = construction;
         this.rollingStock = rollingStock;
+        this.stationSurveys = stationSurveys;
         this.scheduler = scheduler;
     }
 
@@ -69,9 +71,11 @@ public final class RailwayService {
                 RailwayRoutePlanner.Options.defaults(), adapter);
         RailwayRollingStockService rollingStockService = new RailwayRollingStockService(
                 settlements.worldData(), world, adapter, stationService, trainService);
+        RailwayStationSurveyService surveyService = new RailwayStationSurveyService(
+                settlements.worldData(), world, adapter, rollingStockService);
         RailwayService service = new RailwayService(adapter, stationService, trainService, routeService,
                 cargoService, deliveryVerifier, dispatchService, constructionService, rollingStockService,
-                scheduler);
+                surveyService, scheduler);
         current = service;
         service.schedule();
         LOGGER.info("Railway service ready: Create available={}, {} station(s), {} train(s), "
@@ -203,5 +207,9 @@ public final class RailwayService {
 
     public RailwayRollingStockService rollingStock() {
         return rollingStock;
+    }
+
+    public RailwayStationSurveyService stationSurveys() {
+        return stationSurveys;
     }
 }

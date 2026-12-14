@@ -9,7 +9,7 @@ Labels: **PASS**, **FAIL**, **BLOCKED**, **NOT VERIFIED**, **NOT APPLICABLE**.
 
 Command: `gradlew.bat test --console=plain`
 
-**317 tests, 0 failures.**
+**323 tests, 0 failures.**
 
 New coverage:
 
@@ -19,14 +19,15 @@ New coverage:
 | `RailwayConstructionTest` — full plan/fund/crew/start/advance/validate, insufficient resources, unloaded stop, restart reconcile, cancellation, crew rules, Create verification failure, persistence | PASS |
 | `RailwayFundingTest` — reservation, consumption, double-spend prevention, unavailable resource, release | PASS |
 | `RailwayDomainTest`, `RailwayStationRouteTest`, `RailwayTrainServiceTest` | PASS |
-| Schema 7→8 and 8→9 migration, round-trip, quarantine, future-schema protection | PASS |
+| `RailwayRollingStockCatalogTest` — bundled catalog, composition lengths, axis/facing rotation, malformed catalog rejection | PASS |
+| Schema 7→8, 8→9 and 9→10 migration, round-trip, quarantine, future-schema protection | PASS |
 | Existing Phase 0–7 suites | PASS |
 
 ## GameTests
 
 Command: `gradlew.bat runGameTestServer`
 
-**34 required tests, all passed.**
+**36 required tests, all passed.**
 
 New physical test: `RailwayPhysicalDeliveryGameTests.assembleRealCreateTrain` (required, 1200-tick
 window, `railway_platform` structure):
@@ -53,8 +54,8 @@ ASSEMBLY EXP: package loaded and schedule installed ...
 ASSEMBLY EXP: arrived train=... currentStation=...
 destPackages=[PackageSnapshot[address=Destination, orderId=42, contents=[4 minecraft:stone]]]
 delivered=true
-========= 34 GAME TESTS COMPLETE =========
-All 34 required tests passed :)
+========= 36 GAME TESTS COMPLETE =========
+All 36 required tests passed :)
 ```
 
 This is a real Minecraft server test world with real Create trains, real track, real schedules, real
@@ -78,7 +79,7 @@ Evidence: `docs/evidence/phase8_server.log`, `phase8_client*.log`, `phase8_resta
 | Criterion | Result |
 |---|---|
 | Client startup with mandatory dependencies | PASS (previous checkpoint; rerun if available) |
-| Dedicated server startup | PASS (previous checkpoint; schema 9 migration to be recorded in final evidence) |
+| Dedicated server startup | PASS (previous checkpoint; schema 10 migration covered by unit/migration tests) |
 | Schema migration | PASS for unit/migration tests; world-file migration evidence recorded |
 | Real Create bridge availability | PASS |
 
@@ -131,6 +132,21 @@ Evidence: `docs/evidence/phase8_server.log`, `phase8_client*.log`, `phase8_resta
 | Dedicated-server manual delivery | **NOT VERIFIED** |
 | Restart during real transit | **NOT VERIFIED** |
 | Live player schedule modification | **NOT VERIFIED** |
+
+## Newly verified requirements (partial-4)
+
+| Requirement | Result |
+|---|---|
+| Bounded automatic station surveying, persistence, scoring and rejection reasons | **PASS** — `RailwayStationSurveyService` + required GameTest |
+| Automatic surveyed station physical build and Create registration | **PASS** — required GameTest |
+| Versioned data-driven rolling-stock catalog with bundled JSON source of truth | **PASS** — unit tests |
+| Three-carriage data-driven composition (locomotive + boxcar + tanker) physically assembled | **PASS** — required GameTest, 3 carriages |
+| Axis/facing preset rotation for north-south track | **PASS** — unit tests |
+| Real Create schedule changed outside New Frontiers is detected and preserved | **PASS** — required GameTest |
+| Train physically traverses a constructed bridge span and tunnel cross-section | **PASS** — delivery GameTest travels x=0..20 over the x=7..8 bridge and x=17..19 tunnel |
+| Dedicated-server manual delivery | **NOT VERIFIED** |
+| Restart during real transit | **NOT VERIFIED** — artificial dedicated-server harnesses were not accepted |
+| Automatic curved multi-segment route construction | **NOT VERIFIED** — curve primitive only |
 
 Curve evidence:
 

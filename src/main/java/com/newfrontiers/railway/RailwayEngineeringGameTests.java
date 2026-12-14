@@ -16,6 +16,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -165,6 +166,90 @@ public final class RailwayEngineeringGameTests {
                 return;
             }
             helper.succeed();
+        });
+    }
+
+    @GameTest(template = "railway_platform", timeoutTicks = 400, required = true)
+    public static void automaticStationSurveyBuildsRegisteredStation(GameTestHelper helper)
+            throws Exception {
+        ServerLevel level = helper.getLevel();
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord settlement = new SettlementRecord(UUID.randomUUID(), "Survey Town",
+                "newfrontiers:north_american", "newfrontiers:new_world_union", level.dimension(),
+                helper.absolutePos(new BlockPos(2, 2, 9)), SettlementStage.TOWN, 20, 0L);
+        data.add(settlement);
+        Waypoint waypoint = new Waypoint(UUID.randomUUID(), "Survey Waypoint", level.dimension(),
+                helper.absolutePos(new BlockPos(2, 2, 9)), settlement.id(),
+                WaypointCategory.TRANSPORT_INTERCHANGE, true, 0L, 0L, "");
+        data.addWaypoint(waypoint);
+        for (int x = 2; x <= 14; x++) {
+            for (int y = 1; y <= 3; y++) {
+                helper.setBlock(new BlockPos(x, y, 9), Blocks.AIR);
+            }
+        }
+        var track = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(
+                ResourceLocation.parse("create:track"));
+        Class<?> trackShape = Class.forName("com.simibubi.create.content.trains.track.TrackShape");
+        Class<?> trackBlock = Class.forName("com.simibubi.create.content.trains.track.TrackBlock");
+        Object xo = Enum.valueOf((Class) trackShape, "XO");
+        var shapeProperty = (net.minecraft.world.level.block.state.properties.EnumProperty<?>)
+                trackBlock.getField("SHAPE").get(null);
+        BlockState trackState = track.defaultBlockState().setValue(
+                (net.minecraft.world.level.block.state.properties.EnumProperty) shapeProperty,
+                (Comparable) xo);
+        for (int x = 2; x <= 14; x++) {
+            helper.setBlock(new BlockPos(x, 1, 9), Blocks.STONE);
+            helper.setBlock(new BlockPos(x, 2, 9), trackState);
+        }
+        List<BlockPos> path = new java.util.ArrayList<>();
+        for (int x = 2; x <= 14; x++) {
+            path.add(helper.absolutePos(new BlockPos(x, 2, 9)));
+        }
+        UUID decisionId = UUID.randomUUID();
+        data.addRailwayRouteDecision(new RailwayRouteDecision(decisionId, waypoint.id(), waypoint.id(),
+                level.dimension(), waypoint.position(), waypoint.position(), List.of(), "", java.util.Map.of(),
+                1, 1L, RailwayRouteStatus.APPROVED, "test"));
+        data.addRailwaySegment(new RailwaySegment(UUID.randomUUID(), decisionId, waypoint.id(),
+                waypoint.id(), level.dimension(), RailwaySegmentKind.TRACK,
+                RailwaySegmentStatus.PLANNED, path, path.size() - 1, 0, 0, 0, 1L, 1L, "test"));
+        UUID segmentId = data.railwaySegments().getFirst().id();
+        CreateRailwayAdapterImpl adapter = new CreateRailwayAdapterImpl(level.getServer());
+        ServerRailwayWorld world = new ServerRailwayWorld(level.getServer());
+        RailwayStationService stations = new RailwayStationService(data, adapter,
+                com.newfrontiers.logistics.WaypointService.forData(data));
+        RailwayTrainService trains = new RailwayTrainService(data, adapter);
+        RailwayRollingStockService rolling = new RailwayRollingStockService(data, world, adapter,
+                stations, trains);
+        RailwayStationSurveyService surveys = new RailwayStationSurveyService(data, world, adapter,
+                rolling);
+        helper.runAfterDelay(5, () -> {
+            try {
+                RailwayStationSurvey survey = surveys.survey(settlement.id(), waypoint.id(), segmentId,
+                        true, 4, 10L);
+                NewFrontiers.LOGGER.info("SURVEY TEST: status={} candidates={} selected={}",
+                        survey.status(), survey.candidates().size(),
+                        survey.selected() == null ? "none" : survey.selected().stationPosition());
+                if (survey.status() != RailwayStationSurveyStatus.SELECTED
+                        || survey.selected() == null) {
+                    helper.fail("automatic survey found no station site: " + survey.message());
+                    return;
+                }
+                RailwayRollingStockService.StationBuildResult result = surveys.build(survey.id(),
+                        "Automatic Station", 11L);
+                if (adapter.stationAt(level.dimension(), result.snapshot().position()).isEmpty()) {
+                    helper.fail("surveyed station was not recognized by Create");
+                    return;
+                }
+                if (data.railwayStationSurveys().getFirst().status()
+                        != RailwayStationSurveyStatus.BUILT
+                        || data.railwayStations().isEmpty()) {
+                    helper.fail("surveyed station was not persisted/registered");
+                    return;
+                }
+                helper.succeed();
+            } catch (Exception e) {
+                helper.fail("automatic station survey failed: " + e.getMessage());
+            }
         });
     }
 

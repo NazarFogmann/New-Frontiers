@@ -119,6 +119,7 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
     private static final Field PORT_BE_ACCEPTS = field(PACKAGE_PORT_BE, "acceptsPackages");
     private static final Method PORT_BE_FILTER_CHANGED = method(PACKAGE_PORT_BE, "filterChanged");
     private static final Method STATION_BE_UPDATE_NAME = method(STATION_BE, "updateName", String.class);
+    private static final Method STATION_BE_GET_STATION = method(STATION_BE, "getStation");
     private static final Method STATION_BE_REFRESH = method(STATION_BE, "refreshAssemblyInfo");
     private static final Method STATION_BE_TICK = method(STATION_BE, "tick");
     private static final Method STATION_BE_ASSEMBLE = method(STATION_BE, "assemble", UUID.class);
@@ -674,7 +675,15 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
         }
         try {
             Object result = invoke(blockEntity, STATION_BE_UPDATE_NAME, name);
-            return Boolean.TRUE.equals(result);
+            if (!Boolean.TRUE.equals(result)) {
+                Object station = invoke(blockEntity, STATION_BE_GET_STATION);
+                com.newfrontiers.NewFrontiers.LOGGER.warn(
+                        "Create station rename returned {} at {}; edgePointStation={} snapshot={}",
+                        result, stationPosition, station,
+                        stationAt(dimension, stationPosition).orElse(null));
+                return false;
+            }
+            return true;
         } catch (RuntimeException e) {
             return false;
         }
@@ -760,6 +769,15 @@ public final class CreateRailwayAdapterImpl implements CreateRailwayAdapter {
             Class<?> axisDirection = Class.forName("net.minecraft.core.Direction$AxisDirection");
             targetDirection.set(edgePoint, Enum.valueOf((Class) axisDirection,
                     primaryEast ? "POSITIVE" : "NEGATIVE"));
+            java.lang.reflect.Method createEdgePoint = edgePoint.getClass()
+                    .getMethod("createEdgePoint");
+            Object created = createEdgePoint.invoke(edgePoint);
+            if (created != null) {
+                java.lang.reflect.Field currentEdgePoint = edgePoint.getClass()
+                        .getDeclaredField("edgePoint");
+                currentEdgePoint.setAccessible(true);
+                currentEdgePoint.set(edgePoint, created);
+            }
             if (STATION_BE_TICK != null) {
                 invoke(blockEntity, STATION_BE_TICK);
             }

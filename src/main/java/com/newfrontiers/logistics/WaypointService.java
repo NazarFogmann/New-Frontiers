@@ -93,6 +93,17 @@ public final class WaypointService {
         return updated;
     }
 
+    /** Moves a logical waypoint to a surveyed physical site without changing its identity. */
+    public Waypoint moveTo(UUID id, BlockPos position, long tick) throws SettlementDataException {
+        Objects.requireNonNull(position, "position");
+        Waypoint existing = data.waypoint(id)
+                .orElseThrow(() -> new SettlementDataException("unknown waypoint: " + id));
+        Waypoint updated = existing.withPosition(position, tick);
+        ensureNoDuplicate(updated);
+        data.updateWaypoint(updated);
+        return updated;
+    }
+
     public Optional<Waypoint> get(UUID id) {
         return data.waypoint(id);
     }

@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -163,6 +164,7 @@ public final class RailwayPhysicalDeliveryGameTests {
         }
     }
 
+
     private static void configureStation(GameTestHelper helper, BlockPos station, BlockPos track,
             String name, boolean primaryEast) {
         ServerLevel level = helper.getLevel();
@@ -209,6 +211,20 @@ public final class RailwayPhysicalDeliveryGameTests {
         for (int x = 0; x <= 23; x++) {
             helper.setBlock(new BlockPos(x, 1, 0), stone);
             helper.setBlock(new BlockPos(x, 2, 0), track);
+        }
+        // A real bridge span: remove the floor under the deck and leave a supported deck.
+        for (int x = 7; x <= 8; x++) {
+            helper.setBlock(new BlockPos(x, 0, 0), Blocks.AIR);
+            helper.setBlock(new BlockPos(x, 1, 0), Blocks.STONE_BRICKS);
+        }
+        // A real tunnel: stone roof and side wall, with clearance for the train.
+        for (int x = 17; x <= 19; x++) {
+            for (int y = 2; y <= 5; y++) {
+                helper.setBlock(new BlockPos(x, y, 1), Blocks.STONE);
+            }
+            helper.setBlock(new BlockPos(x, 5, 0), Blocks.STONE);
+            helper.setBlock(new BlockPos(x, 3, 0), Blocks.AIR);
+            helper.setBlock(new BlockPos(x, 4, 0), Blocks.AIR);
         }
         helper.setBlock(SOURCE_STATION, station);
         helper.runAfterDelay(5, () -> {

@@ -90,4 +90,16 @@ class RailwayDomainTest {
                 false, new CompoundTag(), new CompoundTag(), 1L, 1L, "");
         assertEquals(train, RailwayTrain.fromTag(train.toTag()));
     }
+
+    @Test
+    void stationCandidateAcceptsUnknownTerrainSentinel() {
+        RailwayStationCandidate unknown = new RailwayStationCandidate(BlockPos.ZERO,
+                BlockPos.ZERO.above(), BlockPos.ZERO.east(), 1, false, "unloaded chunk",
+                RailwayStationCandidate.UNKNOWN_TERRAIN, 3);
+        assertEquals(RailwayStationCandidate.UNKNOWN_TERRAIN, unknown.terrainY());
+        assertThrows(IllegalArgumentException.class, () -> new RailwayStationCandidate(
+                BlockPos.ZERO, BlockPos.ZERO.above(), BlockPos.ZERO.east(), 1, true, "x", 99999, 0));
+        assertThrows(IllegalArgumentException.class, () -> new RailwayStationCandidate(
+                BlockPos.ZERO, BlockPos.ZERO.above(), BlockPos.ZERO.east(), 1, true, "x", 64, -1));
+    }
 }

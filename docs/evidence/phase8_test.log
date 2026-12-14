@@ -1,61 +1,16 @@
 Reusing configuration cache.
 > Task :processTestResources NO-SOURCE
-> Task :cleanTest
-> Task :generateModMetadata
-> Task :processResources
-
-> Task :createMinecraftArtifacts
-Loaded 145 artifacts from E:\New Frontiers\build\tmp\createMinecraftArtifacts\nfrt_artifact_manifest.properties
-[1m*** Started working on [4mdownloadJson[23;0m[23;0m
- [1m[92mDONE [23;0m Completed [4mdownloadJson[23;0m in 0.02s
-[1m*** Started working on [4mdownloadClient[23;0m[23;0m
-[1m*** Started working on [4mdownloadServer[23;0m[23;0m
-[1m*** Started working on [4mdownloadClientMappings[23;0m[23;0m
- [1m[92mDONE [23;0m Completed [4mdownloadClient[23;0m in 0.03s
- [1m[92mDONE [23;0m Completed [4mdownloadServer[23;0m in 0.03s
- [1m[92mDONE [23;0m Completed [4mdownloadClientMappings[23;0m in 0.03s
-[1m*** Started working on [4mmergeMappings[23;0m[23;0m
-[1m*** Started working on [4mstripClient[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mstripClient[23;0m in 0.00s
- [1m[92mREUSE[23;0m Used cache of [4mmergeMappings[23;0m in 0.00s
-[1m*** Started working on [4mextractServer[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mextractServer[23;0m in 0.00s
-[1m*** Started working on [4mstripServer[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mstripServer[23;0m in 0.00s
-[1m*** Started working on [4mmerge[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mmerge[23;0m in 0.00s
-[1m*** Started working on [4mrename[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mrename[23;0m in 0.00s
-[1m*** Started working on [4mdecompile[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mdecompile[23;0m in 0.00s
-[1m*** Started working on [4minject[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4minject[23;0m in 0.00s
-[1m*** Started working on [4mpatch[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mpatch[23;0m in 0.00s
-[1m*** Started working on [4mapplyNeoforgePatches[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mapplyNeoforgePatches[23;0m in 0.00s
-[1m*** Started working on [4mtransformSources[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mtransformSources[23;0m in 0.00s
-[1m*** Started working on [4mrecompile[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mrecompile[23;0m in 0.00s
-[1m*** Started working on [4msourcesWithNeoForge[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4msourcesWithNeoForge[23;0m in 0.00s
-[1m*** Started working on [4mcompiledWithNeoForge[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4mcompiledWithNeoForge[23;0m in 0.00s
-[1m*** Started working on [4msourcesAndCompiledWithNeoForge[23;0m[23;0m
- [1m[92mREUSE[23;0m Used cache of [4msourcesAndCompiledWithNeoForge[23;0m in 0.00s
-Total runtime: 1.09s
-
+> Task :generateModMetadata UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :createMinecraftArtifacts UP-TO-DATE
 
 > Task :compileJava
-Note: Some input files use or override a deprecated API.
-Note: Recompile with -Xlint:deprecation for details.
-Note: Some input files use unchecked or unsafe operations.
+Note: E:\New Frontiers\src\main\java\com\newfrontiers\railway\RailwayEngineeringGameTests.java uses unchecked or unsafe operations.
 Note: Recompile with -Xlint:unchecked for details.
 
 > Task :classes
-> Task :compileTestJava
-> Task :testClasses
+> Task :compileTestJava UP-TO-DATE
+> Task :testClasses UP-TO-DATE
 
 > Task :test
 
@@ -192,6 +147,8 @@ NewFrontiersWorldDataMigrationTest > migratedV2RoundTripsWithoutRepeatingMigrati
 NewFrontiersWorldDataMigrationTest > schema8MigratesTo9PreservingRailwayStateAndAddingEmptyExpansionStores() PASSED
 
 NewFrontiersWorldDataMigrationTest > invalidSettlementBecomesQuarantinedDuringMigration() PASSED
+
+NewFrontiersWorldDataMigrationTest > schema9MigratesTo10PreservingRailwayStateAndAddingSurveyStore() PASSED
 
 NewFrontiersWorldDataMigrationTest > futureSchemaStillWinsOverMigration() PASSED
 
@@ -609,6 +566,8 @@ RailwayDomainTest > manifestRoundTripsThroughTag() PASSED
 
 RailwayDomainTest > cargoManifestValidatesQuantitiesAndTransitions() PASSED
 
+RailwayDomainTest > stationCandidateAcceptsUnknownTerrainSentinel() PASSED
+
 RailwayDomainTest > manifestRejectsInvalidAccounting() PASSED
 
 RailwayDomainTest > assignmentStateMachineIsExplicit() PASSED
@@ -640,6 +599,14 @@ RailwayPlannerTest > obstructionForcesDetour() PASSED
 RailwayPlannerTest > bridgeBoundaryPolicyIsExact() PASSED
 
 RailwayPlannerTest > routeRecordsRetainCandidatesAndRejectedReasons() PASSED
+
+RailwayRollingStockCatalogTest > presetStatesAreOrientedForAxisAndDirection() PASSED
+
+RailwayRollingStockCatalogTest > bundledCatalogContainsVersionedDataSourceOfTruth() PASSED
+
+RailwayRollingStockCatalogTest > malformedCatalogsFailClosed() PASSED
+
+RailwayRollingStockCatalogTest > compositionLengthsMatchPlacedCarriageGeometry() PASSED
 
 RailwayStationRouteTest > stationBecomingMissingIsInvalidatedNotRecreated() PASSED
 
@@ -695,6 +662,6 @@ SettlementRecordTest > rejectsNegativePopulation() PASSED
 
 [Incubating] Problems report is available at: file:///E:/New%20Frontiers/build/reports/problems/problems-report.html
 
-BUILD SUCCESSFUL in 6s
-7 actionable tasks: 7 executed
+BUILD SUCCESSFUL in 4s
+6 actionable tasks: 2 executed, 4 up-to-date
 Configuration cache entry reused.
