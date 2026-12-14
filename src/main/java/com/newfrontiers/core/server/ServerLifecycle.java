@@ -1,6 +1,11 @@
 package com.newfrontiers.core.server;
 
 import com.newfrontiers.NewFrontiers;
+import com.newfrontiers.background.BackgroundSimulationService;
+import com.newfrontiers.background.SimulationEventService;
+import com.newfrontiers.background.SimulationRuntime;
+import com.newfrontiers.caravan.CaravanService;
+import com.newfrontiers.economy.WalletService;
 import com.newfrontiers.construction.BuildingReloadListener;
 import com.newfrontiers.construction.ConstructionService;
 import com.newfrontiers.construction.FarmService;
@@ -50,7 +55,10 @@ public final class ServerLifecycle {
 
     public static void onServerStarted(ServerStartedEvent event) {
         SimulationClock.start(event.getServer());
-        scheduler = new SimulationScheduler(NewFrontiersConfig.SCHEDULER_MAX_QUEUE_SIZE.get());
+        com.newfrontiers.core.simulation.SimulationMetrics.configureWindow(
+                NewFrontiersConfig.METRICS_WINDOW_TICKS.get());
+        scheduler = new SimulationScheduler(NewFrontiersConfig.SCHEDULER_MAX_QUEUE_SIZE.get(),
+                NewFrontiersConfig.SCHEDULER_MAX_TASKS_PER_TICK.get());
 
         try {
             SettlementService settlements = SettlementService.load(event.getServer());
@@ -73,6 +81,20 @@ public final class ServerLifecycle {
             ConstructionService.start(settlements, scheduler, event.getServer());
             FarmService.start(settlements, scheduler, event.getServer());
 
+            // Phase 9: persistent background simulation, virtual caravans and player wallets.
+            SimulationEventService eventService = new SimulationEventService(settlements.worldData());
+            CaravanService caravanService = new CaravanService(settlements.worldData(), eventService);
+            WalletService walletService = new WalletService(settlements.worldData());
+            BackgroundSimulationService backgroundService = new BackgroundSimulationService(
+                    settlements.worldData(), eventService, caravanService, scheduler,
+                    () -> event.getServer().overworld().getGameTime(),
+                    record -> {
+                        var level = event.getServer().getLevel(record.dimension());
+                        return level != null && level.isLoaded(record.center());
+                    });
+            SimulationRuntime.set(backgroundService, eventService, caravanService, walletService);
+            backgroundService.start();
+
             PoliticalRegistry registry = PoliticalRegistry.current();
             NewFrontiers.LOGGER.info("Political registry: {} bloc(s), {} culture(s), {} default relation pair(s)",
                     registry.blocs().size(), registry.cultures().size(), registry.defaultRelations().size());
@@ -94,11 +116,20 @@ public final class ServerLifecycle {
             return;
         }
         long budgetNanos = NewFrontiersConfig.SCHEDULER_BUDGET_MICROS.get() * 1_000L;
+        long passStart = System.nanoTime();
         scheduler.tick(SimulationClock.ticksThisSession(), budgetNanos);
+        com.newfrontiers.core.simulation.SimulationMetrics.recordTick(
+                Math.max(0L, System.nanoTime() - passStart));
+    }
+
+    public static SimulationScheduler scheduler() {
+        return scheduler;
     }
 
     public static void onServerStopping(ServerStoppingEvent event) {
         SimulationClock.stop();
+        SimulationRuntime.background().ifPresent(BackgroundSimulationService::stop);
+        SimulationRuntime.clear();
         FarmService.current().ifPresent(FarmService::stop);
         ConstructionService.current().ifPresent(ConstructionService::stop);
         EconomyService.current().ifPresent(EconomyService::stop);

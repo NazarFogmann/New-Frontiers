@@ -28,6 +28,10 @@ import com.newfrontiers.railway.RailwayStation;
 import com.newfrontiers.railway.RailwayStationSurvey;
 import com.newfrontiers.railway.RailwayStationVisitRecorder;
 import com.newfrontiers.railway.RailwayTariffReservation;
+import com.newfrontiers.background.SettlementSimState;
+import com.newfrontiers.background.SimulationEvent;
+import com.newfrontiers.caravan.VirtualCaravan;
+import com.newfrontiers.economy.PlayerWallet;
 import com.newfrontiers.railway.RailwayTrain;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.politics.DiplomacyKey;
@@ -93,6 +97,10 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_RAILWAY_SURVEYS = "railwayStationSurveys";
     private static final String TAG_RAILWAY_STATION_VISITS = "railwayStationVisits";
     private static final String TAG_RAILWAY_TARIFFS = "railwayTariffs";
+    private static final String TAG_BACKGROUND_STATES = "backgroundStates";
+    private static final String TAG_SIMULATION_EVENTS = "simulationEvents";
+    private static final String TAG_CARAVANS = "caravans";
+    private static final String TAG_PLAYER_WALLETS = "playerWallets";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -143,6 +151,10 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, RailwayStationSurvey> railwayStationSurveys = new LinkedHashMap<>();
     private final List<RailwayStationVisitRecorder.Visit> railwayStationVisits = new ArrayList<>();
     private final Map<UUID, RailwayTariffReservation> railwayTariffReservations = new LinkedHashMap<>();
+    private final Map<UUID, SettlementSimState> backgroundStates = new LinkedHashMap<>();
+    private final Map<UUID, SimulationEvent> simulationEvents = new LinkedHashMap<>();
+    private final Map<UUID, VirtualCaravan> caravans = new LinkedHashMap<>();
+    private final Map<UUID, PlayerWallet> playerWallets = new LinkedHashMap<>();
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -169,9 +181,11 @@ public final class NewFrontiersWorldData extends SavedData {
      * preserves the original tag.
      */
     public static NewFrontiersWorldData load(CompoundTag tag, HolderLookup.Provider registries) {
+        long started = System.nanoTime();
         try {
             NewFrontiersWorldData data = new NewFrontiersWorldData();
             data.read(tag);
+            com.newfrontiers.core.simulation.SimulationMetrics.recordLoad(System.nanoTime() - started);
             return data;
         } catch (UnsupportedSchemaException e) {
             return readOnly(tag, e.getMessage(), null);
@@ -250,6 +264,10 @@ public final class NewFrontiersWorldData extends SavedData {
         readRailwayStationSurveys(tag);
         readRailwayStationVisits(tag);
         readRailwayTariffReservations(tag);
+        readBackgroundStates(tag);
+        readSimulationEvents(tag);
+        readCaravans(tag);
+        readPlayerWallets(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -983,6 +1001,74 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    private void readBackgroundStates(CompoundTag tag) {
+        if (!(tag.get(TAG_BACKGROUND_STATES) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                SettlementSimState state = SettlementSimState.fromTag(record);
+                if (backgroundStates.putIfAbsent(state.settlementId(), state) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate background state"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readSimulationEvents(CompoundTag tag) {
+        if (!(tag.get(TAG_SIMULATION_EVENTS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                SimulationEvent event = SimulationEvent.fromTag(record);
+                if (simulationEvents.putIfAbsent(event.id(), event) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate simulation event"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readCaravans(CompoundTag tag) {
+        if (!(tag.get(TAG_CARAVANS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                VirtualCaravan caravan = VirtualCaravan.fromTag(record);
+                if (caravans.putIfAbsent(caravan.id(), caravan) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate caravan id"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
+    private void readPlayerWallets(CompoundTag tag) {
+        if (!(tag.get(TAG_PLAYER_WALLETS) instanceof ListTag list)) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag record = list.getCompound(i);
+            try {
+                PlayerWallet wallet = PlayerWallet.fromTag(record);
+                if (playerWallets.putIfAbsent(wallet.playerId(), wallet) != null) {
+                    rejected.add(new RejectedRecord(record, "duplicate player wallet"));
+                }
+            } catch (SettlementDataException | RuntimeException e) {
+                rejected.add(new RejectedRecord(record, e.getMessage()));
+            }
+        }
+    }
+
     private boolean repairMissingEconomies() {        boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
             if (!economies.containsKey(settlementId)) {
@@ -1220,6 +1306,7 @@ public final class NewFrontiersWorldData extends SavedData {
         if (readOnly) {
             return preservedTag == null ? new CompoundTag() : preservedTag.copy();
         }
+        long startedNanos = System.nanoTime();
 
         CompoundTag root = new CompoundTag();
         root.putInt(TAG_SCHEMA_VERSION, schemaVersion);
@@ -1406,6 +1493,30 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         root.put(TAG_RAILWAY_TARIFFS, tariffList);
 
+        ListTag backgroundList = new ListTag();
+        for (SettlementSimState state : backgroundStates.values()) {
+            backgroundList.add(state.toTag());
+        }
+        root.put(TAG_BACKGROUND_STATES, backgroundList);
+
+        ListTag eventList = new ListTag();
+        for (SimulationEvent event : simulationEvents.values()) {
+            eventList.add(event.toTag());
+        }
+        root.put(TAG_SIMULATION_EVENTS, eventList);
+
+        ListTag caravanList = new ListTag();
+        for (VirtualCaravan caravan : caravans.values()) {
+            caravanList.add(caravan.toTag());
+        }
+        root.put(TAG_CARAVANS, caravanList);
+
+        ListTag walletList = new ListTag();
+        for (PlayerWallet wallet : playerWallets.values()) {
+            walletList.add(wallet.toTag());
+        }
+        root.put(TAG_PLAYER_WALLETS, walletList);
+
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
             CompoundTag wrapper = new CompoundTag();
@@ -1414,6 +1525,7 @@ public final class NewFrontiersWorldData extends SavedData {
             rejectedList.add(wrapper);
         }
         root.put(TAG_REJECTED, rejectedList);
+        com.newfrontiers.core.simulation.SimulationMetrics.recordSave(System.nanoTime() - startedNanos);
         return root;
     }
 
@@ -2410,6 +2522,110 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("unknown tariff reservation");
         }
         railwayTariffReservations.put(reservation.id(), reservation);
+        markDirty();
+    }
+
+    // --- Phase 9 background simulation, caravans and wallets --------------------------------
+
+    public Optional<SettlementSimState> backgroundState(UUID settlementId) {
+        return settlementId == null ? Optional.empty()
+                : Optional.ofNullable(backgroundStates.get(settlementId));
+    }
+
+    public List<SettlementSimState> backgroundStates() {
+        return List.copyOf(backgroundStates.values());
+    }
+
+    public void putBackgroundState(SettlementSimState state) throws SettlementDataException {
+        ensureWritable();
+        if (state == null || !settlements.containsKey(state.settlementId())) {
+            throw new SettlementDataException("background state references unknown settlement");
+        }
+        backgroundStates.put(state.settlementId(), state);
+        markDirty();
+    }
+
+    public Optional<SimulationEvent> simulationEvent(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(simulationEvents.get(id));
+    }
+
+    public List<SimulationEvent> simulationEvents() {
+        return List.copyOf(simulationEvents.values());
+    }
+
+    public void putSimulationEvent(SimulationEvent event) throws SettlementDataException {
+        ensureWritable();
+        if (event == null) {
+            throw new SettlementDataException("simulation event must not be null");
+        }
+        simulationEvents.put(event.id(), event);
+        markDirty();
+    }
+
+    public void removeSimulationEvent(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (simulationEvents.remove(id) != null) {
+            markDirty();
+        }
+    }
+
+    public Optional<VirtualCaravan> caravan(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(caravans.get(id));
+    }
+
+    public List<VirtualCaravan> caravans() {
+        return List.copyOf(caravans.values());
+    }
+
+    public void addCaravan(VirtualCaravan caravan) throws SettlementDataException {
+        ensureWritable();
+        if (caravan == null) {
+            throw new SettlementDataException("caravan must not be null");
+        }
+        if (caravans.putIfAbsent(caravan.id(), caravan) != null) {
+            throw new SettlementDataException("duplicate caravan id");
+        }
+        markDirty();
+    }
+
+    public void updateCaravan(VirtualCaravan caravan) throws SettlementDataException {
+        ensureWritable();
+        if (caravan == null || !caravans.containsKey(caravan.id())) {
+            throw new SettlementDataException("unknown caravan: " + (caravan == null ? "null" : caravan.id()));
+        }
+        caravans.put(caravan.id(), caravan);
+        markDirty();
+    }
+
+    public Optional<PlayerWallet> playerWallet(UUID playerId) {
+        return playerId == null ? Optional.empty() : Optional.ofNullable(playerWallets.get(playerId));
+    }
+
+    public List<PlayerWallet> playerWallets() {
+        return List.copyOf(playerWallets.values());
+    }
+
+    public PlayerWallet ensurePlayerWallet(UUID playerId) throws SettlementDataException {
+        ensureWritable();
+        if (playerId == null) {
+            throw new SettlementDataException("player id is required");
+        }
+        PlayerWallet existing = playerWallets.get(playerId);
+        if (existing != null) {
+            return existing;
+        }
+        PlayerWallet created = PlayerWallet.empty(playerId);
+        playerWallets.put(playerId, created);
+        markDirty();
+        return created;
+    }
+
+    public void updatePlayerWallet(PlayerWallet wallet) throws SettlementDataException {
+        ensureWritable();
+        if (wallet == null) {
+            throw new SettlementDataException("wallet must not be null");
+        }
+        playerWallets.put(wallet.playerId(), wallet);
         markDirty();
     }
 

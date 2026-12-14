@@ -36,9 +36,10 @@ public final class EconomyService {
     public static EconomyService start(SettlementService settlements, SimulationScheduler scheduler) {
         EconomyService service = new EconomyService(settlements, scheduler);
         current = service;
-        service.scheduleAllRules();
-        LOGGER.info("Economy service ready: {} account(s), {} rule task(s)",
-                service.data.economies().size(), scheduler.pendingCount());
+        // Phase 9: production rules are executed by BackgroundSimulationService, which owns the
+        // bounded, idempotent, no-offline-progress scheduler for both loaded and unloaded settlements.
+        LOGGER.info("Economy service ready: {} account(s); production rules run through the background scheduler",
+                service.data.economies().size());
         return service;
     }
 
@@ -49,52 +50,6 @@ public final class EconomyService {
     public void stop() {
         active = false;
         current = null;
-    }
-
-    private void scheduleAllRules() {
-        for (SettlementEconomy economy : data.economies()) {
-            for (ProductionRule rule : economy.rules()) {
-                if (rule.enabled()) {
-                    scheduleRule(economy.settlementId(), rule.id(), rule.intervalTicks());
-                }
-            }
-        }
-    }
-
-    private void scheduleRule(UUID settlementId, String ruleId, int intervalTicks) {
-        if (!active) {
-            return;
-        }
-        String key = "economy:" + settlementId + ":" + ruleId;
-        scheduler.scheduleUnique(Math.max(1, intervalTicks), 5, key,
-                () -> tickRule(settlementId, ruleId, intervalTicks));
-    }
-
-    private void tickRule(UUID settlementId, String ruleId, int intervalTicks) {
-        if (!active) {
-            return;
-        }
-        try {
-            SettlementEconomy economy = data.economy(settlementId).orElse(null);
-            if (economy == null) {
-                return;
-            }
-            ProductionRule rule = economy.rule(ruleId).orElse(null);
-            if (rule == null || !rule.enabled()) {
-                return;
-            }
-            ProductionEngine.Result result = ProductionEngine.apply(rule, economy.ledger(), UUID.randomUUID());
-            if (result == ProductionEngine.Result.APPLIED) {
-                data.markDirty();
-                LOGGER.debug("Applied production rule {} for settlement {}", ruleId, settlementId);
-            } else if (result == ProductionEngine.Result.INSUFFICIENT_INPUT) {
-                LOGGER.debug("Rule {} skipped for settlement {}: insufficient input", ruleId, settlementId);
-            }
-        } catch (EconomyDataException | RuntimeException e) {
-            LOGGER.error("Production rule {} failed for settlement {}", ruleId, settlementId, e);
-        } finally {
-            scheduleRule(settlementId, ruleId, intervalTicks);
-        }
     }
 
     public SettlementEconomy economy(UUID settlementId) throws SettlementDataException {

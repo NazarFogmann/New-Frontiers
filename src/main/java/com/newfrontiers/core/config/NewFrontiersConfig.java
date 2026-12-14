@@ -34,6 +34,40 @@ public final class NewFrontiersConfig {
             .comment("Upper bound on pending scheduled tasks. Scheduling fails rather than growing without limit.")
             .defineInRange("schedulerMaxQueueSize", 4096, 16, 65_536);
 
+    // --- Phase 9 background simulation --------------------------------------------------------
+
+    public static final ModConfigSpec.IntValue SCHEDULER_MAX_TASKS_PER_TICK = BUILDER
+            .comment("Maximum scheduled tasks executed in one server tick, independent of the time budget.")
+            .defineInRange("schedulerMaxTasksPerTick", 64, 1, 4096);
+
+    public static final ModConfigSpec.IntValue BACKGROUND_INTERVAL_TICKS = BUILDER
+            .comment("Ticks between background settlement simulation passes.")
+            .defineInRange("backgroundIntervalTicks", 20, 1, 1200);
+
+    public static final ModConfigSpec.IntValue BACKGROUND_SETTLEMENTS_PER_PASS = BUILDER
+            .comment("Maximum settlements examined in one background pass. A round-robin cursor guarantees fairness.")
+            .defineInRange("backgroundSettlementsPerPass", 32, 1, 2048);
+
+    public static final ModConfigSpec.IntValue BACKGROUND_PASS_BUDGET_MICROS = BUILDER
+            .comment("Time budget inside one background pass, in microseconds. Remaining work is deferred to the next pass.")
+            .defineInRange("backgroundPassBudgetMicros", 1000, 100, 20_000);
+
+    public static final ModConfigSpec.IntValue SIMULATION_EVENTS_PER_PASS = BUILDER
+            .comment("Maximum pending simulation events processed per background pass.")
+            .defineInRange("simulationEventsPerPass", 32, 1, 4096);
+
+    public static final ModConfigSpec.IntValue CARAVAN_SPEED_MILLIBLOCKS_PER_TICK = BUILDER
+            .comment("Overland caravan speed in 1/1000 block per server tick (500 = 0.5 block/tick).")
+            .defineInRange("caravanSpeedMilliblocksPerTick", 500, 1, 100_000);
+
+    public static final ModConfigSpec.IntValue CARAVAN_MAX_ACTIVE = BUILDER
+            .comment("Maximum non-terminal virtual caravans in the world.")
+            .defineInRange("caravanMaxActive", 128, 1, 4096);
+
+    public static final ModConfigSpec.IntValue METRICS_WINDOW_TICKS = BUILDER
+            .comment("Rolling window of server ticks used for tick-duration percentiles.")
+            .defineInRange("metricsWindowTicks", 1200, 20, 72000);
+
     // --- Phase 4 construction -------------------------------------------------------------
 
     public static final ModConfigSpec.IntValue CONSTRUCTION_INTERVAL_TICKS = BUILDER

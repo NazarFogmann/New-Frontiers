@@ -3,6 +3,7 @@ package com.newfrontiers.core.commands;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -94,6 +95,8 @@ import com.newfrontiers.railway.RailwayStationStatus;
 import com.newfrontiers.railway.RailwayStationSurvey;
 import com.newfrontiers.railway.RailwayStationVisitRecorder;
 import com.newfrontiers.railway.RailwayOperatingCost;
+import com.newfrontiers.core.simulation.SimulationScheduler;
+import com.newfrontiers.background.SimulationRuntime;
 import com.newfrontiers.railway.RailwayTariffReservation;
 import com.newfrontiers.railway.RailwayStationSurveyService;
 import com.newfrontiers.railway.RailwayTrain;
@@ -160,6 +163,9 @@ public final class NewFrontiersCommands {
                 .then(logisticsNode())
                 .then(infrastructureNode())
                 .then(railwayNode())
+                .then(simulationNode())
+                .then(caravanNode())
+                .then(walletNode())
                 .then(diagnosticsNode()));
     }
 
@@ -339,8 +345,73 @@ public final class NewFrontiersCommands {
                                 .executes(NewFrontiersCommands::listCurrencyTransactions)));
     }
 
-    private static LiteralArgumentBuilder<CommandSourceStack> blocNode() {
-        return Commands.literal("bloc")
+    private static LiteralArgumentBuilder<CommandSourceStack> simulationNode() {
+        return Commands.literal("simulation")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectBackgroundState)))
+                .then(Commands.literal("metrics").executes(NewFrontiersCommands::simulationMetrics))
+                .then(Commands.literal("events").executes(NewFrontiersCommands::listSimulationEvents))
+                .then(Commands.literal("pass").executes(NewFrontiersCommands::forceBackgroundPass))
+                .then(Commands.literal("reset").executes(NewFrontiersCommands::resetSimulationMetrics))
+                .then(Commands.literal("seed")
+                        .then(Commands.argument("count", IntegerArgumentType.integer(1, 512))
+                                .executes(NewFrontiersCommands::seedSettlements)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> caravanNode() {
+        return Commands.literal("caravan")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listCaravans))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectCaravan)))
+                .then(Commands.literal("dispatch")
+                        .then(Commands.argument("origin", UuidArgument.uuid())
+                                .then(Commands.argument("destination", UuidArgument.uuid())
+                                        .then(Commands.argument("resource", net.minecraft.commands.arguments.ResourceLocationArgument.id())
+                                                .then(Commands.argument("quantity", IntegerArgumentType.integer(1, 100000))
+                                                        .executes(NewFrontiersCommands::dispatchCaravan))))))
+                .then(Commands.literal("cancel")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::cancelCaravan)))
+                .then(Commands.literal("fail")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .then(Commands.argument("reason", StringArgumentType.greedyString())
+                                        .executes(NewFrontiersCommands::failCaravan))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> walletNode() {
+        return Commands.literal("wallet")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("balance")
+                        .then(Commands.argument("player", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::walletBalance)))
+                .then(Commands.literal("transactions")
+                        .then(Commands.argument("player", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::walletTransactions)))
+                .then(Commands.literal("toPlayer")
+                        .then(Commands.argument("from", UuidArgument.uuid())
+                                .then(Commands.argument("to", UuidArgument.uuid())
+                                        .then(Commands.argument("amount", LongArgumentType.longArg(1L))
+                                                .then(Commands.argument("reference", StringArgumentType.word())
+                                                        .executes(NewFrontiersCommands::walletToPlayer))))))
+                .then(Commands.literal("toSettlement")
+                        .then(Commands.argument("player", UuidArgument.uuid())
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .then(Commands.argument("amount", LongArgumentType.longArg(1L))
+                                                .then(Commands.argument("reference", StringArgumentType.word())
+                                                        .executes(NewFrontiersCommands::walletToSettlement))))))
+                .then(Commands.literal("fromSettlement")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .then(Commands.argument("player", UuidArgument.uuid())
+                                        .then(Commands.argument("amount", LongArgumentType.longArg(1L))
+                                                .then(Commands.argument("reference", StringArgumentType.word())
+                                                        .executes(NewFrontiersCommands::walletFromSettlement))))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> blocNode() {        return Commands.literal("bloc")
                 .requires(NewFrontiersCommands::hasPermission)
                 .then(Commands.literal("list").executes(NewFrontiersCommands::listBlocs))
                 .then(Commands.literal("inspect")
@@ -1432,6 +1503,408 @@ public final class NewFrontiersCommands {
             }
             return transactions.size();
         } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int inspectBackgroundState(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        SettlementService settlements = settlementServiceOrFail(source);
+        if (settlements == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "settlement");
+        SettlementRecord record = settlements.get(id).orElse(null);
+        if (record == null) {
+            source.sendFailure(Component.literal(PREFIX + "No settlement with id " + id));
+            return 0;
+        }
+        var data = settlements.worldData();
+        var state = data.backgroundState(id);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Background state for " + record.name()
+                + " [" + id + "] stage=" + record.stage().id() + " population=" + record.population()), false);
+        if (state.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("  not observed yet (first background pass initializes it)"), false);
+        } else {
+            var value = state.get();
+            source.sendSuccess(() -> Component.literal("  mode=" + value.mode()
+                    + " lastProcessedGameTime=" + value.lastProcessedGameTime()
+                    + " lastModeChangeGameTime=" + value.lastModeChangeGameTime()
+                    + " passes=" + value.passes()
+                    + " productionApplied=" + value.productionApplied()
+                    + " consumptionApplied=" + value.consumptionApplied()
+                    + " insufficientInput=" + value.insufficientInput()
+                    + " foodLowLatched=" + value.foodLowLatched()), false);
+        }
+        data.economy(id).ifPresent(economy -> {
+            for (var entry : economy.ledger().balances().entrySet()) {
+                source.sendSuccess(() -> Component.literal("  stock " + entry.getKey() + "="
+                        + entry.getValue() + " reserved="
+                        + economy.ledger().reserved(entry.getKey())), false);
+            }
+            source.sendSuccess(() -> Component.literal("  currency balance="
+                    + economy.currencyBalance() + " credits"), false);
+        });
+        return 1;
+    }
+
+    private static int simulationMetrics(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        SimulationScheduler scheduler = com.newfrontiers.core.server.ServerLifecycle.scheduler();
+        source.sendSuccess(() -> Component.literal(PREFIX + "New Frontiers simulation metrics"), false);
+        if (scheduler != null) {
+            var m = scheduler.metrics();
+            source.sendSuccess(() -> Component.literal("  scheduler: passes=" + m.passes()
+                    + " executed=" + m.totalExecuted() + " failed=" + m.totalFailed()
+                    + " cancelled=" + m.totalCancelled() + " lastExecuted=" + m.lastExecuted()
+                    + " lastFailed=" + m.lastFailed() + " deferred=" + m.lastDeferred()
+                    + " maxExecutedPerTick=" + m.maxExecutedPerTick() + "/" + m.maxTasksPerTick()
+                    + " queue=" + m.queueDepth() + " maxQueue=" + m.maxQueueDepth()
+                    + " longestWaitTicks=" + m.longestWaitTicks()
+                    + " lastPassUs=" + (m.lastPassNanos() / 1000.0)
+                    + " avgTaskUs=" + m.avgTaskMicros() + " worstTaskUs=" + m.worstTaskMicros()), false);
+            for (var entry : m.categories().entrySet()) {
+                source.sendSuccess(() -> Component.literal("  category " + entry.getKey()
+                        + ": executed=" + entry.getValue()[0] + " failed=" + entry.getValue()[1]), false);
+            }
+        }
+        SimulationRuntime.background().ifPresent(background -> {
+            var b = background.metrics();
+            source.sendSuccess(() -> Component.literal("  background: passes=" + b.passes()
+                    + " settlementsProcessed=" + b.settlementsProcessed()
+                    + " deferred=" + b.deferredSettlements() + " maxBatch=" + b.maxBatchProcessed()
+                    + " productionApplied=" + b.productionApplied()
+                    + " consumptionApplied=" + b.consumptionApplied()
+                    + " insufficientInput=" + b.insufficientInput()
+                    + " eventsProcessed=" + b.eventsProcessed()
+                    + " eventsPending=" + b.eventsPending() + " eventsFailed=" + b.eventsFailed()
+                    + " caravanPasses=" + b.caravanPasses() + " caravanErrors=" + b.caravanErrors()
+                    + " caravansInRecovery=" + b.caravansInRecovery()
+                    + " worstPassUs=" + b.worstPassMicros()), false);
+        });
+        source.sendSuccess(() -> Component.literal("  runtime: "
+                + com.newfrontiers.core.simulation.SimulationMetrics.describe()), false);
+        try {
+            java.nio.file.Path dataFile = source.getServer().getWorldPath(
+                    net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data")
+                    .resolve("newfrontiers_world.dat");
+            long size = java.nio.file.Files.exists(dataFile) ? java.nio.file.Files.size(dataFile) : -1L;
+            int settlementCount = source.getServer().getWorldData() == null ? -1
+                    : (com.newfrontiers.settlement.SettlementService.current().isPresent()
+                            ? com.newfrontiers.settlement.SettlementService.current().get().count() : -1);
+            source.sendSuccess(() -> Component.literal("  worldDataFileBytes=" + size
+                    + " settlements=" + settlementCount), false);
+        } catch (Exception e) {
+            source.sendSuccess(() -> Component.literal("  worldDataFileBytes=unavailable"), false);
+        }
+        return 1;
+    }
+
+    private static com.newfrontiers.settlement.SettlementService settlements() {
+        return com.newfrontiers.settlement.SettlementService.current().orElse(null);
+    }
+
+    private static int listSimulationEvents(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var events = com.newfrontiers.background.SimulationRuntime.events();
+        if (events.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Simulation runtime is not available"));
+            return 0;
+        }
+        var service = events.get();
+        List<com.newfrontiers.background.SimulationEvent> pending = service.pending();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Simulation events: pending=" + pending.size()
+                + " processed=" + service.processedCount() + " failed=" + service.failedCount()), false);
+        int shown = 0;
+        for (var event : pending) {
+            if (shown++ >= 20) {
+                break;
+            }
+            source.sendSuccess(() -> Component.literal("  PENDING [" + event.id() + "] " + event.kind()
+                    + " settlement=" + event.settlementId() + " ref=" + event.reference()
+                    + " attempts=" + event.attempts() + " created=" + event.createdGameTime()), false);
+        }
+        return pending.size();
+    }
+
+    private static int resetSimulationMetrics(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        SimulationScheduler scheduler = com.newfrontiers.core.server.ServerLifecycle.scheduler();
+        if (scheduler != null) {
+            scheduler.resetMetrics();
+        }
+        SimulationRuntime.background().ifPresent(com.newfrontiers.background.BackgroundSimulationService::resetMetrics);
+        com.newfrontiers.core.simulation.SimulationMetrics.reset();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Simulation measurement counters reset"), false);
+        return 1;
+    }
+
+    private static int forceBackgroundPass(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var background = com.newfrontiers.background.SimulationRuntime.background();
+        if (background.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Background simulation is not available"));
+            return 0;
+        }
+        background.get().pass(com.newfrontiers.core.simulation.SimulationClock.ticksThisSession());
+        source.sendSuccess(() -> Component.literal(PREFIX + "Ran one bounded background pass"), false);
+        return 1;
+    }
+
+    private static int seedSettlements(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        SettlementService settlements = settlementServiceOrFail(source);
+        if (settlements == null) {
+            return 0;
+        }
+        int count = IntegerArgumentType.getInteger(context, "count");
+        var data = settlements.worldData();
+        int start = data.settlementCount();
+        ItemResource wheat = ItemResource.parse("minecraft:wheat");
+        ItemResource bread = ItemResource.parse("minecraft:bread");
+        int created = 0;
+        try {
+            for (int i = 0; i < count; i++) {
+                int index = start + i;
+                UUID id = UUID.randomUUID();
+                SettlementRecord record = new SettlementRecord(id, "Sim-" + index,
+                        "newfrontiers:north_american", "newfrontiers:new_world_union",
+                        net.minecraft.world.level.Level.OVERWORLD,
+                        new BlockPos(200 + index * 48, 64, 0), SettlementStage.VILLAGE, 20, 0L);
+                data.add(record);
+                var economy = data.ensureEconomy(id);
+                economy.ledger().add(wheat, 128L);
+                economy.ledger().add(bread, 64L);
+                data.updateEconomy(economy);
+                created++;
+            }
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Seed failed after " + created + ": " + e.getMessage()));
+            return created;
+        }
+        int total = created;
+        source.sendSuccess(() -> Component.literal(PREFIX + "Seeded " + total
+                + " background test settlement(s) with wheat/bread stock"), false);
+        return created;
+    }
+
+    private static int listCaravans(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var caravans = com.newfrontiers.background.SimulationRuntime.caravans();
+        if (caravans.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Caravan runtime is not available"));
+            return 0;
+        }
+        List<com.newfrontiers.caravan.VirtualCaravan> list = caravans.get().list();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Virtual caravans (" + list.size() + "):"), false);
+        for (var caravan : list) {
+            source.sendSuccess(() -> Component.literal("  [" + caravan.id() + "] " + caravan.status()
+                    + " " + caravan.originSettlementId() + " -> " + caravan.destinationSettlementId()
+                    + " " + caravan.cargo() + " progress=" + caravan.progressMilliblocks() + "/"
+                    + caravan.totalMilliblocks() + " " + caravan.message()), false);
+        }
+        return list.size();
+    }
+
+    private static int inspectCaravan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var caravans = com.newfrontiers.background.SimulationRuntime.caravans();
+        if (caravans.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Caravan runtime is not available"));
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        var caravan = caravans.get().get(id);
+        if (caravan.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "No caravan with id " + id));
+            return 0;
+        }
+        var c = caravan.get();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Caravan " + c.id() + ": status=" + c.status()
+                + " origin=" + c.originSettlementId() + " destination=" + c.destinationSettlementId()
+                + " owner=" + c.ownerSettlementId() + " cargo=" + c.cargo()
+                + " provenanceTx=" + c.provenanceTransactionId() + " distance=" + c.distanceBlocks()
+                + " progress=" + c.progressMilliblocks() + "/" + c.totalMilliblocks()
+                + " speed=" + c.speedMilliblocksPerTick() + " created=" + c.createdGameTime()
+                + " updated=" + c.updatedGameTime() + " completed=" + c.completedGameTime()
+                + " recoveryTarget=" + c.recoveryTarget() + " message=" + c.message()), false);
+        return 1;
+    }
+
+    private static int dispatchCaravan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var caravans = com.newfrontiers.background.SimulationRuntime.caravans();
+        if (caravans.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Caravan runtime is not available"));
+            return 0;
+        }
+        UUID origin = UuidArgument.getUuid(context, "origin");
+        UUID destination = UuidArgument.getUuid(context, "destination");
+        ItemResource resource;
+        try {
+            resource = ItemResource.parse(net.minecraft.commands.arguments.ResourceLocationArgument
+                    .getId(context, "resource").toString());
+        } catch (RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Invalid resource: " + e.getMessage()));
+            return 0;
+        }
+        int quantity = IntegerArgumentType.getInteger(context, "quantity");
+        try {
+            var caravan = caravans.get().dispatch(origin, destination, origin,
+                    Map.of(resource, (long) quantity), tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Dispatched caravan [" + caravan.id()
+                    + "] " + quantity + "x " + resource + " " + origin + " -> " + destination
+                    + " distance=" + caravan.distanceBlocks() + " blocks"), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int cancelCaravan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var caravans = com.newfrontiers.background.SimulationRuntime.caravans();
+        if (caravans.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Caravan runtime is not available"));
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            var caravan = caravans.get().cancel(id, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Caravan " + id + " -> " + caravan.status()
+                    + ": " + caravan.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int failCaravan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var caravans = com.newfrontiers.background.SimulationRuntime.caravans();
+        if (caravans.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Caravan runtime is not available"));
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        String reason = StringArgumentType.getString(context, "reason");
+        try {
+            var caravan = caravans.get().fail(id, tick(source), reason);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Caravan " + id + " -> " + caravan.status()
+                    + ": " + caravan.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int walletBalance(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var wallets = com.newfrontiers.background.SimulationRuntime.wallets();
+        if (wallets.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Wallet runtime is not available"));
+            return 0;
+        }
+        UUID player = UuidArgument.getUuid(context, "player");
+        long balance = wallets.get().balance(player);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Wallet " + player + ": balance=" + balance
+                + " credits"), false);
+        return 1;
+    }
+
+    private static int walletTransactions(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var wallets = com.newfrontiers.background.SimulationRuntime.wallets();
+        if (wallets.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Wallet runtime is not available"));
+            return 0;
+        }
+        UUID player = UuidArgument.getUuid(context, "player");
+        var transactions = wallets.get().history(player);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Wallet transactions for " + player + " ("
+                + transactions.size() + "):"), false);
+        for (var tx : transactions) {
+            source.sendSuccess(() -> Component.literal("  [" + tx.id() + "] " + tx.amount() + " "
+                    + tx.reason() + " ref=" + tx.reference() + " tick=" + tx.tick()
+                    + " balanceAfter=" + tx.balanceAfter()), false);
+        }
+        return transactions.size();
+    }
+
+    private static int walletToPlayer(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var wallets = com.newfrontiers.background.SimulationRuntime.wallets();
+        if (wallets.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Wallet runtime is not available"));
+            return 0;
+        }
+        try {
+            UUID from = UuidArgument.getUuid(context, "from");
+            UUID to = UuidArgument.getUuid(context, "to");
+            long amount = LongArgumentType.getLong(context, "amount");
+            String reference = StringArgumentType.getString(context, "reference");
+            wallets.get().transferPlayerToPlayer(from, to, amount, reference, tick(source));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Transferred " + amount + " credits from "
+                    + from + " to " + to + " ref=" + reference + " balances: from="
+                    + wallets.get().balance(from) + " to=" + wallets.get().balance(to)), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int walletToSettlement(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var wallets = com.newfrontiers.background.SimulationRuntime.wallets();
+        SettlementService settlements = settlementServiceOrFail(source);
+        if (wallets.isEmpty() || settlements == null) {
+            source.sendFailure(Component.literal(PREFIX + "Wallet runtime is not available"));
+            return 0;
+        }
+        try {
+            UUID player = UuidArgument.getUuid(context, "player");
+            UUID settlement = UuidArgument.getUuid(context, "settlement");
+            long amount = LongArgumentType.getLong(context, "amount");
+            String reference = StringArgumentType.getString(context, "reference");
+            wallets.get().transferPlayerToSettlement(player, settlement, amount, reference, tick(source));
+            long treasury = settlements.worldData().ensureEconomy(settlement).currencyBalance();
+            source.sendSuccess(() -> Component.literal(PREFIX + "Deposited " + amount + " credits from wallet "
+                    + player + " to treasury " + settlement + " ref=" + reference + " wallet="
+                    + wallets.get().balance(player) + " treasury=" + treasury), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int walletFromSettlement(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var wallets = com.newfrontiers.background.SimulationRuntime.wallets();
+        SettlementService settlements = settlementServiceOrFail(source);
+        if (wallets.isEmpty() || settlements == null) {
+            source.sendFailure(Component.literal(PREFIX + "Wallet runtime is not available"));
+            return 0;
+        }
+        try {
+            UUID settlement = UuidArgument.getUuid(context, "settlement");
+            UUID player = UuidArgument.getUuid(context, "player");
+            long amount = LongArgumentType.getLong(context, "amount");
+            String reference = StringArgumentType.getString(context, "reference");
+            boolean authorized = hasPermission(source);
+            wallets.get().transferSettlementToPlayer(settlement, player, amount, reference, tick(source),
+                    authorized);
+            long treasury = settlements.worldData().ensureEconomy(settlement).currencyBalance();
+            source.sendSuccess(() -> Component.literal(PREFIX + "Withdrew " + amount + " credits from treasury "
+                    + settlement + " to wallet " + player + " ref=" + reference + " treasury=" + treasury
+                    + " wallet=" + wallets.get().balance(player)), false);
+            return 1;
+        } catch (Exception e) {
             source.sendFailure(Component.literal(PREFIX + e.getMessage()));
             return 0;
         }
