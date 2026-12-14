@@ -1,7 +1,7 @@
 # New Frontiers — Project Overview
 
-**Document status:** Phase 4 completion baseline
-**Date:** 2026-12-13
+**Document status:** Phase 9 completion baseline
+**Date:** 2026-12-14
 **Target:** Minecraft Java Edition 1.21.1, NeoForge 21.1.x, Java 21
 
 ## 1. What New Frontiers is
@@ -56,7 +56,7 @@ Eventually the mod should provide:
 - diplomacy from trade agreements to declared war;
 - road caravans (physical nearby, abstract distant);
 - railway planning and freight executed by real Create trains;
-- optional military integration with Superb Warfare (not implemented in Phase 4);
+- optional military integration with Superb Warfare (Phase 10, not started);
 - long-running world simulation that advances only while the server runs;
 - data-driven content packs.
 
@@ -83,8 +83,24 @@ weakened or silently replaced.
 
 ## 7. Current status
 
-Phase 4 is **COMPLETE** for its defined scope: data-driven buildings, bounded site selection,
-persistent queues, staged physical construction, schema 4, mandatory Create/Superb Warfare/KFF
-dependencies, and four live-verified Create faction farms. The full crop planting/growth/harvest cycle
-is explicitly deferred and documented; the farms process physical inputs supplied to their input
-chests. See `PHASE4_IMPLEMENTATION_REPORT.md`.
+**Phases 0–9 are COMPLETE for their defined scopes. Phase 10 (Superb Warfare integration) has not
+started.** Current world-data schema is 10; later phase additions are additive and Phase 8 saves load
+unchanged.
+
+- **Phase 9 (Background World Simulation & Optimization):** unloaded settlements run deterministic
+  numeric production/consumption through the existing economy; active/background transitions are
+  observed without loading chunks; the bounded scheduler has a per-tick budget, task cap, categories
+  and workload metrics; a persistent coalescing event queue; provenance-safe virtual overland
+  caravans; UUID-keyed player wallets with atomic treasury transfers; 10/50/100-settlement
+  measurements and dedicated-server verification. See `PHASE9_BACKGROUND_SIMULATION.md`.
+- **Phase 8 (Create Railway Integration):** real Create trains/stations/schedules/packages, physical
+  P-terminal turnaround with a single internal station service, physical S-curve, junction/branch
+  network, external production-site and multi-settlement logistics, persistent station visits, live
+  dispatch gate, restart recovery, settlement currency and live-graph operating tariffs. See
+  `PHASE8_FINAL_REPORT.md` and `PHASE8_REQUIREMENT_MATRIX.md`.
+- **Phases 0–7:** research/foundation, settlements, NPCs/economy, factions/cultures, autonomous
+  construction/farms, diplomacy, waypoint/logistics core and autonomous infrastructure — all complete
+  for their documented scopes; see the phase reports and `ROADMAP.md`.
+
+Verification baseline: 435 unit tests (0 failures), 37 required GameTests, full build pass, clean
+clones verified from the release bundles (`phase-8-final`, `phase-9-final`).

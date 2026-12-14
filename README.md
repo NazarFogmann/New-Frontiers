@@ -5,39 +5,33 @@ world simulation.
 
 **Target platform:** Minecraft Java Edition 1.21.1 · NeoForge 21.1.x · Java 21
 
-> **Phase 8 status (PARTIALLY COMPLETE):** terrain-aware route planning, abstract construction funding,
-> progressive real Create track construction, real station/rolling-stock assembly, real schedule
-> execution, verified physical package delivery, real 90-degree Bezier curves, a two-carriage
-> locomotive + freight wagon train, physical bridge/tunnel construction, bounded automatic station
-> surveying, a versioned data-driven rolling-stock catalog, real Create schedule-conflict preservation,
-> dedicated-server end-to-end delivery, restart-during-transit recovery, and curved route geometry/
-> construction are implemented and verified. Remaining gaps: dedicated-server traversal of an
-> automatically planned curved route and a P-shaped turnaround/return loop.
-> Schema 10 is migrated and verified.
+> **Current status: Phases 0–9 COMPLETE. Phase 10 (Superb Warfare integration) has not started.**
 >
-> **Phase 7 status (COMPLETE):** data-driven autonomous infrastructure with deterministic needs,
-> deduplicated projects, bounded site selection, real local-container material accounting,
-> conflict-safe administrative workers, physically placed road/storage/workshop structures, full
-> post-construction validation and persistent operational records with verified waypoint/network
-> integration. Schema 7 is migrated and verified. Bridges, railways, remote cargo, visible NPC
-> builders and workshop production simulation are not implemented.
+> **Phase 9 (COMPLETE) — Background World Simulation & Optimization:** unloaded settlements continue
+> deterministic numeric production/consumption through the existing `StockLedger` and production
+> rules; active/background mode is observed with `ServerLevel.isLoaded` without loading chunks;
+> bounded scheduler with a per-tick time budget, task cap, categories and workload metrics; a
+> persistent coalescing event queue with retries; provenance-safe virtual overland caravans; and
+> UUID-keyed player wallets with atomic, replay-safe transfers to and from settlement treasuries.
+> Dedicated-server scenarios verify unloaded production, transitions without duplication, caravan
+> restart without offline progress, wallet persistence and Phase 8 save compatibility; 10/50/100
+> settlement workloads are measured. See [`docs/PHASE9_BACKGROUND_SIMULATION.md`](docs/PHASE9_BACKGROUND_SIMULATION.md).
 >
-> **Phase 6 status (COMPLETE):** persistent transport-independent waypoints, directed/bidirectional
-> network connections, deterministic Dijkstra route planning, logistics requests with a validated
-> lifecycle and bounded expiry, and an empty transport-adapter boundary. Schema 6 is migrated and
-> verified. Physical cargo, Create railway integration, caravans and NPC logistics are not
-> implemented.
+> **Phase 8 (COMPLETE) — Create Railway Integration:** real Create trains, stations, schedules,
+> curves, bridges/tunnels and physical packages; verified P-terminal turnaround with exactly one
+> internal station service and forward exit; physical S-curve and junction/branch networks; external
+> production-site and multi-settlement logistics (A→B→A and direct B→C); persistent station visit
+> recorder; live-graph reachability dispatch gate; restart recovery; settlement currency and
+> deterministic live-graph operating tariffs. See [`docs/PHASE8_FINAL_REPORT.md`](docs/PHASE8_FINAL_REPORT.md),
+> [`docs/PHASE8_REQUIREMENT_MATRIX.md`](docs/PHASE8_REQUIREMENT_MATRIX.md) and
+> [`docs/PHASE8_CURRENCY.md`](docs/PHASE8_CURRENCY.md).
 >
-> **Phase 5 status (COMPLETE):** persistent diplomacy with symmetric relations, directional bloc
-> reputation, structured agreements, trade-treaty permissions, diplomatic conflicts, multilateral
-> alliances and bounded history. Schema 5 is live-migrated and verified. Physical trade delivery and
-> military combat are not implemented.
+> Phases 7, 6, 5, 4, 3, 2, 1 and 0 are COMPLETE for their defined scopes (see the roadmap and phase
+> reports). Schema 10 remains the current world-data schema; Phase 8/9 state uses additive tags.
 >
-> **Phase 4 status (COMPLETE):** data-driven building definitions, bounded site selection,
-> needs-driven planning, persistent construction projects, staged physical construction from real
-> containers, schema 4, and four live-verified Create faction farms (NWU, European, Chinese, Soviet)
-> under the required Create + Superb Warfare + KFF profile. See
-> `docs/PHASE4_COMPLETION_REPORT.md`.
+> **Verification snapshot:** 435 unit tests (0 failures), 37 required GameTests, full `gradlew build`
+> pass, clean-clone verification from the release bundles. Latest tags: `phase-8-final`,
+> `phase-9-final`.
 
 ## Requirements
 
@@ -203,23 +197,66 @@ Phase 8 adds:
 /newfrontiers railway station survey <settlement> <waypoint> <segment> <fromStart> <radius>
 /newfrontiers railway station survey-build <survey> <name>
 /newfrontiers railway station survey-list|survey-inspect ...
-/newfrontiers railway scenario prepare|status|trackcheck|nodes ...
+/newfrontiers railway scenario prepare|status|trackcheck|nodes|graph|approach ...
+/newfrontiers railway scenario pterminal|scurve|network|loop|curve|turnout
 /newfrontiers railway dispatch list|inspect|create|poll|cancel ...
 /newfrontiers railway cargo list|inspect|stage|poll ...
+/newfrontiers railway visits [journey]
+/newfrontiers railway gate <train> <station>
+/newfrontiers railway tariff list|inspect <id>
 /newfrontiers railway reconcile <manifest>
+/newfrontiers economy balance <settlement>
+/newfrontiers economy transactions <settlement>
 ```
 
 Railway integration uses real Create trains/stations and real Create packages. A route or schedule is
-not a delivery; destination package contents are verified. Required GameTests demonstrate a complete
-real train delivery and autonomous construction of real track. See `docs/PHASE8_ARCHITECTURE.md`.
+not a delivery; destination package contents are verified. Phase 8 is complete: the P-terminal
+turnaround, S-curve, junction/branch network, external-site and multi-settlement logistics, persistent
+station visits, live dispatch gate, settlement currency and operating tariffs are implemented and
+verified on dedicated servers. `railway visits` shows recorded arrivals/departures with the real
+Create edge; `railway gate` exercises the live reachability gate; `railway tariff` shows operating-cost
+reservations (formula `20 + 1*liveDistanceBlocks + 2*quantity` credits). See
+[`docs/PHASE8_ARCHITECTURE.md`](docs/PHASE8_ARCHITECTURE.md),
+[`docs/PHASE8_P_TERMINAL_TOPOLOGY.md`](docs/PHASE8_P_TERMINAL_TOPOLOGY.md) and
+[`docs/PHASE8_CURRENCY.md`](docs/PHASE8_CURRENCY.md).
+
+Phase 9 adds:
+
+```text
+/newfrontiers simulation inspect <settlement>
+/newfrontiers simulation metrics
+/newfrontiers simulation events
+/newfrontiers simulation pass
+/newfrontiers simulation reset
+/newfrontiers simulation seed <count>
+
+/newfrontiers caravan list
+/newfrontiers caravan inspect <id>
+/newfrontiers caravan dispatch <origin> <destination> <resource> <quantity>
+/newfrontiers caravan cancel <id>
+/newfrontiers caravan fail <id> <reason>
+
+/newfrontiers wallet balance <player-uuid>
+/newfrontiers wallet transactions <player-uuid>
+/newfrontiers wallet toPlayer <from-player> <to-player> <amount> <reference>
+/newfrontiers wallet toSettlement <player> <settlement> <amount> <reference>
+/newfrontiers wallet fromSettlement <settlement> <player> <amount> <reference>
+```
+
+`simulation` is the bounded background economy for loaded and unloaded settlements (no virtual trains;
+railway movement remains Create-owned). `simulation seed` creates deterministic diagnostic settlements
+with wheat/bread stock. Virtual caravans are persistent numeric records, never entities and never a
+substitute for railways. Player wallets are UUID-keyed non-physical accounts separate from settlement
+treasuries; `wallet fromSettlement` is an operator-authorized treasury withdrawal. See
+[`docs/PHASE9_BACKGROUND_SIMULATION.md`](docs/PHASE9_BACKGROUND_SIMULATION.md).
 
 ## Required dependencies
 
 New Frontiers is **not supported as a standalone mod**. The supported profile requires:
 
 - **Create 6.0.10** for physical construction machinery and Create-powered faction farms.
-- **Superb Warfare 0.8.9.2** (`superbwarfare`) as a required project dependency. Phase 4 does not yet
-  implement Superb Warfare gameplay mechanics.
+- **Superb Warfare 0.8.9.2** (`superbwarfare`) as a required project dependency. Gameplay integration is
+  planned for Phase 10 (not started); Phases 0–9 do not implement Superb Warfare mechanics.
 - **Kotlin for Forge 5.13.0** (`kotlinforforge`) as the Kotlin language/runtime provider required by
   the profile and by Superb Warfare. It is not a gameplay-content mod.
 
@@ -256,7 +293,11 @@ Start with:
 - [`docs/PHASE8_ARCHITECTURE.md`](docs/PHASE8_ARCHITECTURE.md)
 - [`docs/PHASE8_PERSISTENCE.md`](docs/PHASE8_PERSISTENCE.md)
 - [`docs/PHASE8_TEST_PLAN.md`](docs/PHASE8_TEST_PLAN.md)
+- [`docs/PHASE8_CURRENCY.md`](docs/PHASE8_CURRENCY.md)
+- [`docs/PHASE8_P_TERMINAL_TOPOLOGY.md`](docs/PHASE8_P_TERMINAL_TOPOLOGY.md)
+- [`docs/PHASE8_REQUIREMENT_MATRIX.md`](docs/PHASE8_REQUIREMENT_MATRIX.md)
 - [`docs/PHASE8_FINAL_REPORT.md`](docs/PHASE8_FINAL_REPORT.md)
+- [`docs/PHASE9_BACKGROUND_SIMULATION.md`](docs/PHASE9_BACKGROUND_SIMULATION.md)
 
 The project-specific Design Bible is [`Designbible.md`](Designbible.md) (v0.1, Russian). It was read
 in full and is preserved unmodified.

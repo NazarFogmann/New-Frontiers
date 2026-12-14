@@ -7,10 +7,10 @@ transfer bridge is intentionally **not implemented**.
 
 `ItemResource`:
 
-```
+``
 ResourceLocation itemId
 DataComponentPatch components
-```
+``
 
 - Identity is the item registry id plus the component patch, not a display name.
 - `ItemResource.of(ResourceLocation)` creates a plain variant.
@@ -52,11 +52,11 @@ duplication. The missing bridge is documented rather than faked.
 
 `StockLedger` is per settlement:
 
-```
+``
 balances: Map<ItemResource, Long>
 reservations: Map<ItemResource, Long>
 appliedTransactions: bounded LinkedHashSet<UUID> (256)
-```
+``
 
 Operations:
 
@@ -92,14 +92,14 @@ Operations:
 
 `ProductionRule`:
 
-```
+``
 UUID settlementId
 String id                     stable, namespaced
 Map<ItemResource,Long> inputs
 Map<ItemResource,Long> outputs
 int intervalTicks
 boolean enabled
-```
+``
 
 Default rules created for each settlement (including migrated Phase 1 settlements):
 
@@ -131,13 +131,13 @@ insufficient inputs and duplicate transaction ids do not mutate stock.
 
 Permission level 2, debug-only:
 
-```text
+``text
 /newfrontiers stock list <settlement-uuid>
 /newfrontiers stock inspect <settlement-uuid> <resource-id>
 /newfrontiers stock add <settlement-uuid> <resource-id> <amount>
 /newfrontiers stock remove <settlement-uuid> <resource-id> <amount>
 /newfrontiers economy inspect <settlement-uuid>
-```
+``
 
 `stock add/remove` modify only abstract accounting and are clearly labelled DEBUG. They still use
 the ledger validation (positive quantity, no negative balance); they do not create physical items.
@@ -158,11 +158,11 @@ Malformed economy records are quarantined.
 `CultureProfile` exposes integer preference weights in `[-100, 100]` for resource ids. They are
 metadata queried by future systems; Phase 3 does not use them in stock operations or production.
 
-```java
+``java
 int w = PoliticalRegistry.current().preferenceWeight(cultureId, resourceId); // 0 fallback
 boolean preferred = PoliticalRegistry.current().isPreferred(cultureId, resourceId);
 double normalized = PoliticalRegistry.current().normalizedPreference(cultureId, resourceId);
-```
+``
 
 No preference changes production outcomes, creates ItemStacks, or alters balances. Definitions use
 actual vanilla item ids only; the current project has no custom goods registry. See
@@ -181,3 +181,25 @@ have no vanilla items and were not invented).
 - The unit test covers an empty physical snapshot; actual item-stack measurement was not unit-tested
   because the plain test JVM cannot bootstrap NeoForge registries. The adapter compiles and uses
   real `Container`/`ItemStack` APIs but is **NOT VERIFIED** at runtime in Phase 2.
+
+## 10. Later additions (Phases 8-9)
+
+- **Settlement currency (Phase 8):** SettlementEconomy.currencyBalance is a whole-credit long
+  with a bounded CurrencyTransaction audit journal. Pre-currency saves receive a deterministic
+  10,000-credit starting balance once; balances persist and are validated on load (non-negative,
+  exact journal chain ending at the stored balance). See `PHASE8_CURRENCY.md`.
+- **Railway operating tariffs (Phase 8):** RailwayTariffService reserves
+  `20 + 1*liveDistanceBlocks + 2*quantity` credits before any cargo/schedule change, settles the
+  delivered quantity on verified delivery, releases the remainder on cancellation/failure, and uses
+  `tariff:<id>:payer/:payee` journal references for idempotence. Open reservations reduce available
+  funds.
+- **Production scheduling (Phase 9):** rules are executed by `BackgroundSimulationService` with
+  deterministic per-cycle transaction ids; `EconomyService` no longer schedules rules separately.
+  Stock reservations are respected by `StockLedger.applyTransaction` (available = balance ?
+  reserved).
+- **Player wallets (Phase 9):** `PlayerWallet` accounts are separate from settlement treasuries,
+  keyed by player UUID, stored in world data with a chained journal; `WalletService` performs
+  atomic, replay-safe transfers between wallets and treasuries. See
+  `PHASE9_BACKGROUND_SIMULATION.md`.
+- **Scale measurements (Phase 9):** 10/50/100-settlement workloads measured and documented; player
+  wallets, pricing markets and banking are not part of Phase 9.

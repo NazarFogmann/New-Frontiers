@@ -2,6 +2,16 @@
 
 ## Status
 
+**FINAL: COMPLETE** (`phase-8-final`). The architecture below is the Phase 8 foundation. Later
+increments (documented in `PHASE8_FINAL_REPORT.md`, `PHASE8_REQUIREMENT_MATRIX.md`,
+`PHASE8_P_TERMINAL_TOPOLOGY.md` and `PHASE8_CURRENCY.md`) completed and verified on dedicated servers:
+the live-graph dispatch gate, Z-mirrored P-terminal with a single internal station service and
+forward exit (dedicated exit station), physical S-curve, physical oval network with a through-chord
+branch and dead-end spur, direct B→C and multi-settlement A→B→A logistics, external production-site
+delivery, persistent station visits, restart recovery while chunks are unloaded, settlement currency
+and live-graph operating tariffs (`20 + 1*distanceBlocks + 2*quantity` credits). Runtime station
+retargeting is unsupported and not required by any Phase 8 workflow.
+
 **Verified scope:** real Create station construction, real train assembly, real schedule execution,
 real physical package cargo, verified destination delivery, autonomous progressive construction of
 real track, automatic bounded station surveying, a data-driven rolling-stock catalog, dedicated-server

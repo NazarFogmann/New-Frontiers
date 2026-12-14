@@ -219,7 +219,7 @@ Exit criteria met for the scoped catalog:
 
 ## Phase 8 — Create Railway Integration
 
-**Status: PARTIALLY COMPLETE**
+**Status: COMPLETE** (final checkpoint `phase-8-final`, bundle `newfrontiers-phase8-final.bundle`)
 
 Delivered:
 
@@ -264,32 +264,60 @@ Verified on a real dedicated server:
   completed exactly one physical delivery;
 - a negative insufficient-cargo shipment that created no manifest or delivery record.
 
-Not completed / not verified:
+Later increments completed the remaining criteria on real dedicated servers:
 
-- dedicated-server construction and traversal of an automatically planned curved route;
-- a P-shaped turnaround/return loop; the verified delivery is one-way and never reverses.
+- physical P-shaped terminal (Z-mirrored) with exactly one internal station service, forward balloon
+  traversal and exit onto the outgoing leg using a dedicated exit station; both cargo legs verified;
+- persistent server-wired station visit recorder (arrival, departure, real Create departure edge,
+  idempotent polling, restart-safe);
+- live-graph dispatch gate (`canApproachStation`): accepted and rejected dispatches on real servers;
+- physical S-curve (two opposite quarter-circle arcs, 24-block middle straight, all joints valid) with
+  cargo delivery;
+- physical 64×48 oval network with a through-chord branch and a dead-end spur; direct B→C delivery,
+  branch selection, and gate rejection of the invalid return from the spur;
+- external production site (real furnace smelter and farm inventory) loaded and delivered by rail;
+- genuine A→B→A and multi-settlement logistics across three settlements;
+- restart during transit (including while chunks are unloaded) with exactly-once delivery;
+- persistent settlement currency and deterministic live-graph operating tariffs
+  (`20 + 1*distanceBlocks + 2*quantity` credits) with atomic, replay-safe reservation/settlement/refund;
+- 435 unit tests (including later Phase 9 tests), 37 required GameTests, schema 10, clean-clone and
+  bundle verification.
 
-Phase 8 remains open for these expansion criteria; Phase 9 must not start.
+Runtime station retargeting is explicitly unsupported and not required by any Phase 8 workflow;
+construction-time orientation is the supported path. Phase 9 started after `phase-8-final`.
 
 ## Phase 9 — Background World Simulation & Optimization
 
-Goals:
+**Status: COMPLETE** (final checkpoint `phase-9-final`, bundle `newfrontiers-phase9-final.bundle`)
 
-- full scheduler with priorities, budgets and cancellation;
-- active/background/dormant tiers;
-- transition protocol with ledger reconciliation;
-- virtual caravans and distant contracts;
-- scale tests at 10, 50 and 100 settlements, plus routes/contracts;
-- save/load optimization and sharding if measurements require it;
-- profiling reports and documented budgets.
+Delivered:
 
-Exit criteria:
+- `SettlementSimState` + `BackgroundSimulationService`: deterministic numeric production/consumption
+  for unloaded settlements through the existing `StockLedger`/`ProductionRule`/`ProductionEngine`;
+  round-robin batches, per-cycle transaction ids, no catch-up bursts, one-rule-per-pass limit;
+- active/background mode from `ServerLevel.isLoaded` without loading chunks; transitions recorded and
+  idempotent; farm-owning settlements suppress numeric rules while active;
+- bounded `SimulationScheduler` with per-tick time budget, task cap, categories, failure isolation and
+  workload metrics; `SimulationMetrics` for total tick avg/median/p95/worst, scheduler/background pass
+  time, load/save and heap;
+- persistent coalescing event queue with idempotent processing, bounded retries and `FAILED` parking;
+- persistent virtual overland caravans with deterministic dispatch/arrival/refund transaction ids,
+  trade-treaty checks, explicit cancel/fail and `RECOVERY_REQUIRED` retry; no entities, no chunks, no
+  virtual trains;
+- UUID-keyed non-physical player wallets (zero default, chained journals, persisted in world data)
+  and atomic, replay-safe, authorization-gated transfers with settlement treasuries;
+- additive world-data tags (`backgroundStates`, `simulationEvents`, `caravans`, `playerWallets`);
+  Phase 8 saves load unchanged;
+- dedicated-server evidence for unloaded production/consumption, transitions, caravan restart without
+  offline progress, cancellation/failure refunds, wallet restart and kick/rejoin persistence, Phase 8
+  save compatibility with a fresh P-terminal delivery, and 10/50/100-settlement measurements.
 
-- measured tick time, queue sizes, entity counts, memory, save/load times reported;
-- no offline progress after restart;
-- no permanent chunk loading;
-- no duplication in transition tests;
-- numeric budgets documented from measurements.
+Exit criteria met: measured tick time, queue sizes, memory, save/load times and 10/50/100 workloads are
+reported in `docs/PHASE9_BACKGROUND_SIMULATION.md`; no offline progress after restart; no permanent
+chunk loading; no duplication in transitions; numeric budgets documented from measurements.
+Remaining limitations are listed in that document (soft pass budget granularity, event handlers as
+audit acknowledgements, no physical/abstract stock conversion, operator-level treasury authorization,
+no banking/credit).
 
 ## Phase 10 — Superb Warfare Integration
 

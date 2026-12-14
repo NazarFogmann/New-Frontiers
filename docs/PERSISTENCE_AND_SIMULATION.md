@@ -1,9 +1,10 @@
 # Persistence and Simulation Design
 
-**Status:** Phase 5 implementation. Schema 5 adds directional reputation, agreements/trade terms,
-conflicts and bounded diplomatic history on top of Phase 4 construction and Phase 3 relations.
-Political and cultural definitions are reloadable data and are not stored per record. The
-settlement/NPC/economy/scheduler foundations from Phases 1–4 remain implemented and tested.
+**Status:** Phase 9 implementation. Schema 10 is the current world-data schema: it adds Phase 8
+railway/currency/tariff/visit records on top of the Phase 0–7 stores, plus the additive Phase 9
+`backgroundStates`, `simulationEvents`, `caravans` and `playerWallets` tags. Political and cultural
+definitions are reloadable data and are not stored per record. Phases 0–9 are complete for their
+defined scopes; see `PHASE8_FINAL_REPORT.md` and `PHASE9_BACKGROUND_SIMULATION.md`.
 
 ## 1. Goals
 
@@ -29,10 +30,10 @@ home:  server.overworld().getDataStorage()
 Contents (conceptual):
 
 ```
-schemaVersion: int (9)
+schemaVersion: int (10)
 settlements:   Map<UUID, SettlementRecord>
 npcs:          Map<UUID, NpcRecord>
-economies:     Map<UUID, SettlementEconomy>  (abstract ledger + rules)
+economies:     Map<UUID, SettlementEconomy>  (abstract ledger + rules + currency balance/journal)
 diplomacy:     Map<DiplomacyKey, Integer>    (explicit world overrides only)
 projects:      Map<UUID, ConstructionProject>
 buildings:     Map<UUID, BuildingInstance>
@@ -56,9 +57,14 @@ railwaySegments: Map<UUID, RailwaySegment>
 railwayConstruction: Map<UUID, RailwayConstructionProject>
 railwayFunding: Map<UUID, RailwayFundingReservation>
 railwayCrews:    Map<UUID, RailwayCrew>
-stations:      Map<UUID, StationRecord> (future)
-contracts:     Map<UUID, CargoContract> (future)
-relations:     future culture/settlement-level relations
+railwayStationSurveys: Map<UUID, RailwayStationSurvey>   (schema 10)
+railwayStationVisits:  bounded visit list                (Phase 8, additive)
+railwayTariffs:        Map<UUID, RailwayTariffReservation> (Phase 8, additive)
+backgroundStates:      Map<UUID, SettlementSimState>      (Phase 9, additive)
+simulationEvents:      bounded event queue (1024/256)     (Phase 9, additive)
+caravans:              Map<UUID, VirtualCaravan>          (Phase 9, additive)
+playerWallets:         Map<UUID, PlayerWallet>            (Phase 9, additive)
+rejected:              bounded quarantine list
 ```
 
 Why the overworld: it is always present on a dedicated server, it is the dimension Create uses for
@@ -180,6 +186,21 @@ Implemented load behaviour:
 10. Version 8 → 9 adds empty `railwayRoutes`, `railwaySegments`, `railwayConstruction`,
     `railwayFunding` and `railwayCrews` lists and preserves all Phase 3–8 state. Phase 8 expansion
     records are validated per record.
+Current schema and additive Phase 8/9 stores:
+
+- **Schema 10** adds `railwayStationSurveys` (real 9→10 migration, backup written by
+  `SettlementService` before the first save).
+- **Additive Phase 8 tags (schema stays 10):** `railwayStationVisits` (bounded visit history) and
+  `railwayTariffs` (operating-cost reservations); `SettlementEconomy` gains `currencyBalance` and a
+  bounded `currencyTransactions` journal. Saves without these tags load with a deterministic
+  10,000-credit balance and empty journals.
+- **Additive Phase 9 tags (schema stays 10):** `backgroundStates`, `simulationEvents`, `caravans` and
+  `playerWallets`. Malformed records are quarantined; processed-event history is bounded to 256 and
+  the total queue to 1024. A Phase 8 final save loads unchanged and was verified on a dedicated
+  server.
+- The scheduler queue is intentionally session-only; persistent progress is the background state,
+  event queue, caravans, wallets and ledgers. No offline catch-up is ever applied.
+
 11. Version 0 has no migration path and is rejected rather than guessed.
 12. `MIGRATIONS` is an explicit map of pure NBT transforms: 1→2, 2→3, 3→4, 4→5, 5→6, 6→7, 7→8 and 8→9.
 12. Before a migrated registry can be saved, `SettlementService` copies the original
@@ -488,7 +509,7 @@ Implemented and verified:
 Not implemented by design: bridges, tunnels, multi-segment roads, stations, railways, Create trains, physical remote material delivery, visible NPC builders, automatic repair, continuous damage scanning, upgrades, terrain flattening and a GUI.
 
 
-## 14. Phase 8 implementation status (PARTIALLY COMPLETE)
+## 14. Phase 8 implementation status (COMPLETE)
 
 Implemented:
 
@@ -503,7 +524,20 @@ Implemented:
 9. Real Create schedule-conflict detection that preserves a player-modified schedule.
 10. 331 unit tests and 37 required GameTests. Required GameTests verify autonomous construction of real track, a complete physical 4-stone delivery, curves, bridge/tunnel construction, station surveying, the catalog composition and a curved construction cursor.
 
-Remaining gaps: dedicated-server construction/traversal of an automatically planned curved route and a P-shaped turnaround. Dedicated-server physical delivery and restart-during-transit are verified. The phase remains PARTIALLY COMPLETE until those expansion criteria are verified.
+Later increments completed the remaining criteria on dedicated servers: the Z-mirrored P-terminal with one internal station service and forward exit, physical S-curve, physical junction/branch network with a through chord and dead-end spur, direct B→C and multi-settlement A→B→A logistics, external production-site delivery, persistent station visits, the live reachability dispatch gate, restart during transit (including unloaded chunks), and settlement currency with live-graph operating tariffs. Phase 8 is **COMPLETE**; see `PHASE8_FINAL_REPORT.md` and `PHASE8_REQUIREMENT_MATRIX.md`. Runtime station retargeting remains unsupported and is not required.
 
-Not implemented: virtual trains, fabricated cargo, offline progress or simulated arrivals.
+Not implemented by design: virtual trains, fabricated cargo, offline progress or simulated arrivals.
+
+## 15. Phase 9 implementation status (COMPLETE)
+
+1. Persistent `SettlementSimState` per settlement (mode, last processed game time, counters, food-low latch); `BackgroundSimulationService` runs deterministic production/consumption for loaded and unloaded settlements through the existing `StockLedger`/`ProductionRule`/`ProductionEngine` with per-cycle transaction ids and at most one cycle per rule per pass (no catch-up bursts).
+2. Active/background mode is observed with `ServerLevel.isLoaded(center)` without loading chunks; transitions are recorded as coalesced events and are idempotent; farm-owning settlements suppress numeric rules while active.
+3. Bounded scheduler with per-tick time budget (2000 µs), task cap (64), categories, failure isolation and workload metrics; `SimulationMetrics` samples tick avg/median/p95/worst, scheduler/background pass time, load/save timings, save count and heap.
+4. Persistent bounded event queue (`simulationEvents`) with coalescing, idempotent processing by id, bounded retries and `FAILED` parking.
+5. Persistent virtual overland caravans (`caravans`) with deterministic dispatch/arrival/refund transaction ids, provenance, trade-treaty validation, explicit cancel/fail refunds and `RECOVERY_REQUIRED` retry; no entities, no chunks, no railway trains.
+6. UUID-keyed non-physical player wallets (`playerWallets`) with zero default balances, chained journals and atomic, replay-safe, authorization-gated transfers with settlement treasuries.
+7. Schema 10 plus additive Phase 9 tags; Phase 8 final saves load unchanged and were verified on a dedicated server.
+8. 435 unit tests and 37 required GameTests; dedicated-server evidence for unloaded production/consumption, transitions, caravan arrival/cancel/fail and restart without offline progress, wallet restart and kick/rejoin persistence, and measured 10/50/100-settlement workloads.
+
+Details and measurements: `PHASE9_BACKGROUND_SIMULATION.md`.
 

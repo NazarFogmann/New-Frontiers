@@ -1,12 +1,14 @@
 # Architecture
 
-**Status:** Phase 8 implementation (PARTIALLY COMPLETE). Persistent settlements, NPCs, schema-10
-diplomacy/construction/farm/infrastructure state, political/cultural definitions and abstract stock
-exist. Railway discovery, station/train association, schedule ownership, physical package staging and
-delivery verification boundaries are implemented. Real Create train/station/cargo delivery, curves,
-bridge/tunnel construction, automatic station surveying, the rolling-stock catalog, dedicated-server
-delivery and restart-during-transit recovery are verified; dedicated-server curved-route traversal and
-a P-shaped turnaround remain open. See `docs/PHASE8_FINAL_REPORT.md`.
+**Status:** Phase 9 implementation (COMPLETE). Phases 0–9 are complete for their defined scopes;
+Phase 10 (Superb Warfare integration) has not started. World schema 10 covers settlements, NPCs,
+diplomacy/construction/farm/infrastructure state, the Phase 8 railway/currency/tariff/visit records
+and the Phase 9 additive background-simulation, caravan and wallet stores. Railway discovery,
+station/train association, schedule ownership, physical package staging, delivery verification,
+the live reachability gate, the P-terminal turnaround, S-curve, junction/branch network, external
+site and multi-settlement logistics, persistent station visits, restart recovery and live-graph
+operating tariffs are implemented and verified on dedicated servers. See
+`docs/PHASE8_FINAL_REPORT.md` and `docs/PHASE9_BACKGROUND_SIMULATION.md`.
 
 ## 1. Architectural principles
 
@@ -30,24 +32,21 @@ com.newfrontiers
 ├── core
 │   ├── config                   ModConfigSpec
 │   ├── server                   lifecycle glue
-│   ├── simulation               server-only clock (Phase 0/1)
-│   │   ├── scheduler            (Phase 1) bounded task queue
-│   │   └── budget               (Phase 9) profiling and budgets
-│   ├── persistence              (Phase 1) SavedData, schema, migrations
-│   ├── registry                 (later) deferred registers
-│   └── util                     pure helpers
-├── settlement                   identity, stage, population, needs, economy state
+│   ├── simulation               server-only clock, bounded scheduler, workload metrics
+│   ├── persistence              SavedData (schema 10), additive Phase 8/9 stores, migrations
+│   └── commands                 /newfrontiers command tree
+├── settlement                   identity, stage, population
 ├── npc                          durable identity, role, active representation
 ├── culture                      blocs, branches, profiles, content keys
-├── economy                      stock ledger, production, prices, contracts
-├── construction                 definitions, sites, queues, staged execution
-├── logistics                    waypoint graph, roads, rail, stations, cargo
-├── diplomacy                    relations, treaties, conflict causes
-└── integration
-    ├── railway                  core interface + null object (Create)
-    ├── create                   Create adapter (only loaded when present)
-    ├── military                 core interface + null object (Superb Warfare)
-    └── superbwarfare            SW adapter (only loaded when present)
+├── economy                      stock ledger, production, settlement currency, player wallets
+├── construction                 definitions, sites, queues, staged execution, farms
+├── logistics                    waypoint graph, network, routes, requests
+├── infrastructure               autonomous infrastructure projects and records
+├── politics / diplomacy         relations, treaties, conflicts, cultural registry
+├── railway                      station/train/route/construction/cargo/tariff services + Create adapter
+├── background                   Phase 9 background settlement simulation and event queue
+├── caravan                      Phase 9 virtual overland caravans
+└── integration                  Create/Superb Warfare detection and isolated adapters
 ```
 
 Why not multi-module now: NeoForge mods ship as one jar; a multi-module build adds configuration
@@ -67,11 +66,12 @@ the core.
 | Component | Responsibility |
 |---|---|
 | `NewFrontiers` | Mod entry, config registration, listener wiring |
-| `NewFrontiersConfig` | Diagnostics, scheduler budget and queue bound |
-| `ServerLifecycle` | Attach/detach logging, clock, scheduler and registry lifecycle |
+| `NewFrontiersConfig` | Diagnostics, scheduler budget/queue/task cap, Phase 9 background and caravan settings |
+| `ServerLifecycle` | Attach/detach logging, clock, scheduler, registries and Phase 9 runtime lifecycle |
 | `SimulationClock` | Session tick counter; never wall-clock; resets on start |
-| `SimulationScheduler` | Bounded, deterministic, cancellable one-shot task queue |
-| `NewFrontiersWorldData` | Overworld SavedData settlement registry, schema 1 |
+| `SimulationScheduler` | Bounded, deterministic, cancellable task queue; per-tick budget and task cap; categories and metrics |
+| `SimulationMetrics` | Tick avg/median/p95/worst, scheduler/background/load/save timings, heap, save count |
+| `NewFrontiersWorldData` | Overworld SavedData, schema 10, additive Phase 8/9 stores, quarantine, read-only safety |
 | `SettlementService` | Server-side facade, creation/deletion, dirty tracking |
 
 ### 3.1 Implemented Phase 1 classes
@@ -101,8 +101,9 @@ UUID-keyed record.
 ### 3.2 Scheduler semantics (implemented)
 
 - Tasks are session-relative `(dueTick, priority, sequence)`; lower priority number runs first.
-- `tick(currentTick, budgetNanos)` executes only due tasks and stops when the nanosecond budget is
-  exhausted. A zero budget executes nothing.
+- `tick(currentTick, budgetNanos)` executes only due tasks and stops when the nanosecond budget or
+  the per-tick task cap (`schedulerMaxTasksPerTick`, default 64) is reached. A zero budget or zero cap
+  executes nothing. At least one due task runs when the budget is positive.
 - Runtime exceptions are caught, logged, counted and discarded; they do not stop other tasks.
 - The queue is bounded (`schedulerMaxQueueSize`, default 4096). Overflow throws
   `RejectedExecutionException` instead of growing.
@@ -110,6 +111,9 @@ UUID-keyed record.
   entry immediately.
 - `clear()` is called on server stop; a restart creates a fresh scheduler, so no offline catch-up.
 - The scheduler does not touch the world, spawn entities, or load chunks.
+- Tasks may carry a category (`background`, `general`, ...). Metrics track passes, executed/failed/
+  cancelled counts, deferred due tasks, max executed per tick, queue depth, longest wait, average and
+  worst task time and per-category workload. `scheduler.resetMetrics()` clears rolling counters.
 
 Server lifecycle sequence for New Frontiers:
 
@@ -260,9 +264,14 @@ Invariants:
 - `StockLedger` per settlement: balances, reservations, bounded transaction-id history (256).
 - `StockEntry` and `PhysicalInventoryAdapter` model physical snapshots read-only.
 - `ProductionRule` + `ProductionEngine` implement atomic input consumption/output production.
-- `EconomyService` schedules enabled rules through `SimulationScheduler` with stable keys.
-- First rule run is one interval after session start; restart never replays downtime.
+- Since Phase 9, `BackgroundSimulationService` executes enabled rules for loaded and unloaded
+  settlements with deterministic per-cycle transaction ids (at most one cycle per rule per pass, no
+  catch-up bursts). `EconomyService` owns account access and stock operations, not rule scheduling.
 - Default demonstration rules: 3 wheat → 1 bread every 200 ticks; 1 bread consumed every 400 ticks.
+- Phase 8 adds a persistent settlement credit balance (`SettlementEconomy.currencyBalance`) with a
+  bounded `CurrencyTransaction` audit journal (default 10,000 credits for pre-currency saves); Phase 9
+  adds separate UUID-keyed `PlayerWallet` accounts with chained journals. See `PHASE8_CURRENCY.md` and
+  `PHASE9_BACKGROUND_SIMULATION.md`.
 
 Implementation and limitations: `docs/ECONOMY_AND_STOCK_LEDGER.md`.
 
@@ -422,10 +431,52 @@ source postbox, carried by a real Create train on a real schedule, unloaded into
 and verified by order id and contents. The same delivery route crosses a physical bridge span and
 passes through a physical tunnel cross-section.
 
-Remaining gaps are documented: dedicated-server curved-route construction/traversal and a P-shaped
-turnaround. Real dedicated-server delivery and restart-during-transit are verified. The phase remains
-**PARTIALLY COMPLETE** until those expansion criteria are satisfied; no virtual train or fabricated
-cargo is used.
+Phase 8 is **COMPLETE**. Later increments verified on dedicated servers: the Z-mirrored P-terminal
+with one internal station service and forward exit; physical S-curve; 64×48 oval network with a
+through-chord branch and dead-end spur; direct B→C and multi-settlement A→B→A logistics; external
+production-site inventory loaded and delivered; persistent station visits; the live-graph dispatch
+gate (accept and reject); restart during transit (including unloaded chunks); settlement currency and
+live-graph operating tariffs (`20 + 1*distanceBlocks + 2*quantity` credits) with atomic reservation,
+settlement and refund. No virtual train or fabricated cargo is used. Remaining limitation: runtime
+station retargeting is unsupported and not required by any workflow. See
+`docs/PHASE8_FINAL_REPORT.md` and `docs/PHASE8_REQUIREMENT_MATRIX.md`.
+
+### 9.6 Phase 9 background simulation, caravans and wallets
+
+```text
+SettlementSimState(settlementId, mode ACTIVE/BACKGROUND, lastProcessedGameTime, lastModeChangeGameTime,
+                   passes, productionApplied, consumptionApplied, insufficientInput, foodLowLatched)
+SimulationEvent(id, kind, settlementId, reference, createdGameTime, updatedGameTime,
+                status PENDING/PROCESSED/FAILED, attempts, message)
+VirtualCaravan(id, origin, destination, owner, cargo, provenanceTx, distanceBlocks,
+               progress/total milliblocks, speed, status, recoveryTarget, timestamps, message)
+PlayerWallet(playerId, balance, bounded WalletTransaction journal)
+WalletTransaction(id, playerId, amount, reason, reference, tick, balanceAfter)
+```
+
+- `BackgroundSimulationService` runs a round-robin batch of settlements every
+  `backgroundIntervalTicks` (20) through the scheduler as category `background`. `ACTIVE` is observed
+  with `ServerLevel.isLoaded(center)` — no chunk is loaded. Farm-owning settlements run numeric rules
+  only while `BACKGROUND` to avoid double counting. Mode changes and production outcomes enqueue
+  coalesced events. The pass checks `backgroundPassBudgetMicros` (1000) before each settlement and
+  defers the remainder; a per-pass average of ~0.53 ms for 32 settlements was measured at 100
+  settlements.
+- `SimulationEventService` keeps a bounded persistent queue (1024 events, 256 processed), coalesces
+  pending events by `(kind, settlementId)`, processes by id, retries failed handlers up to 3 attempts
+  and then parks them `FAILED`. Economic changes are applied atomically to the ledger before an event
+  is queued, so event processing is an acknowledgement/audit step.
+- `CaravanService` is the only virtual overland transport. Dispatch removes cargo from the origin
+  ledger with a deterministic transaction id after settlement/treaty/limit checks; arrival credits the
+  destination exactly once after server-running travel; cancel/fail refund the origin once; failures
+  become `RECOVERY_REQUIRED` with an explicit target. No entity, no chunk, never a railway train.
+- `WalletService` implements atomic, journal-referenced transfers between player wallets and between
+  wallets and settlement treasuries. Treasury withdrawals require the explicit authorization flag
+  (operator permission at the command layer) and respect open railway tariff reservations. Default
+  wallet balance is zero; no money is generated on login, dispatch or load.
+- Persistence: `NewFrontiersWorldData` adds `backgroundStates`, `simulationEvents`, `caravans` and
+  `playerWallets` (additive tags; schema stays 10; malformed records quarantined). No offline
+  progress: background cycles use persisted game time, travel uses session ticks, and the scheduler is
+  rebuilt per session.
 
 ## 10. Diplomacy
 
