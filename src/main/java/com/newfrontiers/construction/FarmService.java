@@ -18,6 +18,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -116,7 +117,8 @@ public final class FarmService {
                     farm.lastObservedOutput(), tick);
         }
         if (farm.outputPos().equals(BlockPos.ZERO)) {
-            farm = farm.withOutputPos(farm.origin().offset(definition.farmSpec().outputOffset()));
+            farm = farm.withOutputPos(farm.origin().offset(rotatedOffset(definition,
+                    definition.farmSpec().outputOffset(), farm.rotation())));
         }
         if (definition.requiresCreate() && !IntegrationRegistry.isLoaded(IntegrationRegistry.CREATE)) {
             return farm.withObservation(FarmRecord.FarmStatus.UNAVAILABLE,
@@ -171,7 +173,7 @@ public final class FarmService {
         }
         boolean sawKinetic = false;
         for (BlockPos offset : definition.farmSpec().kineticOffsets()) {
-            BlockPos pos = farm.origin().offset(offset);
+            BlockPos pos = farm.origin().offset(rotatedOffset(definition, offset, farm.rotation()));
             float speed = CreateKineticProbe.speedAt(level, pos);
             if (!Float.isNaN(speed)) {
                 sawKinetic = true;
@@ -192,7 +194,8 @@ public final class FarmService {
                 continue;
             }
             sawRequired = true;
-            BlockPos pos = farm.origin().offset(placement.x(), placement.y(), placement.z());
+            BlockPos pos = farm.origin().offset(rotatedOffset(definition,
+                    new BlockPos(placement.x(), placement.y(), placement.z()), farm.rotation()));
             if (!level.isLoaded(pos) || !matches(level, pos, placement.blockState())) {
                 return false;
             }
@@ -239,8 +242,14 @@ public final class FarmService {
         return result;
     }
 
+    private static BlockPos rotatedOffset(BuildingDefinition definition, BlockPos localOffset, int rotation) {
+        return BlueprintRotation.rotateOffset(localOffset, definition.structure().size().getX(),
+                definition.structure().size().getZ(), rotation);
+    }
+
     private static BlockPos resolveOutput(ServerLevel level, FarmRecord farm, BuildingDefinition definition) {
-        BlockPos expected = farm.origin().offset(definition.farmSpec().outputOffset());
+        BlockPos expected = farm.origin().offset(rotatedOffset(definition,
+                definition.farmSpec().outputOffset(), farm.rotation()));
         if (isMillstoneAt(level, expected)) {
             return expected;
         }
@@ -248,7 +257,8 @@ public final class FarmService {
             if (!StructureBlueprint.itemIdFor(placement.blockState()).equals("create:millstone")) {
                 continue;
             }
-            BlockPos candidate = farm.origin().offset(placement.x(), placement.y(), placement.z());
+            BlockPos candidate = farm.origin().offset(rotatedOffset(definition,
+                    new BlockPos(placement.x(), placement.y(), placement.z()), farm.rotation()));
             if (isMillstoneAt(level, candidate)) {
                 return candidate;
             }
@@ -332,11 +342,21 @@ public final class FarmService {
             }
         }
         if (moved > 0) {
+            markInventoryChanged(level, farm.outputPos());
+            markInventoryChanged(level, project.storagePos());
             data.updateFarm(farm.withObservation(
                     FarmRecord.FarmStatus.POWERED, outputContents(source), com.newfrontiers.core.simulation.SimulationClock.ticksThisSession()));
             LOGGER.info("Transferred {} item(s) from farm {} to {}", moved, farmId, project.storagePos());
         }
         return new TransferResult(farmId, moved, movedByResource);
+    }
+
+    /** Create's item capability mutates slots without marking the chunk for save; force persistence. */
+    private static void markInventoryChanged(ServerLevel level, BlockPos pos) {
+        if (level.getBlockEntity(pos) instanceof BlockEntity blockEntity) {
+            blockEntity.setChanged();
+        }
+        level.getChunkAt(pos).setUnsaved(true);
     }
 
     public record TransferResult(UUID farmId, int moved, Map<ItemResource, Integer> byResource) {

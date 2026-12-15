@@ -135,3 +135,7 @@ Evidence: `docs/evidence/phase4c_farms.log`, `docs/evidence/phase4c_restart.log`
 - South American/Chinese/Soviet cosmetic sub-variants beyond the documented palettes.
 
 These are recorded as limitations, not PASS.
+
+## Generation 2.2 production status
+
+NWU acceptance production now has three unique authoritative Create facilities: `nwu_frontier_farm` (v2 contained basin, explicit entrance; wheat -> `create:wheat_flour` + seeds), `nwu_frontier_aggregate_mill` (cobblestone -> gravel) and `nwu_frontier_clay_works` (clay -> clay balls). All three were physically built and operationally verified in a fresh 2.2 world with real powered water-wheel/millstone networks, controlled inputs, observed physical outputs, `farm collect` transfer into a real warehouse container, and clean-restart persistence with no duplication. Water is contained in each facility's solid basin; rotation-aware farm output/kinetic offsets and chunk-dirty persistence are fixed. Physical output remains in physical inventories (not auto-converted to virtual stock).

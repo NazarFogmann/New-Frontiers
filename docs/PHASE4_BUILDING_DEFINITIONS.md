@@ -123,3 +123,7 @@ definitions.
 `validate` performs a live registry check of every block and item id and reports dependency blocking
 when Create is absent. `place` is a material-consuming debug command routed through the normal
 planner/executor, not a bypass.
+
+## Generation 2.2 production metadata validation
+
+`BuildingDefinitionLoader` additionally validates optional `farm` metadata: `output_offset` must be inside structure bounds and point to a non-air block listed in `required_blocks`; every `required_blocks` item must occur physically in the structure; `kinetic_offsets`/`water_source_offset` must be in bounds; `required_blocks` and `expected_outputs` must be non-empty (decorative-only farm metadata is rejected). Production definitions whose structure size and ordered block states duplicate another production definition under a different id are rejected as duplicate assets. `CityPlanService.selectProductionCatalog` defensively re-checks these rules and de-duplicates by asset signature. The shipped catalogue adds the project-generated original MIT `gen_shared_port_warehouse` definition plus two NWU production definitions (`nwu_frontier_aggregate_mill`, `nwu_frontier_clay_works`) and updates `nwu_frontier_farm` to v2 with a contained water basin and explicit entrance.

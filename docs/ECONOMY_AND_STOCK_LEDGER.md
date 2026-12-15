@@ -194,3 +194,7 @@ silk/porcelain items exists. See `docs/CULTURAL_PROFILES.md`.
   refunds in-transit caravans once. Dedicated p01 observed persistent bread shortage when
   consumption ran without wheat production, confirming redistribution does not fabricate food or
   guarantee equilibrium; details in local `docs/phases/PHASE_12_*` (ignored by Git).
+
+## Generation 2.2 physical production boundary
+
+The three verified NWU production facilities produce physical items in real Create millstone output inventories; `farm collect` moves those real ItemStacks to a real physical warehouse container. This physical flow remains distinct from the abstract settlement `StockLedger`; no automatic or hidden physical?virtual conversion, fabricated inventory, free item consumption or modded weapon/military production chain was added. Facility outputs are basic vanilla goods except the existing Create milling output `create:wheat_flour`/seeds; construction materials continue to be delivered/consumed through exact physical ledgers (acceptance 11,645 items exact; rolling 14,073; stony 13,812; zero residuals/discrepancies).

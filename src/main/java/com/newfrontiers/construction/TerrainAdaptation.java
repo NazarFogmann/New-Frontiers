@@ -249,7 +249,11 @@ public final class TerrainAdaptation {
                     continue;
                 }
                 int apronGround = Integer.MIN_VALUE;
-                for (int y = origin.getY(); y >= floorY - maxDepth; y--) {
+                // Center door path stays strict (scan from floor origin); side apron columns may sit
+                // one block higher as a road edge/step, so scan them from the allowed maximum.
+                boolean centerApron = k == 0;
+                int apronScanTop = centerApron ? origin.getY() : origin.getY() + 1;
+                for (int y = apronScanTop; y >= floorY - maxDepth; y--) {
                     BlockPos pos = new BlockPos(origin.getX() + rx, y, origin.getZ() + rz);
                     BlockKind kind = world.kindAt(pos);
                     if (kind == BlockKind.UNLOADED) {

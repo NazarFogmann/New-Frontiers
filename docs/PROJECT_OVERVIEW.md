@@ -1,6 +1,6 @@
 # New Frontiers — Project Overview
 
-**Document status:** includes Settlement Generation 2.1 default-integration update (local mission evidence under `run/asset_pipeline/settlement_generation_2_1/`)
+**Document status:** includes Settlement Generation 2.2 production/operational/reliability closure (local mission evidence under `run/asset_pipeline/settlement_generation_2_2/`)
 **Date:** 2026-12-16
 **Target:** Minecraft Java Edition 1.21.1, NeoForge 21.1.x (verified 21.1.268), Java 21
 **Current world schema:** 10 (Phase 8–11 state additive; malformed records quarantined)
@@ -118,3 +118,7 @@ fake registry entries.
 ## Settlement Generation 2.1 default path
 
 Normal `newfrontiers settlement create` now uses `CityPlanService.createDefaultSettlement` (Generation 2), generating a full configured 30+3 (+central barn/warehouse anchor) organic terrain-aware blueprint before any block changes. `settlement createlegacy` is the explicit administrative compatibility path; persisted Gen2 settlements block legacy layout generators to prevent duplicate planners. World schema remains 12 with additive gzip-compressed `settlementBlueprints`. Known blocked/unverified scope (two production plots lacking compatible unique Create farm definitions, GameTest baseline failures, full real stony-peaks build) is documented in `docs/SETTLEMENT_GENERATION_2_1.md`.
+
+## Settlement Generation 2.2 production and reliability closure
+
+Generation 2 remains the default path. Normal `newfrontiers settlement create` still persists a full 30+3 + barn/warehouse Generation 2 blueprint first; `settlement createlegacy` remains the explicit compatibility path and Gen2 settlements reject legacy layout generators. Generation 2.2 adds three unique authoritative Create production facilities for the NWU culture/bloc (`nwu_frontier_farm` v2, `nwu_frontier_aggregate_mill`, `nwu_frontier_clay_works`), all physically built and operationally verified with real inputs/outputs (`cobblestone -> gravel`, `clay -> clay balls`, `wheat -> wheat flour/seeds`), explicit `farm collect` transfer into the physical warehouse container, and clean-restart no-duplication verification. The shipped catalogue now includes the project-generated original MIT `gen_shared_port_warehouse` central-warehouse definition so a normal fresh installation can build the single barn/warehouse without an external datapack. Production validation rejects decorative-only/invalid/duplicate production asset definitions. Farm rotation and collection persistence are fixed (contained water basins prevent downhill leakage). Credential-free running remains bounded; schema is unchanged at 12. Both legacy GameTests are fixed (JUnit 541/541, GameTests 46/46), stony-peaks and rolling-meadow settlements were physically built completely (0 block/road/wall mismatches each), and eight profiling scenarios were measured. Physical output remains separate from the virtual stock ledger. See `docs/SETTLEMENT_GENERATION_2_2.md`.

@@ -270,6 +270,36 @@ class ProjectExecutorTest {
         assertEquals(0, store.count(PLANKS));
     }
 
+    @Test
+    void rotatedFarmPlacesWaterAndOutputAtRotatedOffsets() throws Exception {
+        store.add(PLANKS, 1);
+        BuildingDefinition farm = new BuildingDefinition(BUILDING_ID, "Test Farm", "",
+                SettlementStage.CAMP, Set.of(), Set.of(id("newfrontiers:new_world_union")),
+                new StructureBlueprint(new Vec3i(3, 1, 1), List.of(
+                        new StructureBlueprint.Operation(0, 0, 0, 0, 0, 0, "minecraft:oak_planks", false))),
+                Map.of(PLANKS, 1), BuildingCategory.AGRICULTURE,
+                PlacementPolicy.AIR_ONLY, "farm", true, false,
+                new BuildingDefinition.FarmSpec(new BlockPos(0, 0, 0), List.of(new BlockPos(2, 0, 0)),
+                        Set.of(), List.of(), new BlockPos(2, 0, 0)),
+                "test", 1, 80);
+        BuildingRegistry farmRegistry = BuildingRegistry.of(Map.of(BUILDING_ID, farm));
+        ConstructionProject rotated = new ConstructionProject(UUID.randomUUID(), SETTLEMENT_ID,
+                BUILDING_ID, DIMENSION, new BlockPos(10, 64, 10), new BlockPos(0, 64, 0),
+                ProjectStatus.READY, 0, Map.of(PLANKS, 1), Map.of(), 0, 0, "", 100,
+                false, List.of(), 1, List.of());
+        data.addProject(rotated);
+        world.store = store;
+
+        ProjectExecutor.StepResult result = executor.step(
+                data, world, farmRegistry, rotated, 100, 8);
+
+        assertTrue(result.completed());
+        assertEquals("minecraft:water", world.blocks.get(new BlockPos(10, 64, 12).asLong()));
+        assertEquals(1, data.farms().size());
+        assertEquals(1, data.farms().getFirst().rotation());
+        assertEquals(new BlockPos(10, 64, 10), data.farms().getFirst().outputPos());
+    }
+
     private static final class FakeWorld implements ConstructionWorld {
         private final Map<Long, String> blocks = new HashMap<>();
         private final Set<Long> natural = new java.util.HashSet<>();

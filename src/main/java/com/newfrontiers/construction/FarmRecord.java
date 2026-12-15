@@ -24,21 +24,32 @@ public record FarmRecord(
         BlockPos outputPos,
         FarmStatus status,
         Map<ItemResource, Long> lastObservedOutput,
-        long lastCheckedTick) {
+        long lastCheckedTick,
+        int rotation) {
 
     public FarmRecord {
         lastObservedOutput = lastObservedOutput == null ? Map.of()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(lastObservedOutput));
+        rotation = Math.floorMod(rotation, 4);
+    }
+
+    /** Backwards-compatible constructor for pre-2.2 unrotated farm records. */
+    public FarmRecord(UUID id, UUID settlementId, ResourceLocation buildingId, ResourceKey<Level> dimension,
+            BlockPos origin, BlockPos outputPos, FarmStatus status,
+            Map<ItemResource, Long> lastObservedOutput, long lastCheckedTick) {
+        this(id, settlementId, buildingId, dimension, origin, outputPos, status, lastObservedOutput,
+                lastCheckedTick, 0);
     }
 
     public FarmRecord withObservation(FarmStatus newStatus, Map<ItemResource, Long> observed, long tick) {
-        return new FarmRecord(id, settlementId, buildingId, dimension, origin, outputPos, newStatus, observed, tick);
+        return new FarmRecord(id, settlementId, buildingId, dimension, origin, outputPos, newStatus, observed,
+                tick, rotation);
     }
 
     /** Repairs an older record whose output position was stored under a colliding key. */
     public FarmRecord withOutputPos(BlockPos newOutputPos) {
         return new FarmRecord(id, settlementId, buildingId, dimension, origin, newOutputPos, status,
-                lastObservedOutput, lastCheckedTick);
+                lastObservedOutput, lastCheckedTick, rotation);
     }
 
     public CompoundTag toTag() {
@@ -59,6 +70,7 @@ public record FarmRecord(
         }
         tag.put("output", output);
         tag.putLong("lastCheckedTick", lastCheckedTick);
+        tag.putInt("rotation", rotation);
         return tag;
     }
 
@@ -79,10 +91,11 @@ public record FarmRecord(
                     throw new ConstructionDataException("invalid farm output resource", e);
                 }
             }
+            int rotation = tag.contains("rotation", Tag.TAG_INT) ? tag.getInt("rotation") : 0;
             return new FarmRecord(tag.getUUID("id"), tag.getUUID("settlementId"), building,
                     ResourceKey.create(Registries.DIMENSION, dimension), BlockPos.of(tag.getLong("origin")),
                     BlockPos.of(tag.getLong("outputPos")), FarmStatus.byId(tag.getString("status")),
-                    output, tag.getLong("lastCheckedTick"));
+                    output, tag.getLong("lastCheckedTick"), rotation);
         } catch (RuntimeException e) {
             throw new ConstructionDataException("malformed farm record", e);
         }

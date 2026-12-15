@@ -4855,6 +4855,7 @@ public final class NewFrontiersCommands {
         sendDetail(source, "settlement", farm.settlementId().toString());
         sendDetail(source, "building", farm.buildingId().toString());
         sendDetail(source, "origin", farm.origin().toShortString());
+        sendDetail(source, "rotation", (farm.rotation() * 90) + "deg");
         sendDetail(source, "output", farm.outputPos().toShortString());
         sendDetail(source, "observedOutput", farm.lastObservedOutput().toString());
         sendDetail(source, "checkedTick", Long.toString(farm.lastCheckedTick()));

@@ -24,5 +24,21 @@ class FarmRecordTest {
         assertEquals(record, loaded);
         assertEquals(new BlockPos(11, 66, 12), loaded.outputPos());
         assertEquals(5L, loaded.lastObservedOutput().values().iterator().next());
+        assertEquals(0, loaded.rotation());
+    }
+
+    @Test
+    void rotationRoundTripsAndLegacyTagDefaultsToZero() throws Exception {
+        FarmRecord rotated = new FarmRecord(UUID.randomUUID(), UUID.randomUUID(),
+                ResourceLocation.parse("newfrontiers:nwu_frontier_clay_works"), Level.OVERWORLD,
+                new BlockPos(10, 64, 10), new BlockPos(13, 67, 18),
+                FarmRecord.FarmStatus.OPERATIONAL, Map.of(), 77L, 2);
+        assertEquals(rotated, FarmRecord.fromTag(rotated.toTag()));
+        assertEquals(2, rotated.withObservation(FarmRecord.FarmStatus.POWERED, Map.of(), 78L).rotation());
+        assertEquals(2, rotated.withOutputPos(new BlockPos(1, 2, 3)).rotation());
+
+        var legacyTag = rotated.toTag();
+        legacyTag.remove("rotation");
+        assertEquals(0, FarmRecord.fromTag(legacyTag).rotation());
     }
 }

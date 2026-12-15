@@ -139,3 +139,7 @@ Not verified:
 - Superb Warfare gameplay integration (none exists in Phase 4).
 
 These are recorded as limitations, not PASS.
+
+## Generation 2.2 Create operational verification note
+
+Verified against installed Create 6.0.10. All three NWU facilities (`nwu_frontier_farm` v2, `nwu_frontier_aggregate_mill`, `nwu_frontier_clay_works`) were built through the normal Generation 2 construction pipeline, then physically supplied with controlled inputs. Real Create millstones on water-wheel-driven kinetic networks (observed `Speed` non-zero, stress/network data present) produced exact expected outputs (`gravel`, `clay_ball`, `create:wheat_flour`/`wheat_seeds`), `farm collect` moved them into the physical warehouse container, and a clean restart left millstones empty with one output copy (chunk persistence fix). No undocumented Create APIs, fake trains/contraptions/inventories or test shortcuts were used; output is not silently credited to the virtual stock ledger.

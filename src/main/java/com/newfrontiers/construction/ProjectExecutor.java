@@ -210,10 +210,11 @@ public final class ProjectExecutor {
                 recordCompletion(data, world, project, definition, input.id(), tick);
                 if (definition.isFarm()
                         && data.farms().stream().noneMatch(farm -> farm.id().equals(input.id()))) {
-                    BlockPos output = project.origin().offset(definition.farmSpec().outputOffset());
+                    BlockPos output = project.origin().offset(rotatedOffset(definition,
+                            definition.farmSpec().outputOffset(), project.rotation()));
                     data.addFarm(new FarmRecord(project.id(), project.settlementId(), project.buildingId(),
                             project.dimension(), project.origin(), output, FarmRecord.FarmStatus.INCOMPLETE,
-                            Map.of(), tick));
+                            Map.of(), tick, project.rotation()));
                 }
                 return new StepResult(project, placed, true, false, false, "completed");
             }
@@ -429,10 +430,11 @@ public final class ProjectExecutor {
                 recordCompletion(data, world, project, definition, input.id(), tick);
                 if (definition.isFarm()
                         && data.farms().stream().noneMatch(farm -> farm.id().equals(input.id()))) {
-                    BlockPos output = project.origin().offset(definition.farmSpec().outputOffset());
+                    BlockPos output = project.origin().offset(rotatedOffset(definition,
+                            definition.farmSpec().outputOffset(), project.rotation()));
                     data.addFarm(new FarmRecord(project.id(), project.settlementId(), project.buildingId(),
                             project.dimension(), project.origin(), output, FarmRecord.FarmStatus.INCOMPLETE,
-                            Map.of(), tick));
+                            Map.of(), tick, project.rotation()));
                 }
                 return new StepResult(project, placed, true, false, false, "completed");
             }
@@ -457,7 +459,8 @@ public final class ProjectExecutor {
         if (!definition.isFarm() || !definition.farmSpec().hasWaterSource()) {
             return;
         }
-        BlockPos pos = project.origin().offset(definition.farmSpec().waterSourceOffset());
+        BlockPos pos = project.origin().offset(rotatedOffset(definition,
+                definition.farmSpec().waterSourceOffset(), project.rotation()));
         if (!world.isChunkLoaded(project.dimension(), pos)) {
             return;
         }
@@ -515,6 +518,11 @@ public final class ProjectExecutor {
                 size.getX(), size.getZ(), steps);
         return new StructureBlueprint.BlockPlacement(rotated[0], rotated[1], rotated[2],
                 BlueprintRotation.rotateState(placement.blockState(), steps));
+    }
+
+    private static BlockPos rotatedOffset(BuildingDefinition definition, BlockPos localOffset, int rotation) {
+        return BlueprintRotation.rotateOffset(localOffset, definition.structure().size().getX(),
+                definition.structure().size().getZ(), rotation);
     }
 
     private static void recordCompletion(NewFrontiersWorldData data, ConstructionWorld world, ConstructionProject project,

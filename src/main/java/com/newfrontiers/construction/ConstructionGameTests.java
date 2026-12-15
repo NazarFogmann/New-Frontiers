@@ -292,6 +292,7 @@ public final class ConstructionGameTests {
         ResourceLocation id = ResourceLocation.parse("newfrontiers:gametest_bed_block");
         BuildingDefinition def = bedDefinition(id);
         Fixture fixture = fixture(helper);
+        installWarehouse(fixture, helper, chestARel, chestBRel);
         ConstructionProject project = new ConstructionProject(UUID.randomUUID(), fixture.settlementId(), id,
                 helper.getLevel().dimension(), helper.absolutePos(originRel), helper.absolutePos(chestARel),
                 ProjectStatus.PLANNED, 0, def.materials(), Map.of(), 1L, 1L, "", 100, true, List.of());
@@ -349,6 +350,7 @@ public final class ConstructionGameTests {
         chestB.setChanged();
 
         Fixture fixture = fixture(helper);
+        installWarehouse(fixture, helper, chestARel, chestBRel);
         BuildingRegistry registry = BuildingRegistry.of(Map.of(TEST_BUILDING, definition()));
         ServerConstructionWorld world = new ServerConstructionWorld(helper.getLevel().getServer());
         ConstructionProject first = new ConstructionProject(UUID.randomUUID(), fixture.settlementId(),
@@ -407,6 +409,17 @@ public final class ConstructionGameTests {
     }
 
     private record Fixture(NewFrontiersWorldData data, UUID settlementId) {
+    }
+
+    private static void installWarehouse(Fixture fixture, GameTestHelper helper, BlockPos... chests)
+            throws Exception {
+        java.util.List<BlockPos> containers = new java.util.ArrayList<>();
+        for (BlockPos chest : chests) {
+            containers.add(helper.absolutePos(chest));
+        }
+        fixture.data().putCentralWarehouse(new CentralWarehouse(fixture.settlementId(), TEST_BUILDING, null,
+                helper.getLevel().dimension(), helper.absolutePos(new BlockPos(0, 0, 0)), containers,
+                CentralWarehouse.Status.ACTIVE, "gametest staged physical warehouse", 0L));
     }
 
     private static BuildingDefinition definition() {

@@ -965,7 +965,10 @@ public final class ConstructionService {
             localOps.add(new AdaptationOperation(worldOp.x() - origin.getX(), worldOp.y() - origin.getY(),
                     worldOp.z() - origin.getZ(), worldOp.blockState()));
         }
-        localOps.sort(Comparator.comparingInt(AdaptationOperation::y)
+        // Clear obstructions top-down before placing fills/surfaces bottom-up: a dirt_path placed
+        // under still-existing tree/terrain above would otherwise convert back to dirt on block update.
+        localOps.sort(Comparator.comparingInt((AdaptationOperation op) -> op.isClear() ? 0 : 1)
+                .thenComparingInt(op -> op.isClear() ? -op.y() : op.y())
                 .thenComparingInt(AdaptationOperation::x).thenComparingInt(AdaptationOperation::z)
                 .thenComparing(AdaptationOperation::blockState));
         Map<ItemResource, Integer> required = new LinkedHashMap<>();

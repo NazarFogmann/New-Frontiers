@@ -9,7 +9,7 @@ Java **21**.
 
 > **Current status:** Phases **0–11 are COMPLETE** for their documented scopes.
 > **Phase 12 (Civilization Operations, System Integration & Long-Term World Reliability) is COMPLETE** for its approved scope, with explicit nonblocking limitations/deferred scope documented locally.
-> **Settlement Generation 2.1** is implemented as the default path for new `settlement create` settlements (full 30+3 blueprint planning, terrain hardening, full-scale physical construction evidence, legacy compatibility guard). See [`docs/SETTLEMENT_GENERATION_2_1.md`](docs/SETTLEMENT_GENERATION_2_1.md). Phase 13 roadmap work is not separately started.
+> **Settlement Generation 2.2** is COMPLETE for its mission scope: Generation 2 remains the default new-settlement path, the NWU acceptance catalogue has three unique production facilities, all three were physically built and operationally verified (real Create processing/output, collection, restart with no duplication), both legacy GameTests are fixed, stony-peaks and rolling-meadow settlements were physically built, and all eight profiling scenarios were measured. See [`docs/SETTLEMENT_GENERATION_2_2.md`](docs/SETTLEMENT_GENERATION_2_2.md).
 
 ## Completed-phase overview
 
@@ -31,7 +31,7 @@ the verified behavior and limitations.
 ## What New Frontiers does
 
 ### Autonomous settlements and urban development
-- **Settlement Generation 2.1 (default):** normal `newfrontiers settlement create` now runs the terrain-aware organic planner, persists an immutable versioned blueprint, and requires explicit `cityplan prepare`/`planbarn`/`buildplot` execution. Legacy settlements remain loadable; `settlement createlegacy` is explicit compatibility. See `docs/SETTLEMENT_GENERATION_2_1.md` for verified scope and blocked production/GamesTest limitations.
+- **Settlement Generation 2.2 (default):** normal `newfrontiers settlement create` runs the terrain-aware organic planner, persists an immutable versioned blueprint, and requires explicit `cityplan prepare`/`planbarn`/`buildplot` execution. Legacy settlements remain loadable; `settlement createlegacy` is explicit compatibility. See `docs/SETTLEMENT_GENERATION_2_1.md` for verified scope and blocked production/GamesTest limitations.
 - Persistent settlements with stage growth, population, durable NPC identities, housing capacity
   and workplaces.
 - Bounded, chunk-safe urban surveys that distinguish unloaded/unknown cells from buildable ground.
@@ -187,7 +187,7 @@ operations; they do not fabricate physical items or bypass real material/contain
 
 ## Verification summary
 
-- **491 unit tests passed, 0 failed**; **46/46 required GameTests passed** on final code (latest run). The construction readiness follow-up verified multi-source construction, physical inspection of all generated catalog assets and cultural planner selection.
+- **541 unit tests passed, 0 failed; 46/46 required GameTests passed** on final code (Settlement Generation 2.2 fresh isolated GameTest world). Generation 2.2 additionally verified three operational Create facilities with physical input/output accounting and restart persistence, exact material ledgers and saved-Anvil audits for acceptance, rolling-meadow and stony-peaks worlds, and eight bounded profiling scenarios; see [`docs/SETTLEMENT_GENERATION_2_2.md`](docs/SETTLEMENT_GENERATION_2_2.md).
 - Dedicated-server verification covered market trades/purchases/replay/monetary sinks, growth,
   migration, founding camp, real NPC-vs-NPC combat, real Superb Warfare `hpj_11` targeting/combat,
   cleanup on ceasefire, sourced-schematic construction and restart persistence.

@@ -142,6 +142,12 @@ public final class ServerLifecycle {
         }
     }
 
+    private static long tickWorkStartNanos;
+
+    public static void onServerTickPre(ServerTickEvent.Pre event) {
+        tickWorkStartNanos = System.nanoTime();
+    }
+
     public static void onServerTick(ServerTickEvent.Post event) {
         SimulationClock.onServerTick(event);
         if (scheduler == null) {
@@ -149,9 +155,12 @@ public final class ServerLifecycle {
         }
         long budgetNanos = NewFrontiersConfig.SCHEDULER_BUDGET_MICROS.get() * 1_000L;
         long passStart = System.nanoTime();
-        scheduler.tick(SimulationClock.ticksThisSession(), budgetNanos);
-        com.newfrontiers.core.simulation.SimulationMetrics.recordTick(
-                Math.max(0L, System.nanoTime() - passStart));
+        SimulationScheduler.TickResult result = scheduler.tick(SimulationClock.ticksThisSession(), budgetNanos);
+        long passNanos = Math.max(0L, System.nanoTime() - passStart);
+        long tickWorkNanos = tickWorkStartNanos == 0L ? 0L
+                : Math.max(0L, System.nanoTime() - tickWorkStartNanos);
+        com.newfrontiers.core.simulation.SimulationMetrics.recordTick(passNanos, tickWorkNanos,
+                result.totalProcessed());
     }
 
     public static SimulationScheduler scheduler() {

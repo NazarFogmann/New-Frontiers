@@ -1473,6 +1473,56 @@ public final class CityPlanner {
                 }
             }
         }
+        // Prepare the three-cell entrance apron outside each plot footprint: construction
+        // adaptation requires level ground and open door headroom on sloped terrain.
+        for (Plot plot : all) {
+            if (plot.entrance() == null || plot.entrance().frontCell() == null) continue;
+            Point3 frontCell = plot.entrance().frontCell();
+            int dx = 0, dz = 0;
+            switch (plot.frontage() == null ? "" : plot.frontage().toLowerCase(java.util.Locale.ROOT)) {
+                case "north" -> dz = -1;
+                case "south" -> dz = 1;
+                case "west" -> dx = -1;
+                case "east" -> dx = 1;
+                default -> { continue; }
+            }
+            int tangentX = dz != 0 ? 1 : 0;
+            int tangentZ = dx != 0 ? 1 : 0;
+            int target = plot.terrainTargetY();
+            for (int k = -1; k <= 1; k++) {
+                int ax = frontCell.x() + tangentX * k;
+                int az = frontCell.z() + tangentZ * k;
+                if (roadCellsByPos.containsKey(key(ax, az))) {
+                    continue; // road ops own support/fill for these cells
+                }
+                TerrainAnalyzer.Cell c = analyzer.analyze(ax, az);
+                if (c.terrainClass() == TerrainClass.UNCLASSIFIED || c.terrainClass() == TerrainClass.UNSAFE_GROUND) {
+                    continue;
+                }
+                int g = c.groundY();
+                if (g < target) {
+                    for (int y = g + 1; y <= target; y++) {
+                        putOp(ops, ax, y, az, y == target ? "minecraft:coarse_dirt" : fillBlock,
+                                "plot_entrance_apron", "level reserved entrance apron " + plot.id());
+                        fills++;
+                    }
+                } else if (g > target) {
+                    for (int y = target + 1; y <= g; y++) {
+                        putOp(ops, ax, y, az, "minecraft:air", "plot_entrance_apron",
+                                "cut reserved entrance apron " + plot.id());
+                        cuts++;
+                    }
+                }
+                int obstructionTop = g + Math.max(0, c.obstructionHeight());
+                if (c.obstructionHeight() > 0 && obstructionTop > Math.max(g, target)) {
+                    for (int y = Math.max(g, target) + 1; y <= obstructionTop; y++) {
+                        putOp(ops, ax, y, az, "minecraft:air", "plot_entrance_apron",
+                                "clear entrance apron obstruction " + plot.id());
+                        cuts++;
+                    }
+                }
+            }
+        }
         // Roads (block-level surface, supports, shallow fill, deep bridge deck/pillars/rail).
         if (config.includeRoadsPhysical) {
             Set<Long> keys = new LinkedHashSet<>(roadCellsByPos.keySet());

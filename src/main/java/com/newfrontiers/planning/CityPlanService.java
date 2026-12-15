@@ -1009,12 +1009,30 @@ public final class CityPlanService {
         }
         ResourceLocation culture = ResourceLocation.tryParse(settlement.cultureId());
         ResourceLocation bloc = ResourceLocation.tryParse(settlement.factionId());
+        Map<String, ResourceLocation> acceptedAssets = new LinkedHashMap<>();
         for (BuildingDefinition def : registry.definitions()) {
             if (def.isPerimeter() || def.isCentralWarehouse() || def.id().equals(barn.id())) continue;
             if (def.category() == com.newfrontiers.construction.BuildingCategory.INFRASTRUCTURE) continue;
             if (!def.requiresCreate() || def.farmSpec() == null) continue;
+            if (def.farmSpec().expectedOutputs().isEmpty() || def.farmSpec().requiredBlocks().isEmpty()) {
+                LOGGER.warn("Settlement planner excluded production definition {}: decorative-only farm metadata",
+                        def.id());
+                continue;
+            }
+            if (!farmStructureMatchesMetadata(def)) {
+                LOGGER.warn("Settlement planner excluded production definition {}: farm metadata does not match "
+                        + "structure blocks/bounds", def.id());
+                continue;
+            }
             if (!def.isCompatible(culture, bloc)) continue;
             if (!def.isAvailableAt(SettlementStage.TOWN)) continue;
+            String asset = productionAssetSignature(def);
+            ResourceLocation previous = acceptedAssets.putIfAbsent(asset, def.id());
+            if (previous != null) {
+                LOGGER.warn("Settlement planner excluded duplicate production asset {}: identical physical "
+                        + "structure to {}", def.id(), previous);
+                continue;
+            }
             PlotBuilding pb = toPlotBuilding(def);
             if (!pb.hasValidEntranceMetadata()) {
                 LOGGER.warn("Settlement planner excluded production definition {}: {}", def.id(),
@@ -1025,6 +1043,47 @@ public final class CityPlanService {
         }
         out.sort(Comparator.comparing(PlotBuilding::id));
         return out;
+    }
+
+    private static boolean farmStructureMatchesMetadata(BuildingDefinition def) {
+        var farm = def.farmSpec();
+        var size = def.structure().size();
+        java.util.Set<String> present = new HashSet<>();
+        boolean outputPresent = false;
+        for (var block : def.structure().blocks()) {
+            String itemId = com.newfrontiers.construction.StructureBlueprint.itemIdFor(block.blockState());
+            present.add(itemId);
+            if (block.x() == farm.outputOffset().getX() && block.y() == farm.outputOffset().getY()
+                    && block.z() == farm.outputOffset().getZ()
+                    && !com.newfrontiers.construction.StructureBlueprint.isAirState(itemId)) {
+                outputPresent = true;
+            }
+        }
+        if (!outputPresent) return false;
+        for (ResourceLocation required : farm.requiredBlocks()) {
+            if (!present.contains(required.toString())) return false;
+        }
+        if (farm.outputOffset().getX() < 0 || farm.outputOffset().getY() < 0 || farm.outputOffset().getZ() < 0
+                || farm.outputOffset().getX() >= size.getX() || farm.outputOffset().getY() >= size.getY()
+                || farm.outputOffset().getZ() >= size.getZ()) return false;
+        for (var offset : farm.kineticOffsets()) {
+            if (offset.getX() < 0 || offset.getY() < 0 || offset.getZ() < 0
+                    || offset.getX() >= size.getX() || offset.getY() >= size.getY()
+                    || offset.getZ() >= size.getZ()) return false;
+        }
+        return true;
+    }
+
+    private static String productionAssetSignature(BuildingDefinition def) {
+        StringBuilder signature = new StringBuilder();
+        signature.append(def.structure().size().getX()).append('x')
+                .append(def.structure().size().getY()).append('x')
+                .append(def.structure().size().getZ());
+        for (var block : def.structure().blocks()) {
+            signature.append('|').append(block.x()).append(',').append(block.y()).append(',')
+                    .append(block.z()).append('=').append(block.blockState());
+        }
+        return signature.toString();
     }
 
     private RoadPalette extractRoadPalette(BuildingRegistry registry) {

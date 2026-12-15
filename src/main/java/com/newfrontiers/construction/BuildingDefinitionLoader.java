@@ -60,7 +60,38 @@ public final class BuildingDefinitionLoader {
         if (!found) {
             return BuildingRegistry.current();
         }
+        rejectDuplicateProductionAssets(definitions, diagnostics);
         return BuildingRegistry.validate(definitions, diagnostics);
+    }
+
+    /** Same physical production asset under two ids is a duplicate facility, not a second facility. */
+    private static void rejectDuplicateProductionAssets(Map<ResourceLocation, BuildingDefinition> definitions,
+            List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        Map<String, ResourceLocation> seen = new LinkedHashMap<>();
+        List<ResourceLocation> rejected = new ArrayList<>();
+        for (BuildingDefinition definition : definitions.values().stream()
+                .sorted((a, b) -> a.id().toString().compareTo(b.id().toString())).toList()) {
+            if (!definition.requiresCreate() || definition.farmSpec() == null) {
+                continue;
+            }
+            StringBuilder signature = new StringBuilder();
+            signature.append(definition.structure().size().getX()).append('x')
+                    .append(definition.structure().size().getY()).append('x')
+                    .append(definition.structure().size().getZ());
+            for (StructureBlueprint.BlockPlacement block : definition.structure().blocks()) {
+                signature.append('|').append(block.x()).append(',').append(block.y()).append(',')
+                        .append(block.z()).append('=').append(block.blockState());
+            }
+            ResourceLocation previous = seen.putIfAbsent(signature.toString(), definition.id());
+            if (previous != null) {
+                diagnostics.add(error(definition.id(), "duplicate production structure asset: identical physical "
+                        + "structure already defined by " + previous + "; same asset under another id is not a unique facility"));
+                rejected.add(definition.id());
+            }
+        }
+        for (ResourceLocation id : rejected) {
+            definitions.remove(id);
+        }
     }
 
     private static BuildingDefinition parse(
@@ -145,6 +176,9 @@ public final class BuildingDefinitionLoader {
         boolean requiresCreate = json.has("requires_create") && json.get("requires_create").getAsBoolean();
         if (requiresCreate && farm == null) {
             diagnostics.add(error(id, "requires_create building must define farm metadata"));
+        }
+        if (farm != null) {
+            validateFarmMetadata(farm, structure, id, diagnostics);
         }
         BlockPos entranceOffset = optionalOffset(json, "entrance_offset", id, diagnostics);
         List<BlockPos> functionalOffsets = optionalOffsets(json, "functional_offsets", id, diagnostics);
@@ -300,6 +334,66 @@ public final class BuildingDefinitionLoader {
             materials.merge(ItemResource.of(item), 1, Integer::sum);
         }
         return materials;
+    }
+
+    private static void validateFarmMetadata(BuildingDefinition.FarmSpec farm, StructureBlueprint structure,
+            ResourceLocation id, List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        Vec3i size = structure.size();
+        if (!insideOffset(farm.outputOffset(), size)) {
+            diagnostics.add(error(id, "farm output_offset is outside structure bounds"));
+        }
+        if (farm.requiredBlocks().isEmpty()) {
+            diagnostics.add(error(id, "farm required_blocks must not be empty; decorative-only farm metadata is invalid"));
+        }
+        if (farm.expectedOutputs().isEmpty()) {
+            diagnostics.add(error(id, "farm expected_outputs must not be empty; decorative-only farm metadata is invalid"));
+        }
+        for (BlockPos offset : farm.kineticOffsets()) {
+            if (!insideOffset(offset, size)) {
+                diagnostics.add(error(id, "farm kinetic_offset " + offset.toShortString() + " is outside structure bounds"));
+            }
+        }
+        if (farm.hasWaterSource() && !insideOffset(farm.waterSourceOffset(), size)) {
+            diagnostics.add(error(id, "farm water_source_offset is outside structure bounds"));
+        }
+        Set<ResourceLocation> present = new LinkedHashSet<>();
+        String outputState = null;
+        for (StructureBlueprint.BlockPlacement block : structure.blocks()) {
+            if (block.x() == farm.outputOffset().getX() && block.y() == farm.outputOffset().getY()
+                    && block.z() == farm.outputOffset().getZ()) {
+                outputState = block.blockState();
+            }
+            String itemId = StructureBlueprint.itemIdFor(block.blockState());
+            if (StructureBlueprint.isAirState(itemId) || StructureBlueprint.isFluidState(itemId)) {
+                continue;
+            }
+            ResourceLocation parsed = ResourceLocation.tryParse(itemId);
+            if (parsed != null) {
+                present.add(parsed);
+            }
+        }
+        if (outputState == null || StructureBlueprint.isAirState(StructureBlueprint.itemIdFor(outputState))) {
+            diagnostics.add(error(id, "farm output_offset must point to a present non-air structure block"));
+        }
+        for (ResourceLocation required : farm.requiredBlocks()) {
+            if (!present.contains(required)) {
+                diagnostics.add(error(id, "farm required block " + required + " is not present in structure"));
+            }
+        }
+        if (outputState != null) {
+            ResourceLocation outputBlock = ResourceLocation.tryParse(
+                    StructureBlueprint.itemIdFor(outputState));
+            if (outputBlock != null && !farm.requiredBlocks().isEmpty()
+                    && !farm.requiredBlocks().contains(outputBlock)) {
+                diagnostics.add(error(id, "farm output_offset block " + outputBlock
+                        + " must be listed in required_blocks"));
+            }
+        }
+    }
+
+    private static boolean insideOffset(BlockPos offset, Vec3i size) {
+        return offset != null && offset.getX() >= 0 && offset.getY() >= 0 && offset.getZ() >= 0
+                && offset.getX() < size.getX() && offset.getY() < size.getY() && offset.getZ() < size.getZ();
     }
 
     private static BuildingDefinition.FarmSpec parseFarm(

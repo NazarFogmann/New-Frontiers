@@ -12,6 +12,7 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -75,7 +76,8 @@ class BuildingDefinitionLoaderTest {
         Map<String, Map<ResourceLocation, Resource>> folders = new LinkedHashMap<>();
         Map<ResourceLocation, Resource> buildings = new LinkedHashMap<>();
         for (String name : new String[]{"frontier_house", "nwu_frontier_farm", "european_estate_farm",
-                "chinese_collective_farm", "soviet_collective_farm"}) {
+                "chinese_collective_farm", "soviet_collective_farm", "nwu_frontier_aggregate_mill",
+                "nwu_frontier_clay_works", "gen_shared_port_warehouse"}) {
             buildings.put(id("newfrontiers:buildings/" + name + ".json"),
                     resource("/data/newfrontiers/buildings/" + name + ".json"));
         }
@@ -108,10 +110,23 @@ class BuildingDefinitionLoaderTest {
         BuildingRegistry registry = BuildingDefinitionLoader.load(manager(shippedBuildings()));
         assertFalse(registry.diagnostics().stream()
                 .anyMatch(diagnostic -> diagnostic.severity() == BuildingRegistry.BuildingDiagnosticSeverity.ERROR));
-        assertEquals(5, registry.definitions().size());
+        assertEquals(8, registry.definitions().size());
         assertTrue(registry.get(id("newfrontiers:nwu_frontier_farm")).orElseThrow().isFarm());
         assertEquals(1, registry.get(id("newfrontiers:nwu_frontier_farm")).orElseThrow()
                 .farmSpec().expectedOutputs().size());
+        BuildingDefinition aggregate = registry.get(id("newfrontiers:nwu_frontier_aggregate_mill")).orElseThrow();
+        assertTrue(aggregate.isFarm() && aggregate.requiresCreate() && aggregate.unique());
+        assertEquals("minecraft:gravel",
+                aggregate.farmSpec().expectedOutputs().getFirst().itemId().toString());
+        BuildingDefinition clay = registry.get(id("newfrontiers:nwu_frontier_clay_works")).orElseThrow();
+        assertTrue(clay.isFarm() && clay.requiresCreate() && clay.unique());
+        assertEquals("minecraft:clay_ball",
+                clay.farmSpec().expectedOutputs().getFirst().itemId().toString());
+        assertEquals(new BlockPos(5, 1, 0), aggregate.entranceOffset());
+        assertEquals(new BlockPos(5, 1, 0), clay.entranceOffset());
+        BuildingDefinition warehouse = registry.get(id("newfrontiers:gen_shared_port_warehouse")).orElseThrow();
+        assertTrue(warehouse.isCentralWarehouse());
+        assertEquals(16, warehouse.warehouseContainers().size());
     }
 
     @Test
@@ -164,6 +179,64 @@ class BuildingDefinitionLoaderTest {
         assertFalse(BuildingRegistry.install(candidate));
         assertEquals(before, BuildingRegistry.current());
         assertEquals(1, candidate.withoutErrors().definitions().size());
+    }
+
+    private static String productionJson(String id, String expectedOutput, String requiredBlock, String outputOffset) {
+        return """
+                {
+                  "id": "%s",
+                  "display_name": "Test Production",
+                  "category": "WORKSHOP",
+                  "stage": "camp",
+                  "unique": true,
+                  "requires_create": true,
+                  "structure": {"size": [1,1,1], "operations": [
+                    {"from": [0,0,0], "to": [0,0,0], "block": "create:millstone"}
+                  ]},
+                  "farm": {
+                    "output_offset": %s,
+                    "kinetic_offsets": [[0,0,0]],
+                    "required_blocks": ["%s"],
+                    "expected_outputs": [%s]
+                  }
+                }
+                """.formatted(id, outputOffset, requiredBlock,
+                expectedOutput == null ? "" : "\"" + expectedOutput + "\"");
+    }
+
+    @Test
+    void rejectsDecorativeOrMalformedFarmMetadata() {
+        String missingOutput = productionJson("newfrontiers:bad_farm_a", null, "create:millstone", "[0,0,0]");
+        BuildingRegistry noOutputs = BuildingDefinitionLoader.load(manager(singleBuilding(missingOutput)));
+        assertTrue(noOutputs.diagnostics().stream().anyMatch(diagnostic ->
+                diagnostic.message().contains("expected_outputs must not be empty")));
+
+        String missingBlock = productionJson("newfrontiers:bad_farm_b", "minecraft:gravel",
+                "create:gearbox", "[0,0,0]");
+        BuildingRegistry absentRequired = BuildingDefinitionLoader.load(manager(singleBuilding(missingBlock)));
+        assertTrue(absentRequired.diagnostics().stream().anyMatch(diagnostic ->
+                diagnostic.message().contains("required block create:gearbox is not present")));
+
+        String outside = productionJson("newfrontiers:bad_farm_c", "minecraft:gravel",
+                "create:millstone", "[1,0,0]");
+        BuildingRegistry outsideOutput = BuildingDefinitionLoader.load(manager(singleBuilding(outside)));
+        assertTrue(outsideOutput.diagnostics().stream().anyMatch(diagnostic ->
+                diagnostic.message().contains("output_offset is outside structure bounds")));
+    }
+
+    @Test
+    void rejectsSameProductionAssetUnderDifferentIds() {
+        Map<ResourceLocation, Resource> buildings = new LinkedHashMap<>();
+        buildings.put(id("newfrontiers:buildings/dup_a.json"), jsonResource(
+                productionJson("newfrontiers:dup_mill_a", "minecraft:gravel", "create:millstone", "[0,0,0]")));
+        buildings.put(id("newfrontiers:buildings/dup_b.json"), jsonResource(
+                productionJson("newfrontiers:dup_mill_b", "minecraft:gravel", "create:millstone", "[0,0,0]")));
+        Map<String, Map<ResourceLocation, Resource>> folders = new LinkedHashMap<>();
+        folders.put("buildings", buildings);
+        BuildingRegistry registry = BuildingDefinitionLoader.load(manager(folders));
+        assertTrue(registry.diagnostics().stream().anyMatch(diagnostic ->
+                diagnostic.message().contains("duplicate production structure asset")));
+        assertEquals(1, registry.definitions().size());
     }
 
     @Test

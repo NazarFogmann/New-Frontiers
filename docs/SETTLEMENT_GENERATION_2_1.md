@@ -1,5 +1,11 @@
 # Settlement Generation 2.1 — Production Integration & Verified Scope
 
+> **Historical note:** this document records the 2.1 mission snapshot. Generation 2.2
+> (`docs/SETTLEMENT_GENERATION_2_2.md`) closes the documented production-2/3 blocks, live Create
+> output verification, the two legacy GameTest failures, and the real stony-peaks/rolling-meadow
+> physical builds, and fixes farm rotation/persistence, contained basins, apron/sitework ordering and
+> profiling gaps.
+
 **Status:** implemented and integrated as the default new-settlement generation path; local mission
 evidence retained under ignored `run/asset_pipeline/settlement_generation_2_1/`.
 

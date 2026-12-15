@@ -41,6 +41,7 @@ public final class NewFrontiers {
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStarted);
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStopping);
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStopped);
+        NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerTickPre);
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerTick);
         NeoForge.EVENT_BUS.addListener(NewFrontiersCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(NpcService::onEntityJoin);
