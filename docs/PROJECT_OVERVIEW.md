@@ -1,7 +1,7 @@
 # New Frontiers — Project Overview
 
-**Document status:** synchronized with Phase 11 completion
-**Date:** 2026-12-14
+**Document status:** includes Settlement Generation 2.1 default-integration update (local mission evidence under `run/asset_pipeline/settlement_generation_2_1/`)
+**Date:** 2026-12-16
 **Target:** Minecraft Java Edition 1.21.1, NeoForge 21.1.x (verified 21.1.268), Java 21
 **Current world schema:** 10 (Phase 8–11 state additive; malformed records quarantined)
 
@@ -77,7 +77,7 @@ fake registry entries.
 ## 5. Explicit non-goals and limitations
 
 - **Phase 12 is COMPLETE for approved scope with explicit deferred/nonblocking limitations.**
-  Phase 13 has NOT started. Delivered bounded operations coordinator/diagnostics, conflict-safe
+  Settlement Generation 2.1 is implemented as the default new-settlement path (see `docs/SETTLEMENT_GENERATION_2_1.md`); Phase 13 roadmap work is not separately started. Delivered bounded operations coordinator/diagnostics, conflict-safe
   caravans, urban planning bounds, economic profile tests, clean-copy verification and dedicated
   background/small-loaded profiling; physical multimodal/Create automation, full active-workload
   profiling and long-run failure matrix remain documented limitations (local reports under ignored
@@ -113,3 +113,8 @@ fake registry entries.
 2. Phase briefs and corrective addenda supplied during development.
 3. Verified NeoForge/Minecraft/Create/Superb Warfare findings in tracked documentation and local
    Phase 10/11 research/evidence logs.
+
+
+## Settlement Generation 2.1 default path
+
+Normal `newfrontiers settlement create` now uses `CityPlanService.createDefaultSettlement` (Generation 2), generating a full configured 30+3 (+central barn/warehouse anchor) organic terrain-aware blueprint before any block changes. `settlement createlegacy` is the explicit administrative compatibility path; persisted Gen2 settlements block legacy layout generators to prevent duplicate planners. World schema remains 12 with additive gzip-compressed `settlementBlueprints`. Known blocked/unverified scope (two production plots lacking compatible unique Create farm definitions, GameTest baseline failures, full real stony-peaks build) is documented in `docs/SETTLEMENT_GENERATION_2_1.md`.

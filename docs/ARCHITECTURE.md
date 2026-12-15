@@ -252,3 +252,8 @@ blocks hostile trade and fails/refunds in-transit caravans once when war starts.
 new persistence store/schema change and does not yet implement physical multimodal cargo transfer
 or automated Create railway dispatch; detailed local-only reports are under
 `docs/phases/PHASE_12_*` (ignored by Git).
+
+
+## Settlement Generation 2.1 architecture addition
+
+`com.newfrontiers.planning` is the default new-settlement generator: `CityPlanService` adapts loaded server terrain and authoritative installed definitions into `CityPlanner`, persists immutable `CityBlueprint` revisions in compressed world-data archives, manages explicit preparation/plot lifecycle through `ConstructionService`/`ProjectExecutor`, and reconciles restart/partial progress. `settlement create` calls `createDefaultSettlement`; `settlement createlegacy` is explicit compatibility. `SettlementBuildingCap.limitFor` enforces persisted Gen2 capacity (34 default reserved) while legacy settlements remain capped at 30. Legacy layout commands refuse settlements with active Gen2 archives. `docs/SETTLEMENT_GENERATION_2_1.md` records exact verified scope and blocked/partial criteria.

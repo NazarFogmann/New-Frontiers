@@ -147,6 +147,78 @@ class CityPlannerTest {
     }
 
     @Test
+    void realProductionFacilityDefinitionsOccupyReservedProductionPlots() {
+        TerrainAnalyzer.Sampler flat = (x, z) -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0,
+                "minecraft:grass_block", 0, false, false, false);
+        PlannerConfig config = new PlannerConfig();
+        config.mainBuildingPlots = 2;
+        config.productionPlots = 3;
+        config.candidateMinRadius = 38;
+        config.candidateMaxRadius = 46;
+        config.candidateCount = 2;
+        config.plannerSearchRadius = 90;
+        config.maxPreparationCost = 2_000_000;
+        config.maxTerrainCost = 2_000_000;
+        CityPlanner.Request base = request(config, flat);
+        List<PlotBuilding> production = List.of(
+                new PlotBuilding("newfrontiers:nwu_frontier_farm", "AGRICULTURE", 9, 6, 9, 4, 1, 0, true, true,
+                        Map.of("minecraft:oak_planks", 8), List.of("farm:create:water_wheel"), 5, "farm"),
+                new PlotBuilding("newfrontiers:chinese_collective_farm", "AGRICULTURE", 9, 6, 9, 4, 1, 0, true, true,
+                        Map.of("minecraft:oak_planks", 8), List.of("farm:create:millstone"), 5, "farm"),
+                new PlotBuilding("newfrontiers:european_estate_farm", "AGRICULTURE", 11, 6, 11, 5, 1, 0, true, true,
+                        Map.of("minecraft:oak_planks", 8), List.of("farm:create:gearbox"), 5, "farm"));
+        CityPlanner.Request req = new CityPlanner.Request(base.settlementId(), base.dimension(), base.anchor(),
+                base.barn(), base.catalog(), production, base.roadPalette(), base.wallPalette(), base.config(),
+                base.worldMetadata(), base.blueprintId(), base.timestampEpochMs(), base.revision());
+        CityPlanner.Outcome outcome = CityPlanner.plan(new TerrainAnalyzer(flat), req);
+        assertTrue(outcome.feasible(), String.join("\n", outcome.diagnostics()));
+        CityBlueprint bp = outcome.blueprint();
+        assertEquals(3, bp.productionPlots().size());
+        assertEquals(List.of("newfrontiers:nwu_frontier_farm", "newfrontiers:chinese_collective_farm",
+                "newfrontiers:european_estate_farm"),
+                bp.productionPlots().stream().map(CityBlueprint.Plot::buildingId).toList());
+        assertTrue(bp.productionPlots().stream().allMatch(p -> p.requiresCreate()
+                && p.note().contains("reserved production facility")
+                && !p.buildingId().startsWith("newfrontiers:create_production_reserved_")));
+        assertTrue(bp.productionPlots().stream().allMatch(p -> p.entrance().accessible()
+                && p.entrance().roadCell() != null));
+        assertTrue(CityPlanService.revalidate(bp).valid());
+    }
+
+    @Test
+    void productionPlotsBeyondAvailableUniqueDefinitionsBecomeExplicitBlockedReservations() {
+        TerrainAnalyzer.Sampler flat = (x, z) -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0,
+                "minecraft:grass_block", 0, false, false, false);
+        PlannerConfig config = new PlannerConfig();
+        config.mainBuildingPlots = 2;
+        config.productionPlots = 3;
+        config.candidateMinRadius = 38;
+        config.candidateMaxRadius = 46;
+        config.candidateCount = 2;
+        config.plannerSearchRadius = 90;
+        config.maxPreparationCost = 2_000_000;
+        config.maxTerrainCost = 2_000_000;
+        CityPlanner.Request base = request(config, flat);
+        List<PlotBuilding> production = List.of(
+                new PlotBuilding("newfrontiers:nwu_frontier_farm", "AGRICULTURE", 9, 6, 9, 4, 1, 0, true, true,
+                        Map.of("minecraft:oak_planks", 8), List.of("farm:create:water_wheel"), 5, "farm"));
+        CityPlanner.Request req = new CityPlanner.Request(base.settlementId(), base.dimension(), base.anchor(),
+                base.barn(), base.catalog(), production, base.roadPalette(), base.wallPalette(), base.config(),
+                base.worldMetadata(), base.blueprintId(), base.timestampEpochMs(), base.revision());
+        CityPlanner.Outcome outcome = CityPlanner.plan(new TerrainAnalyzer(flat), req);
+        assertTrue(outcome.feasible(), String.join("\n", outcome.diagnostics()));
+        CityBlueprint bp = outcome.blueprint();
+        assertEquals(3, bp.productionPlots().size());
+        assertEquals("newfrontiers:nwu_frontier_farm", bp.productionPlots().get(0).buildingId());
+        assertTrue(bp.productionPlots().get(1).buildingId().startsWith("newfrontiers:create_production_reserved_"));
+        assertTrue(bp.productionPlots().get(2).buildingId().startsWith("newfrontiers:create_production_reserved_"));
+        assertTrue(bp.productionPlots().get(1).note().contains("blocked"));
+        assertTrue(bp.validation().valid());
+        assertEquals(1, bp.validation().warningCount());
+        assertTrue(bp.validation().warnings().get(0).contains("blocked"));
+    }
+
+    @Test
     void shallowWaterFillsAndDeepWaterBridgesUseSeparatePaletteHandling() {
         TerrainAnalyzer.Sampler waterBands = (x, z) -> {
             if (z <= -25 && z >= -30) {

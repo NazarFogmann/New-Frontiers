@@ -984,3 +984,9 @@ Millénaire — архитектурный и игровой референс. �
 ---
 
 **Конец документа — New Frontiers Design Bible v0.1**
+
+---
+
+## Generation 2.1 Implementation Status (non-normative note)
+
+The conceptual settlement requirements in this Design Bible are unchanged. Implementation status as of the Settlement Generation 2.1 mission: Generation 2 organic terrain-aware planning is the default new-settlement path with explicit legacy compatibility; full 30/30 main + barn/warehouse physical construction and exact material accounting were verified locally in an isolated acceptance world. Two production plots remain blocked because only one compatible non-duplicate Create production definition exists for the tested culture/bloc (no fabricated substitute); full mountain-region and rolling physical re-execution remain unverified; JUnit 537/537 passed, while dedicated GameTests reported 46 run with 2 pre-existing required failures recorded separately. See `docs/SETTLEMENT_GENERATION_2_1.md` and local ignored mission reports for evidence.

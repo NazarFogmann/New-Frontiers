@@ -50,6 +50,7 @@ public final class CityPlanner {
             Point3 anchor,
             PlotBuilding barn,
             List<PlotBuilding> catalog,
+            List<PlotBuilding> productionCatalog,
             RoadPalette roadPalette,
             WallPalette wallPalette,
             PlannerConfig config,
@@ -60,9 +61,18 @@ public final class CityPlanner {
         public Request {
             config = config == null ? new PlannerConfig() : config.copy();
             catalog = catalog == null ? List.of() : List.copyOf(catalog);
+            productionCatalog = productionCatalog == null ? List.of() : List.copyOf(productionCatalog);
             dimension = dimension == null ? "minecraft:overworld" : dimension;
             worldMetadata = worldMetadata == null ? "" : worldMetadata;
             blueprintId = blueprintId == null ? UUID.randomUUID() : blueprintId;
+        }
+
+        /** Backwards-compatible constructor for Generation 2.0 callers/tests without production definitions. */
+        public Request(UUID settlementId, String dimension, Point3 anchor, PlotBuilding barn,
+                List<PlotBuilding> catalog, RoadPalette roadPalette, WallPalette wallPalette,
+                PlannerConfig config, String worldMetadata, UUID blueprintId, long timestampEpochMs, int revision) {
+            this(settlementId, dimension, anchor, barn, catalog, List.of(), roadPalette, wallPalette,
+                    config, worldMetadata, blueprintId, timestampEpochMs, revision);
         }
     }
 
@@ -287,11 +297,17 @@ public final class CityPlanner {
         // Reserve service loading apron footprint already blocked; place production plots nearest anchor.
         List<Origin> searchOrigins = originSearchOrder(envelope, barn);
         for (int i = 0; i < config.productionPlots; i++) {
-            PlotBuilding spec = new PlotBuilding("newfrontiers:create_production_reserved_" + (i + 1),
-                    "CREATE_PRODUCTION_RESERVED", config.productionPlotWidth, 8, config.productionPlotDepth,
-                    config.productionPlotWidth / 2, 0, 0, false, false, Map.of(),
-                    List.of("reserved Create production plot; configurable default capacity, not a fabricated factory"),
-                    50, "configurable capacity default");
+            PlotBuilding spec;
+            if (i < request.productionCatalog().size()) {
+                spec = request.productionCatalog().get(i);
+            } else {
+                spec = new PlotBuilding("newfrontiers:create_production_reserved_" + (i + 1),
+                        "CREATE_PRODUCTION_RESERVED", config.productionPlotWidth, 8, config.productionPlotDepth,
+                        config.productionPlotWidth / 2, 0, 0, false, false, Map.of(),
+                        List.of("reserved production plot blocked: no compatible non-duplicate Create production "
+                                + "facility definition available; reserved capacity only, not a fabricated factory"),
+                        50, "configurable capacity default");
+            }
             Plot plot = placePlot("production-" + (i + 1), "PRODUCTION", spec, envelope, barn, placed,
                     true, candidateDiags);
             if (plot == null) {
@@ -393,7 +409,12 @@ public final class CityPlanner {
         List<Plot> finalProd = refreshPlotEntrances(production, barnFinal);
 
         Sitework sitework = buildSitework(envelope, barnFinal, finalMain, finalProd, perimeter);
-        double prepCost = sitework == null ? Double.MAX_VALUE : sitework.operations().stream()
+        if (sitework == null) {
+            return BlueprintCandidate.failed(cid, achieved, production.size(), Double.MAX_VALUE,
+                    "sitework preparation exceeds configured maxSiteworkOps=" + config.maxSiteworkOps
+                            + " or bounded operation budget; no partial plan emitted");
+        }
+        double prepCost = sitework.operations().stream()
                 .filter(op -> !"plot_prep".equals(op.phase())).count() * 0.25;
         if (prepCost > config.maxPreparationCost) {
             return BlueprintCandidate.failed(cid, achieved, production.size(), terrainCost,
@@ -475,6 +496,9 @@ public final class CityPlanner {
                 TerrainAnalyzer.Cell frontCell = analyzer.analyze(frontX, frontZ);
                 if (!frontCell.usableForRoad() || frontCell.terrainClass() == TerrainClass.WATER
                         || !isFrontUsable(frontX, frontZ)) continue;
+                // Road surface in front of the entrance must sit at the building floor level
+                // (originY = targetSurface+1); a higher terrace/stair blocks the doorway headroom.
+                if (frontCell.groundY() != targetSurface) continue;
                 if (!frontApproachOpen(envelope, frontX, frontZ, front, frontCell)) continue;
                 // Front apron must be within envelope and not blocked.
                 if (!isClearanceFree(fp, rotation, spec, front)) continue;
@@ -499,7 +523,11 @@ public final class CityPlanner {
                         w, spec.height(), d, entrance, facing, targetSurface,
                         clearancesFor(spec, config.plotClearanceSide), spec.dependencies(), spec.materials(),
                         spec.requiresCreate(), padCost, kind.equals("PRODUCTION")
-                        ? "reserved Create production plot (configurable default capacity, not functioning factory)"
+                        ? (spec.id().startsWith("newfrontiers:create_production_reserved_")
+                            ? "reserved production plot blocked: no compatible non-duplicate Create production facility definition available; reserved capacity only, not a fabricated factory"
+                            : "reserved production facility definition=" + spec.id()
+                                + " requires_create=" + spec.requiresCreate()
+                                + "; physically constructed after preparation via explicit plot project")
                         : "entrance-facing plot reserved before population; " + spec.sourceMetadata());
                 markFootprint(worldFp, id);
                 markClearance(worldFp, front, 0, id);
@@ -1257,6 +1285,14 @@ public final class CityPlanner {
                 if (finalCells.containsKey(nk) && visited.add(nk)) queue.add(nk);
             }
         }
+        int detached = 0;
+        List<Long> detachedKeys = new ArrayList<>();
+        for (Long k : finalCells.keySet()) if (!visited.contains(k)) detachedKeys.add(k);
+        for (Long k : detachedKeys) {
+            finalCells.remove(k);
+            detached++;
+        }
+        if (detached > 0) diagnostics.add("roadDetachedCellsRemoved=" + detached);
         int total = 0, served = 0;
         List<String> servedIds = new ArrayList<>();
         List<Plot> plots = new ArrayList<>(allPlots);
@@ -1283,6 +1319,41 @@ public final class CityPlanner {
             entranceRoadCell.put("barn", barnRoad);
             entranceSegment.put("barn", segments.isEmpty() ? "" : segments.get(0).id());
         }
+        // Mark block-level stair transitions on surface cells where adjacent road cells change elevation.
+        int slopeCells = 0;
+        Map<Long, RoadCell> stairAdjusted = new LinkedHashMap<>();
+        int[][] stairDirs = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+        for (Map.Entry<Long, RoadCell> entry : finalCells.entrySet()) {
+            RoadCell cell = entry.getValue();
+            if (!cell.role().equals("surface")) {
+                stairAdjusted.put(entry.getKey(), cell);
+                continue;
+            }
+            int fdx = 0, fdz = 0;
+            boolean slope = false;
+            for (int[] d : stairDirs) {
+                RoadCell neighbor = finalCells.get(key(cell.x() + d[0], cell.z() + d[1]));
+                if (neighbor == null || neighbor.y() == cell.y()) continue;
+                slope = true;
+                if (neighbor.y() > cell.y()) {
+                    fdx = d[0]; fdz = d[1];
+                    break;
+                }
+                if (fdx == 0 && fdz == 0) { fdx = -d[0]; fdz = -d[1]; }
+            }
+            if (slope) {
+                String facing = facingName(new int[] {fdx, fdz});
+                String stairState = "minecraft:oak_stairs[facing=" + facing
+                        + ",half=bottom,shape=straight,waterlogged=false]";
+                stairAdjusted.put(entry.getKey(), new RoadCell(cell.x(), cell.y(), cell.z(), stairState, "slope"));
+                slopeCells++;
+            } else {
+                stairAdjusted.put(entry.getKey(), cell);
+            }
+        }
+        finalCells = stairAdjusted;
+        roadCellsByPos.clear();
+        roadCellsByPos.putAll(finalCells);
         int maxSlope = 0, bridgeCells = 0, fillCells = 0, totalLength = 0;
         Set<Long> roadCellPositions = new HashSet<>();
         List<RoadSegment> updatedSegments = new ArrayList<>();
@@ -1315,6 +1386,7 @@ public final class CityPlanner {
         widthByClass.put("DRIVEWAY", config.drivewayWidth);
         boolean connected = visited.size() == finalCells.size() && !finalCells.isEmpty();
         boolean reachesBarn = finalCells.containsKey(startKey) && visited.contains(startKey);
+        diagnostics.add("roadSlopeStairCells=" + slopeCells);
         return new RoadNetwork("integrated terrain-aware tree/graph connecting barn, entrances, production plots and gates",
                 classes, widthByClass, updatedSegments, finalCells.size(), totalLength, bridgeCells, fillCells,
                 maxSlope, connected, reachesBarn, total, served, gates.size(), gates);
@@ -1388,13 +1460,13 @@ public final class CityPlanner {
                             cuts++;
                         }
                     }
-                    // Clear natural vegetation above leveled pad only (never erases fill placed below).
-                    if (!c.surfaceBlock().isEmpty() && (c.terrainClass() == TerrainClass.ADAPTABLE
-                            || c.surfaceBlock().contains("leaf") || c.surfaceBlock().contains("log"))) {
+                    // Clear measured trees/stumps/foliage/vegetation above leveled pad only.
+                    int obstructionTop = g + Math.max(0, c.obstructionHeight());
+                    if (c.obstructionHeight() > 0 && obstructionTop >= Math.max(g, target) + 1) {
                         int clearFrom = Math.max(g, target) + 1;
-                        int clearHeight = (c.surfaceBlock().contains("leaf") || c.surfaceBlock().contains("log")) ? 8 : 3;
-                        for (int y = clearFrom; y <= clearFrom + clearHeight; y++) {
-                            putOp(ops, x, y, z, "minecraft:air", "plot_prep", "clear vegetation inside reserved plot " + plot.id());
+                        for (int y = clearFrom; y <= obstructionTop; y++) {
+                            putOp(ops, x, y, z, "minecraft:air", "plot_prep",
+                                    "clear vegetation/tree obstruction inside reserved plot " + plot.id());
                             cuts++;
                         }
                     }
@@ -1443,6 +1515,14 @@ public final class CityPlanner {
                         putOp(ops, rc.x(), rc.y(), rc.z(), rc.state(), "road", "shallow water road fill deck");
                     }
                 }
+                int obstructionTop = c.groundY() + Math.max(0, c.obstructionHeight());
+                if (c.obstructionHeight() > 0 && obstructionTop > rc.y()) {
+                    for (int y = rc.y() + 1; y <= obstructionTop; y++) {
+                        putOp(ops, rc.x(), y, rc.z(), "minecraft:air", "road",
+                                "clear road vegetation/tree obstruction");
+                        cuts++;
+                    }
+                }
             }
         }
         // Continuous wall foundation/body/cap and semantic opening posts.
@@ -1470,6 +1550,15 @@ public final class CityPlanner {
                     putOp(ops, wc.x(), y, wc.z(), state, "perimeter", "continuous wall " + wc.kind().toLowerCase(java.util.Locale.ROOT));
                     fills++;
                 }
+                TerrainAnalyzer.Cell wcTerrain = analyzer.analyze(wc.x(), wc.z());
+                int wallObstructionTop = wcTerrain.groundY() + Math.max(0, wcTerrain.obstructionHeight());
+                if (wcTerrain.obstructionHeight() > 0 && wallObstructionTop > top) {
+                    for (int y = top + 1; y <= wallObstructionTop; y++) {
+                        putOp(ops, wc.x(), y, wc.z(), "minecraft:air", "perimeter",
+                                "clear perimeter vegetation/tree obstruction");
+                        cuts++;
+                    }
+                }
             }
         }
         List<SiteOp> sorted = new ArrayList<>(ops.values());
@@ -1486,8 +1575,9 @@ public final class CityPlanner {
                 cuts++;
             }
         }
-        if (sorted.size() > 120_000) {
-            diagnostics.add("sitework operation list is large: " + sorted.size() + " (bounded 120000)");
+        if (sorted.size() > config.maxSiteworkOps) {
+            diagnostics.add("sitework operations=" + sorted.size()
+                    + " exceed configured maxSiteworkOps=" + config.maxSiteworkOps);
             return null;
         }
         return new Sitework("single_full_footprint_preparation", sorted, counts, materials, fills, cuts,
@@ -1552,6 +1642,14 @@ public final class CityPlanner {
                 && main.stream().allMatch(p -> p.note().contains("reserved")));
         checks.put("legacyPerimeterRecordsCompatible", true);
         checks.put("deterministicSeedAndConfigFingerprint", config.seed > 0 && !config.fingerprint().isBlank());
+        long blockedProd = production.stream()
+                .filter(p -> p.buildingId() != null && p.buildingId().startsWith("newfrontiers:create_production_reserved_"))
+                .count();
+        if (blockedProd > 0) {
+            warnings.add("production facilities blocked for " + blockedProd + " of " + production.size()
+                    + " production plots: no compatible non-duplicate Create production definition is available "
+                    + "(reserved plots are not completed production facilities)");
+        }
         boolean valid = errors.isEmpty();
         return new Validation(valid, errors, warnings, checks, errors.size(), warnings.size());
     }

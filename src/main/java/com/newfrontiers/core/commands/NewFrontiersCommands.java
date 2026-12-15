@@ -211,6 +211,14 @@ public final class NewFrontiersCommands {
                                         .then(Commands.argument("faction", StringArgumentType.string())
                                                 .suggests(NewFrontiersCommands::suggestBlocs)
                                                 .executes(NewFrontiersCommands::createSettlementExplicit)))))
+                .then(Commands.literal("createlegacy")
+                        .then(Commands.argument("name", StringArgumentType.string())
+                                .then(Commands.argument("culture", StringArgumentType.string())
+                                        .suggests(NewFrontiersCommands::suggestCultures)
+                                        .executes(NewFrontiersCommands::createSettlementLegacy)
+                                        .then(Commands.argument("faction", StringArgumentType.string())
+                                                .suggests(NewFrontiersCommands::suggestBlocs)
+                                                .executes(NewFrontiersCommands::createSettlementLegacyExplicit)))))
                 .then(Commands.literal("list").executes(NewFrontiersCommands::listSettlements))
                 .then(Commands.literal("feasibility")
                         .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
@@ -2490,7 +2498,65 @@ public final class NewFrontiersCommands {
         return createSettlementInternal(context, true);
     }
 
+    private static int createSettlementLegacy(CommandContext<CommandSourceStack> context) {
+        return createSettlementLegacyInternal(context, false);
+    }
+
+    private static int createSettlementLegacyExplicit(CommandContext<CommandSourceStack> context) {
+        return createSettlementLegacyInternal(context, true);
+    }
+
+    /** Default Generation 2.1 settlement creation path. Explicit legacy fallback is createlegacy. */
     private static int createSettlementInternal(CommandContext<CommandSourceStack> context, boolean explicitBloc) {
+        CommandSourceStack source = context.getSource();
+        SettlementService settlements = settlementServiceOrFail(source);
+        if (settlements == null) return 0;
+        var cityPlan = com.newfrontiers.planning.CityPlanService.current().orElse(null);
+        if (cityPlan == null) {
+            source.sendFailure(Component.literal(PREFIX
+                    + "Create failed: Settlement Generation 2.1 service is not loaded; no legacy fallback performed"));
+            return 0;
+        }
+        String name = StringArgumentType.getString(context, "name");
+        String culture = StringArgumentType.getString(context, "culture");
+        String bloc = explicitBloc ? StringArgumentType.getString(context, "faction") : null;
+        BlockPos center = BlockPos.containing(source.getPosition());
+        try {
+            var result = cityPlan.createDefaultSettlement(name, culture, bloc, source.getLevel(), center,
+                    source.getServer().getTickCount(), null);
+            SettlementRecord record = result.settlement();
+            var bp = result.blueprint();
+            source.sendSuccess(() -> Component.literal(PREFIX + "Created settlement '" + record.name() + "' ["
+                    + record.id() + "] at " + record.dimension().location() + " "
+                    + record.center().toShortString() + " (culture=" + record.cultureId() + ", bloc="
+                    + record.blocId() + ", stage=" + record.stage().id() + ", population="
+                    + record.population() + ")").withStyle(ChatFormatting.GREEN), false);
+            source.sendSuccess(() -> Component.literal(PREFIX + "generationPath=GEN2_DEFAULT revision="
+                    + result.archive().currentRevision() + " planningVersion=" + bp.planningVersion()
+                    + " anchor=" + result.anchor().x() + "," + result.anchor().y() + "," + result.anchor().z()
+                    + " fixed=true capacity=" + bp.capacity().achievedMain() + "+"
+                    + bp.capacity().achievedProduction() + "/" + bp.capacity().mainBuildingPlots() + "+"
+                    + bp.capacity().productionPlots() + " validationValid=" + bp.validation().valid()
+                    + " legacyTerritoryPlanCreated=false legacyFallback=false "
+                    + result.message()), false);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Next steps: place staging containers then "
+                    + "newfrontiers cityplan planbarn " + record.id() + "; newfrontiers cityplan prepare "
+                    + record.id() + "; newfrontiers cityplan buildplot " + record.id() + " <plot>"), false);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Blueprint diagnostics: siteOps="
+                    + (bp.sitework() == null ? 0 : bp.sitework().operations().size())
+                    + " roads=" + (bp.roads() == null ? 0 : bp.roads().cellCount())
+                    + " wall=" + (bp.perimeter() == null ? 0 : bp.perimeter().wallLength())
+                    + " production=" + bp.productionPlots().stream().map(p -> p.buildingId()).toList()
+                    + " noWorldBlocksMutated=true noAutoBuild=true"), false);
+            return 1;
+        } catch (SettlementDataException | IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + "Create failed (Generation 2.1 default, no legacy fallback): "
+                    + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int createSettlementLegacyInternal(CommandContext<CommandSourceStack> context, boolean explicitBloc) {
         CommandSourceStack source = context.getSource();
         SettlementService service = settlementServiceOrFail(source);
         if (service == null) {
@@ -2522,6 +2588,8 @@ public final class NewFrontiersCommands {
                         + planError.getMessage()));
                 return 0;
             }
+            source.sendSuccess(() -> Component.literal(PREFIX
+                    + "generationPath=LEGACY_EXPLICIT_CREATELEGACY legacyTerritoryPlanCreated=true"), false);
             source.sendSuccess(
                     () -> Component.literal(PREFIX + "Created settlement '" + record.name() + "' [" + record.id() + "]"
                                     + " at " + record.dimension().location() + " " + record.center().toShortString()
@@ -3644,8 +3712,10 @@ public final class NewFrontiersCommands {
             return 0;
         }
         UUID settlementId = UuidArgument.getUuid(context, "id");
+        if (legacyGenerationBlocked(source, settlementId)) return 0;
         try {
             ConstructionProject project = service.plan(settlementId, buildingId);
+
             source.sendSuccess(() -> Component.literal(PREFIX + "Planned " + project.buildingId()
                     + " [" + project.id() + "] at " + project.origin().toShortString()
                     + " status=" + project.status()).withStyle(ChatFormatting.GREEN), false);
@@ -3744,6 +3814,7 @@ public final class NewFrontiersCommands {
         ConstructionService service = constructionServiceOrFail(source);
         if (service == null) return 0;
         UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, settlementId)) return 0;
         var settlement = service.worldData().get(settlementId).orElse(null);
         if (settlement == null) {
             source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
@@ -3787,6 +3858,7 @@ public final class NewFrontiersCommands {
         ConstructionService service = constructionServiceOrFail(source);
         if (service == null) return 0;
         UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, settlementId)) return 0;
         var settlement = service.worldData().get(settlementId).orElse(null);
         if (settlement == null) {
             source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
@@ -3814,6 +3886,7 @@ public final class NewFrontiersCommands {
         ConstructionService service = constructionServiceOrFail(source);
         if (service == null) return 0;
         UUID settlement = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, settlement)) return 0;
         int maxAdjust = IntegerArgumentType.getInteger(context, "max_adjust");
         String path = StringArgumentType.getString(context, "blueprint_path");
         try {
@@ -3914,8 +3987,10 @@ public final class NewFrontiersCommands {
         CommandSourceStack source = context.getSource();
         ConstructionService service = constructionServiceOrFail(source);
         if (service == null) return 0;
+        UUID corridorSettlementId = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, corridorSettlementId)) return 0;
         try {
-            var result = service.planExplicitRoadCorridorJob(UuidArgument.getUuid(context, "settlement"),
+            var result = service.planExplicitRoadCorridorJob(corridorSettlementId,
                     IntegerArgumentType.getInteger(context, "start_x"),
                     IntegerArgumentType.getInteger(context, "start_z"),
                     IntegerArgumentType.getInteger(context, "end_x"),
@@ -3934,8 +4009,10 @@ public final class NewFrontiersCommands {
         CommandSourceStack source = context.getSource();
         ConstructionService service = constructionServiceOrFail(source);
         if (service == null) return 0;
+        UUID fillSettlementId = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, fillSettlementId)) return 0;
         try {
-            var result = service.planShallowRoadFillJob(UuidArgument.getUuid(context, "settlement"),
+            var result = service.planShallowRoadFillJob(fillSettlementId,
                     IntegerArgumentType.getInteger(context, "x"), IntegerArgumentType.getInteger(context, "z"),
                     IntegerArgumentType.getInteger(context, "radius"));
             source.sendSuccess(() -> Component.literal(PREFIX + "road fill sitework planned id=" + result.projectId()
@@ -3972,6 +4049,7 @@ public final class NewFrontiersCommands {
         ConstructionService service = constructionServiceOrFail(source);
         if (service == null) return 0;
         UUID settlement = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, settlement)) return 0;
         try {
             var result = service.planTerrainSmoothing(settlement, maxAdjust);
             source.sendSuccess(() -> Component.literal(PREFIX + "sitework planned id=" + result.projectId()
@@ -3999,6 +4077,7 @@ public final class NewFrontiersCommands {
         ConstructionService service = constructionServiceOrFail(source);
         if (service == null) return 0;
         UUID settlement = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, settlement)) return 0;
         int sx = IntegerArgumentType.getInteger(context, "start_x");
         int sz = IntegerArgumentType.getInteger(context, "start_z");
         int ex = IntegerArgumentType.getInteger(context, "end_x");
@@ -4031,6 +4110,7 @@ public final class NewFrontiersCommands {
         ConstructionService service = constructionServiceOrFail(source);
         if (service == null) return 0;
         UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, settlementId)) return 0;
         var settlement = service.worldData().get(settlementId).orElse(null);
         if (settlement == null) {
             source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
@@ -4518,6 +4598,7 @@ public final class NewFrontiersCommands {
             return 0;
         }
         UUID settlement = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, settlement)) return 0;
         ResourceLocation road = ResourceLocationArgument.getId(context, "road");
         String axis = StringArgumentType.getString(context, "axis");
         int halfTiles = IntegerArgumentType.getInteger(context, "half_tiles");
@@ -4559,6 +4640,7 @@ public final class NewFrontiersCommands {
             return 0;
         }
         UUID settlement = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, settlement)) return 0;
         ResourceLocation road = ResourceLocationArgument.getId(context, "road");
         String axis = StringArgumentType.getString(context, "axis");
         int from = IntegerArgumentType.getInteger(context, "from_tile");
@@ -4603,6 +4685,7 @@ public final class NewFrontiersCommands {
             return 0;
         }
         UUID settlement = UuidArgument.getUuid(context, "settlement");
+        if (legacyGenerationBlocked(source, settlement)) return 0;
         String family = StringArgumentType.getString(context, "family");
         try {
             var plan = service.planPerimeter(settlement, family);
@@ -7917,6 +8000,19 @@ public final class NewFrontiersCommands {
             return null;
         }
         return service.get();
+    }
+
+    private static boolean legacyGenerationBlocked(CommandSourceStack source, UUID settlementId) {
+        SettlementService service = SettlementService.current().orElse(null);
+        if (service == null || settlementId == null) return false;
+        if (service.worldData().settlementBlueprintArchive(settlementId).isPresent()) {
+            source.sendFailure(Component.literal(PREFIX + "Legacy layout generation blocked: settlement "
+                    + settlementId + " uses Settlement Generation 2 (persisted blueprint archive active). "
+                    + "Use newfrontiers cityplan inspect/status/planbarn/prepare/buildplot; do not run a second "
+                    + "legacy planner against a Gen2 settlement. Existing legacy settlements without a blueprint remain supported."));
+            return true;
+        }
+        return false;
     }
 
     private static void sendDetail(CommandSourceStack source, String key, String value) {

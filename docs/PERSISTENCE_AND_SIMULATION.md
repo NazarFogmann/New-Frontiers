@@ -27,7 +27,7 @@ load empty and malformed records are quarantined per record.
 domain services. Representative contents:
 
 ```text
-schemaVersion: int (10)
+schemaVersion: int (12); settlementBlueprints: optional List<UUID,jsonGzip byte[]>
 settlements: Map<UUID, SettlementRecord>
 npcs: Map<UUID, NpcRecord>
 economies: Map<UUID, SettlementEconomy>   (StockLedger, production rules, currency + journal)
@@ -195,3 +195,8 @@ persisted `caravans` timestamps; in-transit conflict failure uses existing deter
 refund transaction ids and `caravan.failed` event. A clean p01 restart preserved caravans, events,
 ceasefire/treaty and stock with no duplicate operation; full failure-injection coverage remains
 open and local-only Phase 12 reports are under `docs/phases/PHASE_12_*` (ignored by Git).
+
+
+## Settlement Generation 2.1 persistence note
+
+`NewFrontiersWorldData` keeps schema 12 and stores per-settlement blueprint archives in optional tag `settlementBlueprints` as gzip-compressed JSON byte arrays (NBT string size limit avoided). Archives hold immutable blueprint revisions, diffs and lifecycle state; malformed archive entries are quarantined. No existing schema-12 legacy records are rewritten or reset. A real acceptance world restart verified compressed archive load, preparation lifecycle `PREPARED`, progressive construction preservation and final 33 building instances / 34 completed-or-cancelled projects.

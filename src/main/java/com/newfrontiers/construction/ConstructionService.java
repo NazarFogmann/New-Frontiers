@@ -2029,14 +2029,20 @@ public final class ConstructionService {
      */
     public SiteworkJobResult planCityBlueprintSiteworkJob(UUID settlementId, String marker,
             List<AdaptationOperation> worldOperations) throws SettlementDataException {
+        return planCityBlueprintSiteworkJob(settlementId, marker, worldOperations, 48_000);
+    }
+
+    public SiteworkJobResult planCityBlueprintSiteworkJob(UUID settlementId, String marker,
+            List<AdaptationOperation> worldOperations, int maxOperations) throws SettlementDataException {
         SettlementRecord settlement = data.get(settlementId)
                 .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
         if (worldOperations == null || worldOperations.isEmpty()) {
             throw new SettlementDataException("blueprint sitework has no operations");
         }
-        if (worldOperations.size() > 19000) {
-            throw new SettlementDataException("blueprint sitework exceeds bounded 19000-op project limit: "
-                    + worldOperations.size() + "; split/optimize before explicit preparation");
+        int bound = Math.max(1_000, Math.min(maxOperations, 200_000));
+        if (worldOperations.size() > bound) {
+            throw new SettlementDataException("blueprint sitework exceeds configured bounded operation budget "
+                    + bound + ": " + worldOperations.size() + "; split or lower scope before explicit preparation");
         }
         Map<String, AdaptationOperation> ops = new LinkedHashMap<>();
         for (AdaptationOperation op : worldOperations) {

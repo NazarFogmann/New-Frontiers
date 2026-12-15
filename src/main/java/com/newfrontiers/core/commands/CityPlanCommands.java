@@ -99,6 +99,10 @@ public final class CityPlanCommands {
                         .then(Commands.argument("settlement", UuidArgument.uuid())
                                 .then(Commands.argument("plot", StringArgumentType.word())
                                         .executes(CityPlanCommands::buildPlot))))
+                .then(Commands.literal("previewat")
+                        .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                                .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                        .executes(CityPlanCommands::previewAt))))
                 .then(Commands.literal("config")
                         .then(Commands.literal("show").executes(CityPlanCommands::configShow)));
     }
@@ -595,6 +599,41 @@ public final class CityPlanCommands {
             return 1;
         } catch (Exception e) {
             source.sendFailure(Component.literal(PREFIX + "cityplan buildplot failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int previewAt(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        CityPlanService service = serviceOrFail(source);
+        if (service == null) return 0;
+        int x = IntegerArgumentType.getInteger(context, "x");
+        int z = IntegerArgumentType.getInteger(context, "z");
+        try {
+            int y = source.getLevel().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            var result = service.previewAt(source.getLevel(), new net.minecraft.core.BlockPos(x, y, z),
+                    "newfrontiers:north_american", "newfrontiers:new_world_union", new PlannerConfig());
+            CityBlueprint bp = result.blueprint();
+            source.sendSuccess(() -> Component.literal(PREFIX + "cityplan previewat x=" + x + " z=" + z
+                    + " readOnly=true noPersistence=true noWorldBlocksMutated=true feasible=" + result.feasible()
+                    + " anchor=" + fmtPoint(result.anchor()) + " anchorsEvaluated=" + result.anchorsEvaluated()
+                    + " message=" + result.message()), false);
+            if (bp != null) {
+                source.sendSuccess(() -> Component.literal("  capacity=" + bp.capacity().achievedMain() + "+"
+                        + bp.capacity().achievedProduction() + "/" + bp.capacity().mainBuildingPlots() + "+"
+                        + bp.capacity().productionPlots() + " status=" + bp.status()
+                        + " envelopeArea=" + (bp.envelope() == null ? 0 : bp.envelope().area())
+                        + " roads=" + (bp.roads() == null ? 0 : bp.roads().cellCount())
+                        + " roadConnected=" + (bp.roads() != null && bp.roads().connected())
+                        + " wall=" + (bp.perimeter() == null ? 0 : bp.perimeter().wallLength())
+                        + " siteOps=" + (bp.sitework() == null ? 0 : bp.sitework().operations().size())
+                        + " materials=" + (bp.sitework() == null ? 0
+                                : bp.sitework().materialRequirements().values().stream().mapToInt(Integer::intValue).sum())
+                        + " validation=" + bp.validation().valid() + " reason=" + bp.infeasibilityReason()), false);
+            }
+            return result.feasible() ? 1 : 0;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "cityplan previewat failed: " + e.getMessage()));
             return 0;
         }
     }

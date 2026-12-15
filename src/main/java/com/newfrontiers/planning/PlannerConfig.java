@@ -9,7 +9,7 @@ import java.util.Map;
 
 /** Configurable capacity, clearance, preparation and deterministic scoring profile. */
 public final class PlannerConfig {
-    public static final String PLANNING_VERSION = "2.0.0";
+    public static final String PLANNING_VERSION = "2.1.0";
     public static final int SCHEMA_VERSION = 1;
 
     public String profileName = "full-30-plus-3";
@@ -31,6 +31,7 @@ public final class PlannerConfig {
     public int districtRoadWidth = 3;
     public int drivewayWidth = 3;
     public int maxRoadNodes = 250_000;
+    public int maxSiteworkOps = 48_000;
     public int maxSlopePercent = 100;
 
     public int maxPadAdjust = 4;
@@ -77,6 +78,7 @@ public final class PlannerConfig {
             throw new IllegalArgumentException("maxSlopePercent must be 1..100 (100% = 45 degrees)");
         }
         if (maxPreparationCost < 0 || maxTerrainCost < 0) throw new IllegalArgumentException("invalid cost budget");
+        if (maxSiteworkOps < 1000 || maxSiteworkOps > 200_000) throw new IllegalArgumentException("maxSiteworkOps must be 1000..200000");
         if (candidateCount < 1 || candidateMinRadius < 20 || candidateMaxRadius < candidateMinRadius) {
             throw new IllegalArgumentException("invalid envelope candidate bounds");
         }
@@ -143,6 +145,7 @@ public final class PlannerConfig {
         o.addProperty("districtRoadWidth", districtRoadWidth);
         o.addProperty("drivewayWidth", drivewayWidth);
         o.addProperty("maxRoadNodes", maxRoadNodes);
+        o.addProperty("maxSiteworkOps", maxSiteworkOps);
         o.addProperty("maxSlopePercent", maxSlopePercent);
         o.addProperty("maxPadAdjust", maxPadAdjust);
         o.addProperty("maxPreparationCost", maxPreparationCost);

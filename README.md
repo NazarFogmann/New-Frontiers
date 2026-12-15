@@ -9,7 +9,7 @@ Java **21**.
 
 > **Current status:** Phases **0–11 are COMPLETE** for their documented scopes.
 > **Phase 12 (Civilization Operations, System Integration & Long-Term World Reliability) is COMPLETE** for its approved scope, with explicit nonblocking limitations/deferred scope documented locally.
-> **Phase 13 has NOT started.**
+> **Settlement Generation 2.1** is implemented as the default path for new `settlement create` settlements (full 30+3 blueprint planning, terrain hardening, full-scale physical construction evidence, legacy compatibility guard). See [`docs/SETTLEMENT_GENERATION_2_1.md`](docs/SETTLEMENT_GENERATION_2_1.md). Phase 13 roadmap work is not separately started.
 
 ## Completed-phase overview
 
@@ -31,6 +31,7 @@ the verified behavior and limitations.
 ## What New Frontiers does
 
 ### Autonomous settlements and urban development
+- **Settlement Generation 2.1 (default):** normal `newfrontiers settlement create` now runs the terrain-aware organic planner, persists an immutable versioned blueprint, and requires explicit `cityplan prepare`/`planbarn`/`buildplot` execution. Legacy settlements remain loadable; `settlement createlegacy` is explicit compatibility. See `docs/SETTLEMENT_GENERATION_2_1.md` for verified scope and blocked production/GamesTest limitations.
 - Persistent settlements with stage growth, population, durable NPC identities, housing capacity
   and workplaces.
 - Bounded, chunk-safe urban surveys that distinguish unloaded/unknown cells from buildable ground.

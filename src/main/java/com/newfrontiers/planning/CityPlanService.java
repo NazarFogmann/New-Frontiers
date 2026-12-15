@@ -12,6 +12,7 @@ import com.newfrontiers.core.simulation.SimulationScheduler;
 import com.newfrontiers.economy.ItemResource;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
+import com.newfrontiers.settlement.SettlementStage;
 import com.newfrontiers.settlement.SettlementService;
 import com.newfrontiers.planning.CityBlueprint.Box;
 import com.newfrontiers.planning.CityBlueprint.Opening;
@@ -157,19 +158,172 @@ public final class CityPlanService {
                         + ((System.nanoTime() - start) / 1_000_000));
     }
 
+    public record CreateDefaultResult(SettlementRecord settlement, CityBlueprintArchive archive,
+            CityBlueprint blueprint, CityBlueprint.Point3 anchor, boolean feasible, String message) {
+    }
+
+    public record PreviewResult(CityBlueprint.Point3 anchor, CityBlueprint blueprint, boolean feasible,
+            List<CityBlueprint.Point3> anchorsEvaluated, String message) {
+    }
+
     public GenerateResult generate(UUID settlementId, PlannerConfig requestedConfig, String worldMetadata)
             throws SettlementDataException {
         SettlementRecord settlement = requireSettlement(settlementId);
         ServerLevel level = requireLevel(settlement);
-        BuildingRegistry registry = BuildingRegistry.current();
-        if (registry.definitions().isEmpty()) {
-            throw new SettlementDataException("building registry is empty; no blueprint can be generated");
-        }
         PlannerConfig config = requestedConfig == null ? new PlannerConfig() : requestedConfig.copy();
         config.validate();
         CityBlueprintArchive archive = archive(settlementId);
         CityBlueprint previous = archive.currentBlueprint();
         Point3 anchor = resolveFixedAnchor(settlement, level, previous);
+        String metadata = worldMetadata == null || worldMetadata.isBlank()
+                ? defaultWorldMetadata(settlement, anchor, "GEN2_EXPLICIT") : worldMetadata;
+        UUID bpId = previous == null ? UUID.randomUUID() : previous.blueprintId();
+        CityPlanner.Outcome outcome = runPlan(settlement, level, config, metadata, anchor, bpId,
+                archive.currentRevision() + 1);
+        CityBlueprint blueprint = outcome.blueprint();
+        String summary = generationSummary(config, outcome, blueprint, anchor);
+        CityBlueprintArchive next = archive.addRevision(blueprint, summary);
+        saveArchive(settlementId, next);
+        return new GenerateResult(next, next.currentBlueprint(), outcome.feasible(),
+                (outcome.feasible() ? "blueprint generated" : "blueprint infeasible: " + blueprint.infeasibilityReason())
+                        + "; revision=" + next.currentRevision() + " persistent=true; no world blocks mutated");
+    }
+
+    /**
+     * Default Generation 2.1 settlement creation path. Proves full requested capacity before
+     * committing anything, selects the best deterministic central-barn anchor near the requested
+     * centre using actual loaded terrain, and never falls back to legacy planning or silently
+     * shrinks capacity. A failed attempt deletes the provisional settlement record and leaves no
+     * blueprint archive or world-block mutation behind.
+     */
+    public CreateDefaultResult createDefaultSettlement(String name, String cultureId, String blocId,
+            ServerLevel level, BlockPos requestedCenter, long foundedTick, PlannerConfig requestedConfig)
+            throws SettlementDataException {
+        if (level == null) throw new SettlementDataException("settlement level is unavailable");
+        if (!level.isLoaded(requestedCenter)) {
+            throw new SettlementDataException("settlement centre chunk is not loaded; planning never force-loads chunks");
+        }
+        BuildingRegistry registry = BuildingRegistry.current();
+        if (registry.definitions().isEmpty()) {
+            throw new SettlementDataException("building registry is empty; Generation 2.1 cannot create a settlement");
+        }
+        PlannerConfig config = requestedConfig == null ? new PlannerConfig() : requestedConfig.copy();
+        config.validate();
+        BuildingDefinition barnDef = selectBarnDefinition(registry);
+        PlotBuilding barn = toPlotBuilding(barnDef);
+        if (!barn.hasValidEntranceMetadata()) {
+            throw new SettlementDataException("central barn definition lacks valid entrance metadata: "
+                    + barn.invalidEntranceReason());
+        }
+        SettlementRecord record = (blocId == null || blocId.isBlank())
+                ? settlements.create(name, cultureId, level.dimension(), requestedCenter, foundedTick)
+                : settlements.create(name, cultureId, blocId, level.dimension(), requestedCenter, foundedTick);
+        UUID id = record.id();
+        try {
+            Set<Long> protectedColumns = protectedColumns(record);
+            List<Point3> anchors = selectAnchorCandidates(level, record, barnDef, config, protectedColumns);
+            if (anchors.isEmpty()) {
+                settlements.delete(id);
+                throw new SettlementDataException("Generation 2.1 default creation infeasible at "
+                        + requestedCenter.toShortString() + ": no loaded, usable, unobstructed central barn anchor "
+                        + "candidate found within bounded 32-block anchor search; no legacy fallback performed");
+            }
+            StringBuilder reasons = new StringBuilder();
+            List<Point3> attempted = new ArrayList<>();
+            for (int i = 0; i < Math.min(3, anchors.size()); i++) {
+                Point3 anchor = anchors.get(i);
+                attempted.add(anchor);
+                String metadata = defaultWorldMetadata(record, anchor, "GEN2_DEFAULT") + "; requestedCenter="
+                        + requestedCenter.getX() + "," + requestedCenter.getY() + "," + requestedCenter.getZ();
+                CityPlanner.Outcome outcome = runPlan(record, level, config, metadata, anchor, UUID.randomUUID(), 1);
+                CityBlueprint bp = outcome.blueprint();
+                if (outcome.feasible()) {
+                    String summary = generationSummary(config, outcome, bp, anchor) + " path=GEN2_DEFAULT";
+                    CityBlueprintArchive archive = CityBlueprintArchive.empty(id).addRevision(bp, summary);
+                    saveArchive(id, archive);
+                    LOGGER.info("Generation 2.1 default created settlement {} at {} using anchor {} revision={} capacity={}+{}",
+                            id, record.center().toShortString(), anchor.x() + "," + anchor.y() + "," + anchor.z(),
+                            archive.currentRevision(), bp.capacity().achievedMain(), bp.capacity().achievedProduction());
+                    return new CreateDefaultResult(record, archive, archive.currentBlueprint(), anchor, true,
+                            "generationPath=GEN2_DEFAULT revision=" + archive.currentRevision()
+                                    + " capacity=" + bp.capacity().achievedMain() + "+" + bp.capacity().achievedProduction()
+                                    + " anchor=" + anchor.x() + "," + anchor.y() + "," + anchor.z()
+                                    + " productionInventory=" + productionInventorySummary(bp));
+                }
+                reasons.append("anchor ").append(anchor.x()).append(',').append(anchor.y()).append(',')
+                        .append(anchor.z()).append(": ").append(bp.infeasibilityReason()).append("; ");
+            }
+            settlements.delete(id);
+            throw new SettlementDataException("Generation 2.1 default planning infeasible: no candidate anchor "
+                    + "achieved full " + config.mainBuildingPlots + "+" + config.productionPlots
+                    + " capacity without shrinking; anchorsAttempted=" + attempted.size() + "; " + reasons
+                    + " no legacy fallback performed");
+        } catch (SettlementDataException | RuntimeException e) {
+            if (data.get(id).isPresent()) {
+                try { settlements.delete(id); } catch (RuntimeException ignored) { }
+            }
+            throw e;
+        }
+    }
+
+    /** Read-only planner preview at arbitrary loaded coordinates (used for terrain hardening matrix). */
+    public PreviewResult previewAt(ServerLevel level, BlockPos requestedCenter, String cultureId, String blocId,
+            PlannerConfig requestedConfig) throws SettlementDataException {
+        if (level == null) throw new SettlementDataException("level unavailable");
+        if (!level.isLoaded(requestedCenter)) {
+            throw new SettlementDataException("requested preview centre chunk is not loaded; planning never force-loads chunks");
+        }
+        BuildingRegistry registry = BuildingRegistry.current();
+        BuildingDefinition barnDef = selectBarnDefinition(registry);
+        PlotBuilding barn = toPlotBuilding(barnDef);
+        PlannerConfig config = requestedConfig == null ? new PlannerConfig() : requestedConfig.copy();
+        config.validate();
+        SettlementRecord provisional = new SettlementRecord(UUID.randomUUID(), "Gen2Preview",
+                cultureId == null ? "newfrontiers:north_american" : cultureId,
+                blocId == null ? "newfrontiers:new_world_union" : blocId,
+                level.dimension(), requestedCenter, SettlementStage.TOWN, 0, 0L);
+        Set<Long> protectedColumns = protectedColumns(provisional);
+        List<Point3> anchors = selectAnchorCandidates(level, provisional, barnDef, config, protectedColumns);
+        if (anchors.isEmpty()) {
+            return new PreviewResult(null, null, false, List.of(),
+                    "no loaded usable central-barn anchor candidate within bounded 32-block anchor search");
+        }
+        String metadata = "generationPath=GEN2_PREVIEW; previewOnly=true; noPersistence=true;"
+                + defaultWorldMetadata(provisional, anchors.get(0), "GEN2_PREVIEW");
+        CityPlanner.Outcome outcome = runPlan(provisional, level, config, metadata, anchors.get(0),
+                UUID.randomUUID(), 1);
+        return new PreviewResult(anchors.get(0), outcome.blueprint(), outcome.feasible(),
+                anchors.subList(0, Math.min(3, anchors.size())),
+                outcome.feasible() ? "full capacity feasible in read-only preview"
+                        : outcome.blueprint().infeasibilityReason());
+    }
+
+    private static String productionInventorySummary(CityBlueprint bp) {
+        long real = bp.productionPlots().stream()
+                .filter(p -> !p.buildingId().startsWith("newfrontiers:create_production_reserved_")).count();
+        long blocked = bp.productionPlots().size() - real;
+        return "real=" + real + ",blockedPlaceholders=" + blocked;
+    }
+
+    private String defaultWorldMetadata(SettlementRecord settlement, Point3 anchor, String generationPath) {
+        return "generationPath=" + generationPath + "; dimension=" + settlement.dimension().location()
+                + "; settlement=" + settlement.name() + "; culture=" + settlement.cultureId()
+                + "; bloc=" + settlement.factionId() + "; stage=" + settlement.stage().id()
+                + "; anchorFixed=" + anchor.x() + "," + anchor.y() + "," + anchor.z();
+    }
+
+    private String generationSummary(PlannerConfig config, CityPlanner.Outcome outcome, CityBlueprint blueprint,
+            Point3 anchor) {
+        return "seed=" + config.seed + " config=" + config.fingerprint().substring(0, 12)
+                + " feasible=" + outcome.feasible() + " plots="
+                + (blueprint.plots() == null ? 0 : blueprint.plots().size()) + "+"
+                + (blueprint.productionPlots() == null ? 0 : blueprint.productionPlots().size())
+                + " anchor=" + anchor.x() + "," + anchor.y() + "," + anchor.z();
+    }
+
+    private CityPlanner.Outcome runPlan(SettlementRecord settlement, ServerLevel level, PlannerConfig config,
+            String worldMetadata, Point3 anchor, UUID blueprintId, int revision) throws SettlementDataException {
+        BuildingRegistry registry = BuildingRegistry.current();
         BuildingDefinition barnDef = selectBarnDefinition(registry);
         PlotBuilding barn = toPlotBuilding(barnDef);
         if (!barn.hasValidEntranceMetadata()) {
@@ -177,32 +331,82 @@ public final class CityPlanService {
                     + barn.invalidEntranceReason());
         }
         List<PlotBuilding> catalog = selectCatalog(registry, settlement, barnDef);
+        List<PlotBuilding> productionCatalog = selectProductionCatalog(registry, settlement, barnDef);
         RoadPalette roadPalette = extractRoadPalette(registry);
         WallPalette wallPalette = extractWallPalette(registry);
-        if (worldMetadata == null || worldMetadata.isBlank()) {
-            worldMetadata = "dimension=" + settlement.dimension().location() + "; settlement=" + settlement.name()
-                    + "; culture=" + settlement.cultureId() + "; bloc=" + settlement.factionId()
-                    + "; stage=" + settlement.stage().id() + "; anchorFixed=" + anchor.x() + "," + anchor.y() + "," + anchor.z();
-        }
         Set<Long> protectedColumns = protectedColumns(settlement);
         TerrainAnalyzer analyzer = new TerrainAnalyzer(
                 new ServerTerrainSampler(level, anchor.y() - 1, protectedColumns, config), config.maxCacheCells);
-        UUID bpId = previous == null ? UUID.randomUUID() : previous.blueprintId();
-        CityPlanner.Request request = new CityPlanner.Request(settlementId, settlement.dimension().location().toString(),
-                anchor, barn, catalog, roadPalette, wallPalette, config, worldMetadata, bpId,
-                System.currentTimeMillis(), archive.currentRevision() + 1);
-        CityPlanner.Outcome outcome = CityPlanner.plan(analyzer, request);
-        CityBlueprint blueprint = outcome.blueprint();
-        String summary = "seed=" + config.seed + " config=" + config.fingerprint().substring(0, 12)
-                + " feasible=" + outcome.feasible() + " plots="
-                + (blueprint.plots() == null ? 0 : blueprint.plots().size()) + "+"
-                + (blueprint.productionPlots() == null ? 0 : blueprint.productionPlots().size())
-                + " anchor=" + anchor.x() + "," + anchor.y() + "," + anchor.z();
-        CityBlueprintArchive next = archive.addRevision(blueprint, summary);
-        saveArchive(settlementId, next);
-        return new GenerateResult(next, next.currentBlueprint(), outcome.feasible(),
-                (outcome.feasible() ? "blueprint generated" : "blueprint infeasible: " + blueprint.infeasibilityReason())
-                        + "; revision=" + next.currentRevision() + " persistent=" + true + "; no world blocks mutated");
+        CityPlanner.Request request = new CityPlanner.Request(settlement.id(),
+                settlement.dimension().location().toString(), anchor, barn, catalog, productionCatalog,
+                roadPalette, wallPalette, config, worldMetadata, blueprintId, System.currentTimeMillis(), revision);
+        return CityPlanner.plan(analyzer, request);
+    }
+
+    private List<Point3> selectAnchorCandidates(ServerLevel level, SettlementRecord settlement,
+            BuildingDefinition barnDef, PlannerConfig config, Set<Long> protectedColumns) {
+        BlockPos center = settlement.center();
+        int w = barnDef.structure().size().getX();
+        int d = barnDef.structure().size().getZ();
+        int probeY = level.isLoaded(center)
+                ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, center.getX(), center.getZ())
+                : center.getY();
+        TerrainAnalyzer analyzer = new TerrainAnalyzer(
+                new ServerTerrainSampler(level, probeY, protectedColumns, config),
+                Math.min(config.maxCacheCells, 65_536));
+        List<int[]> offsets = new ArrayList<>();
+        for (int dz = -32; dz <= 32; dz += 8) {
+            for (int dx = -32; dx <= 32; dx += 8) offsets.add(new int[] {dx, dz});
+        }
+        offsets.sort(Comparator.comparingInt((int[] o) -> o[0] * o[0] + o[1] * o[1])
+                .thenComparingInt(o -> o[1]).thenComparingInt(o -> o[0]));
+        record Candidate(int x, int y, int z, double score, int relief, double cost) { }
+        List<Candidate> candidates = new ArrayList<>();
+        // Pre-construction barn planning uses existing max foundation depth 4; anchor selection
+        // must therefore choose a footprint that is valid before the full-pad preparation runs.
+        int maxRelief = 4;
+        for (int[] off : offsets) {
+            int ox = center.getX() + off[0] - w / 2;
+            int oz = center.getZ() + off[1] - d / 2;
+            if (center.getX() >= ox && center.getX() < ox + w
+                    && center.getZ() >= oz && center.getZ() < oz + d) {
+                continue; // never place the fixed anchor footprint over the settlement centre marker
+            }
+            boolean usable = true;
+            int minG = Integer.MAX_VALUE, maxG = Integer.MIN_VALUE;
+            long sumCostX = 0;
+            for (int x = ox; x < ox + w && usable; x++) {
+                for (int z = oz; z < oz + d && usable; z++) {
+                    TerrainAnalyzer.Cell c = analyzer.analyze(x, z);
+                    if (c.terrainClass() == TerrainClass.UNCLASSIFIED || c.terrainClass() == TerrainClass.WATER
+                            || !c.usableForPlot()) { usable = false; break; }
+                    minG = Math.min(minG, c.groundY());
+                    maxG = Math.max(maxG, c.groundY());
+                    if (maxG - minG > maxRelief) { usable = false; break; }
+                }
+            }
+            if (!usable) continue;
+            int target = maxG;
+            double cost = 0;
+            for (int x = ox; x < ox + w; x++) {
+                for (int z = oz; z < oz + d; z++) cost += analyzer.plotCost(analyzer.analyze(x, z), target);
+            }
+            int relief = maxG - minG;
+            int cx = ox + w / 2, cz = oz + d / 2;
+            double score = ((long) (cx - center.getX()) * (cx - center.getX())
+                    + (long) (cz - center.getZ()) * (cz - center.getZ())) * 0.5
+                    + relief * 12.0 + cost * 0.05;
+            candidates.add(new Candidate(ox, maxG + 1, oz, score, relief, cost));
+        }
+        candidates.sort(Comparator.comparingDouble(Candidate::score).thenComparingInt(Candidate::x)
+                .thenComparingInt(Candidate::z));
+        List<Point3> out = new ArrayList<>();
+        for (Candidate c : candidates) {
+            Point3 p = new Point3(c.x(), c.y(), c.z());
+            if (out.stream().noneMatch(q -> q.x() == p.x() && q.z() == p.z())) out.add(p);
+            if (out.size() >= 6) break;
+        }
+        return out;
     }
 
     public Optional<CityBlueprintArchive> existingArchive(UUID settlementId) {
@@ -229,7 +433,17 @@ public final class CityPlanService {
         CityBlueprintArchive archive = archive(settlementId);
         CityBlueprint bp = archive.currentBlueprint();
         if (bp == null) return archive;
-        if (archive.preparationComplete()) return archive;
+        if (archive.preparationComplete()) {
+            if (allBlueprintPlotsBuilt(settlementId, bp)
+                    && archive.stage() != CityBlueprintArchive.Stage.POPULATED) {
+                CityBlueprintArchive populated = archive.reconciled(CityBlueprintArchive.Stage.POPULATED,
+                        true, true, "", null);
+                saveArchive(settlementId, populated);
+                ctx.changed = true;
+                return populated;
+            }
+            return archive;
+        }
         if (archive.prepProjectId() == null || archive.prepProjectId().isBlank()) return archive;
         UUID pid;
         try {
@@ -275,6 +489,38 @@ public final class CityPlanService {
             return next;
         }
         return archive;
+    }
+
+    private boolean allBlueprintPlotsBuilt(UUID settlementId, CityBlueprint bp) {
+        Set<String> completed = new HashSet<>();
+        for (BuildingInstance building : data.buildingsForSettlement(settlementId)) {
+            completed.add(building.buildingId() + "@" + building.origin().asLong());
+        }
+        List<Plot> plots = new ArrayList<>();
+        if (bp.barn() != null) plots.add(bp.barn());
+        plots.addAll(bp.plots());
+        plots.addAll(bp.productionPlots());
+        if (plots.isEmpty()) return false;
+        for (Plot plot : plots) {
+            if (plot.kind().equals("PRODUCTION")
+                    && plot.buildingId().startsWith("newfrontiers:create_production_reserved_")) {
+                return false; // placeholder reserved capacity is never counted as completed production
+            }
+            ResourceLocation id = ResourceLocation.tryParse(plot.buildingId());
+            if (id == null) return false;
+            Point3 o = plot.origin();
+            if (!completed.contains(id + "@" + new BlockPos(o.x(), o.y(), o.z()).asLong())) {
+                // A planned building may have snapped to the prepared pad centre within 1 block;
+                // accept a completed building instance of the same definition within 2 blocks.
+                boolean near = data.buildingsForSettlement(settlementId).stream()
+                        .anyMatch(b -> b.buildingId().equals(id)
+                                && Math.abs(b.origin().getX() - o.x()) <= 2
+                                && Math.abs(b.origin().getZ() - o.z()) <= 2
+                                && Math.abs(b.origin().getY() - o.y()) <= 4);
+                if (!near) return false;
+            }
+        }
+        return true;
     }
 
     public static final class Ctx {
@@ -328,7 +574,7 @@ public final class CityPlanService {
             ops.add(new AdaptationOperation(op.x(), op.y(), op.z(), op.state()));
         }
         ConstructionService.SiteworkJobResult result = construction.planCityBlueprintSiteworkJob(
-                settlementId, marker, ops);
+                settlementId, marker, ops, bp.config().maxSiteworkOps);
         CityBlueprintArchive next = archive.withLifecycle(CityBlueprintArchive.Stage.PREPARATION_PLANNED,
                 result.projectId().toString(), false, false, "", null);
         saveArchive(settlementId, next);
@@ -381,12 +627,24 @@ public final class CityPlanService {
         all.addAll(bp.productionPlots());
         Plot plot = all.stream().filter(p -> p.id().equals(plotId)).findFirst()
                 .orElseThrow(() -> new SettlementDataException("unknown plot id: " + plotId));
-        if (plot.kind().equals("PRODUCTION")) {
-            throw new SettlementDataException("Create production plot " + plotId
-                    + " is reserved configurable capacity, not a functioning factory layout to build");
-        }
         BuildingDefinition def = BuildingRegistry.current().get(ResourceLocation.tryParse(plot.buildingId()))
-                .orElseThrow(() -> new SettlementDataException("plot building definition unavailable: " + plot.buildingId()));
+                .orElse(null);
+        if (plot.kind().equals("PRODUCTION")) {
+            if (plot.buildingId().startsWith("newfrontiers:create_production_reserved_") || def == null) {
+                throw new SettlementDataException("production plot " + plotId + " is reserved capacity only"
+                        + " (no valid installed production facility definition: " + plot.buildingId()
+                        + "); reserved plot is not a completed production facility");
+            }
+            if (!def.requiresCreate() || def.farmSpec() == null) {
+                throw new SettlementDataException("production plot " + plotId + " definition " + def.id()
+                        + " lacks valid Create farm production metadata");
+            }
+            if (!com.newfrontiers.integration.IntegrationRegistry.isLoaded(
+                    com.newfrontiers.integration.IntegrationRegistry.CREATE)) {
+                throw new SettlementDataException("production facility " + def.id()
+                        + " requires Create, which is unavailable; plot remains reserved/blocked");
+            }
+        }
         Point3 o = plot.origin();
         ConstructionProject project = construction.planAtRotated(settlementId, def.id(),
                 new BlockPos(o.x(), o.y(), o.z()), null, plot.rotation());
@@ -721,9 +979,9 @@ public final class CityPlanService {
             if (def.isPerimeter() || def.isCentralWarehouse() || def.id().equals(barn.id())) continue;
             if (def.category() == com.newfrontiers.construction.BuildingCategory.INFRASTRUCTURE) continue;
             if (!def.isCompatible(culture, bloc)) continue;
-            // Keep definitions constructible at or beyond the settlement stage; do not require Create
-            // in main catalog because Create production plots are reserved separately.
-            if (!def.isAvailableAt(settlement.stage())) continue;
+            // Full-capacity blueprint plans future-town buildings even while the settlement starts at
+            // camp; construction still enforces the settlement's actual stage via ConstructionService.
+            if (!def.isAvailableAt(SettlementStage.TOWN)) continue;
             if (def.requiresCreate()) continue;
             PlotBuilding pb = toPlotBuilding(def);
             if (pb.hasValidEntranceMetadata()) out.add(pb);
@@ -738,6 +996,34 @@ public final class CityPlanService {
                 if (pb.hasValidEntranceMetadata()) out.add(pb);
             }
         }
+        return out;
+    }
+
+    private List<PlotBuilding> selectProductionCatalog(BuildingRegistry registry, SettlementRecord settlement,
+            BuildingDefinition barn) {
+        List<PlotBuilding> out = new ArrayList<>();
+        if (!com.newfrontiers.integration.IntegrationRegistry.isLoaded(
+                com.newfrontiers.integration.IntegrationRegistry.CREATE)) {
+            LOGGER.warn("Settlement planner production catalog empty: Create integration unavailable");
+            return out;
+        }
+        ResourceLocation culture = ResourceLocation.tryParse(settlement.cultureId());
+        ResourceLocation bloc = ResourceLocation.tryParse(settlement.factionId());
+        for (BuildingDefinition def : registry.definitions()) {
+            if (def.isPerimeter() || def.isCentralWarehouse() || def.id().equals(barn.id())) continue;
+            if (def.category() == com.newfrontiers.construction.BuildingCategory.INFRASTRUCTURE) continue;
+            if (!def.requiresCreate() || def.farmSpec() == null) continue;
+            if (!def.isCompatible(culture, bloc)) continue;
+            if (!def.isAvailableAt(SettlementStage.TOWN)) continue;
+            PlotBuilding pb = toPlotBuilding(def);
+            if (!pb.hasValidEntranceMetadata()) {
+                LOGGER.warn("Settlement planner excluded production definition {}: {}", def.id(),
+                        pb.invalidEntranceReason());
+                continue;
+            }
+            out.add(pb);
+        }
+        out.sort(Comparator.comparing(PlotBuilding::id));
         return out;
     }
 
@@ -796,25 +1082,43 @@ public final class CityPlanService {
         List<String> wall = new ArrayList<>();
         List<String> foundation = new ArrayList<>();
         List<String> cap = new ArrayList<>();
+        List<String> decorative = new ArrayList<>();
         counts.entrySet().stream().sorted((a, b) -> Integer.compare(b.getValue(), a.getValue())).forEach(e -> {
             String id = e.getKey();
-            if (id.contains("grass_block") || id.contains("dirt_path")) {
-                // natural blend/ground, not wall palette body
-            } else if (id.contains("fence") || id.contains("log") || id.contains("mud") || id.contains("gravel")
-                    || id.contains("dirt") || id.contains("coarse")) {
+            if (id.contains("grass_block") || id.contains("dirt_path")) return;
+            if (id.contains("fence") || id.contains("log") || id.contains("wood")) {
+                decorative.add(id);
+                return;
+            }
+            if (id.contains("mud") || id.contains("brick") || id.contains("stone") || id.contains("cobble")
+                    || id.contains("deepslate") || id.contains("andesite") || id.contains("tuff")
+                    || id.contains("polished") || id.contains("chiseled")) {
+                if (!wall.contains(id)) wall.add(id);
                 if (!foundation.contains(id)) foundation.add(id);
-                if (!wall.contains(id) && (id.contains("fence") || id.contains("log") || id.contains("mud"))) wall.add(id);
-            } else if (id.contains("chiseled") || id.contains("polished") || id.contains("brick")) {
-                if (!cap.contains(id)) cap.add(id);
+                if (id.contains("chiseled") || id.contains("polished") || id.contains("brick")) {
+                    if (!cap.contains(id)) cap.add(id);
+                }
+            } else if (id.contains("packed_mud")) {
                 if (!wall.contains(id)) wall.add(id);
             } else {
-                if (!wall.contains(id)) wall.add(id);
                 if (!foundation.contains(id)) foundation.add(id);
             }
         });
-        if (wall.isEmpty()) wall.addAll(List.of("minecraft:stone_bricks", "minecraft:cobblestone"));
-        if (foundation.isEmpty()) foundation.addAll(List.of("minecraft:cobblestone", "minecraft:coarse_dirt"));
+        if (wall.isEmpty()) {
+            // These material ids are expected from loaded perimeter definitions; fallback keeps
+            // the default earthwork family coherent instead of emitting fence-only gaps.
+            for (String id : counts.keySet()) {
+                if (!id.contains("fence") && !id.contains("log") && !id.contains("grass")
+                        && !id.contains("air")) { wall.add(id); break; }
+            }
+        }
+        if (wall.isEmpty()) wall.addAll(List.of("minecraft:packed_mud", "minecraft:stone_bricks"));
+        if (foundation.isEmpty()) foundation.addAll(List.of("minecraft:coarse_dirt", "minecraft:cobblestone"));
         if (cap.isEmpty()) cap.add(wall.get(0));
+        // De-duplicate and keep at least one solid body/cap block for coherent continuous walls.
+        List<String> finalWall = new ArrayList<>(new LinkedHashSet<>(wall));
+        List<String> finalFoundation = new ArrayList<>(new LinkedHashSet<>(foundation));
+        List<String> finalCap = new ArrayList<>(new LinkedHashSet<>(cap));
         Map<String, String> legacyDefs = new LinkedHashMap<>();
         legacyDefs.put("gate", findPerimeterDefinition(perimeters, "pedestrian_gate"));
         legacyDefs.put("passage", findPerimeterDefinition(perimeters, "pedestrian_gate"));
@@ -824,9 +1128,9 @@ public final class CityPlanService {
         legacyDefs.put("corner", findPerimeterDefinition(perimeters, "corner"));
         String family = source == null ? "earthwork_rampart" : (source.role().contains("industrial") || source.perimeterLayout().contains("industrial")
                 ? "industrial_stone_wall" : "earthwork_rampart");
-        String gateBlock = wall.size() > 0 ? wall.get(0) : "minecraft:stone_bricks";
+        String gateBlock = decorative.isEmpty() ? finalWall.get(0) : decorative.get(0);
         return new WallPalette(source == null ? "fallback-earthwork-rampart-palette" : source.id() + "-palette",
-                family, source == null ? "" : source.id().toString(), wall, foundation, cap, gateBlock, legacyDefs);
+                family, source == null ? "" : source.id().toString(), finalWall, finalFoundation, finalCap, gateBlock, legacyDefs);
     }
 
     private static String findPerimeterDefinition(List<BuildingDefinition> defs, String token) {
@@ -913,7 +1217,10 @@ public final class CityPlanService {
         try { return UUID.fromString(value); } catch (Exception e) { return null; }
     }
 
-    public record Surface(int groundY, int waterDepth, String topBlock, boolean loaded) {
+    public record Surface(int groundY, int waterDepth, String topBlock, boolean loaded, int obstructionHeight) {
+        public Surface(int groundY, int waterDepth, String topBlock, boolean loaded) {
+            this(groundY, waterDepth, topBlock, loaded, 0);
+        }
     }
 
     /** Actual loaded-server block/terrain sampler with bounded height cache. Unloaded chunks never guessed. */
@@ -948,7 +1255,7 @@ public final class CityPlanService {
 
         private Surface probe(int x, int z) {
             BlockPos probe = new BlockPos(x, Math.max(level.getMinBuildHeight(), Math.min(fallbackY, level.getMaxBuildHeight() - 1)), z);
-            if (!level.isLoaded(probe)) return new Surface(0, 0, "", false);
+            if (!level.isLoaded(probe)) return new Surface(0, 0, "", false, 0);
             int minY = level.getMinBuildHeight();
             int maxY = level.getMaxBuildHeight() - 1;
             int top = Math.max(minY, Math.min(maxY,
@@ -971,9 +1278,10 @@ public final class CityPlanService {
                             depth++;
                             fy--;
                         }
-                        return new Surface(fy, depth, id, true);
+                        return new Surface(fy, depth, id, true, 0);
                     }
                     if (isVegetation(id)) {
+                        int vegetationTop = y;
                         // find supporting solid ground under plant/wood canopy
                         int gy = y - 1;
                         while (gy >= minY) {
@@ -981,18 +1289,18 @@ public final class CityPlanService {
                             BlockState gs = level.getBlockState(pos);
                             if (!gs.isAir() && gs.getFluidState().isEmpty()) {
                                 String gid = BuiltInRegistries.BLOCK.getKey(gs.getBlock()).toString();
-                                if (!isVegetation(gid)) return new Surface(gy, 0, id, true);
+                                if (!isVegetation(gid)) return new Surface(gy, 0, id, true, Math.max(0, vegetationTop - gy));
                             }
                             gy--;
                         }
-                        return new Surface(y, 0, id, true);
+                        return new Surface(y, 0, id, true, Math.max(0, vegetationTop - y));
                     }
-                    return new Surface(y, 0, id, true);
+                    return new Surface(y, 0, id, true, 0);
                 }
                 y--;
                 if (top - y > 48) break;
             }
-            return new Surface(minY, 0, "minecraft:air", true);
+            return new Surface(minY, 0, "minecraft:air", true, 0);
         }
 
         private static boolean isVegetation(String id) {
@@ -1018,7 +1326,7 @@ public final class CityPlanService {
             String top = s.topBlock();
             boolean deepObstacle = top.contains("bedrock") || top.contains("barrier") || top.contains("command_block");
             return new TerrainAnalyzer.RawSample(x, z, true, s.groundY(), s.waterDepth(), top,
-                    slope, protectedArea, unsafe, deepObstacle);
+                    slope, protectedArea, unsafe, deepObstacle, s.obstructionHeight());
         }
     }
 }

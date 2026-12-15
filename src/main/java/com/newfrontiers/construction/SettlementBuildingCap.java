@@ -25,7 +25,29 @@ public final class SettlementBuildingCap {
         return definition == null || definition.countsTowardSettlementBuildingCap();
     }
 
+    /**
+     * Legacy settlements keep the hard 30 cap. A Generation 2 blueprint explicitly reserves
+     * 30 main plots plus central anchor and production plots, so its persisted capacity total is
+     * the enforceable cap (34 for the default 30+1+3 profile) without loosening legacy policy.
+     */
+    public static int limitFor(NewFrontiersWorldData data, UUID settlementId) {
+        if (data == null || settlementId == null) return MAX_SETTLEMENT_BUILDINGS;
+        String archive = data.settlementBlueprintArchive(settlementId).orElse(null);
+        if (archive == null || archive.isBlank()) return MAX_SETTLEMENT_BUILDINGS;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\\"totalReserved\\\"\\s*:\\s*(\\d+)")
+                .matcher(archive);
+        if (m.find()) {
+            try {
+                int reserved = Integer.parseInt(m.group(1));
+                if (reserved > MAX_SETTLEMENT_BUILDINGS && reserved <= 64) return reserved;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return MAX_SETTLEMENT_BUILDINGS;
+    }
+
     public static Usage usage(NewFrontiersWorldData data, BuildingRegistry registry, UUID settlementId) {
+        int limit = limitFor(data, settlementId);
         int completed = 0;
         for (BuildingInstance building : data.buildingsForSettlement(settlementId)) {
             if (counts(registry, building.buildingId())) {
@@ -39,8 +61,8 @@ public final class SettlementBuildingCap {
             }
         }
         int used = completed + active;
-        return new Usage(used, MAX_SETTLEMENT_BUILDINGS, completed, active,
-                Math.max(0, MAX_SETTLEMENT_BUILDINGS - used));
+        return new Usage(used, limit, completed, active,
+                Math.max(0, limit - used));
     }
 
     public static void requireCapacity(NewFrontiersWorldData data, BuildingRegistry registry,
@@ -52,7 +74,7 @@ public final class SettlementBuildingCap {
         if (!usage.hasCapacityForOneMore()) {
             throw new SettlementDataException("settlement building cap reached: " + usage.used() + "/"
                     + usage.limit() + " (completed=" + usage.completed() + ", active="
-                    + usage.activeProjects() + ")");
+                    + usage.activeProjects() + "; legacy limit 30 applies unless a Generation 2 blueprint reserves capacity)");
         }
     }
 
@@ -60,6 +82,7 @@ public final class SettlementBuildingCap {
         Usage usage = usage(data, registry, settlementId);
         return "settlement=" + settlementId + " used=" + usage.used() + "/" + usage.limit()
                 + " completed=" + usage.completed() + " active=" + usage.activeProjects()
-                + " remaining=" + usage.remaining() + " policy=hard_max_30_excludes_roads_walls_gates_bridges_decor";
+                + " remaining=" + usage.remaining()
+                + " policy=hard_max_30_legacy_or_persisted_gen2_capacity_excludes_roads_walls_gates_bridges_decor";
     }
 }

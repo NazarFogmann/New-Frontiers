@@ -198,7 +198,7 @@ public final class ProjectExecutor {
             if (mismatches == 0) {
                 if (definition.countsTowardSettlementBuildingCap()
                         && SettlementBuildingCap.usage(data, registry, project.settlementId()).used()
-                                > SettlementBuildingCap.MAX_SETTLEMENT_BUILDINGS) {
+                                > SettlementBuildingCap.limitFor(data, project.settlementId())) {
                     String message = "settlement building cap exceeded at completion; project paused";
                     project = transition(project, ProjectStatus.PAUSED, message, tick);
                     data.updateProject(project);
@@ -416,7 +416,7 @@ public final class ProjectExecutor {
             if (mismatches == 0) {
                 if (definition.countsTowardSettlementBuildingCap()
                         && SettlementBuildingCap.usage(data, registry, project.settlementId()).used()
-                                > SettlementBuildingCap.MAX_SETTLEMENT_BUILDINGS) {
+                                > SettlementBuildingCap.limitFor(data, project.settlementId())) {
                     String message = "settlement building cap exceeded at completion; project paused";
                     project = project.withStatusAndReservations(ProjectStatus.PAUSED, List.of(), message, tick);
                     data.updateProject(project);

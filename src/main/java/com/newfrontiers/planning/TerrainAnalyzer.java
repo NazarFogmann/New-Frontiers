@@ -17,9 +17,16 @@ public final class TerrainAnalyzer {
     public record RawSample(
             int x, int z, boolean loaded, int groundY, int waterDepth,
             String surfaceBlock, int slopePercent, boolean protectedArea,
-            boolean unsafeGround, boolean deepObstacle) {
+            boolean unsafeGround, boolean deepObstacle, int obstructionHeight) {
+        /** Backwards-compatible constructor without measured vegetation/obstruction height. */
+        public RawSample(int x, int z, boolean loaded, int groundY, int waterDepth,
+                String surfaceBlock, int slopePercent, boolean protectedArea,
+                boolean unsafeGround, boolean deepObstacle) {
+            this(x, z, loaded, groundY, waterDepth, surfaceBlock, slopePercent,
+                    protectedArea, unsafeGround, deepObstacle, 0);
+        }
         public static RawSample unloaded(int x, int z) {
-            return new RawSample(x, z, false, 0, 0, "", 0, false, false, false);
+            return new RawSample(x, z, false, 0, 0, "", 0, false, false, false, 0);
         }
     }
 
@@ -30,7 +37,7 @@ public final class TerrainAnalyzer {
     public record Cell(
             int x, int z, int groundY, int waterDepth, String surfaceBlock,
             int slopePercent, TerrainClass terrainClass, double adaptationCost,
-            double clearCost, double fillCost, String explanation) {
+            double clearCost, double fillCost, String explanation, int obstructionHeight) {
         public boolean usableForPlot() {
             return terrainClass.adaptable() && terrainClass != TerrainClass.WATER;
         }
@@ -200,7 +207,7 @@ public final class TerrainAnalyzer {
         }
         return new Cell(raw.x(), raw.z(), raw.groundY(), raw.waterDepth(),
                 raw.surfaceBlock() == null ? "" : raw.surfaceBlock(), raw.slopePercent(), terrain,
-                adaptation, clear, fill, reason);
+                adaptation, clear, fill, reason, Math.max(0, raw.obstructionHeight()));
     }
 
     public double roadCost(Cell cell) {

@@ -188,3 +188,13 @@ balancing/measurement. These are ideas only; none are implemented.
   fallback; no Superb Warfare code/assets are copied or bundled.
 - Historical phase tags and backup bundles are preserved; Phase 12 is complete for approved scope
   and no Phase 13 work begins without an explicit new mission.
+
+
+## Post-Phase-12 mission ? Settlement Generation 2.1 (default generation path)
+**Status: IMPLEMENTED / REAL-GAME VERIFIED for default creation, 30/30 main construction, barn/warehouse, roads, perimeter, sitework materials and restart; PARTIALLY VERIFIED / BLOCKED as documented.**
+
+- Normal `newfrontiers settlement create` now runs Generation 2 default planning (full 30 main + barn + 3 production reserved capacity, organic terrain-aware envelope, fixed anchor search, explicit infeasibility without shrinkage). `settlement createlegacy` is the explicit compatibility path; Gen2 settlements block legacy layout generators.
+- Terrain hardening: 12-scenario deterministic matrix, measured vegetation/obstruction clearing, configurable `maxSiteworkOps` (48k default), unloaded-chunk safety, fixed-anchor preflight.
+- Physical acceptance world built 30/30 main buildings, barn/warehouse, roads and perimeter, plus one real compatible Create production facility (`nwu_frontier_farm`); saved-Anvil audit passed 0 mismatches for 21,290 building blocks, 2,864 road cells and 1,568 wall cells; material ledger exact 30,486 delivered/consumed.
+- **Blocked/known limitations:** production plots 2 and 3 are BLOCKED (no compatible non-duplicate Create production definitions for the settlement culture/bloc; placeholders remain reserved and `buildplot` refuses them); live farm production output not verified; dedicated-server GameTests report 46 run / 2 pre-existing required failures (recorded separately from 537/537 JUnit pass); real stony-peaks full build and rolling physical preparation not re-executed in 2.1 world; deep bridges synthetic-verified only in this acceptance plan.
+- Evidence and handoff: local ignored `run/asset_pipeline/settlement_generation_2_1/` reports/logs/screenshots/backups.
