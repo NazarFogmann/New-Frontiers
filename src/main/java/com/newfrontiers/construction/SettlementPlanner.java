@@ -84,25 +84,23 @@ public final class SettlementPlanner {
         if (context.activeProjects() >= context.maxActiveProjects()) {
             return Optional.empty();
         }
-        SettlementRecord settlement = context.settlement();
-        ResourceLocation culture = settlement.cultureId() == null
-                ? null : ResourceLocation.tryParse(settlement.cultureId());
-        ResourceLocation bloc = settlement.blocId() == null
-                ? null : ResourceLocation.tryParse(settlement.blocId());
-        if (culture == null || bloc == null) {
+        List<BuildingDefinition> candidates = candidates(registry, context);
+        if (candidates.isEmpty()) {
             return Optional.empty();
         }
 
-        List<BuildingDefinition> candidates = registry
-                .compatible(culture, bloc, settlement.stage())
-                .stream()
-                .filter(definition -> !definition.requiresCreate() || context.createPresent())
-                .filter(definition -> !context.activeBuildingIds().contains(definition.id()))
-                .filter(definition -> !definition.unique() || !context.completedBuildingIds().contains(definition.id()))
-                .toList();
-
-        if (candidates.isEmpty()) {
-            return Optional.empty();
+        boolean hasCentralWarehouse = registry.definitions().stream()
+                .filter(definition -> context.completedBuildingIds().contains(definition.id())
+                        || context.activeBuildingIds().contains(definition.id()))
+                .anyMatch(BuildingDefinition::isCentralWarehouse);
+        if (!hasCentralWarehouse) {
+            Optional<BuildingDefinition> warehouse = candidates.stream()
+                    .filter(BuildingDefinition::isCentralWarehouse)
+                    .min(Comparator.comparingInt(BuildingDefinition::priority)
+                            .thenComparing(definition -> definition.id().toString()));
+            if (warehouse.isPresent()) {
+                return warehouse;
+            }
         }
 
         java.util.Map<BuildingCategory, Long> completedByCategory = registry.definitions().stream()
@@ -131,6 +129,62 @@ public final class SettlementPlanner {
             }
         }
         return Optional.empty();
+    }
+
+    /** Definitions passing culture/bloc/stage/availability, Create, active and unique filters. */
+    public static List<BuildingDefinition> candidates(BuildingRegistry registry, Context context) {
+        if (registry == null || context == null) {
+            return List.of();
+        }
+        SettlementRecord settlement = context.settlement();
+        ResourceLocation culture = settlement.cultureId() == null
+                ? null : ResourceLocation.tryParse(settlement.cultureId());
+        ResourceLocation bloc = settlement.blocId() == null
+                ? null : ResourceLocation.tryParse(settlement.blocId());
+        if (culture == null || bloc == null) {
+            return List.of();
+        }
+        return registry.compatible(culture, bloc, settlement.stage()).stream()
+                .filter(definition -> !definition.isPerimeter())
+                .filter(definition -> !definition.id().getPath().equals("terrain_works"))
+                .filter(definition -> !definition.requiresCreate() || context.createPresent())
+                .filter(definition -> !context.activeBuildingIds().contains(definition.id()))
+                .filter(definition -> !definition.unique() || !context.completedBuildingIds().contains(definition.id()))
+                .toList();
+    }
+
+    /** Deterministic explanation of why a definition is eligible or rejected for a settlement. */
+    public static String rejectionReason(BuildingDefinition definition, Context context) {
+        if (definition == null || context == null) {
+            return "missing definition or context";
+        }
+        SettlementRecord settlement = context.settlement();
+        ResourceLocation culture = settlement.cultureId() == null
+                ? null : ResourceLocation.tryParse(settlement.cultureId());
+        ResourceLocation bloc = settlement.blocId() == null
+                ? null : ResourceLocation.tryParse(settlement.blocId());
+        if (culture == null || bloc == null) {
+            return "settlement culture/bloc missing";
+        }
+        if (!definition.isCompatible(culture, bloc)) {
+            return "culture/bloc incompatible";
+        }
+        if (!definition.isAvailableAt(settlement.stage())) {
+            if (definition.requiredStage().ordinal() > settlement.stage().ordinal()) {
+                return "requires later stage " + definition.requiredStage().id();
+            }
+            return "available only up to stage " + definition.maxStage().id();
+        }
+        if (definition.requiresCreate() && !context.createPresent()) {
+            return "requires Create which is unavailable";
+        }
+        if (context.activeBuildingIds().contains(definition.id())) {
+            return "already active for settlement";
+        }
+        if (definition.unique() && context.completedBuildingIds().contains(definition.id())) {
+            return "unique building already completed";
+        }
+        return "eligible";
     }
 
     /** Human-readable reason why no plan is available, for diagnostics. */

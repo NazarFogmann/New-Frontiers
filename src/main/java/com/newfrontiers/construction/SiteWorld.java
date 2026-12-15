@@ -26,4 +26,35 @@ public interface SiteWorld {
     default List<BlockPos> occupiedPositions() {
         return List.of();
     }
+
+    /** Highest non-vegetation ground block in the column within the bounded vertical range. */
+    default int groundY(int x, int z, int minY, int maxY) {
+        int top = Math.min(maxY, maxBuildHeight() - 1);
+        int bottom = Math.max(minY, minBuildHeight());
+        for (int y = top; y >= bottom; y--) {
+            BlockPos pos = new BlockPos(x, y, z);
+            BlockKind kind = kindAt(pos);
+            if (kind == BlockKind.UNLOADED) {
+                return Integer.MIN_VALUE;
+            }
+            if (kind == BlockKind.AIR || kind == BlockKind.REPLACEABLE) {
+                continue;
+            }
+            if (kind == BlockKind.SOLID && isNaturalClearable(pos)) {
+                continue;
+            }
+            return y;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    /** Natural vegetation/cover clearable as terrain adaptation (logs, leaves, plants, snow). */
+    default boolean isNaturalClearable(BlockPos pos) {
+        BlockKind kind = kindAt(pos);
+        return kind == BlockKind.AIR || kind == BlockKind.REPLACEABLE;
+    }
+
+    default boolean matches(BlockPos pos, String expectedState) {
+        return false;
+    }
 }

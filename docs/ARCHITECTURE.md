@@ -1,7 +1,7 @@
 # Architecture
 
-**Status:** Phase 11 implementation COMPLETE. Phases 0–11 are complete for their documented
-scopes; Phase 12 has not started.
+**Status:** Phases 0–12 are COMPLETE for their documented/approved scopes (Phase 12 has explicit
+deferred/nonblocking limitations); Phase 13 has not started.
 **Target:** Minecraft 1.21.1, NeoForge 21.1.268, Java 21.
 **World schema:** 10 (Phase 8–11 state is additive tags; malformed records quarantined).
 
@@ -90,10 +90,16 @@ budget. On restart a fresh scheduler starts; no offline catch-up is applied.
 - `SettlementEconomy` holds the abstract `StockLedger` and currency journal; physical containers
   are measured/extracted directly and never duplicated into hidden item stacks. `WalletService`
   owns UUID-keyed player wallets separate from settlement treasuries.
-- `StructureBlueprint`/`BuildingDefinitionLoader` validate data-driven definitions; `ProjectExecutor`
-  places blueprint blocks one by one, extracting real items from a loaded container and refunding a
-  failed placement. `ConstructionWorld`/`MaterialStore` abstract real world/container access for
-  tests and server use.
+- `StructureBlueprint`/`BuildingDefinitionLoader` validate data-driven definitions and optional
+  `max_stage`; `ProjectExecutor` places blueprint blocks one by one, extracting real items and
+  refunding a failed placement. `ConstructionWorld`/`MaterialStore` abstract real world/container
+  access for tests and server use.
+- Multi-source supply (`MaterialSupply`): bounded scan of up to 64 candidate containers within 12
+  blocks (vertical ±3), max 4 sources per project, max 64 slots per source. All-or-nothing deterministic
+  reservation across real containers owned by the nearest settlement; persisted soft claims
+  (`MaterialReservation`) on `ConstructionProject` are decremented on consumption, released on
+  pause/cancel/completion, and preserved for legacy single-container projects. No virtual inventory,
+  no force-loading, no double reservation; retry scans are bounded by a 20-tick interval.
 
 ## 5. Phase 11 urban architecture
 
@@ -205,15 +211,18 @@ access run on the server thread. Datapack parsing runs on the reload executor th
 main thread. No `Level`/entity/block-entity access occurs off-thread.
 
 Testing layers:
-- **Unit (JUnit, 466 tests):** pure record/ledger/pricing/planner/combat-filter/persistence tests.
+- **Unit (JUnit, 491 tests):** pure record/ledger/pricing/planner/combat-filter/persistence tests,
+  multi-source reservation/rollback/restart/cancellation/competition tests and max-stage planner tests;
+  plus Phase 12 operations coordinator and economic profile tests.
 - **GameTests (44 required, NeoForge):** real block placement/materials/access, interrupted
   construction recovery, physical market/finished delivery, occupancy/growth/target filtering,
   logistics/infrastructure/railway/diplomacy/background/military regressions.
 - **Dedicated server:** real p01 market/regional/warfare scenarios, clean p03 sourced-schematic
   build/state/access/material/restart checks, no-SW fallback boot.
-- **Performance:** Phase 11 synthetic bounded-pass smoke check at 10/50/100 settlements with a
-  caveat that it is not normal-tick world profiling; Phase 9/10 measurements documented in their
-  phase reports.
+- **Performance:** Phase 11 synthetic bounded-pass smoke check; Phase 12 (partial) real
+  dedicated-server normal-tick profiling at 10/50/100 seeded background settlements (mostly
+  unloaded, 25 s windows, not full active-workload profiling); Phase 9/10 measurements documented
+  in their phase reports.
 
 ## 12. Known technical risks and limitations
 
@@ -227,3 +236,19 @@ Testing layers:
 | Duplicate physical/abstract state | Explicit ledgers, real container extraction/verification, UUID idempotence |
 | External schematic licensing | Local-only raw/converted files, external datapack path, not in mod jar |
 | Phase 11 coverage gaps | Only two houses + one small workshop sourced; other categories use original definitions |
+
+## 13. Phase 12 partial operations coordinator
+
+`com.newfrontiers.operations.CivilizationOperationsService` (Phase 12 complete for approved scope,
+with documented deferred/nonblocking limitations) is a bounded scheduler task (`operations:pass`, every 100 ticks, category
+`operations`, max 2 settlements/1 dispatch) wired in `ServerLifecycle`. It connects bread deficits
+with settled stock surplus/reserve, same-dimension enabled waypoint routes restricted to
+`road`/`abstract` logical modes, Phase 5 trade treaties and active-conflict blocking, and existing
+`CaravanService` ledger dispatch. It writes bounded `OPERATIONS_DISPATCH`/`OPERATIONS_BLOCKED`
+records into existing regional event history and uses persisted caravan timestamps for a 2400-tick
+duplicate-supply cooldown. `/newfrontiers operations status|settlement|pass|decisions` and
+`/newfrontiers diagnostics operations` expose read-only blocker diagnostics. `CaravanService`
+blocks hostile trade and fails/refunds in-transit caravans once when war starts. Phase 12 adds no
+new persistence store/schema change and does not yet implement physical multimodal cargo transfer
+or automated Create railway dispatch; detailed local-only reports are under
+`docs/phases/PHASE_12_*` (ignored by Git).

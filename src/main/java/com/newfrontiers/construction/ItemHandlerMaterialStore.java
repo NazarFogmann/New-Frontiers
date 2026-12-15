@@ -24,6 +24,11 @@ public final class ItemHandlerMaterialStore implements MaterialStore {
     }
 
     @Override
+    public int slotCount() {
+        return handler == null ? 0 : handler.getSlots();
+    }
+
+    @Override
     public long count(ItemResource resource) {
         if (handler == null || resource == null) {
             return 0L;

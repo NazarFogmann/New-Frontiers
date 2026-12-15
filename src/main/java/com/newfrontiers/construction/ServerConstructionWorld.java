@@ -1,6 +1,8 @@
 package com.newfrontiers.construction;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
@@ -71,6 +73,44 @@ public final class ServerConstructionWorld implements ConstructionWorld {
     }
 
     @Override
+    public boolean isNaturalClearable(ResourceKey<Level> dimension, BlockPos pos) {
+        ServerLevel level = level(dimension);
+        if (level == null || pos == null || !level.isLoaded(pos)) {
+            return false;
+        }
+        BlockState state = level.getBlockState(pos);
+        return isClearableVegetation(state);
+    }
+
+    public static boolean isClearableVegetation(BlockState state) {
+        if (state.isAir()) {
+            return true;
+        }
+        if (state.liquid()) {
+            return false;
+        }
+        if (state.canBeReplaced()) {
+            return true;
+        }
+        return state.is(BlockTags.LOGS) || state.is(BlockTags.LEAVES)
+                || state.is(BlockTags.SAPLINGS) || state.is(BlockTags.FLOWERS);
+    }
+
+    @Override
+    public boolean isExcavatableNatural(ResourceKey<Level> dimension, BlockPos pos) {
+        ServerLevel level = level(dimension);
+        if (level == null || pos == null || !level.isLoaded(pos)) return false;
+        BlockState state = level.getBlockState(pos);
+        return isClearableVegetation(state)
+                || state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT) || state.is(Blocks.COARSE_DIRT)
+                || state.is(Blocks.STONE) || state.is(Blocks.COBBLESTONE) || state.is(Blocks.SAND)
+                || state.is(Blocks.RED_SAND) || state.is(Blocks.GRAVEL) || state.is(Blocks.CLAY)
+                || state.is(Blocks.DEEPSLATE) || state.is(Blocks.MUD) || state.is(Blocks.SNOW_BLOCK)
+                || state.is(Blocks.PODZOL) || state.is(Blocks.ANDESITE) || state.is(Blocks.DIORITE)
+                || state.is(Blocks.GRANITE) || state.is(Blocks.TUFF) || state.is(Blocks.CALCITE);
+    }
+
+    @Override
     public boolean matches(ResourceKey<Level> dimension, BlockPos pos, String expectedState) {
         ServerLevel level = level(dimension);
         if (level == null || pos == null || !level.isLoaded(pos) || expectedState == null) {
@@ -136,6 +176,46 @@ public final class ServerConstructionWorld implements ConstructionWorld {
             }
         }
         return null;
+    }
+
+    @Override
+    public List<BlockPos> supplyContainers(
+            ResourceKey<Level> dimension, BlockPos center, int radius, int maxCandidates) {
+        ServerLevel level = level(dimension);
+        if (level == null || center == null) {
+            return List.of();
+        }
+        int r = Math.max(1, Math.min(radius, MaterialSupply.SUPPLY_RADIUS));
+        int cap = Math.max(1, Math.min(maxCandidates, MaterialSupply.MAX_CANDIDATE_CONTAINERS));
+        List<BlockPos> found = new ArrayList<>();
+        scan:
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
+                for (int dy = -MaterialSupply.VERTICAL_SEARCH_RADIUS;
+                        dy <= MaterialSupply.VERTICAL_SEARCH_RADIUS; dy++) {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (!level.isLoaded(pos)) {
+                        continue; // never force-load chunks while scanning
+                    }
+                    if (level.getBlockEntity(pos) == null) {
+                        continue;
+                    }
+                    MaterialStore store = materialStore(dimension, pos);
+                    if (store == null || !store.accessible()) {
+                        continue;
+                    }
+                    int slots = store.slotCount();
+                    if (slots <= 0 || slots > MaterialSupply.MAX_SOURCE_SLOTS) {
+                        continue;
+                    }
+                    found.add(pos);
+                    if (found.size() >= cap) {
+                        break scan;
+                    }
+                }
+            }
+        }
+        return List.copyOf(found);
     }
 
     @Override

@@ -35,7 +35,12 @@ public record BuildingDefinition(
         List<BlockPos> functionalOffsets,
         int residentialCapacity,
         int workplaceJobs,
-        String zone) {
+        String zone,
+        SettlementStage maxStage,
+        String role,
+        List<BlockPos> warehouseContainers,
+        List<TankSpec> tanks,
+        String perimeterLayout) {
 
     /** Backwards-compatible constructor for Phase 4-10 building definitions without Phase 11 metadata. */
     public BuildingDefinition(ResourceLocation id, String displayName, String description,
@@ -46,8 +51,23 @@ public record BuildingDefinition(
             int version, int priority) {
         this(id, displayName, description, requiredStage, compatibleCultures, compatibleBlocs, structure,
                 materials, category, placementPolicy, purpose, unique, requiresCreate, farmSpec, source,
-                version, priority, null, List.of(), 0, 0, "");
+                version, priority, null, List.of(), 0, 0, "", null, "", List.of(), List.of(), "");
     }
+
+    /** Backwards-compatible constructor for Phase 11 definitions without Phase 13 settlement metadata. */
+    public BuildingDefinition(ResourceLocation id, String displayName, String description,
+            SettlementStage requiredStage, Set<ResourceLocation> compatibleCultures,
+            Set<ResourceLocation> compatibleBlocs, StructureBlueprint structure,
+            Map<ItemResource, Integer> materials, BuildingCategory category, PlacementPolicy placementPolicy,
+            String purpose, boolean unique, boolean requiresCreate, FarmSpec farmSpec, String source,
+            int version, int priority, BlockPos entranceOffset, List<BlockPos> functionalOffsets,
+            int residentialCapacity, int workplaceJobs, String zone, SettlementStage maxStage) {
+        this(id, displayName, description, requiredStage, compatibleCultures, compatibleBlocs, structure,
+                materials, category, placementPolicy, purpose, unique, requiresCreate, farmSpec, source,
+                version, priority, entranceOffset, functionalOffsets, residentialCapacity, workplaceJobs,
+                zone, maxStage, "", List.of(), List.of(), "");
+    }
+
 
     public BuildingDefinition {
         Objects.requireNonNull(id, "id");
@@ -112,6 +132,92 @@ public record BuildingDefinition(
             throw new IllegalArgumentException("building capacity/jobs must not be negative");
         }
         zone = zone == null ? "" : zone.trim().toLowerCase(java.util.Locale.ROOT);
+        if (maxStage != null && maxStage.ordinal() < requiredStage.ordinal()) {
+            throw new IllegalArgumentException("max stage must not precede required stage");
+        }
+        role = role == null ? "" : role.trim().toLowerCase(java.util.Locale.ROOT);
+        perimeterLayout = perimeterLayout == null ? "" : perimeterLayout.trim().toLowerCase(java.util.Locale.ROOT);
+        if (perimeterLayout.isEmpty() && role.startsWith("perimeter_")) {
+            int split = role.lastIndexOf('_');
+            if (split > 0 && split < role.length() - 1) {
+                perimeterLayout = role.substring(split + 1);
+            }
+        }
+        var containerCopy = new java.util.ArrayList<BlockPos>();
+        if (warehouseContainers != null) {
+            for (BlockPos offset : warehouseContainers) {
+                if (offset == null || offset.getX() < 0 || offset.getY() < 0 || offset.getZ() < 0
+                        || offset.getX() >= structure.size().getX()
+                        || offset.getY() >= structure.size().getY()
+                        || offset.getZ() >= structure.size().getZ()) {
+                    throw new IllegalArgumentException("warehouse container offset outside structure");
+                }
+                if (!containerCopy.contains(offset)) {
+                    containerCopy.add(offset);
+                }
+            }
+        }
+        if (containerCopy.size() > 32) {
+            throw new IllegalArgumentException("warehouse container list exceeds 32 entries");
+        }
+        warehouseContainers = List.copyOf(containerCopy);
+        if (role.equals("central_warehouse") && warehouseContainers.isEmpty()) {
+            throw new IllegalArgumentException("central warehouse requires warehouse_containers metadata");
+        }
+        tanks = tanks == null ? List.of() : List.copyOf(tanks);
+        if (!role.startsWith("perimeter_") && !perimeterLayout.isEmpty()) {
+            throw new IllegalArgumentException("perimeter layout metadata is only valid for perimeter assets");
+        }
+    }
+
+    public boolean isCentralWarehouse() {
+        return "central_warehouse".equals(role);
+    }
+
+    public boolean isPerimeter() {
+        return role.startsWith("perimeter_");
+    }
+
+    /** Settlement buildings count toward the hard per-settlement cap; infrastructure/walls do not. */
+    public boolean countsTowardSettlementBuildingCap() {
+        return !isPerimeter() && category != BuildingCategory.INFRASTRUCTURE;
+    }
+
+    public boolean isMarket() {
+        return "market".equals(role);
+    }
+
+    public boolean isShop() {
+        return "shop".equals(role);
+    }
+
+    /** Descriptive tank shell metadata for port warehouses; tanks are decorative shells, not item inventories. */
+    public record TankSpec(
+            BlockPos center,
+            int radiusBlocks,
+            int height,
+            String bodyBlock,
+            String bandBlock,
+            BlockPos pipeStart,
+            BlockPos pipeEnd,
+            String inventoryRole) {
+        public TankSpec {
+            Objects.requireNonNull(center, "tank center");
+            if (radiusBlocks < 1 || radiusBlocks > 16 || height < 1 || height > 64) {
+                throw new IllegalArgumentException("invalid tank dimensions");
+            }
+            bodyBlock = bodyBlock == null ? "" : bodyBlock.trim();
+            bandBlock = bandBlock == null ? "" : bandBlock.trim();
+            inventoryRole = inventoryRole == null ? "" : inventoryRole.trim();
+        }
+    }
+
+    /** Stage eligibility for planning: minimum stage reached and optional maximum stage not passed. */
+    public boolean isAvailableAt(SettlementStage stage) {
+        if (stage == null || requiredStage.ordinal() > stage.ordinal()) {
+            return false;
+        }
+        return maxStage == null || stage.ordinal() <= maxStage.ordinal();
     }
 
     private static Set<ResourceLocation> immutableSet(Set<ResourceLocation> values) {

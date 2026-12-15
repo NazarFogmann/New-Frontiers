@@ -492,6 +492,20 @@ public final class UrbanService {
         if (activeForBuilding > 0) {
             return new ParcelStep(plan, 0);
         }
+        long activeParcels = parcels.stream()
+                .filter(p -> p.status() == ParcelStatus.PLANNED || p.status() == ParcelStatus.RESERVED
+                        || p.status() == ParcelStatus.BUILDING)
+                .count();
+        if (activeParcels >= 2) {
+            return new ParcelStep(plan, 0);
+        }
+        boolean recentFailure = parcels.stream()
+                .anyMatch(p -> p.buildingId().equals(definition.id())
+                        && p.status() == ParcelStatus.FAILED
+                        && now - p.updatedTick() < 1200L);
+        if (recentFailure) {
+            return new ParcelStep(plan, 0);
+        }
         BlockPos storagePos = findContainer(level, settlement.center(), STORAGE_RADIUS);
         int planned = 0;
         List<Integer> exitXs = blueprintAccessExits(definition);
@@ -798,6 +812,12 @@ public final class UrbanService {
         int residentialCapacity = 0;
         for (BuildingInstance b : buildings) {
             var def = registry.get(b.buildingId()).orElse(null);
+            if (def != null && def.category() == BuildingCategory.HOUSING) {
+                residentialCapacity += def.residentialCapacity();
+            }
+        }
+        for (ConstructionProject project : active) {
+            var def = registry.get(project.buildingId()).orElse(null);
             if (def != null && def.category() == BuildingCategory.HOUSING) {
                 residentialCapacity += def.residentialCapacity();
             }

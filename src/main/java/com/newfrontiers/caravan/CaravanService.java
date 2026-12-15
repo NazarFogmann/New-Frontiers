@@ -12,6 +12,7 @@ import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.economy.StockLedger;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
+import com.newfrontiers.warfare.FactionDiplomacy;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -118,6 +119,10 @@ public final class CaravanService {
 
     private void requireTradeAllowed(SettlementRecord origin, SettlementRecord destination,
             java.util.Set<ItemResource> resources) throws SettlementDataException {
+        if (FactionDiplomacy.isHostile(data, origin.blocId(), destination.blocId())) {
+            throw new SettlementDataException("active diplomatic conflict blocks trade route between "
+                    + origin.blocId() + " and " + destination.blocId());
+        }
         if (origin.blocId().equals(destination.blocId())) {
             return;
         }
@@ -165,6 +170,11 @@ public final class CaravanService {
                 resolveRecovery(caravan, gameTime);
                 continue;
             }
+            if (caravan.status() == CaravanStatus.IN_TRANSIT && routeNowHostile(caravan)) {
+                completeRefund(caravan, CaravanStatus.FAILED, gameTime,
+                        "route blocked by active diplomatic conflict");
+                continue;
+            }
             long step;
             try {
                 step = Math.multiplyExact(delta, (long) caravan.speedMilliblocksPerTick());
@@ -185,6 +195,15 @@ public final class CaravanService {
             }
         }
         return processed;
+    }
+
+    private boolean routeNowHostile(VirtualCaravan caravan) {
+        SettlementRecord origin = data.get(caravan.originSettlementId()).orElse(null);
+        SettlementRecord destination = data.get(caravan.destinationSettlementId()).orElse(null);
+        if (origin == null || destination == null) {
+            return false;
+        }
+        return FactionDiplomacy.isHostile(data, origin.blocId(), destination.blocId());
     }
 
     private void completeArrival(VirtualCaravan caravan, long gameTime)

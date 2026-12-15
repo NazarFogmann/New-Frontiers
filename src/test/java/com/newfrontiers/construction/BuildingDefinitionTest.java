@@ -77,6 +77,25 @@ class BuildingDefinitionTest {
     }
 
     @Test
+    void maxStageBoundsPlanningEligibility() {
+        BuildingDefinition shared = new BuildingDefinition(HOUSE, "Shared", "", SettlementStage.CAMP,
+                Set.of(), Set.of(NWU), structure("minecraft:oak_planks"),
+                Map.of(ItemResource.of(id("minecraft:oak_planks")), 1),
+                BuildingCategory.HOUSING, PlacementPolicy.AIR_ONLY, "", false, false, null,
+                "test", 1, 60, new BlockPos(0, 0, 0), List.of(), 1, 0, "residential",
+                SettlementStage.VILLAGE);
+        assertTrue(shared.isAvailableAt(SettlementStage.CAMP));
+        assertTrue(shared.isAvailableAt(SettlementStage.VILLAGE));
+        assertFalse(shared.isAvailableAt(SettlementStage.TOWN));
+        assertThrows(IllegalArgumentException.class, () -> new BuildingDefinition(HOUSE, "Bad", "",
+                SettlementStage.TOWN, Set.of(), Set.of(NWU), structure("minecraft:oak_planks"),
+                Map.of(ItemResource.of(id("minecraft:oak_planks")), 1),
+                BuildingCategory.HOUSING, PlacementPolicy.AIR_ONLY, "", false, false, null,
+                "test", 1, 60, new BlockPos(0, 0, 0), List.of(), 1, 0, "residential",
+                SettlementStage.VILLAGE));
+    }
+
+    @Test
     void farmSpecIsOptionalAndDetected() {
         BuildingDefinition plain = definition(Set.of(), Set.of());
         assertFalse(plain.isFarm());

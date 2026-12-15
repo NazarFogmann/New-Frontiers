@@ -17,4 +17,9 @@ public interface MaterialStore {
     int extract(ItemResource resource, int amount);
 
     int insert(ItemResource resource, int amount);
+
+    /** Number of slots scanned by this store; 0 when unknown. Used to bound supply scans. */
+    default int slotCount() {
+        return 0;
+    }
 }

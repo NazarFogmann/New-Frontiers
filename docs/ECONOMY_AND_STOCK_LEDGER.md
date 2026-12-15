@@ -188,3 +188,9 @@ silk/porcelain items exists. See `docs/CULTURAL_PROFILES.md`.
   a bounded scheduler rule rather than full population-driven demand simulation.
 - Only the six explicit Superb Warfare finished items are catalogued; finished-item purchases use
   treasury currency and physical delivery, not raw-material crafting shortcuts.
+- Phase 12 (complete for approved scope, with explicit limitations) adds no new economic formula, currency source or market mechanism.
+  Its operations coordinator only reads durable bread deficits/surplus and dispatches existing
+  virtual caravans with real ledger debits/credits; Phase 5 conflict blocks trade routes and
+  refunds in-transit caravans once. Dedicated p01 observed persistent bread shortage when
+  consumption ran without wheat production, confirming redistribution does not fabricate food or
+  guarantee equilibrium; details in local `docs/phases/PHASE_12_*` (ignored by Git).

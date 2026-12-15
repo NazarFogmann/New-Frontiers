@@ -149,6 +149,8 @@ public final class NewFrontiersCommands {
         event.getDispatcher().register(Commands.literal("newfrontiers")
                 .requires(NewFrontiersCommands::hasPermission)
                 .then(settlementNode())
+                .then(territoryNode())
+                .then(com.newfrontiers.core.commands.CityPlanCommands.node())
                 .then(npcNode())
                 .then(stockNode())
                 .then(economyNode())
@@ -172,11 +174,30 @@ public final class NewFrontiersCommands {
                 .then(marketNode())
                 .then(regionalNode())
                 .then(warfareNode())
+                .then(operationsNode())
                 .then(diagnosticsNode()));
     }
 
     private static boolean hasPermission(CommandSourceStack source) {
         return source.hasPermission(PERMISSION_LEVEL);
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> territoryNode() {
+        return Commands.literal("territory")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("plan")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .executes(NewFrontiersCommands::territoryPlan)))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .executes(NewFrontiersCommands::territoryInspect)))
+                .then(Commands.literal("prepare")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("columns", IntegerArgumentType.integer(1, 4096))
+                                        .executes(NewFrontiersCommands::territoryPrepare))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> settlementNode() {
@@ -191,6 +212,11 @@ public final class NewFrontiersCommands {
                                                 .suggests(NewFrontiersCommands::suggestBlocs)
                                                 .executes(NewFrontiersCommands::createSettlementExplicit)))))
                 .then(Commands.literal("list").executes(NewFrontiersCommands::listSettlements))
+                .then(Commands.literal("feasibility")
+                        .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                                .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                        .executes(NewFrontiersCommands::settlementFeasibility))))
+                .then(Commands.literal("feasibilityhere").executes(NewFrontiersCommands::settlementFeasibilityHere))
                 .then(Commands.literal("inspect")
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::inspectSettlement)))
@@ -218,7 +244,23 @@ public final class NewFrontiersCommands {
                                         .executes(NewFrontiersCommands::planSettlementBuilding))))
                 .then(Commands.literal("projects")
                         .then(Commands.argument("id", UuidArgument.uuid())
-                                .executes(NewFrontiersCommands::listSettlementProjects)));
+                                .executes(NewFrontiersCommands::listSettlementProjects)))
+                .then(Commands.literal("candidates")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::settlementCandidates)))
+                .then(Commands.literal("survey")
+                        .executes(context -> surveySettlementSite(context, 48, 16))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(16, 128))
+                                .executes(context -> surveySettlementSite(context,
+                                        IntegerArgumentType.getInteger(context, "radius"), 16))
+                                .then(Commands.argument("step", IntegerArgumentType.integer(1, 32))
+                                        .executes(context -> surveySettlementSite(context,
+                                                IntegerArgumentType.getInteger(context, "radius"),
+                                                IntegerArgumentType.getInteger(context, "step"))))))
+                .then(Commands.literal("height")
+                        .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                                .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                        .executes(NewFrontiersCommands::probeTerrainHeight))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildingNode() {
@@ -257,7 +299,160 @@ public final class NewFrontiersCommands {
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::cancelProject)))
                 .then(Commands.literal("advance")
-                        .executes(NewFrontiersCommands::advanceConstruction))
+                        .executes(NewFrontiersCommands::advanceConstruction)
+                        .then(Commands.argument("blocks", IntegerArgumentType.integer(1, 4096))
+                                .executes(NewFrontiersCommands::advanceConstructionBlocks)))
+                .then(Commands.literal("advanceall")
+                        .then(Commands.argument("projects", IntegerArgumentType.integer(1, 64))
+                                .then(Commands.argument("blocks", IntegerArgumentType.integer(1, 4096))
+                                        .executes(NewFrontiersCommands::advanceConstructionAll))))
+                .then(Commands.literal("planat")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("building", ResourceLocationArgument.id())
+                                        .suggests(NewFrontiersCommands::suggestBuildings)
+                                        .then(Commands.argument("x", IntegerArgumentType.integer())
+                                                .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                                .executes(NewFrontiersCommands::planAtBuilding)
+                                                                .then(Commands.argument("rotation",
+                                                                                IntegerArgumentType.integer(0, 3))
+                                                                        .executes(NewFrontiersCommands::planAtBuildingRotated))))))))
+                .then(Commands.literal("warehouse")
+                        .then(Commands.literal("status")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .executes(NewFrontiersCommands::warehouseStatus)))
+                        .then(Commands.literal("relocate")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .then(Commands.argument("building", UuidArgument.uuid())
+                                                .executes(NewFrontiersCommands::warehouseRelocate))))
+                        .then(Commands.literal("relocateto")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .then(Commands.argument("building", ResourceLocationArgument.id())
+                                                .suggests(NewFrontiersCommands::suggestBuildings)
+                                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                                        .executes(NewFrontiersCommands::warehouseRelocateTo)
+                                                                        .then(Commands.argument("rotation",
+                                                                                        IntegerArgumentType.integer(0, 3))
+                                                                                .executes(NewFrontiersCommands::warehouseRelocateToRotated)))))))))
+                .then(Commands.literal("cap")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .executes(NewFrontiersCommands::constructionCap)))
+                .then(Commands.literal("perimeter")
+                        .then(Commands.literal("plan")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .then(Commands.argument("family", StringArgumentType.word())
+                                                .executes(NewFrontiersCommands::perimeterPlan))))
+                        .then(Commands.literal("list")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .executes(NewFrontiersCommands::perimeterList)))
+                        .then(Commands.literal("resolve")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .executes(NewFrontiersCommands::perimeterResolve)))
+                        .then(Commands.literal("importopenings")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .then(Commands.argument("blueprint_path", StringArgumentType.greedyString())
+                                                .executes(NewFrontiersCommands::importPerimeterOpenings))))
+                        .then(Commands.literal("planat")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .then(Commands.argument("definition", ResourceLocationArgument.id())
+                                                .suggests(NewFrontiersCommands::suggestBuildings)
+                                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                                        .then(Commands.argument("rotation",
+                                                                                        IntegerArgumentType.integer(0, 3))
+                                                                                .executes(NewFrontiersCommands::planPerimeterAt)))))))))
+                .then(Commands.literal("footprintprep")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("max_adjust", IntegerArgumentType.integer(0, 8))
+                                        .then(Commands.argument("blueprint_path", StringArgumentType.greedyString())
+                                                .executes(NewFrontiersCommands::planFullFootprintPreparation)))))
+                .then(Commands.literal("smooth")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .executes(context -> planSmooth(context, 2))
+                                .then(Commands.argument("max_adjust", IntegerArgumentType.integer(0, 8))
+                                        .executes(context -> planSmooth(context,
+                                                IntegerArgumentType.getInteger(context, "max_adjust"))))))
+                .then(Commands.literal("corridor")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("start_x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("start_z", IntegerArgumentType.integer())
+                                                .then(Commands.argument("end_x", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("end_z", IntegerArgumentType.integer())
+                                                                .executes(NewFrontiersCommands::planRoadCorridor)))))))
+                .then(Commands.literal("roadjob")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("start_x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("start_z", IntegerArgumentType.integer())
+                                                .then(Commands.argument("end_x", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("end_z", IntegerArgumentType.integer())
+                                                                .then(Commands.argument("radius",
+                                                                                IntegerArgumentType.integer(4, 96))
+                                                                        .executes(NewFrontiersCommands::planRoadJob))))))))
+                .then(Commands.literal("roadfill")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                .then(Commands.argument("radius", IntegerArgumentType.integer(4, 96))
+                                                        .executes(NewFrontiersCommands::planRoadFillJob))))))
+                .then(Commands.literal("bridge")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                .then(Commands.argument("radius", IntegerArgumentType.integer(4, 96))
+                                                        .then(Commands.argument("max_span", IntegerArgumentType.integer(1, 8))
+                                                                .executes(NewFrontiersCommands::planBridgeJob)))))))
+                .then(Commands.literal("route")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .suggests(NewFrontiersCommands::suggestSettlements)
+                                .then(Commands.argument("start_x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("start_z", IntegerArgumentType.integer())
+                                                .then(Commands.argument("end_x", IntegerArgumentType.integer())
+                                                        .then(Commands.argument("end_z", IntegerArgumentType.integer())
+                                                                .then(Commands.argument("radius",
+                                                                                IntegerArgumentType.integer(4, 96))
+                                                                        .executes(NewFrontiersCommands::planRoadRoute))))))))
+                .then(Commands.literal("road")
+                        .then(Commands.literal("plan")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .then(Commands.argument("road", ResourceLocationArgument.id())
+                                                .suggests(NewFrontiersCommands::suggestBuildings)
+                                                .then(Commands.argument("axis", StringArgumentType.word())
+                                                        .then(Commands.argument("half_tiles", IntegerArgumentType.integer(0, 8))
+                                                                .executes(NewFrontiersCommands::planRoad))))))
+                        .then(Commands.literal("planline")
+                                .then(Commands.argument("settlement", UuidArgument.uuid())
+                                        .suggests(NewFrontiersCommands::suggestSettlements)
+                                        .then(Commands.argument("road", ResourceLocationArgument.id())
+                                                .suggests(NewFrontiersCommands::suggestBuildings)
+                                                .then(Commands.argument("axis", StringArgumentType.word())
+                                                        .then(Commands.argument("from_tile", IntegerArgumentType.integer(-16, 16))
+                                                                .then(Commands.argument("to_tile", IntegerArgumentType.integer(-16, 16))
+                                                                        .then(Commands.argument("offset_x", IntegerArgumentType.integer(-64, 64))
+                                                                                .then(Commands.argument("offset_z", IntegerArgumentType.integer(-64, 64))
+                                                                                        .executes(NewFrontiersCommands::planRoadLine))))))))))
+                .then(Commands.literal("remove")
+                        .then(Commands.argument("building", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::removeBuildingRecord)))
                 .then(Commands.literal("assign")
                         .then(Commands.argument("project", UuidArgument.uuid())
                                 .then(Commands.argument("npc", UuidArgument.uuid())
@@ -1588,6 +1783,141 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("refresh").executes(NewFrontiersCommands::warfareRefresh));
     }
 
+    private static LiteralArgumentBuilder<CommandSourceStack> operationsNode() {
+        return Commands.literal("operations")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("status").executes(NewFrontiersCommands::operationsStatus))
+                .then(Commands.literal("settlement")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::operationsSettlement)))
+                .then(Commands.literal("pass").executes(NewFrontiersCommands::operationsPass))
+                .then(Commands.literal("decisions").executes(NewFrontiersCommands::operationsDecisions));
+    }
+
+    private static int operationsStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        var service = com.newfrontiers.operations.CivilizationOperationsService.current().orElse(null);
+        var m = service == null ? null : service.metrics();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Operations coordination: coordinator="
+                + (service != null) + " settlements=" + data.settlements().size()
+                + " passes=" + (m == null ? "-" : m.passes())
+                + " evaluated=" + (m == null ? "-" : m.evaluated())
+                + " dispatched=" + (m == null ? "-" : m.dispatched())
+                + " blocked=" + (m == null ? "-" : m.blocked())
+                + " failed=" + (m == null ? "-" : m.failed())), false);
+        source.sendSuccess(() -> Component.literal("  activeCaravans=" + data.caravans().stream()
+                .filter(c -> c.active()).count()
+                + " recoveryRequired=" + data.caravans().stream()
+                .filter(c -> c.status() == com.newfrontiers.caravan.CaravanStatus.RECOVERY_REQUIRED).count()
+                + " activeMarketOffers=" + data.marketOffers().stream()
+                .filter(o -> o.status() == com.newfrontiers.market.OfferStatus.OPEN
+                        && !o.isExpired(service == null ? 0L : service.now())).count()
+                + " activeProjects=" + data.projects().stream().filter(p -> !p.status().isTerminal()).count()
+                + " blockedProjects=" + data.projects().stream().filter(p -> !p.status().isTerminal()
+                        && (p.status() == com.newfrontiers.construction.ProjectStatus.WAITING_FOR_MATERIALS
+                        || p.status() == com.newfrontiers.construction.ProjectStatus.WAITING_FOR_SITE
+                        || p.status() == com.newfrontiers.construction.ProjectStatus.PAUSED)).count()
+                + " activeRailCargo=" + data.cargoManifests().stream()
+                .filter(mf -> !mf.state().isTerminal()).count()
+                + " activeMilitaryMissions=" + data.militaryMissions().stream()
+                .filter(ms -> !ms.status().isTerminal()).count()), false);
+        if (service != null) {
+            for (var diagnostic : service.diagnoseAll(8)) {
+                sendOperationsDiagnostic(source, diagnostic);
+            }
+        }
+        var scheduler = com.newfrontiers.core.server.ServerLifecycle.scheduler();
+        if (scheduler != null) {
+            source.sendSuccess(() -> Component.literal("  scheduler: queue=" + scheduler.pendingCount()
+                    + " lastDeferred=" + scheduler.metrics().lastDeferred()
+                    + " longestWaitTicks=" + scheduler.metrics().longestWaitTicks()
+                    + " failed=" + scheduler.metrics().totalFailed()), false);
+        }
+        source.sendSuccess(() -> Component.literal("  runtime: "
+                + com.newfrontiers.core.simulation.SimulationMetrics.describe()), false);
+        return 1;
+    }
+
+    private static int operationsSettlement(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.operations.CivilizationOperationsService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Operations service is not loaded"));
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "settlement");
+        var diagnostic = service.diagnose(id);
+        if (diagnostic == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + id));
+            return 0;
+        }
+        sendOperationsDiagnostic(source, diagnostic);
+        return 1;
+    }
+
+    private static int operationsPass(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.operations.CivilizationOperationsService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Operations service is not loaded"));
+            return 0;
+        }
+        var result = service.processOnce(2, 1);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Operations pass: evaluated=" + result.evaluated()
+                + " dispatched=" + result.dispatched() + " blocked=" + result.blocked()
+                + " failed=" + result.failed()), false);
+        return 1;
+    }
+
+    private static int operationsDecisions(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = phase11Data(source);
+        if (data == null) {
+            return 0;
+        }
+        var events = data.regionalEvents().stream()
+                .filter(e -> e.type().startsWith("OPERATIONS_"))
+                .toList();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Operations decisions (" + events.size() + "):"), false);
+        int shown = 0;
+        for (int i = events.size() - 1; i >= 0 && shown < 12; i--, shown++) {
+            var e = events.get(i);
+            source.sendSuccess(() -> Component.literal("  [" + e.tick() + "] " + e.type()
+                    + " settlement=" + e.settlementId() + " cause=" + e.cause()
+                    + " effect=" + e.effect()), false);
+        }
+        return 1;
+    }
+
+    private static void sendOperationsDiagnostic(CommandSourceStack source,
+            com.newfrontiers.operations.CivilizationOperationsService.SettlementDiagnostic diagnostic) {
+        source.sendSuccess(() -> Component.literal("  " + diagnostic.name() + " [" + diagnostic.settlementId()
+                + "] stage=" + diagnostic.stage().id() + " pop=" + diagnostic.population()
+                + " treasury=" + diagnostic.treasury() + " bread=" + diagnostic.bread() + "/"
+                + diagnostic.desiredBread() + " housing=" + diagnostic.housingCapacity()
+                + " jobs=" + diagnostic.jobs() + " specialization=" + diagnostic.specialization()), false);
+        source.sendSuccess(() -> Component.literal("    projects=" + diagnostic.activeProjects()
+                + " blocked=" + diagnostic.blockedProjects() + " offers=" + diagnostic.openMarketOffers()
+                + " waypoints=" + diagnostic.waypointCount() + " caravans(in/out/recovery)="
+                + diagnostic.activeCaravansInbound() + "/" + diagnostic.activeCaravansOutbound() + "/"
+                + diagnostic.recoveryCaravans() + " railStations=" + diagnostic.railwayStations()
+                + " pendingRailCargo=" + diagnostic.pendingRailCargo() + " missions="
+                + diagnostic.activeMilitaryMissions() + " atWar=" + diagnostic.atWar()
+                + " treaties=" + diagnostic.activeTradeTreaties()), false);
+        int shown = 0;
+        for (String blocker : diagnostic.blockers()) {
+            if (shown++ >= 6) {
+                source.sendSuccess(() -> Component.literal("    ... blockers truncated"), false);
+                break;
+            }
+            source.sendSuccess(() -> Component.literal("    blocker: " + blocker), false);
+        }
+    }
+
     private static com.newfrontiers.core.persistence.NewFrontiersWorldData phase11Data(
             CommandSourceStack source) {
         Optional<SettlementService> service = SettlementService.current();
@@ -2097,7 +2427,59 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("buildings").executes(NewFrontiersCommands::diagnosticsBuildings))
                 .then(Commands.literal("construction").executes(NewFrontiersCommands::diagnosticsConstruction))
                 .then(Commands.literal("farms").executes(NewFrontiersCommands::diagnosticsFarms))
+                .then(Commands.literal("operations")
+                        .executes(NewFrontiersCommands::operationsStatus)
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::operationsSettlement)))
                 .then(Commands.literal("all").executes(NewFrontiersCommands::diagnosticsAll));
+    }
+
+    private static com.newfrontiers.territory.SiteFeasibilityService.Result evaluateSiteFeasibility(
+            CommandSourceStack source, BlockPos center) {
+        var registry = BuildingRegistry.current();
+        var warehouse = registry.definitions().stream()
+                .filter(BuildingDefinition::isCentralWarehouse)
+                .min(java.util.Comparator.comparing(d -> d.id().toString()))
+                .orElseThrow(() -> new IllegalStateException("no central warehouse definition is loaded for feasibility"));
+        var sample = registry.definitions().stream()
+                .filter(d -> !d.isPerimeter() && !d.isCentralWarehouse() && d.category() == com.newfrontiers.construction.BuildingCategory.HOUSING)
+                .min(java.util.Comparator.comparingInt((BuildingDefinition d) -> d.structure().size().getX() * d.structure().size().getZ())
+                        .thenComparing(d -> d.id().toString()))
+                .orElseGet(() -> registry.definitions().stream()
+                        .filter(d -> !d.isPerimeter() && !d.isCentralWarehouse())
+                        .findFirst().orElseThrow(() -> new IllegalStateException("no sample building definition is loaded for feasibility")));
+        var siteWorld = new com.newfrontiers.territory.ServerFeasibilityWorld(source.getLevel());
+        var terrain = new com.newfrontiers.territory.ServerRoadTerrainProbe(source.getLevel(), center.getY());
+        return com.newfrontiers.territory.SiteFeasibilityService.evaluate(center, warehouse, sample, siteWorld, terrain,
+                com.newfrontiers.territory.SiteFeasibilityService.WAREHOUSE_SEARCH_RADIUS);
+    }
+
+    private static int settlementFeasibility(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        BlockPos center = new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                BlockPos.containing(source.getPosition()).getY(), IntegerArgumentType.getInteger(context, "z"));
+        return sendFeasibility(source, center);
+    }
+
+    private static int settlementFeasibilityHere(CommandContext<CommandSourceStack> context) {
+        return sendFeasibility(context.getSource(), BlockPos.containing(context.getSource().getPosition()));
+    }
+
+    private static int sendFeasibility(CommandSourceStack source, BlockPos center) {
+        try {
+            var result = evaluateSiteFeasibility(source, center);
+            source.sendSuccess(() -> Component.literal(PREFIX + "feasibility center=" + center.toShortString()
+                    + " approved=" + result.approved() + " warehouse=" + (result.warehouseOrigin() == null ? "<none>"
+                    : result.warehouseOrigin().toShortString()) + " rotation=" + result.warehouseRotation()
+                    + " buildingZones=" + result.buildingZones() + " roadFeasible=" + result.roadFeasible()
+                    + " perimeterFeasible=" + result.perimeterFeasible() + " foundationOps=" + result.foundationOps()
+                    + " estimatedMaterialBlocks=" + result.estimatedMaterialBlocks()
+                    + " reason=" + result.rejectionReason() + " diagnostics=" + String.join(" | ", result.diagnostics())), false);
+            return result.approved() ? 1 : 0;
+        } catch (RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "feasibility failed: " + e.getMessage()));
+            return 0;
+        }
     }
 
     private static int createSettlement(CommandContext<CommandSourceStack> context) {
@@ -2120,11 +2502,26 @@ public final class NewFrontiersCommands {
         BlockPos center = BlockPos.containing(source.getPosition());
 
         try {
+            com.newfrontiers.territory.SiteFeasibilityService.Result feasibility = evaluateSiteFeasibility(source, center);
+            if (!feasibility.approved()) {
+                source.sendFailure(Component.literal(PREFIX + "Create failed: site feasibility rejected: "
+                        + feasibility.rejectionReason() + " (no settlement record or terrain modification made)"));
+                return 0;
+            }
             SettlementRecord record = explicitBloc
                     ? service.create(name, culture, StringArgumentType.getString(context, "faction"),
                             source.getLevel().dimension(), center, source.getServer().getTickCount())
                     : service.create(name, culture, source.getLevel().dimension(), center,
                             source.getServer().getTickCount());
+            try {
+                com.newfrontiers.territory.TerritoryService.plan(service.worldData(), source.getLevel(), record,
+                        feasibility.warehouseOrigin(), feasibility.warehouseRotation(), source.getServer().getTickCount());
+            } catch (SettlementDataException planError) {
+                service.delete(record.id());
+                source.sendFailure(Component.literal(PREFIX + "Create failed: territory plan could not be persisted: "
+                        + planError.getMessage()));
+                return 0;
+            }
             source.sendSuccess(
                     () -> Component.literal(PREFIX + "Created settlement '" + record.name() + "' [" + record.id() + "]"
                                     + " at " + record.dimension().location() + " " + record.center().toShortString()
@@ -2132,6 +2529,13 @@ public final class NewFrontiersCommands {
                                     + ", stage=" + record.stage().id() + ", population=" + record.population() + ")")
                             .withStyle(ChatFormatting.GREEN),
                     false);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Feasibility approved: warehouse="
+                    + feasibility.warehouseOrigin().toShortString() + " rotation=" + feasibility.warehouseRotation()
+                    + " buildingZones=" + feasibility.buildingZones() + " roadFeasible=" + feasibility.roadFeasible()
+                    + " perimeterFeasible=" + feasibility.perimeterFeasible()
+                    + " foundationOps=" + feasibility.foundationOps()
+                    + " estimatedMaterialBlocks=" + feasibility.estimatedMaterialBlocks()
+                    + " diagnostics=" + String.join(" | ", feasibility.diagnostics())), false);
             return 1;
         } catch (SettlementDataException | IllegalArgumentException e) {
             source.sendFailure(Component.literal(PREFIX + "Create failed: " + e.getMessage()));
@@ -3277,6 +3681,474 @@ public final class NewFrontiersCommands {
         return projects.size();
     }
 
+    private static int settlementCandidates(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        var data = service.worldData();
+        var settlement = data.get(id).orElse(null);
+        if (settlement == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + id));
+            return 0;
+        }
+        var registry = service.registry();
+        var plannerContext = com.newfrontiers.construction.SettlementPlanner.Context.of(settlement, registry,
+                data.buildings(), data.projects(),
+                com.newfrontiers.integration.IntegrationRegistry.isLoaded(
+                        com.newfrontiers.integration.IntegrationRegistry.CREATE));
+        var candidates = new java.util.ArrayList<>(com.newfrontiers.construction.SettlementPlanner
+                .candidates(registry, plannerContext));
+        var categoryOrder = com.newfrontiers.construction.SettlementPlanner.CATEGORY_ORDER;
+        candidates.sort(java.util.Comparator
+                .comparingInt((com.newfrontiers.construction.BuildingDefinition d) ->
+                        categoryOrder.indexOf(d.category()))
+                .thenComparingInt(com.newfrontiers.construction.BuildingDefinition::priority)
+                .thenComparing(d -> d.id().toString()));
+        var chosen = com.newfrontiers.construction.SettlementPlanner.choose(registry, plannerContext);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Planner candidates for " + settlement.name()
+                + " [" + id + "] culture=" + settlement.cultureId() + " stage=" + settlement.stage().id()
+                + " eligible=" + candidates.size() + "/" + registry.definitions().size()), false);
+        sendDetail(source, "wouldSelect", chosen.map(d -> d.id().toString()).orElse("<none>"));
+        if (chosen.isEmpty()) {
+            sendDetail(source, "reason", com.newfrontiers.construction.SettlementPlanner.describe(registry, plannerContext));
+        }
+        int shown = 0;
+        for (com.newfrontiers.construction.BuildingDefinition definition : candidates) {
+            if (shown++ >= 32) {
+                source.sendSuccess(() -> Component.literal("  ... additional candidates omitted"), false);
+                break;
+            }
+            source.sendSuccess(() -> Component.literal("  eligible " + definition.id()
+                    + " | category=" + definition.category()
+                    + " | stage=" + definition.requiredStage().id()
+                    + (definition.maxStage() == null ? ".." : ".." + definition.maxStage().id())
+                    + " | priority=" + definition.priority()), false);
+        }
+        java.util.Map<String, Integer> rejected = new java.util.TreeMap<>();
+        for (com.newfrontiers.construction.BuildingDefinition definition : registry.definitions()) {
+            String reason = com.newfrontiers.construction.SettlementPlanner
+                    .rejectionReason(definition, plannerContext);
+            if (!reason.equals("eligible")) {
+                rejected.merge(reason, 1, Integer::sum);
+            }
+        }
+        sendDetail(source, "rejectedReasons", rejected.toString());
+        return 1;
+    }
+
+    private static int territoryPlan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var settlement = service.worldData().get(settlementId).orElse(null);
+        if (settlement == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
+            return 0;
+        }
+        try {
+            var plan = com.newfrontiers.territory.TerritoryService.plan(service.worldData(), source.getLevel(),
+                    settlement, source.getServer().getTickCount());
+            source.sendSuccess(() -> Component.literal(PREFIX + plan.describe()), false);
+            StringBuilder vertices = new StringBuilder();
+            for (var v : plan.polygon()) {
+                if (vertices.length() > 0) vertices.append(';');
+                vertices.append(v.x()).append(',').append(v.z());
+            }
+            source.sendSuccess(() -> Component.literal("  territory polygon=" + vertices
+                    + " boundsArea=" + plan.boundingArea() + " corridors=" + plan.corridorSummary()
+                    + " perimeter=" + plan.perimeterSummary()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "territory plan failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int territoryInspect(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var plan = service.worldData().territoryPlan(settlementId).orElse(null);
+        if (plan == null) {
+            source.sendFailure(Component.literal(PREFIX + "No territory plan for " + settlementId));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + plan.describe()), false);
+        return 1;
+    }
+
+    private static int territoryPrepare(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var settlement = service.worldData().get(settlementId).orElse(null);
+        if (settlement == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
+            return 0;
+        }
+        int columns = IntegerArgumentType.getInteger(context, "columns");
+        try {
+            var result = com.newfrontiers.territory.TerritoryService.prepare(service.worldData(),
+                    source.getLevel(), settlement, columns, source.getServer().getTickCount());
+            source.sendSuccess(() -> Component.literal(PREFIX + "territory prepare settlement=" + settlementId
+                    + " complete=" + result.complete() + " pausedUnloaded=" + result.pausedUnloaded()
+                    + " status=" + result.status() + " cursor=" + result.cursor()
+                    + " processedColumns=" + result.processedColumns()
+                    + " removedBlocks=" + result.removedBlocks()
+                    + " totalBoundingColumns=" + result.totalBoundingColumns()), false);
+            return result.complete() ? 1 : 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "territory prepare failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int planFullFootprintPreparation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        int maxAdjust = IntegerArgumentType.getInteger(context, "max_adjust");
+        String path = StringArgumentType.getString(context, "blueprint_path");
+        try {
+            var result = service.planFullFootprintPreparation(settlement, path, maxAdjust);
+            source.sendSuccess(() -> Component.literal(PREFIX + "footprint prep planned id=" + result.projectId()
+                    + " kind=" + result.kind() + " ops=" + result.operationCount()
+                    + " required=" + result.requiredMaterials() + " message=" + result.message()), false);
+            if (result.smoothing() != null) {
+                source.sendSuccess(() -> Component.literal("  footprintSmoothing adjustedCells="
+                        + result.smoothing().adjustedCells() + " cut=" + result.smoothing().cutBlocks()
+                        + " fill=" + result.smoothing().fillBlocks()
+                        + " preservedWater=" + result.smoothing().preservedWaterCells()
+                        + " preservedSteep=" + result.smoothing().preservedSteepCells()
+                        + " preservedProtected=" + result.smoothing().preservedProtectedCells()), false);
+            }
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "footprint prep failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int importPerimeterOpenings(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        String path = StringArgumentType.getString(context, "blueprint_path");
+        try {
+            var result = service.importPerimeterOpenings(settlement, path);
+            source.sendSuccess(() -> Component.literal(PREFIX + "perimeter blueprint imported naturalOpenings="
+                    + result.importedNaturalOpenings() + " physicalModules=" + result.physicalModulesInBlueprint()
+                    + " naturalInBlueprint=" + result.naturalOpeningsInBlueprint()
+                    + " totalInBlueprint=" + result.totalInBlueprint()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "perimeter blueprint import failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int planPerimeterAt(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        var definition = ResourceLocationArgument.getId(context, "definition");
+        BlockPos origin = new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                IntegerArgumentType.getInteger(context, "y"),
+                IntegerArgumentType.getInteger(context, "z"));
+        int rotation = IntegerArgumentType.getInteger(context, "rotation");
+        try {
+            var project = service.planPerimeterModule(settlement, definition, origin, rotation);
+            source.sendSuccess(() -> Component.literal(PREFIX + "perimeter module planned id=" + project.id()
+                    + " definition=" + definition + " origin=" + project.origin().toShortString()
+                    + " rotation=" + project.rotation() + " status=" + project.status()
+                    + " message=" + project.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "perimeter planat failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int perimeterResolve(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        try {
+            var result = service.resolveDeferredPerimeter(settlement);
+            source.sendSuccess(() -> Component.literal(PREFIX + "perimeter resolve complete=" + result.complete()
+                    + " total=" + result.total() + " completed=" + result.completed()
+                    + " naturalOpenings=" + result.naturalOpenings() + " deferred=" + result.deferred()
+                    + " gatesCompleted=" + result.gatesCompleted()
+                    + " railwayPassageRequired=" + result.railwayPassageRequired()
+                    + " railwayPassageSatisfied=" + result.railwayPassageSatisfied()
+                    + " reason=" + result.reason()), false);
+            for (var r : result.resolutions()) {
+                source.sendSuccess(() -> Component.literal("  perimeterResolution id=" + r.segmentId()
+                        + " definition=" + r.definitionId() + " origin=" + r.origin().toShortString()
+                        + " original=" + r.originalStatus() + " final=" + r.finalStatus()
+                        + " terrain=" + r.terrainMinY() + ".." + r.terrainMaxY()
+                        + " maxWaterDepth=" + r.maxWaterDepth()
+                        + " actualTrack=" + r.actualRailTrackPresent()
+                        + " mandatoryGate=" + r.mandatoryGate()
+                        + " mandatoryRailPassage=" + r.mandatoryRailwayPassage()
+                        + " diagnosis=" + r.diagnosis()), false);
+            }
+            return result.complete() ? 1 : 0;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "perimeter resolve failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int planRoadCorridor(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        try {
+            var result = service.planExplicitRoadCorridorJob(UuidArgument.getUuid(context, "settlement"),
+                    IntegerArgumentType.getInteger(context, "start_x"),
+                    IntegerArgumentType.getInteger(context, "start_z"),
+                    IntegerArgumentType.getInteger(context, "end_x"),
+                    IntegerArgumentType.getInteger(context, "end_z"));
+            source.sendSuccess(() -> Component.literal(PREFIX + "road corridor planned id=" + result.projectId()
+                    + " kind=" + result.kind() + " ops=" + result.operationCount()
+                    + " required=" + result.requiredMaterials() + " message=" + result.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "road corridor failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int planRoadFillJob(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        try {
+            var result = service.planShallowRoadFillJob(UuidArgument.getUuid(context, "settlement"),
+                    IntegerArgumentType.getInteger(context, "x"), IntegerArgumentType.getInteger(context, "z"),
+                    IntegerArgumentType.getInteger(context, "radius"));
+            source.sendSuccess(() -> Component.literal(PREFIX + "road fill sitework planned id=" + result.projectId()
+                    + " kind=" + result.kind() + " ops=" + result.operationCount()
+                    + " required=" + result.requiredMaterials() + " message=" + result.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "road fill plan failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int planBridgeJob(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        try {
+            var result = service.planDeepRoadBridgeJob(UuidArgument.getUuid(context, "settlement"),
+                    IntegerArgumentType.getInteger(context, "x"), IntegerArgumentType.getInteger(context, "z"),
+                    IntegerArgumentType.getInteger(context, "radius"),
+                    IntegerArgumentType.getInteger(context, "max_span"));
+            source.sendSuccess(() -> Component.literal(PREFIX + "bridge sitework planned id=" + result.projectId()
+                    + " kind=" + result.kind() + " ops=" + result.operationCount()
+                    + " required=" + result.requiredMaterials() + " message=" + result.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "bridge plan failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int planSmooth(CommandContext<CommandSourceStack> context, int maxAdjust) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        try {
+            var result = service.planTerrainSmoothing(settlement, maxAdjust);
+            source.sendSuccess(() -> Component.literal(PREFIX + "sitework planned id=" + result.projectId()
+                    + " kind=" + result.kind() + " ops=" + result.operationCount()
+                    + " required=" + result.requiredMaterials() + " message=" + result.message()), false);
+            if (result.smoothing() != null) {
+                var sm = result.smoothing();
+                source.sendSuccess(() -> Component.literal("  smoothing adjustedCells=" + sm.adjustedCells()
+                        + " cutBlocks=" + sm.cutBlocks() + " fillBlocks=" + sm.fillBlocks()
+                        + " deferredUnloaded=" + sm.deferredUnloadedCells()
+                        + " preservedWater=" + sm.preservedWaterCells()
+                        + " preservedSteep=" + sm.preservedSteepCells()
+                        + " preservedProtected=" + sm.preservedProtectedCells()
+                        + " estimatedCost=" + sm.estimatedCost()), false);
+            }
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "smooth plan failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int planRoadJob(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        int sx = IntegerArgumentType.getInteger(context, "start_x");
+        int sz = IntegerArgumentType.getInteger(context, "start_z");
+        int ex = IntegerArgumentType.getInteger(context, "end_x");
+        int ez = IntegerArgumentType.getInteger(context, "end_z");
+        int radius = IntegerArgumentType.getInteger(context, "radius");
+        try {
+            var result = service.planRoadRouteJob(settlement, sx, sz, ex, ez, radius);
+            source.sendSuccess(() -> Component.literal(PREFIX + "roadjob planned id=" + result.projectId()
+                    + " ops=" + result.operationCount() + " required=" + result.requiredMaterials()
+                    + " message=" + result.message()), false);
+            if (result.road() != null) {
+                var r = result.road();
+                source.sendSuccess(() -> Component.literal("  road feasible=" + r.feasible()
+                        + " length=" + r.lengthSteps() + " maxGradientPercent=" + r.maxGradientPercent()
+                        + " maxSlopeDegrees=" + r.maxSlopeDegrees() + " expandedNodes=" + r.expandedNodes()
+                        + " rejectedSlopeMoves=" + r.rejectedSlopeMoves() + " fills=" + r.fillCells()
+                        + " bridges=" + r.bridgeCells() + " ramps=" + r.rampCells()
+                        + " directFeasible=" + r.directRouteFeasible() + " reason=" + r.reason()
+                        + " traversal=" + r.traversalReason()), false);
+            }
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "roadjob plan failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int planRoadRoute(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var settlement = service.worldData().get(settlementId).orElse(null);
+        if (settlement == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
+            return 0;
+        }
+        int startX = IntegerArgumentType.getInteger(context, "start_x");
+        int startZ = IntegerArgumentType.getInteger(context, "start_z");
+        int endX = IntegerArgumentType.getInteger(context, "end_x");
+        int endZ = IntegerArgumentType.getInteger(context, "end_z");
+        int radius = IntegerArgumentType.getInteger(context, "radius");
+        var probe = new com.newfrontiers.territory.ServerRoadTerrainProbe(source.getLevel(), settlement.center().getY());
+        var plan = com.newfrontiers.territory.RoadRoutePlanner.plan(probe, startX, startZ, endX, endZ, radius);
+        source.sendSuccess(() -> Component.literal(PREFIX + "road route feasible=" + plan.feasible()
+                + " start=" + startX + "," + startZ + " end=" + endX + "," + endZ
+                + " length=" + plan.lengthSteps() + " maxGradientPercent=" + plan.maxGradientPercent()
+                + " maxSlopeDegrees=" + plan.maxSlopeDegrees()
+                + " expandedNodes=" + plan.expandedNodes() + " rejectedSlopeMoves=" + plan.rejectedSlopeMoves()
+                + " blockedMoves=" + plan.blockedUnloadedOrProtectedMoves()
+                + " bridges=" + plan.bridgeCells() + " fills=" + plan.fillCells()
+                + " ramps=" + plan.rampCells() + " directFeasible=" + plan.directRouteFeasible()
+                + " reason=" + plan.reason()), false);
+        for (var rejection : plan.directRejections()) {
+            source.sendSuccess(() -> Component.literal("  routeDirectRejection x=" + rejection.x()
+                    + " z=" + rejection.z() + " reason=" + rejection.reason()), false);
+        }
+        int shown = 0;
+        for (var step : plan.path()) {
+            if (shown++ >= 160) {
+                source.sendSuccess(() -> Component.literal("  ...route steps omitted beyond 160"), false);
+                break;
+            }
+            source.sendSuccess(() -> Component.literal("  routeStep x=" + step.x() + " z=" + step.z()
+                    + " y=" + step.surfaceY() + " action=" + step.action()
+                    + " slopePercent=" + step.slopePercent() + " waterDepth=" + step.waterDepth()
+                    + " cost=" + String.format(java.util.Locale.ROOT, "%.2f", step.cumulativeCost())), false);
+        }
+        return plan.feasible() ? 1 : 0;
+    }
+
+    private static int surveySettlementSite(CommandContext<CommandSourceStack> context, int radius, int step) {
+        CommandSourceStack source = context.getSource();
+        BlockPos anchor = BlockPos.containing(source.getPosition());
+        com.newfrontiers.construction.SettlementSiteSurvey.Result result =
+                com.newfrontiers.construction.SettlementSiteSurvey.survey(source.getLevel(), anchor, radius, step);
+        var selected = result.selected();
+        source.sendSuccess(() -> Component.literal(PREFIX + "settlement survey anchor="
+                + coord(anchor) + " radius=" + result.radius() + " step=" + result.step()
+                + " areaRadius=" + result.areaRadius() + " candidates=" + result.candidatesEvaluated()
+                + " accepted=" + result.acceptedCandidates()
+                + " selected=" + (selected == null ? "<none>" : coord(new BlockPos(selected.x(), selected.y(), selected.z())))
+                + (selected == null ? "" : " selectedBiome=" + selected.biome()
+                        + " elevation=" + selected.minGroundY() + ".." + selected.maxGroundY()
+                        + " relief=" + selected.relief() + " buildableArea=" + selected.buildableArea()
+                        + " waterColumns=" + selected.waterColumns()
+                        + " obstacleColumns=" + selected.obstacleColumns()
+                        + " roadAccess=" + (selected.roadAccessible() ? "accessible" : "blocked")
+                        + " roadMaxRise=" + selected.roadMaxRise()
+                        + " roadWaterCrossings=" + selected.roadWaterCrossings())), false);
+        for (var candidate : result.candidates()) {
+            source.sendSuccess(() -> Component.literal("  candidate index=" + candidate.index()
+                    + " pos=" + coord(new BlockPos(candidate.x(), candidate.y(), candidate.z()))
+                    + " status=" + (candidate.selected() ? "selected" : candidate.accepted() ? "eligible" : "rejected")
+                    + " score=" + (candidate.accepted() ? candidate.score() : -1)
+                    + " biome=" + candidate.biome()
+                    + " elevation=" + candidate.minGroundY() + ".." + candidate.maxGroundY()
+                    + " relief=" + candidate.relief()
+                    + " buildableArea=" + candidate.buildableArea()
+                    + " waterColumns=" + candidate.waterColumns()
+                    + " obstacleColumns=" + candidate.obstacleColumns()
+                    + " roadAccess=" + (candidate.roadAccessible() ? "accessible" : "blocked")
+                    + " roadMaxRise=" + candidate.roadMaxRise()
+                    + " roadWaterCrossings=" + candidate.roadWaterCrossings()
+                    + " reasons=" + (candidate.reasons().isEmpty() ? "none"
+                            : String.join(";", candidate.reasons()))), false);
+        }
+        return selected == null ? 0 : 1;
+    }
+
+    private static int probeTerrainHeight(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        int x = IntegerArgumentType.getInteger(context, "x");
+        int z = IntegerArgumentType.getInteger(context, "z");
+        var level = source.getLevel();
+        BlockPos probe = new BlockPos(x, BlockPos.containing(source.getPosition()).getY(), z);
+        if (!level.isLoaded(probe)) {
+            source.sendFailure(Component.literal(PREFIX + "height probe x=" + x + " z=" + z
+                    + " loaded=false (chunk not loaded)"));
+            return 0;
+        }
+        int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+        int groundY = top;
+        boolean found = false;
+        for (int y = Math.min(top, level.getMaxBuildHeight() - 1); y >= level.getMinBuildHeight() + 1; y--) {
+            var state = level.getBlockState(new BlockPos(x, y, z));
+            if (state.isAir() || state.canBeReplaced()
+                    || com.newfrontiers.construction.ServerConstructionWorld.isClearableVegetation(state)) {
+                continue;
+            }
+            groundY = y;
+            found = true;
+            break;
+        }
+        int finalGroundY = groundY;
+        boolean finalFound = found;
+        var groundState = level.getBlockState(new BlockPos(x, groundY, z));
+        boolean fluid = groundState.liquid() || !groundState.getFluidState().isEmpty();
+        String biome = level.getBiome(new BlockPos(x, groundY, z)).unwrapKey()
+                .map(key -> key.location().toString()).orElse("unknown");
+        source.sendSuccess(() -> Component.literal(PREFIX + "height probe x=" + x + " z=" + z
+                + " loaded=true found=" + finalFound + " groundY=" + finalGroundY
+                + " originY=" + (finalGroundY + 1) + " fluid=" + fluid + " biome=" + biome), false);
+        return found ? 1 : 0;
+    }
+
+    private static String coord(BlockPos pos) {
+        return pos.getX() + "," + pos.getY() + "," + pos.getZ();
+    }
+
     private static int listBuildings(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         List<BuildingDefinition> definitions = BuildingRegistry.current().definitions();
@@ -3306,6 +4178,8 @@ public final class NewFrontiersCommands {
         sendDetail(source, "name", definition.displayName());
         sendDetail(source, "category", definition.category().toString());
         sendDetail(source, "stage", definition.requiredStage().id());
+        sendDetail(source, "maxStage", definition.maxStage() == null ? "<none>" : definition.maxStage().id());
+        sendDetail(source, "priority", Integer.toString(definition.priority()));
         sendDetail(source, "cultures", definition.compatibleCultures().toString());
         sendDetail(source, "blocs", definition.compatibleBlocs().toString());
         sendDetail(source, "placement", definition.placementPolicy().toString());
@@ -3421,9 +4295,28 @@ public final class NewFrontiersCommands {
         sendDetail(source, "status", project.status().toString());
         sendDetail(source, "origin", project.origin().toShortString());
         sendDetail(source, "storage", project.storagePos().toShortString());
+        sendDetail(source, "supplyMode", project.multiSourceSupply()
+                ? "bounded multi-source reservation" : "legacy single-container");
         sendDetail(source, "progress", project.blockIndex() + " block operation(s)");
+        int adaptationCleared = (int) project.adaptationOperations().stream()
+                .filter(com.newfrontiers.construction.AdaptationOperation::isClear).count();
+        sendDetail(source, "adaptationOps", Integer.toString(project.adaptationOperations().size()));
+        sendDetail(source, "foundationOps",
+                Integer.toString(project.adaptationOperations().size() - adaptationCleared));
+        sendDetail(source, "clearOps", Integer.toString(adaptationCleared));
         sendDetail(source, "required", project.requiredMaterials().toString());
         sendDetail(source, "consumed", project.consumedMaterials().toString());
+        sendDetail(source, "reserved", com.newfrontiers.construction.MaterialSupply
+                .collectReserved(project).toString());
+        sendDetail(source, "reservationEntries", Integer.toString(project.reservations().size()));
+        if (project.multiSourceSupply()) {
+            com.newfrontiers.construction.MaterialSupply.SupplyStatus supply = service.supplyDiagnostics(project);
+            sendDetail(source, "reservationStatus", supply.reservationState());
+            sendDetail(source, "supplySources", supply.sources().stream()
+                    .map(BlockPos::toShortString).toList().toString());
+            sendDetail(source, "available", supply.available().toString());
+            sendDetail(source, "missing", supply.missing().isEmpty() ? "{}" : supply.missing().toString());
+        }
         sendDetail(source, "message", project.message().isBlank() ? "<none>" : project.message());
         return 1;
     }
@@ -3473,6 +4366,299 @@ public final class NewFrontiersCommands {
         source.sendSuccess(() -> Component.literal(PREFIX + "DEBUG: advanced one bounded construction batch")
                 .withStyle(ChatFormatting.YELLOW), false);
         return 1;
+    }
+
+    private static int advanceConstructionBlocks(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        int blocks = IntegerArgumentType.getInteger(context, "blocks");
+        service.processOnce(1, blocks);
+        source.sendSuccess(() -> Component.literal(PREFIX + "advanced one project by up to "
+                + blocks + " block operation(s)"), false);
+        return 1;
+    }
+
+    private static int advanceConstructionAll(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        int projects = IntegerArgumentType.getInteger(context, "projects");
+        int blocks = IntegerArgumentType.getInteger(context, "blocks");
+        service.processOnce(projects, blocks);
+        source.sendSuccess(() -> Component.literal(PREFIX + "advanced up to " + projects
+                + " project(s) by up to " + blocks + " block operation(s) each"), false);
+        return 1;
+    }
+
+    private static int planAtBuilding(CommandContext<CommandSourceStack> context) {
+        return planAtBuildingInternal(context, 0);
+    }
+
+    private static int planAtBuildingRotated(CommandContext<CommandSourceStack> context) {
+        return planAtBuildingInternal(context, IntegerArgumentType.getInteger(context, "rotation"));
+    }
+
+    private static int planAtBuildingInternal(CommandContext<CommandSourceStack> context, int rotation) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        ResourceLocation building = ResourceLocationArgument.getId(context, "building");
+        BlockPos origin = new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                IntegerArgumentType.getInteger(context, "y"),
+                IntegerArgumentType.getInteger(context, "z"));
+        try {
+            ConstructionProject project = service.planAtRotated(settlement, building, origin, null, rotation);
+            source.sendSuccess(() -> Component.literal(PREFIX + "planned " + building + " [" + project.id()
+                    + "] origin=" + origin.toShortString() + " rotation=" + project.rotation()
+                    + " status=" + project.status() + " message=" + project.message()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "planat failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int warehouseStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        var d = service.warehouseDiagnostics(settlement);
+        source.sendSuccess(() -> Component.literal(PREFIX + "warehouse settlement=" + settlement
+                + " present=" + d.present() + " recordCount=" + d.recordCount()
+                + " invariant=" + d.invariant() + " invariantOk=" + d.invariantOk()
+                + " status=" + d.status() + " building=" + d.buildingId()
+                + " instance=" + d.buildingInstanceId() + " origin=" + d.origin()
+                + " containers=" + d.containerCount() + " loaded=" + d.loadedContainers()
+                + " accessible=" + d.accessibleContainers() + " slots=" + d.totalSlots()
+                + " unavailable=" + d.unavailableContainers()
+                + " message=" + d.message()), false);
+        return d.present() ? 1 : 0;
+    }
+
+    private static int warehouseRelocate(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        UUID building = UuidArgument.getUuid(context, "building");
+        try {
+            var warehouse = service.relocateWarehouse(settlement, building);
+            source.sendSuccess(() -> Component.literal(PREFIX + "warehouse relocated settlement=" + settlement
+                    + " status=" + warehouse.status() + " origin=" + warehouse.origin()
+                    + " containers=" + warehouse.containers().size()
+                    + " instance=" + warehouse.buildingInstanceId()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "warehouse relocate failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int warehouseRelocateTo(CommandContext<CommandSourceStack> context) {
+        return warehouseRelocateToInternal(context, 0);
+    }
+
+    private static int warehouseRelocateToRotated(CommandContext<CommandSourceStack> context) {
+        return warehouseRelocateToInternal(context, IntegerArgumentType.getInteger(context, "rotation"));
+    }
+
+    private static int warehouseRelocateToInternal(CommandContext<CommandSourceStack> context, int rotation) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        ResourceLocation building = ResourceLocationArgument.getId(context, "building");
+        BlockPos origin = new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+                IntegerArgumentType.getInteger(context, "y"),
+                IntegerArgumentType.getInteger(context, "z"));
+        try {
+            var warehouse = service.relocateWarehouseTo(settlement, building, origin, rotation);
+            source.sendSuccess(() -> Component.literal(PREFIX + "warehouse relocated settlement=" + settlement
+                    + " status=" + warehouse.status() + " building=" + warehouse.buildingId()
+                    + " origin=" + warehouse.origin() + " rotation=" + rotation
+                    + " containers=" + warehouse.containers().size()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "warehouse relocateto failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int constructionCap(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        source.sendSuccess(() -> Component.literal(PREFIX + "cap "
+                + service.buildingCapDiagnostics(settlement)), false);
+        return 1;
+    }
+
+    private static int planRoad(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        ResourceLocation road = ResourceLocationArgument.getId(context, "road");
+        String axis = StringArgumentType.getString(context, "axis");
+        int halfTiles = IntegerArgumentType.getInteger(context, "half_tiles");
+        try {
+            var result = service.planRoad(settlement, road, axis, halfTiles);
+            source.sendSuccess(() -> Component.literal(PREFIX + "road plan settlement=" + settlement
+                    + " axis=" + result.axis() + " straight=" + result.straightId()
+                    + " cross=" + result.crossId() + " planned=" + result.planned().size()
+                    + " skipped=" + result.skipped().size()), false);
+            for (var tile : result.planned()) {
+                source.sendSuccess(() -> Component.literal("  roadtile definition=" + tile.definitionId()
+                        + " origin=" + coord(tile.actualOrigin())
+                        + " requested=" + coord(tile.requestedOrigin())
+                        + " rotation=" + tile.rotation()
+                        + " project=" + tile.projectId()
+                        + " status=" + tile.status()
+                        + " adaptationOps=" + tile.adaptationOps()
+                        + " foundation=" + tile.foundationBlocks()
+                        + " cleared=" + tile.clearedBlocks()
+                        + " message=" + tile.message()), false);
+            }
+            for (var tile : result.skipped()) {
+                source.sendSuccess(() -> Component.literal("  roadskip definition=" + tile.definitionId()
+                        + " requested=" + coord(tile.requestedOrigin())
+                        + " rotation=" + tile.rotation()
+                        + " reason=" + tile.message()), false);
+            }
+            return result.planned().size();
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "road plan failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int planRoadLine(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        ResourceLocation road = ResourceLocationArgument.getId(context, "road");
+        String axis = StringArgumentType.getString(context, "axis");
+        int from = IntegerArgumentType.getInteger(context, "from_tile");
+        int to = IntegerArgumentType.getInteger(context, "to_tile");
+        int offsetX = IntegerArgumentType.getInteger(context, "offset_x");
+        int offsetZ = IntegerArgumentType.getInteger(context, "offset_z");
+        try {
+            var result = service.planRoadRange(settlement, road, axis, from, to, offsetX, offsetZ);
+            source.sendSuccess(() -> Component.literal(PREFIX + "road plan settlement=" + settlement
+                    + " axis=" + result.axis() + " straight=" + result.straightId()
+                    + " cross=" + result.crossId() + " planned=" + result.planned().size()
+                    + " skipped=" + result.skipped().size()), false);
+            for (var tile : result.planned()) {
+                source.sendSuccess(() -> Component.literal("  roadtile definition=" + tile.definitionId()
+                        + " origin=" + coord(tile.actualOrigin())
+                        + " requested=" + coord(tile.requestedOrigin())
+                        + " rotation=" + tile.rotation()
+                        + " project=" + tile.projectId()
+                        + " status=" + tile.status()
+                        + " adaptationOps=" + tile.adaptationOps()
+                        + " foundation=" + tile.foundationBlocks()
+                        + " cleared=" + tile.clearedBlocks()
+                        + " message=" + tile.message()), false);
+            }
+            for (var tile : result.skipped()) {
+                source.sendSuccess(() -> Component.literal("  roadskip definition=" + tile.definitionId()
+                        + " requested=" + coord(tile.requestedOrigin())
+                        + " rotation=" + tile.rotation()
+                        + " reason=" + tile.message()), false);
+            }
+            return result.planned().size();
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "road plan failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int perimeterPlan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        String family = StringArgumentType.getString(context, "family");
+        try {
+            var plan = service.planPerimeter(settlement, family);
+            source.sendSuccess(() -> Component.literal(PREFIX + "perimeter plan settlement=" + settlement
+                    + " family=" + family + " margin=" + plan.margin() + " footprints=" + plan.footprints().size()
+                    + " segments=" + plan.segments().size() + " planned=" + plan.plannedCount()
+                    + " deferred=" + plan.deferredCount()
+                    + " layouts=" + plan.layoutCounts()), false);
+            for (var segment : plan.segments()) {
+                source.sendSuccess(() -> Component.literal("  perimeter segment definition="
+                        + segment.definitionPath() + " origin=" + segment.origin().toShortString()
+                        + " rotation=" + segment.rotation() + " status=" + segment.status()
+                        + " distance=" + segment.distanceToFootprint() + " reason=" + segment.reason()), false);
+            }
+            return (int) plan.plannedCount();
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "perimeter plan failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int perimeterList(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        var segments = service.perimeterSegments(settlement);
+        source.sendSuccess(() -> Component.literal(PREFIX + "perimeter segments settlement=" + settlement
+                + " count=" + segments.size()), false);
+        for (var segment : segments) {
+            source.sendSuccess(() -> Component.literal("  segment id=" + segment.id() + " definition="
+                    + segment.definitionId() + " origin=" + segment.origin().toShortString()
+                    + " rotation=" + segment.rotation() + " status=" + segment.status()
+                    + " message=" + segment.message()), false);
+        }
+        return segments.size();
+    }
+
+    private static int removeBuildingRecord(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ConstructionService service = constructionServiceOrFail(source);
+        if (service == null) {
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "building");
+        try {
+            var removed = service.removeBuilding(id);
+            source.sendSuccess(() -> Component.literal(PREFIX + "removed building record id=" + id
+                    + " building=" + removed.buildingId() + " settlement=" + removed.settlementId()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "remove failed: " + e.getMessage()));
+            return 0;
+        }
     }
 
     private static int assignWorker(CommandContext<CommandSourceStack> context) {

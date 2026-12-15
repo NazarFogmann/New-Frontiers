@@ -82,7 +82,8 @@ public final class ServerLifecycle {
             InfrastructureService.start(settlements, scheduler, event.getServer(),
                     WaypointService.current().orElseThrow(),
                     NetworkService.current().orElseThrow());
-            ConstructionService.start(settlements, scheduler, event.getServer());
+            ConstructionService constructionService = ConstructionService.start(settlements, scheduler, event.getServer());
+            com.newfrontiers.planning.CityPlanService.start(settlements, constructionService, scheduler, event.getServer());
             FarmService.start(settlements, scheduler, event.getServer());
 
             // Phase 9: persistent background simulation, virtual caravans and player wallets.
@@ -120,6 +121,11 @@ public final class ServerLifecycle {
             NewFrontiers.LOGGER.info("Phase 11 world simulation ready: urban={}, market={}, regional={}, warfare={}",
                     urbanService != null, marketService != null, regionalService != null,
                     factionCombatService != null);
+            com.newfrontiers.operations.CivilizationOperationsService operationsService =
+                    com.newfrontiers.operations.CivilizationOperationsService.start(
+                            settlements, scheduler, event.getServer());
+            NewFrontiers.LOGGER.info("Phase 12 operations coordination ready: coordinator={}",
+                    operationsService != null);
 
             PoliticalRegistry registry = PoliticalRegistry.current();
             NewFrontiers.LOGGER.info("Political registry: {} bloc(s), {} culture(s), {} default relation pair(s)",
@@ -156,6 +162,9 @@ public final class ServerLifecycle {
         SimulationClock.stop();
         SimulationRuntime.background().ifPresent(BackgroundSimulationService::stop);
         SimulationRuntime.clear();
+        com.newfrontiers.operations.CivilizationOperationsService.current().ifPresent(
+                com.newfrontiers.operations.CivilizationOperationsService::stop);
+        com.newfrontiers.operations.CivilizationOperationsService.clear();
         com.newfrontiers.warfare.FactionCombatService.current().ifPresent(
                 com.newfrontiers.warfare.FactionCombatService::stop);
         com.newfrontiers.warfare.FactionCombatService.clear();
@@ -169,6 +178,8 @@ public final class ServerLifecycle {
         MilitaryRuntime.current().ifPresent(MilitaryService::stop);
         MilitaryRuntime.clear();
         FarmService.current().ifPresent(FarmService::stop);
+        com.newfrontiers.planning.CityPlanService.current().ifPresent(com.newfrontiers.planning.CityPlanService::stop);
+        com.newfrontiers.planning.CityPlanService.clear();
         ConstructionService.current().ifPresent(ConstructionService::stop);
         EconomyService.current().ifPresent(EconomyService::stop);
         NpcService.clear();

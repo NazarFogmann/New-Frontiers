@@ -47,5 +47,7 @@ crash-reports/
 *.pyc
 docs/assets/
 docs/evidence/phase11_*
+docs/evidence/phase12_*
 docs/phases/PHASE_11_*
+docs/phases/PHASE_12_*
 tools/__pycache__/

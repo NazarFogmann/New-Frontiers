@@ -1,0 +1,210 @@
+package com.newfrontiers.planning;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.newfrontiers.planning.CityBlueprint.RoadPalette;
+import com.newfrontiers.planning.CityBlueprint.WallPalette;
+import com.newfrontiers.planning.CityBlueprint.Point3;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class CityPlannerTest {
+    private static PlotBuilding building(String id, int w, int h, int d, int ex, int ez) {
+        Map<String, Integer> mats = new LinkedHashMap<>();
+        mats.put("minecraft:oak_planks", 10);
+        return new PlotBuilding(id, "HOUSING", w, h, d, ex, 1, ez, false, false, mats,
+                List.of("foundation"), 10, "test authoritative metadata");
+    }
+
+    private static List<PlotBuilding> catalog() {
+        List<PlotBuilding> list = new ArrayList<>();
+        int[][] sizes = {{7, 8, 6}, {8, 10, 7}, {9, 12, 8}, {10, 9, 9}, {6, 7, 6}, {11, 11, 8},
+                {8, 8, 10}, {9, 9, 7}, {12, 10, 8}, {7, 11, 7}};
+        for (int i = 0; i < sizes.length; i++) {
+            int w = sizes[i][0], h = sizes[i][1], d = sizes[i][2];
+            list.add(building("newfrontiers:test_building_" + i, w, h, d, w / 2, 0));
+        }
+        return list;
+    }
+
+    private static CityPlanner.Request request(PlannerConfig config, TerrainAnalyzer.Sampler sampler) {
+        Point3 anchor = new Point3(0, 65, 0);
+        PlotBuilding barn = new PlotBuilding("newfrontiers:test_barn", "STORAGE", 9, 10, 9,
+                4, 1, 0, false, false, Map.of("minecraft:oak_planks", 20), List.of(), 1, "test barn");
+        RoadPalette road = new RoadPalette("test-road", "test", List.of("minecraft:gravel", "minecraft:dirt_path"),
+                List.of("minecraft:grass_block", "minecraft:dirt"), List.of("minecraft:stone_bricks"),
+                "minecraft:stone_bricks", "minecraft:oak_fence", "minecraft:stone_bricks", "minecraft:cobblestone");
+        WallPalette wall = new WallPalette("test-wall", "earthwork_rampart", "test",
+                List.of("minecraft:stone_bricks", "minecraft:cobblestone"),
+                List.of("minecraft:cobblestone"), List.of("minecraft:chiseled_stone_bricks"),
+                "minecraft:oak_fence", Map.of("gate", "nf_perimeter_earthwork_pedestrian_gate"));
+        return new CityPlanner.Request(UUID.randomUUID(), "minecraft:overworld", anchor, barn, catalog(),
+                road, wall, config, "unit-test-flat", UUID.randomUUID(), 1_700_000_000_000L, 1);
+    }
+
+    @Test
+    void fullCapacityFlatTerrainProducesOrganicConnectedBlueprint() {
+        TerrainAnalyzer.Sampler flat = (x, z) -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0,
+                "minecraft:grass_block", 0, false, false, false);
+        PlannerConfig config = new PlannerConfig();
+        CityPlanner.Outcome outcome = CityPlanner.plan(new TerrainAnalyzer(flat),
+                request(config, flat));
+        assertTrue(outcome.feasible(), String.join("\n", outcome.diagnostics()));
+        CityBlueprint bp = outcome.blueprint();
+        assertEquals(30, bp.plots().size());
+        assertEquals(3, bp.productionPlots().size());
+        assertEquals(33, bp.capacity().achievedMain() + bp.capacity().achievedProduction());
+        assertTrue(bp.capacity().complete());
+        assertTrue(bp.capacity().barnAnchoredFixed());
+        assertTrue(bp.validation().valid(), String.join("; ", bp.validation().errors()));
+        assertTrue(bp.validation().checks().get("allEntrancesFaceAccessibleRoad"));
+        assertTrue(bp.roads().connected() && bp.roads().reachesBarn());
+        assertEquals(34, bp.roads().entrancesTotal());
+        assertEquals(34, bp.roads().entrancesServed());
+        assertTrue(bp.envelope().polygon().size() >= 64);
+        assertFalse(bp.envelope().shapeFormula().contains("square"));
+        assertTrue(bp.envelope().area() > 0);
+        assertTrue(bp.perimeter().continuous());
+        assertTrue(bp.perimeter().gateCount() >= 1);
+        assertTrue(bp.perimeter().minPlotWallDistance() >= config.wallClearance - 1);
+        assertNotNull(bp.sitework());
+        assertFalse(bp.sitework().operations().isEmpty());
+        assertTrue(bp.roadPalette().surface().contains("minecraft:gravel"));
+        assertTrue(bp.wallPalette().wall().contains("minecraft:stone_bricks"));
+        assertTrue(bp.candidateComparison().size() >= 4);
+
+        String json = bp.toJsonString();
+        CityBlueprint roundTrip = CityBlueprint.fromJsonString(json);
+        assertEquals(bp.plots().size(), roundTrip.plots().size());
+        assertEquals(bp.plots().get(0).entrance().frontCell(), roundTrip.plots().get(0).entrance().frontCell());
+        assertEquals(bp.roadPalette().name(), roundTrip.roadPalette().name());
+        assertEquals(bp.perimeter().gateCount(), roundTrip.perimeter().gateCount());
+        assertEquals(bp.sitework().operations().size(), roundTrip.sitework().operations().size());
+        // Deterministic same seed/config/input => identical geometry and fingerprint.
+        CityPlanner.Outcome again = CityPlanner.plan(new TerrainAnalyzer(flat), request(config, flat));
+        assertTrue(again.feasible());
+        assertEquals(bp.envelope().polygon(), again.blueprint().envelope().polygon());
+        assertEquals(bp.metrics().score(), again.blueprint().metrics().score(), 0.001);
+        assertEquals(bp.configFingerprint(), again.blueprint().configFingerprint());
+    }
+
+    @Test
+    void terrainAnalyzerClassifiesEveryRequiredCategoryAndExplainsCosts() {
+        TerrainAnalyzer.Sampler sampler = (x, z) -> switch (x) {
+            case 0 -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:grass_block", 0, false, false, false);
+            case 1 -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:gravel", 12, false, false, false);
+            case 2 -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:oak_leaves", 0, false, false, false);
+            case 3 -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:stone", 180, false, false, false);
+            case 4 -> new TerrainAnalyzer.RawSample(x, z, true, 55, 3, "minecraft:sand", 0, false, false, false);
+            case 5 -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:bedrock", 0, false, false, false);
+            case 6 -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:grass_block", 0, true, false, false);
+            case 7 -> new TerrainAnalyzer.RawSample(x, z, true, -64, 0, "minecraft:lava", 0, false, true, false);
+            default -> TerrainAnalyzer.RawSample.unloaded(x, z);
+        };
+        TerrainAnalyzer analyzer = new TerrainAnalyzer(sampler);
+        assertEquals(TerrainClass.BUILDABLE, analyzer.analyze(0, 0).terrainClass());
+        assertEquals(TerrainClass.ROAD_SUITABLE, analyzer.analyze(1, 0).terrainClass());
+        assertEquals(TerrainClass.ADAPTABLE, analyzer.analyze(2, 0).terrainClass());
+        assertEquals(TerrainClass.STEEP, analyzer.analyze(3, 0).terrainClass());
+        assertEquals(TerrainClass.WATER, analyzer.analyze(4, 0).terrainClass());
+        assertEquals(TerrainClass.DEEP_OBSTACLE, analyzer.analyze(5, 0).terrainClass());
+        assertEquals(TerrainClass.PROTECTED, analyzer.analyze(6, 0).terrainClass());
+        assertEquals(TerrainClass.UNSAFE_GROUND, analyzer.analyze(7, 0).terrainClass());
+        assertEquals(TerrainClass.UNCLASSIFIED, analyzer.analyze(8, 0).terrainClass());
+        assertFalse(analyzer.analyze(6, 0).explanation().isBlank());
+        assertTrue(analyzer.roadCost(analyzer.analyze(3, 0)) > analyzer.roadCost(analyzer.analyze(0, 0)));
+        // Cached repeated sample must not call sampler again.
+        int before = (Integer) analyzer.stats().get("sampleRequests");
+        analyzer.analyze(0, 0);
+        assertEquals(before, (Integer) analyzer.stats().get("sampleRequests"));
+        assertTrue((Integer) analyzer.stats().get("cacheHits") >= 1);
+        assertTrue(analyzer.analyze(8, 0).adaptationCost() >= 1_000_000);
+    }
+
+    @Test
+    void infeasibleAnchorReportsExplicitFailureWithoutShrinkingCapacity() {
+        TerrainAnalyzer.Sampler water = (x, z) -> new TerrainAnalyzer.RawSample(x, z, true, 55, 3,
+                "minecraft:sand", 0, false, false, false);
+        PlannerConfig config = new PlannerConfig();
+        config.candidateCount = 1;
+        CityPlanner.Outcome outcome = CityPlanner.plan(new TerrainAnalyzer(water), request(config, water));
+        assertFalse(outcome.feasible());
+        CityBlueprint bp = outcome.blueprint();
+        assertEquals("INFEASIBLE", bp.status());
+        assertEquals(30, bp.capacity().mainBuildingPlots());
+        assertEquals(3, bp.capacity().productionPlots());
+        assertFalse(bp.capacity().complete());
+        assertEquals(0, bp.plots().size());
+        assertTrue(bp.infeasibilityReason().contains("anchor") || bp.infeasibilityReason().contains("infeasible"));
+        assertTrue(bp.validation().errors().size() >= 1);
+    }
+
+    @Test
+    void shallowWaterFillsAndDeepWaterBridgesUseSeparatePaletteHandling() {
+        TerrainAnalyzer.Sampler waterBands = (x, z) -> {
+            if (z <= -25 && z >= -30) {
+                return new TerrainAnalyzer.RawSample(x, z, true, 63, 8, "minecraft:water", 0, false, false, false);
+            }
+            if (z <= -14 && z >= -17) {
+                return new TerrainAnalyzer.RawSample(x, z, true, 63, 2, "minecraft:water", 0, false, false, false);
+            }
+            return new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:grass_block", 0, false, false, false);
+        };
+        PlannerConfig config = new PlannerConfig();
+        config.mainBuildingPlots = 1;
+        config.productionPlots = 0;
+        config.candidateMinRadius = 34;
+        config.candidateMaxRadius = 38;
+        config.candidateCount = 2;
+        config.plannerSearchRadius = 85;
+        config.maxPreparationCost = 2_000_000;
+        config.maxTerrainCost = 2_000_000;
+        CityPlanner.Outcome outcome = CityPlanner.plan(new TerrainAnalyzer(waterBands),
+                request(config, waterBands));
+        assertTrue(outcome.feasible(), String.join("\n", outcome.diagnostics()));
+        CityBlueprint bp = outcome.blueprint();
+        assertTrue(bp.roads().bridgeCells() > 0, "deep water must generate bridge deck cells");
+        assertTrue(bp.roads().shallowFillCells() > 0, "shallow water must generate fill cells");
+        boolean bridgeOp = bp.sitework().operations().stream().anyMatch(op -> op.reason().contains("bridge"));
+        boolean shallowOp = bp.sitework().operations().stream().anyMatch(op -> op.reason().contains("shallow"));
+        assertTrue(bridgeOp);
+        assertTrue(shallowOp);
+        assertTrue(bp.roadPalette().bridgeDeck() != null && !bp.roadPalette().bridgeDeck().isBlank());
+    }
+
+    @Test
+    void wallClearanceAndCapacityProfileStayConfigurableAndValidated() {
+        PlannerConfig config = new PlannerConfig();
+        config.wallClearance = 9;
+        try {
+            config.validate();
+            throw new AssertionError("wall clearance 9 must be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("10..20"));
+        }
+        config.wallClearance = 12;
+        config.mainBuildingPlots = 2;
+        config.productionPlots = 1;
+        config.candidateMinRadius = 22;
+        config.candidateMaxRadius = 28;
+        config.candidateCount = 2;
+        config.plannerSearchRadius = 75;
+        config.maxPreparationCost = 1_000_000;
+        config.maxTerrainCost = 1_000_000;
+        TerrainAnalyzer.Sampler flat = (x, z) -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0,
+                "minecraft:grass_block", 0, false, false, false);
+        CityPlanner.Outcome out = CityPlanner.plan(new TerrainAnalyzer(flat), request(config, flat));
+        assertTrue(out.feasible(), String.join("\n", out.diagnostics()));
+        assertEquals(2, out.blueprint().plots().size());
+        assertEquals(1, out.blueprint().productionPlots().size());
+        assertEquals(12, out.blueprint().config().wallClearance);
+        assertEquals("full-30-plus-3", out.blueprint().config().profileName); // profile name is metadata; values are authoritative
+    }
+}

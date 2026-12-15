@@ -8,7 +8,8 @@ frontier world.
 Java **21**.
 
 > **Current status:** Phases **0–11 are COMPLETE** for their documented scopes.
-> **Phase 12 has NOT started.**
+> **Phase 12 (Civilization Operations, System Integration & Long-Term World Reliability) is COMPLETE** for its approved scope, with explicit nonblocking limitations/deferred scope documented locally.
+> **Phase 13 has NOT started.**
 
 ## Completed-phase overview
 
@@ -39,6 +40,12 @@ the verified behavior and limitations.
   entrance (including porches/garden paths) to a real street.
 - Occupancy and job assignment tied to completed buildings; construction uses the existing
   real-material construction executor and persists project progress.
+- Bounded multi-source construction supply: a project may reserve items atomically across up to four
+  loaded, owned, non-structure containers within 12 blocks of its settlement centre. Reservations are
+  persisted soft claims on real items (items stay in containers until consumed), legacy
+  single-container projects keep their original path, manual pause/cancel releases unconsumed claims
+  (consumed materials are not refunded), and unloaded sources are never treated as empty or
+  force-loaded. Building definitions support optional `max_stage` for stage-limited shared assets.
 
 ### Physical construction and building definitions
 - Data-driven building definitions loaded from bundled JSON or enabled external datapacks.
@@ -170,7 +177,8 @@ All commands require permission level 2 (console/operator). Main command familie
 /newfrontiers market ...                list|inspect|refresh|supply|purchase|monetary
 /newfrontiers regional ...              status|events|pass|migrate|founding
 /newfrontiers warfare ...               status|relations|engagements|refresh
-/newfrontiers diagnostics ...           cultures|blocs|diplomacy|buildings|construction|farms|all
+/newfrontiers operations ...            status|settlement|pass|decisions
+/newfrontiers diagnostics ...           cultures|blocs|diplomacy|buildings|construction|farms|operations|all
 ```
 
 `stock add/remove`, construction advance and some scenario commands are explicitly debug/admin
@@ -178,15 +186,24 @@ operations; they do not fabricate physical items or bypass real material/contain
 
 ## Verification summary
 
-- **466 unit tests passed, 0 failed**; **44/44 required GameTests passed** on final code.
+- **491 unit tests passed, 0 failed**; **46/46 required GameTests passed** on final code (latest run). The construction readiness follow-up verified multi-source construction, physical inspection of all generated catalog assets and cultural planner selection.
 - Dedicated-server verification covered market trades/purchases/replay/monetary sinks, growth,
   migration, founding camp, real NPC-vs-NPC combat, real Superb Warfare `hpj_11` targeting/combat,
   cleanup on ceasefire, sourced-schematic construction and restart persistence.
 - Dedicated no-Superb-Warfare boot verified graceful fallback; final code was also built and tested
   from a clean clone of the `phase-11-final` bundle (with local required mod jars supplied).
-- Performance measurement for Phase 11 is a synthetic bounded-pass smoke check at 10/50/100
-  settlements, **not** normal-tick world profiling (detailed caveats are in local
-  `docs/phases/PHASE_11_LIMITATIONS.md`).
+- Phase 11 performance evidence was a synthetic bounded-pass smoke check; Phase 12 (in progress)
+  added real normal-tick dedicated-server profiling at 10/50/100 seeded background settlements
+  (mostly unloaded; 25 s windows; not full active-workload profiling).
+- Phase 12 operations coordination is implemented and verified: bounded bread-shortage supply via
+  logical road/abstract routes, diplomacy/conflict blocking, real ledger/caravan accounting,
+  persisted cooldown, urban planning bounds, read-only blocker diagnostics, economic profile unit
+  tests, clean-copy verification and dedicated background/small-loaded profiling. Explicit
+  deferred/nonblocking limitations: no physical multimodal caravan↔rail/market transfer or
+  automated Create train/cargo dispatch (Create owns physical schedules/cargo; no safe
+  schedule-preserving API assumed), no terrain/rail capacity/tariff/threat-based mode comparison,
+  no simultaneous active-workload 10/50/100 profiling, and Phase 8–11 physical Create/SW runs were
+  not all re-executed (their automated regression tests pass and integrations are unchanged).
 
 ## Known limitations
 
@@ -200,8 +217,9 @@ operations; they do not fabricate physical items or bypass real material/contain
   supplies diplomatic teams, friendly-fire guards and target validation rather than replacing SW AI.
 - NPC victim/population updates and migration/founding use abstract persistent identities, never
   entity teleportation; old test saves may contain historical duplicate names from before the fix.
-- No complete economic equilibrium, anti-inflation guarantee, GUI, or Phase 12 implementation is
-  claimed. No offline progress or force-loading of settlement chunks is performed.
+- No complete economic equilibrium, anti-inflation guarantee, GUI, official binary release or
+  physical multimodal/Create automation is claimed. No offline progress or force-loading of
+  settlement chunks is performed.
 
 ## Documentation
 
@@ -222,6 +240,8 @@ Phase 11 detailed local-only material (ignored by Git, retained in the working d
 - `docs/assets/BUILDING_ASSET_CATALOG.md`, `docs/assets/BLOXELIZER_SCHEMATIC_CATALOG.md`
 - `docs/evidence/phase11_*` logs/transcripts
 - Local downloaded/converted schematics under `run/external_schematics/`
+- Phase 12 local-only reports/evidence (ignored by Git): `docs/phases/PHASE_12_*`,
+  `docs/evidence/phase12_*`
 
 ## License
 

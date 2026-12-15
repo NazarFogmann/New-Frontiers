@@ -76,7 +76,12 @@ fake registry entries.
 
 ## 5. Explicit non-goals and limitations
 
-- **Phase 12 has NOT started.** No Phase 12 implementation is defined or claimed.
+- **Phase 12 is COMPLETE for approved scope with explicit deferred/nonblocking limitations.**
+  Phase 13 has NOT started. Delivered bounded operations coordinator/diagnostics, conflict-safe
+  caravans, urban planning bounds, economic profile tests, clean-copy verification and dedicated
+  background/small-loaded profiling; physical multimodal/Create automation, full active-workload
+  profiling and long-run failure matrix remain documented limitations (local reports under ignored
+  `docs/phases/PHASE_12_*`).
 - No offline progress, settlement chunk force-loading, virtual trains, timer-based rail delivery,
   fabricated combat/damage/loot/ammo or free items.
 - External sourced schematics cover only two house definitions and one small workshop/residence;
@@ -92,7 +97,7 @@ fake registry entries.
 
 ## 6. Current verification baseline
 
-- **466 unit tests passed, 0 failed**; **44/44 required GameTests passed** on final code and clean
+- **491 unit tests passed, 0 failed**; **46/46 required GameTests passed** on final code (construction-readiness follow-up); earlier clean
   clone (with local Create/KFF/SW jars supplied in `run/mods/`).
 - Dedicated-server verification covered sourced external builds/material consumption/block states/
   restart persistence, market trades/purchases/replay/monetary sinks, growth/migration/founding,

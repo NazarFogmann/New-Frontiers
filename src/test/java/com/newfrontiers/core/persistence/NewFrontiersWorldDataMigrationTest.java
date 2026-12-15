@@ -251,7 +251,7 @@ class NewFrontiersWorldDataMigrationTest {
     @Test
     void futureSchemaStillWinsOverMigration() {
         CompoundTag root = v1Root(settlement("Future"));
-        root.putInt("schemaVersion", 11);
+        root.putInt("schemaVersion", NewFrontiersWorldData.CURRENT_SCHEMA_VERSION + 1);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
 
         assertFalse(loaded.isWritable());

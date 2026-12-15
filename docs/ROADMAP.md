@@ -1,7 +1,7 @@
 # Roadmap
 
-**Current status (2026-12-14): Phases 0–11 are COMPLETE for their documented scopes. Phase 12 has
-NOT started.**
+**Current status (2026-12-15): Phases 0–12 are COMPLETE for their documented/approved scopes.
+Phase 13 has NOT started.**
 **Target:** Minecraft 1.21.1, NeoForge 21.1.268 (21.1.x line), Java 21.
 **World schema:** 10; Phase 8–11 state is stored in additive tags.
 
@@ -136,17 +136,45 @@ exports did not complete; sourced assets do not cover storage/commercial/civic/m
 performance measurements are synthetic bounded-pass overhead only. See local
 `docs/phases/PHASE_11_LIMITATIONS.md` for the complete disclosure.
 
-## Future work — NOT STARTED
+## Completed phases
 
-### Phase 12
+### Phase 12 - Civilization Operations, System Integration & Long-Term World Reliability
+**Status: COMPLETE** for approved scope (explicit deferred scope/nonblocking limitations remain;
+Phase 13 not started)
+
+Delivered:
+- bounded `CivilizationOperationsService` coordinating bread shortages with real stock surplus,
+  enabled waypoint road/abstract logical routes, Phase 5 diplomacy/trade treaties/active conflict
+  blocking, existing virtual caravan ledger dispatch, persisted cooldown and bounded operations
+  events; read-only `/newfrontiers operations|diagnostics operations` blocker diagnostics;
+- `CaravanService` active-conflict dispatch denial and in-transit fail/refund-once on hostile
+  routes; ceasefire reopens trade;
+- bounded urban planning caps/failure cooldown; `SimulationMetrics` p99 tick metric;
+- 491 unit tests (including operations coordinator, deterministic economic profile, multi-source
+  reservation/rollback/restart/competition and max-stage planner tests), 46/46 required GameTests,
+  clean-copy build/test/GameTests pass (Phase 12 baseline), dedicated three-settlement
+  supply/war/refund/ceasefire/restart scenario, dedicated normal-tick profiling at 10/50/100
+  seeded background settlements plus a small loaded active-world profile.
+
+Explicit nonblocking limitations/deferred scope: no physical multimodal caravan↔rail/market
+transfer or automated Create train/cargo dispatch (Create owns physical trains/schedules/cargo;
+no safe schedule-preserving automation API assumed); no terrain/rail capacity/tariff/threat-based
+mode comparison or mid-transit rerouting beyond war failure; no simultaneous active-workload
+10/50/100 profiling; full economic equilibrium/anti-inflation proof not claimed; Phase 8–11
+physical Create/SW scenarios not all re-executed (automated regression tests pass, integrations
+unchanged); diagnostics/backoff bounded and documented. Detailed local Phase 12 reports/evidence
+remain ignored by Git (`docs/phases/PHASE_12_*`, `docs/evidence/phase12_*`).
+
+## Future work - NOT STARTED
+
+### Phase 13
 **Status: NOT STARTED**
 
-Phase 12 has not been started. No implementation scope or delivery claims are defined here.
+Phase 13 has not been started. No Phase 13 implementation scope is defined here.
 
-Potential future work (not started, not committed) may include broader sourced building-category
-coverage (storage, commercial, civic, military), additional external asset imports with explicit
-permissions, richer economic balancing/measurement, and normal-tick profiling. These are ideas
-only; none are implemented in Phase 11.
+Potential future work may include broader sourced building-category coverage (storage, commercial,
+civic, military), additional external asset imports with explicit permissions, and richer economic
+balancing/measurement. These are ideas only; none are implemented.
 
 ## Cross-phase engineering rules
 
@@ -158,5 +186,5 @@ only; none are implemented in Phase 11.
   evolution with malformed-record quarantine.
 - Create and Kotlin for Forge remain required; Superb Warfare remains optional with safe absent
   fallback; no Superb Warfare code/assets are copied or bundled.
-- Historical phase tags and backup bundles are preserved; no Phase 12 work begins without an
-  explicit new mission.
+- Historical phase tags and backup bundles are preserved; Phase 12 is complete for approved scope
+  and no Phase 13 work begins without an explicit new mission.

@@ -26,6 +26,11 @@ public final class ContainerMaterialStore implements MaterialStore {
     }
 
     @Override
+    public int slotCount() {
+        return container == null ? 0 : container.getContainerSize();
+    }
+
+    @Override
     public long count(ItemResource resource) {
         if (container == null || resource == null) {
             return 0L;

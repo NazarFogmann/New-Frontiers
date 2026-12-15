@@ -134,6 +134,15 @@ public final class SimulationMetrics {
         return sorted[index] / 1_000_000.0;
     }
 
+    public static double p99TickMillis() {
+        long[] sorted = sortedCopy(tickIntervals);
+        if (sorted.length == 0) {
+            return 0.0;
+        }
+        int index = Math.min(sorted.length - 1, (int) Math.ceil(sorted.length * 0.99) - 1);
+        return sorted[index] / 1_000_000.0;
+    }
+
     public static double worstTickMillis() {
         return worstTickNanos / 1_000_000.0;
     }
@@ -175,11 +184,11 @@ public final class SimulationMetrics {
         Runtime runtime = Runtime.getRuntime();
         long used = runtime.totalMemory() - runtime.freeMemory();
         return String.format(
-                "samples=%d tickAvgMs=%.3f tickMedianMs=%.3f tickP95Ms=%.3f tickWorstMs=%.3f "
-                        + "schedulerAvgUs=%.1f schedulerWorstUs=%.1f backgroundPasses=%d "
+                "samples=%d tickAvgMs=%.3f tickMedianMs=%.3f tickP95Ms=%.3f tickP99Ms=%.3f "
+                        + "tickWorstMs=%.3f schedulerAvgUs=%.1f schedulerWorstUs=%.1f backgroundPasses=%d "
                         + "backgroundAvgUs=%.1f backgroundWorstUs=%.1f loadMs=%.1f lastSaveMs=%.1f "
                         + "saveCount=%d heapUsedMB=%.1f",
-                sampleCount(), averageTickMillis(), medianTickMillis(), p95TickMillis(),
+                sampleCount(), averageTickMillis(), medianTickMillis(), p95TickMillis(), p99TickMillis(),
                 worstTickMillis(), averageSchedulerMicros(), worstSchedulerMicros(),
                 backgroundPassCount(), averageBackgroundPassMicros(), worstBackgroundPassMicros(),
                 lastLoadNanos() / 1_000_000.0, lastSaveNanos() / 1_000_000.0, saveCount(),

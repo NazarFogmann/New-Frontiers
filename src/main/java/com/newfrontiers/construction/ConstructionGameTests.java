@@ -269,6 +269,143 @@ public final class ConstructionGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "gametest_large_empty", timeoutTicks = 400, required = true)
+    public static void multiSourceRealChestsBuildSlotHeavyBedStructure(GameTestHelper helper) throws Exception {
+        BlockPos chestARel = new BlockPos(0, 0, 0);
+        BlockPos chestBRel = new BlockPos(0, 0, 4);
+        BlockPos originRel = new BlockPos(2, 0, 2);
+        helper.setBlock(chestARel, Blocks.CHEST);
+        helper.setBlock(chestBRel, Blocks.CHEST);
+        Container chestA = (Container) helper.getLevel().getBlockEntity(helper.absolutePos(chestARel));
+        Container chestB = (Container) helper.getLevel().getBlockEntity(helper.absolutePos(chestBRel));
+        if (chestA == null || chestB == null) {
+            helper.fail("chest block entities were not created");
+            return;
+        }
+        for (int i = 0; i < 14; i++) {
+            chestA.setItem(i, new ItemStack(Items.RED_BED, 1));
+            chestB.setItem(i, new ItemStack(Items.RED_BED, 1));
+        }
+        chestA.setChanged();
+        chestB.setChanged();
+
+        ResourceLocation id = ResourceLocation.parse("newfrontiers:gametest_bed_block");
+        BuildingDefinition def = bedDefinition(id);
+        Fixture fixture = fixture(helper);
+        ConstructionProject project = new ConstructionProject(UUID.randomUUID(), fixture.settlementId(), id,
+                helper.getLevel().dimension(), helper.absolutePos(originRel), helper.absolutePos(chestARel),
+                ProjectStatus.PLANNED, 0, def.materials(), Map.of(), 1L, 1L, "", 100, true, List.of());
+        BuildingRegistry registry = BuildingRegistry.of(Map.of(id, def));
+        ServerConstructionWorld world = new ServerConstructionWorld(helper.getLevel().getServer());
+        project = MaterialSupply.initialReservation(fixture.data(), world, registry, project, 1L);
+        if (project.status() != ProjectStatus.READY || project.reservations().isEmpty()) {
+            helper.fail("multi-source reservation did not claim both chests: " + project.status() + " " + project.message());
+            return;
+        }
+        if (MaterialSupply.sourceCount(project.reservations()) != 2) {
+            helper.fail("expected reservations from two real chests, got "
+                    + MaterialSupply.sourceCount(project.reservations()));
+            return;
+        }
+        fixture.data().addProject(project);
+        ProjectExecutor.StepResult result = new ProjectExecutor().step(
+                fixture.data(), world, registry, project, 2L, 64);
+        if (!result.completed()) {
+            helper.fail("slot-heavy project did not complete: " + result.message());
+            return;
+        }
+        if (!chestA.isEmpty() || !chestB.isEmpty()) {
+            helper.fail("multi-source chests were not both emptied");
+            return;
+        }
+        ItemResource bed = ItemResource.of(ResourceLocation.parse("minecraft:red_bed"));
+        if (result.project().consumedMaterials().getOrDefault(bed, 0) != 28) {
+            helper.fail("expected consumption of exactly 28 red bed items");
+            return;
+        }
+        helper.assertBlockPresent(Blocks.RED_BED, originRel);
+        helper.assertBlockPresent(Blocks.RED_BED, originRel.offset(0, 0, 1));
+        helper.assertBlockPresent(Blocks.RED_BED, originRel.offset(6, 1, 1));
+        helper.succeed();
+    }
+
+    @GameTest(template = "gametest_large_empty", timeoutTicks = 400, required = true)
+    public static void multiSourceCompetingProjectsDoNotDoubleClaim(GameTestHelper helper) throws Exception {
+        BlockPos chestARel = new BlockPos(0, 0, 0);
+        BlockPos chestBRel = new BlockPos(1, 0, 0);
+        BlockPos originARel = new BlockPos(2, 0, 2);
+        BlockPos originBRel = new BlockPos(6, 0, 2);
+        helper.setBlock(chestARel, Blocks.CHEST);
+        helper.setBlock(chestBRel, Blocks.CHEST);
+        Container chestA = (Container) helper.getLevel().getBlockEntity(helper.absolutePos(chestARel));
+        Container chestB = (Container) helper.getLevel().getBlockEntity(helper.absolutePos(chestBRel));
+        if (chestA == null || chestB == null) {
+            helper.fail("chest block entities were not created");
+            return;
+        }
+        chestA.setItem(0, new ItemStack(Items.OAK_PLANKS, 1));
+        chestB.setItem(0, new ItemStack(Items.OAK_PLANKS, 1));
+        chestA.setChanged();
+        chestB.setChanged();
+
+        Fixture fixture = fixture(helper);
+        BuildingRegistry registry = BuildingRegistry.of(Map.of(TEST_BUILDING, definition()));
+        ServerConstructionWorld world = new ServerConstructionWorld(helper.getLevel().getServer());
+        ConstructionProject first = new ConstructionProject(UUID.randomUUID(), fixture.settlementId(),
+                TEST_BUILDING, helper.getLevel().dimension(), helper.absolutePos(originARel),
+                helper.absolutePos(chestARel), ProjectStatus.PLANNED, 0, definition().materials(),
+                Map.of(), 1L, 1L, "", 100, true, List.of());
+        first = MaterialSupply.initialReservation(fixture.data(), world, registry, first, 1L);
+        if (first.status() != ProjectStatus.READY) {
+            helper.fail("first project did not reserve both chests: " + first.message());
+            return;
+        }
+        fixture.data().addProject(first);
+        ConstructionProject second = new ConstructionProject(UUID.randomUUID(), fixture.settlementId(),
+                TEST_BUILDING, helper.getLevel().dimension(), helper.absolutePos(originBRel),
+                helper.absolutePos(chestBRel), ProjectStatus.PLANNED, 0, definition().materials(),
+                Map.of(), 2L, 2L, "", 100, true, List.of());
+        second = MaterialSupply.initialReservation(fixture.data(), world, registry, second, 2L);
+        if (second.status() != ProjectStatus.WAITING_FOR_MATERIALS || !second.reservations().isEmpty()) {
+            helper.fail("second project double-reserved the same physical items");
+            return;
+        }
+        fixture.data().addProject(second);
+        ProjectExecutor.StepResult done = new ProjectExecutor().step(
+                fixture.data(), world, registry, first, 3L, 8);
+        if (!done.completed() || !chestA.isEmpty() || !chestB.isEmpty()) {
+            helper.fail("first project did not consume exactly the reserved chest items: " + done.message());
+            return;
+        }
+        helper.assertBlockPresent(Blocks.OAK_PLANKS, originARel);
+        if (resultReservations(second)) {
+            helper.fail("waiting second project unexpectedly has reservations");
+            return;
+        }
+        helper.succeed();
+    }
+
+    private static boolean resultReservations(ConstructionProject project) {
+        return !project.reservations().isEmpty();
+    }
+
+    private static BuildingDefinition bedDefinition(ResourceLocation id) {
+        List<StructureBlueprint.Operation> ops = new java.util.ArrayList<>();
+        for (int x = 0; x < 7; x++) {
+            for (int y = 0; y < 2; y++) {
+                ops.add(new StructureBlueprint.Operation(x, y, 0, x, y, 0,
+                        "minecraft:red_bed[facing=south,part=foot]", false));
+                ops.add(new StructureBlueprint.Operation(x, y, 1, x, y, 1,
+                        "minecraft:red_bed[facing=south,part=head]", false));
+            }
+        }
+        StructureBlueprint structure = new StructureBlueprint(new Vec3i(7, 2, 2), ops);
+        return new BuildingDefinition(id, "GameTest Bed Block", "", SettlementStage.CAMP,
+                Set.of(), Set.of(), structure, Map.of(ItemResource.of(ResourceLocation.parse("minecraft:red_bed")), 28),
+                BuildingCategory.HOUSING, PlacementPolicy.AIR_ONLY, "test", true, false,
+                null, "GameTest", 1, 100);
+    }
+
     private record Fixture(NewFrontiersWorldData data, UUID settlementId) {
     }
 

@@ -26,6 +26,8 @@ import org.junit.jupiter.api.Test;
 class ProjectExecutorTest {
     private static final ResourceLocation BUILDING_ID = id("newfrontiers:test_house");
     private static final ItemResource PLANKS = ItemResource.of(id("minecraft:oak_planks"));
+    private static final ItemResource COBBLESTONE = ItemResource.of(id("minecraft:cobblestone"));
+    private static final ResourceLocation TERRAIN_WORKS_ID = id("newfrontiers:terrain_works");
     private static final ResourceKey<Level> DIMENSION = Level.OVERWORLD;
     private static final UUID SETTLEMENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
@@ -191,6 +193,60 @@ class ProjectExecutorTest {
         assertEquals(2, store.count(PLANKS));
     }
 
+    private static BuildingDefinition terrainWorksDefinition() {
+        StructureBlueprint structure = new StructureBlueprint(new Vec3i(1, 2, 1), List.of(
+                new StructureBlueprint.Operation(0, 1, 0, 0, 1, 0, "minecraft:air", false)));
+        return new BuildingDefinition(TERRAIN_WORKS_ID, "Terrain Works", "", SettlementStage.CAMP,
+                Set.of(), Set.of(id("newfrontiers:new_world_union")), structure, Map.of(),
+                BuildingCategory.INFRASTRUCTURE, PlacementPolicy.AIR_ONLY, "", false,
+                false, null, "test", 1, 1000);
+    }
+
+    private ConstructionProject adaptationProject(ResourceLocation definitionId, ItemResource material)
+            throws SettlementDataException {
+        ConstructionProject project = new ConstructionProject(UUID.randomUUID(), SETTLEMENT_ID,
+                definitionId, DIMENSION, new BlockPos(10, 64, 10), new BlockPos(0, 64, 0),
+                ProjectStatus.READY, 0, Map.of(material, 1), Map.of(), 0, 0, "", 100,
+                false, List.of(), 0,
+                List.of(new AdaptationOperation(0, 0, 0, "minecraft:cobblestone")));
+        data.addProject(project);
+        world.store = store;
+        return project;
+    }
+
+    @Test
+    void terrainWorksFillMayReplaceNaturalStoneAfterRoadCut() throws Exception {
+        BlockPos natural = new BlockPos(10, 64, 10);
+        world.blocks.put(natural.asLong(), "minecraft:stone");
+        world.natural.add(natural.asLong());
+        store.add(COBBLESTONE, 1);
+        BuildingRegistry mixed = BuildingRegistry.of(Map.of(BUILDING_ID, definition(),
+                TERRAIN_WORKS_ID, terrainWorksDefinition()));
+        ConstructionProject project = adaptationProject(TERRAIN_WORKS_ID, COBBLESTONE);
+
+        ProjectExecutor.StepResult result = executor.step(data, world, mixed, project, 100, 8);
+
+        assertTrue(result.completed());
+        assertEquals("minecraft:cobblestone", world.blocks.get(natural.asLong()));
+        assertEquals(0, store.count(COBBLESTONE));
+    }
+
+    @Test
+    void ordinaryBuildingStillCannotFillOverNaturalStone() throws Exception {
+        BlockPos natural = new BlockPos(10, 64, 10);
+        world.blocks.put(natural.asLong(), "minecraft:stone");
+        world.natural.add(natural.asLong());
+        store.add(COBBLESTONE, 1);
+        ConstructionProject project = adaptationProject(BUILDING_ID, COBBLESTONE);
+
+        ProjectExecutor.StepResult result = executor.step(data, world, registry, project, 100, 8);
+
+        assertTrue(result.blocked());
+        assertTrue(result.message().contains("fill blocked by SOLID"));
+        assertEquals("minecraft:stone", world.blocks.get(natural.asLong()));
+        assertEquals(1, store.count(COBBLESTONE));
+    }
+
     @Test
     void farmWaterSourceIsPlacedAfterCompletionWithoutMaterialCost() throws Exception {
         store.add(PLANKS, 1);
@@ -216,6 +272,7 @@ class ProjectExecutorTest {
 
     private static final class FakeWorld implements ConstructionWorld {
         private final Map<Long, String> blocks = new HashMap<>();
+        private final Set<Long> natural = new java.util.HashSet<>();
         private MaterialStore store;
         private boolean loaded = true;
         private BlockPos failAt;
@@ -242,6 +299,11 @@ class ProjectExecutorTest {
             String state = blocks.get(pos.asLong());
             return state != null && StructureBlueprint.itemIdFor(state)
                     .equals(StructureBlueprint.itemIdFor(expectedState));
+        }
+
+        @Override
+        public boolean isExcavatableNatural(ResourceKey<Level> dimension, BlockPos pos) {
+            return natural.contains(pos.asLong());
         }
 
         @Override

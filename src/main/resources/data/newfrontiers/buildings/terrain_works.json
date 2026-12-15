@@ -1,0 +1,26 @@
+{
+  "id": "newfrontiers:terrain_works",
+  "display_name": "Territory Site Works",
+  "description": "Internal dynamic terrain/road sitework project marker blueprint (infrastructure, no cap).",
+  "category": "INFRASTRUCTURE",
+  "stage": "camp",
+  "cultures": [],
+  "blocs": [],
+  "placement_policy": "AIR_ONLY",
+  "purpose": "sitework",
+  "unique": false,
+  "requires_create": false,
+  "priority": 1000,
+  "source": "New Frontiers terrain mission",
+  "version": 1,
+  "zone": "infrastructure",
+  "entrance_offset": [0, 0, 0],
+  "residential_capacity": 0,
+  "workplace_jobs": 0,
+  "structure": {
+    "size": [1, 2, 1],
+    "operations": [
+      {"from": [0, 0, 0], "to": [0, 1, 0], "block": "minecraft:air"}
+    ]
+  }
+}

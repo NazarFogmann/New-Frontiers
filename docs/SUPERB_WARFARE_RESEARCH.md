@@ -1,7 +1,8 @@
 # Superb Warfare Integration Research and Verified Findings
 
 **Status:** Phase 11 implementation COMPLETE. Phase 10 Superb Warfare integration remains compatible
-and is extended by Phase 11 faction warfare/market features. Phase 12 not started.
+and is extended by Phase 11 faction warfare/market features. Phase 12 is complete for approved
+scope with explicit limitations; no Superb Warfare implementation changes were made in Phase 12.
 **Verified target:** Superb Warfare **0.8.9.2** (`superbwarfare-0.8.9.2-hotfix.jar`) with
 Minecraft 1.21.1, NeoForge 21.1.268, Create 6.0.10, Kotlin for Forge 5.13.0.
 **Licensing boundary:** optional integration, reflection/events only, no compile-time SW classes,

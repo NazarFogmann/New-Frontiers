@@ -35,4 +35,24 @@ public interface ConstructionWorld {
     int minBuildHeight(ResourceKey<Level> dimension);
 
     int maxBuildHeight(ResourceKey<Level> dimension);
+
+    /** Natural vegetation/cover that adaptation may clear or replace without touching structures. */
+    default boolean isNaturalClearable(ResourceKey<Level> dimension, BlockPos pos) {
+        BlockKind kind = kindAt(dimension, pos);
+        return kind == BlockKind.AIR || kind == BlockKind.REPLACEABLE;
+    }
+
+    /** Natural terrain material that a planned excavation cut operation may remove. */
+    default boolean isExcavatableNatural(ResourceKey<Level> dimension, BlockPos pos) {
+        return false;
+    }
+
+    /**
+     * Bounded scan for loaded physical containers near {@code center}. Implementations must never
+     * force-load chunks. Callers apply ownership/eligibility filtering and a source cap.
+     */
+    default java.util.List<BlockPos> supplyContainers(
+            ResourceKey<Level> dimension, BlockPos center, int radius, int maxCandidates) {
+        return java.util.List.of();
+    }
 }

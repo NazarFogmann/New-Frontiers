@@ -207,28 +207,75 @@ def decode_litematic(root):
     }
 
 
+def benign_block_entity_nbt(data):
+    """True when block entity NBT carries only id/empty defaults (no game-state information)."""
+    for key, value in data.items():
+        if key == "id":
+            continue
+        if key == "Items" and isinstance(value, list) and len(value) == 0:
+            continue
+        if key in ("CookingTimes", "CookingTotalTimes") and isinstance(value, list) \
+                and all(v == 0 for v in value):
+            continue
+        return False
+    return True
+
+
 def decode_structure(root):
     # Vanilla structure NBT (.nbt) root compound with size/palette/blocks
+    if len(root.get("size", [])) != 3 or any(not isinstance(v, int) or v <= 0 for v in root.get("size", [])):
+        raise ValueError("invalid structure NBT dimensions")
     size = root.get("size", [0, 0, 0])
     palette = root.get("palette", [])
+    if not isinstance(palette, list) or not palette:
+        raise ValueError("structure NBT palette is missing or empty")
     raw_blocks = root.get("blocks", [])
+    if not isinstance(raw_blocks, list):
+        raise ValueError("structure NBT blocks list is missing")
     blocks = []
-    for entry in raw_blocks:
+    entities = []
+    prefilled = 0
+    significant_nbt = 0
+    for raw_index, entry in enumerate(raw_blocks):
+        if not isinstance(entry, dict):
+            raise ValueError("structure block entry %d is not a compound" % raw_index)
         pos = entry.get("pos", [0, 0, 0])
+        if not isinstance(pos, list) or len(pos) != 3 or any(not isinstance(v, int) for v in pos):
+            raise ValueError("structure block entry %d has malformed pos" % raw_index)
+        x, y, z = int(pos[0]), int(pos[1]), int(pos[2])
+        if x < 0 or y < 0 or z < 0 or x >= int(size[0]) or y >= int(size[1]) or z >= int(size[2]):
+            raise ValueError("structure block entry %d position %s is outside size %s" % (raw_index, pos, size))
         state_index = entry.get("state", 0)
         if not isinstance(state_index, int) or state_index < 0 or state_index >= len(palette):
-            continue
+            raise ValueError("structure block entry %d has invalid palette index %r" % (raw_index, state_index))
         state = palette[state_index]
+        if not isinstance(state, dict) or not isinstance(state.get("Name", ""), str):
+            raise ValueError("structure palette entry %d is malformed" % state_index)
         name = state.get("Name", "minecraft:air")
         props = state.get("Properties", {})
+        if not isinstance(props, dict):
+            raise ValueError("structure palette entry %d has malformed Properties" % state_index)
+        nbt_data = entry.get("nbt")
+        if nbt_data is not None:
+            if not isinstance(nbt_data, dict):
+                raise ValueError("structure block entry %d has malformed block entity NBT" % raw_index)
+            items = nbt_data.get("Items", [])
+            item_count = len(items) if isinstance(items, list) else 0
+            prefilled += item_count
+            entities.append({"id": nbt_data.get("id", ""), "pos": [x, y, z],
+                             "item_count": item_count,
+                             "keys": sorted(k for k in nbt_data.keys() if k != "id")})
+            if not benign_block_entity_nbt(nbt_data):
+                significant_nbt += 1
         if name in ("minecraft:air", "minecraft:cave_air", "minecraft:void_air"):
             continue
         prop_str = ("[" + ",".join(f"{k}={props[k]}" for k in sorted(props)) + "]") if props else ""
-        blocks.append({"x": int(pos[0]), "y": int(pos[1]), "z": int(pos[2]),
-                       "block": name + prop_str, "id": name})
+        blocks.append({"x": x, "y": y, "z": z, "block": name + prop_str, "id": name})
     return {"format": "structure_nbt", "name": "", "author": "", "description": "",
             "data_version": root.get("DataVersion", 0), "size": [int(size[0]), int(size[1]), int(size[2])],
-            "blocks": blocks}
+            "blocks": blocks, "block_entities": entities,
+            "prefilled_inventory_entries": prefilled,
+            "block_entity_nbt_entries": significant_nbt}
 
 
 def read_varint(data, pos):
@@ -458,6 +505,7 @@ def main():
             "size": info.get("size"), "block_count": len(info.get("blocks", [])),
             "block_entities": len(info.get("block_entities", [])),
             "prefilled_inventory_entries": info.get("prefilled_inventory_entries", 0),
+            "block_entity_nbt_entries": info.get("block_entity_nbt_entries", 0),
             "palette": dict(sorted(palette.items())),
         }, indent=2))
         return
@@ -468,6 +516,9 @@ def main():
         raise SystemExit("unsupported schematic format: " + str(info))
     if info.get("prefilled_inventory_entries", 0) > 0:
         raise SystemExit("refusing to convert schematic with prefilled inventories/entities")
+    if info.get("block_entity_nbt_entries", 0) > 0:
+        raise SystemExit("refusing to convert structure with block entity NBT that building JSON cannot preserve; "
+                         "inspect and strip it deliberately first")
     info = rotate_blocks(info, (args.rotate // 90) % 4)
     if args.crop:
         crop = [int(v) for v in args.crop.split(",")]

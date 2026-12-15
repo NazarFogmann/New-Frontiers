@@ -88,6 +88,19 @@ public final class BuildingDefinitionLoader {
             diagnostics.add(error(id, "unknown settlement stage"));
             return null;
         }
+        SettlementStage maxStage = null;
+        if (json.has("max_stage") && !json.get("max_stage").isJsonNull()) {
+            try {
+                maxStage = SettlementStage.require(string(json, "max_stage", ""));
+            } catch (Exception e) {
+                diagnostics.add(error(id, "unknown maximum settlement stage"));
+                return null;
+            }
+            if (maxStage.ordinal() < stage.ordinal()) {
+                diagnostics.add(error(id, "max_stage must not precede stage"));
+                return null;
+            }
+        }
         PlacementPolicy policy;
         try {
             policy = PlacementPolicy.valueOf(string(json, "placement_policy", "AIR_ONLY").toUpperCase());
@@ -137,6 +150,10 @@ public final class BuildingDefinitionLoader {
         List<BlockPos> functionalOffsets = optionalOffsets(json, "functional_offsets", id, diagnostics);
         int residentialCapacity = json.has("residential_capacity") ? json.get("residential_capacity").getAsInt() : 0;
         int workplaceJobs = json.has("workplace_jobs") ? json.get("workplace_jobs").getAsInt() : 0;
+        String role = string(json, "role", "");
+        List<BlockPos> warehouseContainers = parseOffsets(json, "warehouse_containers", id, diagnostics);
+        List<BuildingDefinition.TankSpec> tanks = parseTanks(json, id, diagnostics);
+        String perimeterLayout = string(json, "perimeter_layout", "");
 
         try {
             return new BuildingDefinition(
@@ -161,7 +178,12 @@ public final class BuildingDefinitionLoader {
                     functionalOffsets,
                     residentialCapacity,
                     workplaceJobs,
-                    string(json, "zone", ""));
+                    string(json, "zone", ""),
+                    maxStage,
+                    role,
+                    warehouseContainers,
+                    tanks,
+                    perimeterLayout);
         } catch (RuntimeException e) {
             diagnostics.add(error(id, e.getMessage()));
             return null;
@@ -353,6 +375,73 @@ public final class BuildingDefinitionLoader {
             }
             JsonArray array = element.getAsJsonArray();
             result.add(new BlockPos(array.get(0).getAsInt(), array.get(1).getAsInt(), array.get(2).getAsInt()));
+        }
+        return result;
+    }
+
+
+    private static List<BlockPos> parseOffsets(JsonObject json, String key, ResourceLocation id,
+            List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        List<BlockPos> result = new ArrayList<>();
+        if (!json.has(key) || json.get(key).isJsonNull()) {
+            return result;
+        }
+        if (!json.get(key).isJsonArray()) {
+            diagnostics.add(error(id, key + " must be an array of [x,y,z]"));
+            return result;
+        }
+        for (JsonElement element : json.getAsJsonArray(key)) {
+            if (!element.isJsonArray() || element.getAsJsonArray().size() != 3) {
+                diagnostics.add(error(id, key + " entries must be [x,y,z]"));
+                continue;
+            }
+            JsonArray array = element.getAsJsonArray();
+            result.add(new BlockPos(array.get(0).getAsInt(), array.get(1).getAsInt(), array.get(2).getAsInt()));
+        }
+        return result;
+    }
+
+    private static List<BuildingDefinition.TankSpec> parseTanks(JsonObject json, ResourceLocation id,
+            List<BuildingRegistry.DiagnosticBuilding> diagnostics) {
+        List<BuildingDefinition.TankSpec> result = new ArrayList<>();
+        String key = json.has("tanks") ? "tanks" : "tank_metadata";
+        if (!json.has(key) || json.get(key).isJsonNull()) {
+            return result;
+        }
+        if (!json.get(key).isJsonArray()) {
+            diagnostics.add(error(id, key + " must be an array"));
+            return result;
+        }
+        for (JsonElement element : json.getAsJsonArray(key)) {
+            try {
+                JsonObject tank = element.getAsJsonObject();
+                JsonArray centerArray = tank.getAsJsonArray("center");
+                if (centerArray == null || centerArray.size() != 3) {
+                    throw new IllegalArgumentException("tank center must be [x,y,z]");
+                }
+                BlockPos center = new BlockPos(centerArray.get(0).getAsInt(), centerArray.get(1).getAsInt(),
+                        centerArray.get(2).getAsInt());
+                int radius = tank.get("radius_blocks").getAsInt();
+                int height = tank.get("height").getAsInt();
+                String body = string(tank, "body_block", "");
+                String band = string(tank, "band_block", "");
+                String inventoryRole = string(tank, "inventory_role", "");
+                BlockPos pipeStart = null;
+                BlockPos pipeEnd = null;
+                if (tank.has("pipe_connection") && tank.get("pipe_connection").isJsonObject()) {
+                    JsonObject pipe = tank.getAsJsonObject("pipe_connection");
+                    int x0 = pipe.get("x0").getAsInt();
+                    int x1 = pipe.get("x1").getAsInt();
+                    int y = pipe.get("y").getAsInt();
+                    int z = pipe.get("z").getAsInt();
+                    pipeStart = new BlockPos(x0, y, z);
+                    pipeEnd = new BlockPos(x1, y, z);
+                }
+                result.add(new BuildingDefinition.TankSpec(center, radius, height, body, band,
+                        pipeStart, pipeEnd, inventoryRole));
+            } catch (RuntimeException e) {
+                diagnostics.add(error(id, "invalid tank metadata: " + e.getMessage()));
+            }
         }
         return result;
     }

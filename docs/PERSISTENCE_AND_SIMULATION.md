@@ -1,7 +1,7 @@
 # Persistence and Simulation
 
-**Status:** Phase 11 implementation COMPLETE. Phases 0–11 complete for their documented scopes;
-Phase 12 not started.
+**Status:** Phases 0–12 COMPLETE for their documented/approved scopes (Phase 12 explicit deferred/
+nonblocking limitations); Phase 13 not started.
 **Current world-data schema:** **10**. Phase 8–11 state is stored in additive tags; missing tags
 load empty and malformed records are quarantined per record.
 
@@ -174,7 +174,24 @@ Behavior and recovery:
 Source-controlled summary and local-only evidence:
 - Local Phase 11 reports: `docs/phases/PHASE_11_*.md` (ignored by Git for manual handling).
 - Local evidence logs: `docs/evidence/phase11_*` (ignored by Git).
-- Automated final suite: 466 unit tests, 44/44 required GameTests on a clean GameTest world.
+- Automated final suite: 491 unit tests, 46/46 required GameTests on clean GameTest world.
+- Construction readiness follow-up: multi-source reservation fields (`multiSourceSupply`,
+  `reservations`) are optional additive tags on existing construction project NBT (no schema bump);
+  old projects load as legacy single-container. Dedicated evidence covers three large buildings
+  constructed from three physical chests each, restart persistence, 57 remaining generated assets
+  placed and inspected from saved world chunk data, six physical transforms, and nine autonomous
+  cultural planner scenarios.
 - Dedicated p01 market/regional/warfare scenarios; dedicated p03 sourced-asset/restart check;
   dedicated no-SW boot; clean-clone build/tests/GameTests on `phase-11-final` bundle.
 - Historical phase reports remain in tracked `docs/PHASE*.md` and `docs/phases/PHASE_10_*.md`.
+
+## 8. Phase 12 partial persistence note
+
+Phase 12 is **COMPLETE for approved scope** (explicit deferred/nonblocking limitations) and adds
+**no new NBT store and no schema bump**. Its bounded
+operations coordinator persists decisions by reusing existing 128-bounded `regionalEvents`
+(`OPERATIONS_DISPATCH` / `OPERATIONS_BLOCKED`) and duplicate-supply cooldown by checking existing
+persisted `caravans` timestamps; in-transit conflict failure uses existing deterministic caravan
+refund transaction ids and `caravan.failed` event. A clean p01 restart preserved caravans, events,
+ceasefire/treaty and stock with no duplicate operation; full failure-injection coverage remains
+open and local-only Phase 12 reports are under `docs/phases/PHASE_12_*` (ignored by Git).

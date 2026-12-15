@@ -104,11 +104,51 @@ class SettlementPlannerTest {
     }
 
     @Test
+    void excludesSharedBuildingsPastMaximumStageAndExplainsRejection() {
+        StructureBlueprint structure = new StructureBlueprint(new Vec3i(1, 1, 1),
+                List.of(new StructureBlueprint.Operation(0, 0, 0, 0, 0, 0, "minecraft:oak_planks", false)));
+        BuildingDefinition shared = new BuildingDefinition(id("newfrontiers:shared_house"), "Shared", "",
+                SettlementStage.CAMP, Set.of(), Set.of(BLOC), structure,
+                Map.of(ItemResource.of(id("minecraft:oak_planks")), 1), BuildingCategory.HOUSING,
+                PlacementPolicy.AIR_ONLY, "", false, false, null, "test", 1, 60,
+                new BlockPos(0, 0, 0), List.of(), 1, 0, "residential", SettlementStage.VILLAGE);
+        BuildingDefinition town = building("town_house", BuildingCategory.HOUSING, SettlementStage.TOWN,
+                false, false, 50);
+        BuildingRegistry registry = BuildingRegistry.of(Map.of(shared.id(), shared, town.id(), town));
+        SettlementPlanner.Context camp = context(SettlementStage.CAMP, Set.of(), Set.of(), false, 0, 3);
+        SettlementPlanner.Context townContext = context(SettlementStage.TOWN, Set.of(), Set.of(), false, 0, 3);
+        assertEquals(shared.id(), SettlementPlanner.choose(registry, camp).orElseThrow().id());
+        assertEquals(town.id(), SettlementPlanner.choose(registry, townContext).orElseThrow().id());
+        assertEquals("available only up to stage village",
+                SettlementPlanner.rejectionReason(shared, townContext));
+        assertEquals("eligible", SettlementPlanner.rejectionReason(town, townContext));
+    }
+
+    @Test
     void allowsUnlimitedCategoriesUpToCapacity() {
         BuildingDefinition storage = building("storage", BuildingCategory.STORAGE, SettlementStage.CAMP,
                 false, false, 10);
         BuildingRegistry registry = BuildingRegistry.of(Map.of(storage.id(), storage));
         assertTrue(SettlementPlanner.choose(registry,
                 context(SettlementStage.CAMP, Set.of(), Set.of(), false, 0, 3)).isPresent());
+    }
+
+    @Test
+    void choosesCentralWarehouseBeforeHousingForFreshSettlement() {
+        StructureBlueprint structure = new StructureBlueprint(new Vec3i(1, 1, 1),
+                List.of(new StructureBlueprint.Operation(0, 0, 0, 0, 0, 0, "minecraft:oak_planks", false)));
+        BuildingDefinition warehouse = new BuildingDefinition(id("newfrontiers:warehouse"), "Warehouse", "",
+                SettlementStage.CAMP, Set.of(), Set.of(BLOC), structure,
+                Map.of(ItemResource.of(id("minecraft:oak_planks")), 1), BuildingCategory.STORAGE,
+                PlacementPolicy.AIR_ONLY, "", true, false, null, "test", 1, 90, new BlockPos(0, 0, 0),
+                List.of(), 0, 0, "storage", null, "central_warehouse", List.of(new BlockPos(0, 0, 0)),
+                List.of(), "");
+        BuildingDefinition house = building("house2", BuildingCategory.HOUSING, SettlementStage.CAMP,
+                false, true, 1);
+        BuildingRegistry registry = BuildingRegistry.of(Map.of(warehouse.id(), warehouse, house.id(), house));
+        assertEquals(warehouse.id(), SettlementPlanner.choose(registry,
+                context(SettlementStage.CAMP, Set.of(), Set.of(), false, 0, 3)).orElseThrow().id());
+        assertEquals(house.id(), SettlementPlanner.choose(registry,
+                context(SettlementStage.CAMP, Set.of(warehouse.id()), Set.of(), false, 0, 3)).orElseThrow().id());
     }
 }

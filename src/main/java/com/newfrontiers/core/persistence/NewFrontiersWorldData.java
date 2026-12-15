@@ -2,6 +2,8 @@ package com.newfrontiers.core.persistence;
 
 import com.newfrontiers.economy.EconomyDataException;
 import com.newfrontiers.construction.BuildingInstance;
+import com.newfrontiers.construction.CentralWarehouse;
+import com.newfrontiers.construction.PerimeterSegment;
 import com.newfrontiers.construction.ConstructionDataException;
 import com.newfrontiers.construction.ConstructionProject;
 import com.newfrontiers.construction.FarmRecord;
@@ -50,6 +52,7 @@ import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.politics.DiplomacyKey;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
+import com.newfrontiers.settlement.TerritoryPlan;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -78,7 +81,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 10;
+    public static final int CURRENT_SCHEMA_VERSION = 12;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
     private static final String TAG_SETTLEMENTS = "settlements";
@@ -127,6 +130,10 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_REGIONAL_EVENTS = "regionalEvents";
     private static final String TAG_FOUNDINGS = "foundings";
     private static final String TAG_FACTION_ENGAGEMENTS = "factionEngagements";
+    private static final String TAG_WAREHOUSES = "centralWarehouses";
+    private static final String TAG_PERIMETER_SEGMENTS = "perimeterSegments";
+    private static final String TAG_TERRITORY_PLANS = "territoryPlans";
+    private static final String TAG_SETTLEMENT_BLUEPRINTS = "settlementBlueprints";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -135,16 +142,18 @@ public final class NewFrontiersWorldData extends SavedData {
      * Application migrations keyed by the schema version they upgrade FROM. The migration is a pure
      * NBT transform and is applied before any schema-2 record is parsed.
      */
-    private static final Map<Integer, UnaryOperator<CompoundTag>> MIGRATIONS = Map.of(
-            1, NewFrontiersWorldData::migrateV1ToV2,
-            2, NewFrontiersWorldData::migrateV2ToV3,
-            3, NewFrontiersWorldData::migrateV3ToV4,
-            4, NewFrontiersWorldData::migrateV4ToV5,
-            5, NewFrontiersWorldData::migrateV5ToV6,
-            6, NewFrontiersWorldData::migrateV6ToV7,
-            7, NewFrontiersWorldData::migrateV7ToV8,
-            8, NewFrontiersWorldData::migrateV8ToV9,
-            9, NewFrontiersWorldData::migrateV9ToV10);
+    private static final Map<Integer, UnaryOperator<CompoundTag>> MIGRATIONS = Map.ofEntries(
+            Map.entry(1, NewFrontiersWorldData::migrateV1ToV2),
+            Map.entry(2, NewFrontiersWorldData::migrateV2ToV3),
+            Map.entry(3, NewFrontiersWorldData::migrateV3ToV4),
+            Map.entry(4, NewFrontiersWorldData::migrateV4ToV5),
+            Map.entry(5, NewFrontiersWorldData::migrateV5ToV6),
+            Map.entry(6, NewFrontiersWorldData::migrateV6ToV7),
+            Map.entry(7, NewFrontiersWorldData::migrateV7ToV8),
+            Map.entry(8, NewFrontiersWorldData::migrateV8ToV9),
+            Map.entry(9, NewFrontiersWorldData::migrateV9ToV10),
+            Map.entry(10, NewFrontiersWorldData::migrateV10ToV11),
+            Map.entry(11, NewFrontiersWorldData::migrateV11ToV12));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -154,6 +163,10 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<DiplomacyKey, Integer> diplomacy = new LinkedHashMap<>();
     private final Map<UUID, ConstructionProject> projects = new LinkedHashMap<>();
     private final Map<UUID, BuildingInstance> buildings = new LinkedHashMap<>();
+    private final Map<UUID, CentralWarehouse> centralWarehouses = new LinkedHashMap<>();
+    private final Map<UUID, PerimeterSegment> perimeterSegments = new LinkedHashMap<>();
+    private final Map<UUID, TerritoryPlan> territoryPlans = new LinkedHashMap<>();
+    private final Map<UUID, String> settlementBlueprints = new LinkedHashMap<>();
     private final Map<UUID, FarmRecord> farms = new LinkedHashMap<>();
     private final Map<UUID, WorkerAssignment> workers = new LinkedHashMap<>();
     private final Map<ReputationKey, Integer> reputation = new LinkedHashMap<>();
@@ -312,6 +325,10 @@ public final class NewFrontiersWorldData extends SavedData {
         readMilitaryMissions(tag);
         readMilitaryEngagements(tag);
         readPhase11(tag);
+        readCentralWarehouses(tag);
+        readPerimeterSegments(tag);
+        readTerritoryPlans(tag);
+        readSettlementBlueprints(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -1369,6 +1386,101 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
+    /** Real 10->11 migration: preserve all existing state and add central warehouse + perimeter stores. */
+    private static CompoundTag migrateV10ToV11(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (!migrated.contains(TAG_WAREHOUSES, Tag.TAG_LIST)) {
+            migrated.put(TAG_WAREHOUSES, new ListTag());
+        }
+        if (!migrated.contains(TAG_PERIMETER_SEGMENTS, Tag.TAG_LIST)) {
+            migrated.put(TAG_PERIMETER_SEGMENTS, new ListTag());
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 11);
+        return migrated;
+    }
+
+    /** Real 11->12 migration: preserve all state and add persisted maximum territory plans. */
+    private static CompoundTag migrateV11ToV12(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (!migrated.contains(TAG_TERRITORY_PLANS, Tag.TAG_LIST)) {
+            migrated.put(TAG_TERRITORY_PLANS, new ListTag());
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 12);
+        return migrated;
+    }
+
+    private void readTerritoryPlans(CompoundTag tag) {
+        forEachCompound(tag.get(TAG_TERRITORY_PLANS), raw -> {
+            try {
+                TerritoryPlan plan = TerritoryPlan.fromTag(raw);
+                if (!settlements.containsKey(plan.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "territory plan references unknown settlement"));
+                } else if (territoryPlans.putIfAbsent(plan.settlementId(), plan) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate territory plan for settlement"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+    }
+
+    private void readCentralWarehouses(CompoundTag tag) {
+        forEachCompound(tag.get(TAG_WAREHOUSES), raw -> {
+            try {
+                CentralWarehouse warehouse = CentralWarehouse.fromTag(raw);
+                if (!settlements.containsKey(warehouse.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "warehouse references unknown settlement"));
+                } else if (centralWarehouses.putIfAbsent(warehouse.settlementId(), warehouse) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate central warehouse for settlement"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+    }
+
+    private void readPerimeterSegments(CompoundTag tag) {
+        forEachCompound(tag.get(TAG_PERIMETER_SEGMENTS), raw -> {
+            try {
+                PerimeterSegment segment = PerimeterSegment.fromTag(raw);
+                if (!settlements.containsKey(segment.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "perimeter segment references unknown settlement"));
+                } else if (perimeterSegments.putIfAbsent(segment.id(), segment) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate perimeter segment id"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+    }
+
+    private void readSettlementBlueprints(CompoundTag tag) {
+        forEachCompound(tag.get(TAG_SETTLEMENT_BLUEPRINTS), raw -> {
+            try {
+                UUID settlementId = raw.getUUID("settlementId");
+                String json;
+                if (raw.contains("jsonGzip", Tag.TAG_BYTE_ARRAY)) {
+                    byte[] compressed = raw.getByteArray("jsonGzip");
+                    java.io.ByteArrayInputStream bin = new java.io.ByteArrayInputStream(compressed);
+                    try (java.util.zip.GZIPInputStream gzip = new java.util.zip.GZIPInputStream(bin)) {
+                        json = new String(gzip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    }
+                } else {
+                    json = raw.getString("json");
+                }
+                if (json == null || json.isBlank()) {
+                    rejected.add(new RejectedRecord(raw, "settlement blueprint archive is empty"));
+                } else if (!settlements.containsKey(settlementId)) {
+                    rejected.add(new RejectedRecord(raw, "settlement blueprint references unknown settlement"));
+                } else if (settlementBlueprints.putIfAbsent(settlementId, json) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate settlement blueprint archive"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed settlement blueprint archive: " + e.getMessage()));
+            }
+        });
+    }
+
     private void readRejected(Tag rejectedTag) {
         if (!(rejectedTag instanceof ListTag list)) {
             return;
@@ -1655,6 +1767,7 @@ public final class NewFrontiersWorldData extends SavedData {
         root.put(TAG_MILITARY_ENGAGEMENTS, engagementList);
 
         savePhase11(root);
+        saveSettlementInfrastructure(root);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -1719,6 +1832,117 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         diplomacy.put(key, value);
         markDirty();
+    }
+
+    public Optional<CentralWarehouse> centralWarehouse(UUID settlementId) {
+        return settlementId == null ? Optional.empty() : Optional.ofNullable(centralWarehouses.get(settlementId));
+    }
+
+    public List<CentralWarehouse> centralWarehouses() {
+        return List.copyOf(centralWarehouses.values());
+    }
+
+    /** Stores the single logical central warehouse for a settlement; replaces staged/relocated records. */
+    public void putCentralWarehouse(CentralWarehouse warehouse) throws SettlementDataException {
+        ensureWritable();
+        if (warehouse == null || !settlements.containsKey(warehouse.settlementId())) {
+            throw new SettlementDataException("warehouse references unknown settlement");
+        }
+        centralWarehouses.put(warehouse.settlementId(), warehouse);
+        markDirty();
+    }
+
+    public boolean removeCentralWarehouse(UUID settlementId) {
+        if (settlementId == null) {
+            return false;
+        }
+        boolean removed = centralWarehouses.remove(settlementId) != null;
+        if (removed) {
+            markDirty();
+        }
+        return removed;
+    }
+
+    public List<PerimeterSegment> perimeterSegments() {
+        return List.copyOf(perimeterSegments.values());
+    }
+
+    public List<PerimeterSegment> perimeterSegmentsForSettlement(UUID settlementId) {
+        return perimeterSegments.values().stream()
+                .filter(segment -> segment.settlementId().equals(settlementId)).toList();
+    }
+
+    public Optional<TerritoryPlan> territoryPlan(UUID settlementId) {
+        return settlementId == null ? Optional.empty() : Optional.ofNullable(territoryPlans.get(settlementId));
+    }
+
+    public List<TerritoryPlan> territoryPlans() {
+        return List.copyOf(territoryPlans.values());
+    }
+
+    public void putTerritoryPlan(TerritoryPlan plan) throws SettlementDataException {
+        ensureWritable();
+        if (plan == null || !settlements.containsKey(plan.settlementId())) {
+            throw new SettlementDataException("territory plan references unknown settlement");
+        }
+        territoryPlans.put(plan.settlementId(), plan);
+        markDirty();
+    }
+
+    public Optional<String> settlementBlueprintArchive(UUID settlementId) {
+        return settlementId == null ? Optional.empty()
+                : Optional.ofNullable(settlementBlueprints.get(settlementId));
+    }
+
+    public List<UUID> settlementBlueprintSettlementIds() {
+        return List.copyOf(settlementBlueprints.keySet());
+    }
+
+    public void putSettlementBlueprintArchive(UUID settlementId, String json) throws SettlementDataException {
+        ensureWritable();
+        if (settlementId == null || !settlements.containsKey(settlementId)) {
+            throw new SettlementDataException("settlement blueprint references unknown settlement");
+        }
+        if (json == null || json.isBlank() || json.length() > 16_000_000) {
+            throw new SettlementDataException("settlement blueprint archive is empty or exceeds bounded size");
+        }
+        settlementBlueprints.put(settlementId, json);
+        markDirty();
+    }
+
+    public Optional<PerimeterSegment> perimeterSegment(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(perimeterSegments.get(id));
+    }
+
+    public void putPerimeterSegment(PerimeterSegment segment) throws SettlementDataException {
+        ensureWritable();
+        if (segment == null || !settlements.containsKey(segment.settlementId())) {
+            throw new SettlementDataException("perimeter segment references unknown settlement");
+        }
+        perimeterSegments.put(segment.id(), segment);
+        markDirty();
+    }
+
+    public boolean removePerimeterSegment(UUID id) {
+        if (id == null) {
+            return false;
+        }
+        boolean removed = perimeterSegments.remove(id) != null;
+        if (removed) {
+            markDirty();
+        }
+        return removed;
+    }
+
+    public Optional<BuildingInstance> building(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(buildings.get(id));
+    }
+
+    public void removeBuilding(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id != null && buildings.remove(id) != null) {
+            markDirty();
+        }
     }
 
     public void addProject(ConstructionProject project) throws SettlementDataException {
@@ -2931,6 +3155,10 @@ public final class NewFrontiersWorldData extends SavedData {
                 return false;
             });
             buildings.values().removeIf(building -> building.settlementId().equals(id));
+            centralWarehouses.remove(id);
+        territoryPlans.remove(id);
+        settlementBlueprints.remove(id);
+            perimeterSegments.values().removeIf(segment -> segment.settlementId().equals(id));
             farms.values().removeIf(farm -> farm.settlementId().equals(id));
             java.util.Set<UUID> removedInfrastructureProjects = new java.util.LinkedHashSet<>();
             infrastructureProjects.values().removeIf(project -> {
@@ -3213,6 +3441,43 @@ public final class NewFrontiersWorldData extends SavedData {
                 consumer.accept(compound);
             }
         }
+    }
+
+    private void saveSettlementInfrastructure(CompoundTag root) {
+        ListTag warehouseList = new ListTag();
+        for (CentralWarehouse warehouse : centralWarehouses.values()) {
+            warehouseList.add(warehouse.toTag());
+        }
+        root.put(TAG_WAREHOUSES, warehouseList);
+        ListTag perimeterList = new ListTag();
+        for (PerimeterSegment segment : perimeterSegments.values()) {
+            perimeterList.add(segment.toTag());
+        }
+        root.put(TAG_PERIMETER_SEGMENTS, perimeterList);
+        ListTag territoryList = new ListTag();
+        for (TerritoryPlan plan : territoryPlans.values()) {
+            territoryList.add(plan.toTag());
+        }
+        root.put(TAG_TERRITORY_PLANS, territoryList);
+        ListTag blueprintList = new ListTag();
+        for (Map.Entry<UUID, String> entry : settlementBlueprints.entrySet()) {
+            CompoundTag blueprintTag = new CompoundTag();
+            blueprintTag.putUUID("settlementId", entry.getKey());
+            try {
+                java.io.ByteArrayOutputStream bout = new java.io.ByteArrayOutputStream();
+                try (java.util.zip.GZIPOutputStream gzip = new java.util.zip.GZIPOutputStream(bout)) {
+                    gzip.write(entry.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                blueprintTag.putByteArray("jsonGzip", bout.toByteArray());
+            } catch (java.io.IOException e) {
+                // Fallback preserves short records; NBT string limit is 65535 bytes.
+                if (entry.getValue().length() <= 60_000) {
+                    blueprintTag.putString("json", entry.getValue());
+                }
+            }
+            blueprintList.add(blueprintTag);
+        }
+        root.put(TAG_SETTLEMENT_BLUEPRINTS, blueprintList);
     }
 
     private void savePhase11(CompoundTag root) {

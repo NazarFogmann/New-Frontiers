@@ -80,7 +80,7 @@ public final class BuildingRegistry {
     public List<BuildingDefinition> compatible(
             ResourceLocation cultureId, ResourceLocation blocId, com.newfrontiers.settlement.SettlementStage stage) {
         return definitions().stream()
-                .filter(definition -> definition.requiredStage().ordinal() <= stage.ordinal())
+                .filter(definition -> definition.isAvailableAt(stage))
                 .filter(definition -> definition.isCompatible(cultureId, blocId))
                 .toList();
     }
