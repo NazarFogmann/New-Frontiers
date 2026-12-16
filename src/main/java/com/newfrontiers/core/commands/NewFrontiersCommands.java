@@ -702,7 +702,9 @@ public final class NewFrontiersCommands {
         var adapter = com.newfrontiers.protection.WorldEditAdapter.current();
         source.sendSuccess(() -> Component.literal(PREFIX + "Protection status: "
                 + (service == null ? "service=unavailable" : service.status())
-                + " worldEdit=[" + (adapter == null ? "not-initialized" : adapter.statusLine()) + "]"), false);
+                + " worldEdit=[" + (adapter == null ? "not-initialized" : adapter.statusLine()) + "]"
+                + " superbwarfareExplosions=["
+                + com.newfrontiers.protection.SuperbWarfareExplosionProtection.statusLine() + "]"), false);
         return 1;
     }
 

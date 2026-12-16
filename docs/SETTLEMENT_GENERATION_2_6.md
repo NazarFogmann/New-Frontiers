@@ -237,9 +237,12 @@ All local paths are relative to ignored `run/asset_pipeline/settlement_generatio
 - Superb Warfare support is exact-version (`0.8.9.2` hotfix); other versions fail safely and need
   re-verification/adapter updates. SW's own runtime code/licences are not bundled.
 - SW custom explosions destroy blocks through SW's own deferred block pass; 2.4 `ExplosionEvent`
-  block filtering cannot fully intercept that external path. Alive faction NPC explosions inside
-  their own protected territory were explicitly authorized for entity defense in 2.6; all other
-  2.4 protection behavior remains. RPG cratering inside claims was observed during testing.
+  block filtering could not fully intercept that external path and RPG cratering inside claims
+  was observed in 2.6. This is resolved in **Generation 2.6.1** by the verified isolated
+  `CustomExplosion.processBlockList` and `Level.destroyBlock` protection hook; see
+  `docs/SETTLEMENT_GENERATION_2_6_1.md`. Alive faction NPC explosions inside their own protected
+  territory remain authorized for entity defense, not for block modification; all other 2.4
+  protection behavior remains.
 - Procurement delivery is bounded to a single loaded destination container per transaction; very
   large unstackable batches must be split (fails safely with no debit).
 - The `second` `/kill` command caused a controlled death in acceptance; normal player combat and

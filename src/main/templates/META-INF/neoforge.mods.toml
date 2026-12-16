@@ -23,6 +23,9 @@ combat mechanics used by Generation 2.6 faction armories. New Frontiers does not
 Superb Warfare code or assets.
 '''
 
+[[mixins]]
+config = "newfrontiers.mixins.json"
+
 # ---------------------------------------------------------------------------
 # Required dependencies
 # ---------------------------------------------------------------------------

@@ -234,7 +234,8 @@ def check_assets():
         "src/main/resources/data/newfrontiers/structure/railway_curve_large.nbt",
         "src/main/resources/data/newfrontiers/structure/railway_platform.nbt",
     }
-    functional_prefixes = ("src/main/resources/data/newfrontiers/blocs/",
+    functional_prefixes = ("src/main/resources/data/newfrontiers/armory/",
+                           "src/main/resources/data/newfrontiers/blocs/",
                            "src/main/resources/data/newfrontiers/cultures/",
                            "src/main/resources/data/newfrontiers/diplomacy/",
                            "src/main/resources/data/newfrontiers/infrastructure/",
