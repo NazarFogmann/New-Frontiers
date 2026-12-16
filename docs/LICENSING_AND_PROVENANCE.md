@@ -215,6 +215,17 @@ GPL-3.0-or-later` and the 2026 New Frontiers contributors copyright. WorldEdit a
 Map/Minimap were researched only in an ignored local sandbox with no build/runtime dependency and
 no bundled code/assets; see `docs/research/SETTLEMENT_GENERATION_2_3_EXTERNAL_RESEARCH.md`.
 
+## Settlement Generation 2.4 additions (2026-12-16)
+
+Settlement Generation 2.4 added no new creative assets; all original building definitions remain
+listed in `docs/licensing/ASSET_ATTRIBUTION.md` under their existing CC-BY-SA-4.0 terms. New Java
+source/tests (`com.newfrontiers.protection`, `com.newfrontiers.lifecycle` and lifecycle tests) carry
+`SPDX-License-Identifier: GPL-3.0-or-later` and the 2026 New Frontiers contributors copyright.
+WorldEdit 7.3.8 (GPL-3.0-only) was downloaded and inspected only inside the ignored local sandbox
+for optional reflection-only adapter verification; no WorldEdit or other third-party code/assets
+were added as a build/runtime dependency or bundled into the New Frontiers JAR. See
+`docs/research/SETTLEMENT_GENERATION_2_4_EXTERNAL_RESEARCH.md`.
+
 ## Release/distribution checklist
 
 - [x] Project source license chosen: GNU GPL v3.0 or later (`LICENSE`, `mod_license=GPL-3.0-or-later`,
@@ -224,7 +235,7 @@ no bundled code/assets; see `docs/research/SETTLEMENT_GENERATION_2_3_EXTERNAL_RE
 - [x] README and this document state the same policy: source GPL, assets CC-BY-SA, third-party terms
       retained, unresolved assets excluded, no endorsement of unofficial builds.
 - [x] No Mojang game files or assets redistributed.
-- [x] No Create/Superb Warfare/Kotlin for Forge/Millénaire jars, code or assets bundled/copied.
+- [x] No Create/Superb Warfare/Kotlin for Forge/Millénaire/WorldEdit jars, code or assets bundled/copied.
 - [x] Create and Kotlin for Forge declared required; Superb Warfare declared optional (no jar bundled).
 - [x] No third-party schematic with unclear permission included in the repository/mod; local-only
       assets excluded from Git and JAR.

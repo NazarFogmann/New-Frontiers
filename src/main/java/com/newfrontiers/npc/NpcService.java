@@ -106,7 +106,23 @@ public final class NpcService {
                 null,
                 createdTick);
         data.addNpc(record);
+        syncSettlementPopulation(settlementId, createdTick);
         return record;
+    }
+
+    private void syncSettlementPopulation(UUID settlementId, long tick) throws SettlementDataException {
+        int alive = 0;
+        for (NpcRecord record : data.npcsForSettlement(settlementId)) {
+            if (record.isAlive()) alive++;
+        }
+        SettlementRecord settlement = data.get(settlementId).orElse(null);
+        if (settlement != null && settlement.population() != alive) {
+            data.update(new SettlementRecord(settlement.id(), settlement.name(), settlement.cultureId(),
+                    settlement.factionId(), settlement.dimension(), settlement.center(), settlement.stage(),
+                    alive, settlement.foundedTick()));
+        }
+        com.newfrontiers.lifecycle.SettlementLifecycleService.current()
+                .ifPresent(service -> service.requestReconcile(settlementId));
     }
 
     public List<NpcRecord> list(UUID settlementId) {
@@ -124,6 +140,7 @@ public final class NpcService {
         }
         discardLoadedEntities(server, npcId);
         data.removeNpc(npcId);
+        syncSettlementPopulation(record.get().settlementId(), server == null ? 0L : server.getTickCount());
         return record;
     }
 
@@ -132,6 +149,7 @@ public final class NpcService {
             discardLoadedEntities(server, record.id());
             data.removeNpc(record.id());
         }
+        syncSettlementPopulation(settlementId, server == null ? 0L : server.getTickCount());
     }
 
     public ActionResult spawn(MinecraftServer server, UUID npcId) {
@@ -336,6 +354,7 @@ public final class NpcService {
             try {
                 data.updateNpc(record.withLifeState(NpcLifeState.DEAD).withEntityUuid(null));
                 LOGGER.info("NPC {} marked dead", npcId);
+                syncSettlementPopulation(record.settlementId(), record.createdTick());
             } catch (SettlementDataException e) {
                 LOGGER.error("Could not persist death state for NPC {}", npcId, e);
             }

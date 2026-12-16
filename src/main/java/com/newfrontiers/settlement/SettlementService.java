@@ -169,6 +169,13 @@ public final class SettlementService {
                 INITIAL_POPULATION,
                 foundedTick);
         data.add(record);
+        // Durable founder identity makes persisted population authoritative from creation onward.
+        com.newfrontiers.npc.NpcRecord founder = new com.newfrontiers.npc.NpcRecord(
+                UUID.nameUUIDFromBytes(("newfrontiers:founder:" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                id, "Founder", cultureId, factionId, "", dimension, center, null,
+                com.newfrontiers.npc.NpcNeeds.initial(), com.newfrontiers.npc.NpcLifeState.ALIVE, null,
+                foundedTick);
+        data.addNpc(founder);
         return record;
     }
 
@@ -197,6 +204,10 @@ public final class SettlementService {
 
     public List<SettlementRecord> list() {
         return data.settlements().stream().sorted(DISPLAY_ORDER).toList();
+    }
+
+    public List<SettlementRecord> allIncludingDestroyed() {
+        return data.allSettlementRecords().stream().sorted(DISPLAY_ORDER).toList();
     }
 
     /** Administrative stage change used by Phase 4 construction diagnostics. */

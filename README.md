@@ -11,6 +11,7 @@ Java **21**.
 > **Phase 12 (Civilization Operations, System Integration & Long-Term World Reliability) is COMPLETE** for its approved scope, with explicit nonblocking limitations/deferred scope documented locally.
 > **Settlement Generation 2.2** is COMPLETE for its mission scope: Generation 2 remains the default new-settlement path, the NWU acceptance catalogue has three unique production facilities, all three were physically built and operationally verified (real Create processing/output, collection, restart with no duplication), both legacy GameTests are fixed, stony-peaks and rolling-meadow settlements were physically built, and all eight profiling scenarios were measured. See [`docs/SETTLEMENT_GENERATION_2_2.md`](docs/SETTLEMENT_GENERATION_2_2.md).
 > **Settlement Generation 2.3** is COMPLETE for its mission scope: corrected dry/supported road/bridge walkability (including regression audits of the Gen2.2 submerged-deck defect), three additional real Create production facilities (gravel->flint, sandstone->sand, terracotta->red_sand) physically built and operationally accepted through restart, four mine-site presets, two observation towers and two outposts as structural/site presets only, and persistent idempotent inter-settlement dirt-path footpaths with deep-water bridge support accepted in fresh uneven/water-crossing worlds. 570/570 JUnit and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_3.md`](docs/SETTLEMENT_GENERATION_2_3.md).
+> **Settlement Generation 2.4** is COMPLETE for its mission scope: server-authoritative chunk-indexed protection, authoritative persisted-identity population extinction, durable destruction/conquest transfer lifecycle with restart recovery at every boundary, additive schema-13 persistence, and an optional reflection-only WorldEdit 7.3.8 adapter with isolated runtime acceptance. 579/579 JUnit tests and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_4.md`](docs/SETTLEMENT_GENERATION_2_4.md).
 
 ## Completed-phase overview
 
@@ -32,7 +33,7 @@ the verified behavior and limitations.
 ## What New Frontiers does
 
 ### Autonomous settlements and urban development
-- **Settlement Generation 2.3 (default):** normal `newfrontiers settlement create` runs the terrain-aware organic planner, persists an immutable versioned blueprint, and requires explicit `cityplan prepare`/`planbarn`/`buildplot` execution (default 30+3 reserved capacity and `+3` production catalogue selection remain unchanged). Generation 2.3 adds three extra NWU Create facilities, four surveyed mine-site presets, two observation towers, two outposts, and persistent `minecraft:dirt_path` inter-settlement footpaths with dry supported deep-water bridges. Legacy settlements remain loadable; `settlement createlegacy` is explicit compatibility. See `docs/SETTLEMENT_GENERATION_2_1.md`, `docs/SETTLEMENT_GENERATION_2_2.md` and `docs/SETTLEMENT_GENERATION_2_3.md`.
+- **Settlement Generation 2.4 (default):** normal `newfrontiers settlement create` still runs the organic 30+3 planner and explicit preparation; Generation 2.4 adds server-authoritative chunk-indexed settlement protection (break/place/interact/explosion/piston/lava/trample/tool/command guards with explicit auditable admin bypass), authoritative persisted-NPC population extinction, durable `ELIGIBLE -> ... -> COMPLETED` destruction and exact-once conquest transfer/estate lifecycle conserving total currency supply, additive schema-13 persistence/migration, and an absent-safe reflection-only optional WorldEdit 7.3.8 adapter. Legacy settlements remain loadable; `settlement createlegacy` is explicit compatibility. See `docs/SETTLEMENT_GENERATION_2_1.md`, `docs/SETTLEMENT_GENERATION_2_2.md`, `docs/SETTLEMENT_GENERATION_2_3.md` and `docs/SETTLEMENT_GENERATION_2_4.md`.
 - Persistent settlements with stage growth, population, durable NPC identities, housing capacity
   and workplaces.
 - Bounded, chunk-safe urban surveys that distinguish unloaded/unknown cells from buildable ground.
@@ -80,9 +81,12 @@ the verified behavior and limitations.
   anti-inflation guarantee is claimed.
 
 ### Background simulation and persistence
-- World state uses overworld `SavedData` with **schema 12**. Phase 8–11 and Settlement Generation
-  2.1–2.3 additions (`settlementBlueprints`, optional farm `rotation`, additive `footpaths`) are
-  additive tags; malformed records are quarantined and unknown/future schemas are never downgraded.
+- World state uses overworld `SavedData` with **schema 13**. Phase 8-11 and Settlement Generation
+  2.1-2.4 additions (`settlementBlueprints`, optional farm `rotation`, additive `footpaths`, and
+  2.4 additive `settlementLifecycles`/`destructionTransactions`/`settlementDestructionHistory`/
+  `conquestEstates`/`protectionBypasses`/`attackContributions`) are additive tags; malformed
+  records are quarantined and unknown/future schemas are never downgraded; schema 12 migrates
+  additively via `migrateV12ToV13`.
 - Loaded and unloaded settlements advance deterministic numeric production/consumption through the
   bounded scheduler; no offline progress and no settlement chunk force-loading.
 - Persistent coalescing event queue, bounded engagement/event/transaction histories, atomic save
@@ -172,6 +176,8 @@ All commands require permission level 2 (console/operator). Main command familie
 /newfrontiers construction|building|farm ... physical construction, buildings, faction farms
 /newfrontiers building minesurvey <x> <z> <iron|coal> [radius] ... loaded-chunk actual-ore survey
 /newfrontiers footpath plan|list|inspect <route>|build <route>|reconcile ... persistent dirt-path network
+/newfrontiers lifecycle status|inspect|population|reconcile|transactions|transaction|history|force-extinct|advance|setstop|supply ...
+/newfrontiers protection status|inspect <settlement>|claim <x> <z>|bypass <player> <bool> ...
 /newfrontiers bloc|culture|diplomacy ... factions, cultures, relations, treaties, conflicts
 /newfrontiers waypoint|network|route|logistics ... graph and logistics records
 /newfrontiers infrastructure ...        autonomous infrastructure projects and validation
@@ -191,7 +197,7 @@ operations; they do not fabricate physical items or bypass real material/contain
 
 ## Verification summary
 
-- **570 unit tests passed, 0 failed; 46/46 required GameTests passed** on final code. Generation 2.3 verified the saved-Anvil bridge walkability audit, three additional real Create production facilities with physical inputs/outputs and single-copy restart persistence, four actual-ore mine surveys, eight structural presets, persistent footpath planning/build/reconciliation/restart in fresh uneven and water-crossing worlds (including an 8-cell supported deep-water dirt-path bridge with four pier shafts), and 19 in-game screenshots covering the new structures, routes, bridge crossing and overviews; see [`docs/SETTLEMENT_GENERATION_2_3.md`](docs/SETTLEMENT_GENERATION_2_3.md). Generation 2.2 additionally verified three operational Create facilities, exact material ledgers for acceptance/rolling/stony worlds, and eight bounded profiling scenarios ([`docs/SETTLEMENT_GENERATION_2_2.md`](docs/SETTLEMENT_GENERATION_2_2.md)).
+- **579 unit tests passed, 0 failed; 46/46 required GameTests passed** on final code. Generation 2.4 verified server-authoritative chunk-indexed protection (real-client break/place/container/refund/explosion checks plus saved-Anvil audit), persisted-identity extinction/quarantine blocking, exact-once conquest transfer with conserved currency supply, real dedicated-server restart recovery at all five destruction transaction boundaries, additive schema-13 migration, and optional isolated WorldEdit 7.3.8 adapter behavior (unauthorized rejection, authorized admin, console admin and unprotected terrain); see [`docs/SETTLEMENT_GENERATION_2_4.md`](docs/SETTLEMENT_GENERATION_2_4.md). Generation 2.3 verified the saved-Anvil bridge walkability audit, three additional real Create production facilities with physical inputs/outputs and single-copy restart persistence, four actual-ore mine surveys, eight structural presets, persistent footpath planning/build/reconciliation/restart in fresh uneven and water-crossing worlds (including an 8-cell supported deep-water dirt-path bridge with four pier shafts), and 19 in-game screenshots covering the new structures, routes, bridge crossing and overviews; see [`docs/SETTLEMENT_GENERATION_2_3.md`](docs/SETTLEMENT_GENERATION_2_3.md). Generation 2.2 additionally verified three operational Create facilities, exact material ledgers for acceptance/rolling/stony worlds, and eight bounded profiling scenarios ([`docs/SETTLEMENT_GENERATION_2_2.md`](docs/SETTLEMENT_GENERATION_2_2.md)).
 - Dedicated-server verification covered market trades/purchases/replay/monetary sinks, growth,
   migration, founding camp, real NPC-vs-NPC combat, real Superb Warfare `hpj_11` targeting/combat,
   cleanup on ceasefire, sourced-schematic construction and restart persistence.
@@ -237,6 +243,8 @@ Tracked documentation starts at:
 - [`docs/SUPERB_WARFARE_RESEARCH.md`](docs/SUPERB_WARFARE_RESEARCH.md)
 - [`docs/DEPENDENCY_MATRIX.md`](docs/DEPENDENCY_MATRIX.md)
 - [`docs/LICENSING_AND_PROVENANCE.md`](docs/LICENSING_AND_PROVENANCE.md)
+- [`docs/SETTLEMENT_GENERATION_2_4.md`](docs/SETTLEMENT_GENERATION_2_4.md)
+- [`docs/research/SETTLEMENT_GENERATION_2_4_EXTERNAL_RESEARCH.md`](docs/research/SETTLEMENT_GENERATION_2_4_EXTERNAL_RESEARCH.md)
 - Historical phase reports under `docs/PHASE*.md` and `docs/phases/PHASE_10_*.md`
 
 Phase 11 detailed local-only material (ignored by Git, retained in the working directory):

@@ -2,8 +2,8 @@
 
 **Status:** Phases 0–12 COMPLETE for their documented/approved scopes (Phase 12 explicit deferred/
 nonblocking limitations); Phase 13 not started.
-**Current world-data schema:** **10**. Phase 8–11 state is stored in additive tags; missing tags
-load empty and malformed records are quarantined per record.
+**Current world-data schema:** **13**. Phase 8–11 and Settlement Generation 2.1–2.4 state is stored in additive tags; missing tags
+load empty and malformed records are quarantined per record; schema-12->13 migration is additive with backup-before-write.
 
 ## 1. Goals and hard rules
 
@@ -208,3 +208,19 @@ Schema remains **12**. `FarmRecord` gains an optional additive `rotation` int ta
 ## Settlement Generation 2.3 persistence note
 
 Schema remains **12** (no bump). `NewFrontiersWorldData` adds an optional additive top-level `footpaths` list of route records. Each route persists stable ID, settlement pair, dimension, endpoints, ordered path points `(x,y,z,bridge,waterDepth)`, lifecycle status (`PLANNED`/`IN_PROGRESS`/`COMPLETED`/`BLOCKED`), optional project ID, message and deterministic ticks; malformed records are rejected/quarantined; reconciliation derives COMPLETED/BLOCKED from completed/failed/cancelled sitework projects; settlement deletion removes associated routes. `MineSiteSurvey`/`BuildingDefinition` farm `expected_inputs` are loader/data validation metadata, not new world state. Restart evidence: Scenario C `footpath plan` after clean restart returned `created=0 existing=1 blocked=0`, `footpath build` returned `operations=0 reused=true route COMPLETED`, persisted project `516cabd6-9a30-4acc-8522-c93aa3f3e71d` remained COMPLETED with exact 317/317 material consumption and the 306-point route/8 bridge cells unchanged; Scenario A restart preserved 11 new COMPLETED building/site projects, six farm records, active 16-container warehouse, and single-copy outputs (`flint=8`, `sand=8`, `red_sand=8`); Scenario B restart preserved the 304-point COMPLETED route and idempotent build/reconciliation. Material residual disclosure: Scenario A barn required 3,684 but consumed 3,126 because 558 matching cobblestone cells already placed beneath the barn were skipped; the 558 leftover cobblestone remained physically in staging chest `866,150,674` and is accounted in the physical audit, not claimed as consumed. Footpath build/reconciliation never creates duplicate projects/routes for a stable ID; actual-ore mine survey results and loaded-chunk-only behavior are recorded in the 2.3 validation reports.
+
+## Settlement Generation 2.4 persistence note
+
+Schema advances additively to **13** with real `migrateV12ToV13` (creating deterministic durable
+legacy `NpcRecord` identities for persisted population and active lifecycle records; existing data
+preserved, backup-before-write). New additive tags: `settlementLifecycles`,
+`destructionTransactions`, `settlementDestructionHistory`, `conquestEstates`, `protectionBypasses`
+and `attackContributions`; malformed records are quarantined, unknown/future schema remains
+read-only. Destruction progress persists every state transition and pause boundary; restart
+acceptance at all five boundaries (`ELIGIBLE`, `PREPARED`, `SETTLEMENT_FINALIZED`,
+`TERRITORY_RELEASED`, `BALANCE_TRANSFERRED`) preserved exact state and completed once after resume
+with conserved total supply. Protection claims are rebuilt from persisted active settlement/asset
+records via a revision counter; no claim state is storage-only. Scenario F injected malformed NPC
+record into `Gen24_Corrupt` and verified restart/force-extinct stayed `ACTIVE` with `unresolved=1`
+and no destruction transaction/history. **High-bank bridge hardening remains NOT VERIFIED/deferred**
+and no bridge/walkability persistence changed in 2.4.

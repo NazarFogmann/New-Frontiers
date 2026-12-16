@@ -163,6 +163,8 @@ public final class NewFrontiersCommands {
                 .then(buildingNode())
                 .then(constructionNode())
                 .then(footpathNode())
+                .then(lifecycleNode())
+                .then(protectionNode())
                 .then(farmNode())
                 .then(waypointNode())
                 .then(networkNode())
@@ -300,6 +302,430 @@ public final class NewFrontiersCommands {
                                 .suggests(NewFrontiersCommands::suggestBuildings)
                                 .then(Commands.argument("settlement", UuidArgument.uuid())
                                         .executes(NewFrontiersCommands::placeBuilding))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> lifecycleNode() {
+        return Commands.literal("lifecycle")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("status").executes(NewFrontiersCommands::lifecycleStatus))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::lifecycleInspect)))
+                .then(Commands.literal("population")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::lifecyclePopulation)))
+                .then(Commands.literal("reconcile")
+                        .executes(context -> lifecycleReconcile(context, null))
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(context -> lifecycleReconcile(context,
+                                        UuidArgument.getUuid(context, "settlement")))))
+                .then(Commands.literal("transactions").executes(NewFrontiersCommands::lifecycleTransactions))
+                .then(Commands.literal("transaction")
+                        .then(Commands.argument("transaction", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::lifecycleTransaction)))
+                .then(Commands.literal("history")
+                        .executes(context -> lifecycleHistory(context, null))
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(context -> lifecycleHistory(context,
+                                        UuidArgument.getUuid(context, "settlement")))))
+                .then(Commands.literal("owner")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .executes(NewFrontiersCommands::lifecycleOwner))))
+                .then(Commands.literal("bypass")
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .then(Commands.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool())
+                                        .executes(NewFrontiersCommands::lifecycleBypass))))
+                .then(Commands.literal("setstop")
+                        .then(Commands.argument("transaction", UuidArgument.uuid())
+                                .then(Commands.argument("state", StringArgumentType.word())
+                                        .executes(NewFrontiersCommands::lifecycleSetStop))))
+                .then(Commands.literal("advance")
+                        .then(Commands.argument("transaction", UuidArgument.uuid())
+                                .executes(context -> lifecycleAdvance(context, 8))
+                                .then(Commands.argument("steps", IntegerArgumentType.integer(1, 16))
+                                        .executes(context -> lifecycleAdvance(context,
+                                                IntegerArgumentType.getInteger(context, "steps"))))))
+                .then(Commands.literal("supply").executes(NewFrontiersCommands::lifecycleSupply))
+                .then(Commands.literal("force-extinct")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(context -> lifecycleForceExtinct(context, null, null))
+                                .then(Commands.argument("attacker", StringArgumentType.word())
+                                        .executes(context -> lifecycleForceExtinct(context,
+                                                StringArgumentType.getString(context, "attacker"), null))
+                                        .then(Commands.argument("boundary", StringArgumentType.word())
+                                                .executes(context -> lifecycleForceExtinct(context,
+                                                        StringArgumentType.getString(context, "attacker"),
+                                                        StringArgumentType.getString(context, "boundary")))))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> protectionNode() {
+        return Commands.literal("protection")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("status").executes(NewFrontiersCommands::protectionStatus))
+                .then(Commands.literal("claim")
+                        .then(Commands.argument("x", IntegerArgumentType.integer())
+                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                        .executes(NewFrontiersCommands::protectionClaim))))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::protectionInspect)))
+                .then(Commands.literal("bypass")
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .then(Commands.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool())
+                                        .executes(NewFrontiersCommands::lifecycleBypass))));
+    }
+
+    private static com.newfrontiers.lifecycle.SettlementLifecycleService lifecycleServiceOrFail(CommandSourceStack source) {
+        var service = com.newfrontiers.lifecycle.SettlementLifecycleService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Settlement lifecycle service is not loaded"));
+            return null;
+        }
+        return service.get();
+    }
+
+    private static java.util.UUID resolveOnlinePlayer(CommandSourceStack source, String name) {
+        if (name == null || name.isBlank()) return null;
+        var player = source.getServer().getPlayerList().getPlayerByName(name);
+        if (player != null) return player.getUUID();
+        try {
+            return java.util.UUID.fromString(name);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static int lifecycleStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = settlements().worldData();
+        var service = com.newfrontiers.lifecycle.SettlementLifecycleService.current().orElse(null);
+        long active = data.lifecycles().stream().filter(l -> l.state().isActive()).count();
+        long destroyed = data.lifecycles().stream().filter(l -> l.state() == com.newfrontiers.lifecycle.SettlementLifecycleState.DESTROYED).count();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Lifecycle status: active=" + active
+                + " destroyed=" + destroyed + " transactions=" + data.destructionTransactions().size()
+                + " pendingTransactions=" + (service == null ? 0 : service.pendingTransactions().size())
+                + " history=" + data.destructionHistories().size() + " estates=" + data.conquestEstates().size()
+                + " supply=" + (service == null ? "?" : service.totalCurrencySupply())), false);
+        return 1;
+    }
+
+    private static int lifecycleInspect(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        UUID id = UuidArgument.getUuid(context, "settlement");
+        var data = settlements().worldData();
+        var settlement = data.get(id).orElse(null);
+        if (settlement == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + id));
+            return 0;
+        }
+        var lifecycle = data.lifecycle(id).orElse(null);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Lifecycle settlement=" + settlement.name() + " [" + id
+                + "] state=" + (lifecycle == null ? "MISSING" : lifecycle.state())
+                + " living=" + (lifecycle == null ? "?" : lifecycle.authoritativeLiving())
+                + " dead=" + (lifecycle == null ? "?" : lifecycle.deadPopulation())
+                + " unresolved=" + (lifecycle == null ? "?" : lifecycle.unresolvedRecords())
+                + " owner=" + (lifecycle == null ? null : lifecycle.ownerPlayerId())
+                + " tx=" + (lifecycle == null ? null : lifecycle.destructionTransactionId())
+                + " populationField=" + settlement.population()
+                + " active=" + data.isSettlementActive(id)
+                + " message=" + (lifecycle == null ? "" : lifecycle.message())), false);
+        return 1;
+    }
+
+    private static int lifecyclePopulation(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        UUID id = UuidArgument.getUuid(context, "settlement");
+        var data = settlements().worldData();
+        if (data.get(id).isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + id));
+            return 0;
+        }
+        var records = data.npcsForSettlement(id);
+        long alive = records.stream().filter(com.newfrontiers.npc.NpcRecord::isAlive).count();
+        long dead = records.size() - alive;
+        source.sendSuccess(() -> Component.literal(PREFIX + "Authoritative population settlement=" + id
+                + " records=" + records.size() + " living=" + alive + " dead=" + dead
+                + " quarantined=" + (data.hasQuarantinedNpcForSettlement(id) ? 1 : 0)
+                + " aggregateField=" + data.get(id).orElseThrow().population()), false);
+        for (var npc : records) {
+            source.sendSuccess(() -> Component.literal("  [" + npc.id() + "] " + npc.name() + " state="
+                    + npc.lifeState().id() + " entity=" + (npc.entityUuid() == null ? "<none>" : npc.entityUuid())), false);
+        }
+        return 1;
+    }
+
+    private static int lifecycleReconcile(CommandContext<CommandSourceStack> context, UUID settlementId) {
+        CommandSourceStack source = context.getSource();
+        var service = lifecycleServiceOrFail(source);
+        if (service == null) return 0;
+        try {
+            if (settlementId == null) {
+                int count = service.reconcileAll(64, 24);
+                source.sendSuccess(() -> Component.literal(PREFIX + "Lifecycle reconciled settlements=" + count
+                        + " pendingTransactions=" + service.pendingTransactions().size()), false);
+            } else {
+                var result = service.reconcile(settlementId);
+                int processed = service.processPendingTransactions(8);
+                source.sendSuccess(() -> Component.literal(PREFIX + "Reconcile settlement=" + result.settlementId()
+                        + " state=" + result.state() + " living=" + result.living() + " dead=" + result.dead()
+                        + " unresolved=" + result.unresolved() + " tx=" + result.transactionId()
+                        + " processedTx=" + processed + " message=" + result.message()), false);
+            }
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Lifecycle reconcile failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int lifecycleTransactions(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var transactions = settlements().worldData().destructionTransactions();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Destruction transactions (" + transactions.size() + "):"), false);
+        for (var tx : transactions) {
+            source.sendSuccess(() -> Component.literal("  [" + tx.id() + "] settlement=" + tx.settlementId()
+                    + " state=" + tx.state() + " amount=" + tx.amount() + " recipient=" + tx.recipientKind()
+                    + "/" + tx.recipientKey() + " attackerPlayer=" + tx.attackerPlayerId()
+                    + " attackerFaction=" + tx.attackerFactionId() + " pauseAfter=" + tx.pauseAfterState()
+                    + " message=" + tx.message()), false);
+        }
+        return transactions.size();
+    }
+
+    private static int lifecycleTransaction(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        UUID id = UuidArgument.getUuid(context, "transaction");
+        var tx = settlements().worldData().destructionTransaction(id).orElse(null);
+        if (tx == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown destruction transaction: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Transaction [" + tx.id() + "] settlement=" + tx.settlementId()
+                + " state=" + tx.state() + " attackerPlayer=" + tx.attackerPlayerId()
+                + " attackerFaction=" + tx.attackerFactionId() + " recipient=" + tx.recipientKind()
+                + " key=" + tx.recipientKey() + " amount=" + tx.amount() + " domain=" + tx.currencyDomain()
+                + " idempotency=" + tx.idempotencyKey() + " reservationsCancelled=" + tx.reservationsCancelled()
+                + " pauseAfter=" + tx.pauseAfterState() + " created=" + tx.createdTick()
+                + " updated=" + tx.updatedTick() + " message=" + tx.message()), false);
+        return 1;
+    }
+
+    private static int lifecycleHistory(CommandContext<CommandSourceStack> context, UUID settlementId) {
+        CommandSourceStack source = context.getSource();
+        var data = settlements().worldData();
+        var list = settlementId == null ? data.destructionHistories()
+                : data.destructionHistory(settlementId).map(List::of).orElse(List.of());
+        source.sendSuccess(() -> Component.literal(PREFIX + "Destruction history (" + list.size() + "):"), false);
+        for (var h : list) {
+            source.sendSuccess(() -> Component.literal("  settlement=" + h.settlementId() + " " + h.name()
+                    + " faction=" + h.previousFactionId() + " population=" + h.previousPopulation()
+                    + " finalLiving=" + h.finalAuthoritativeLiving()
+                    + " attackerPlayer=" + h.attackerPlayerId() + " attackerFaction=" + h.attackerFactionId()
+                    + " recipient=" + h.recipientKind() + "/" + h.recipientKey()
+                    + " amount=" + h.transferredAmount() + " tx=" + h.transactionId()
+                    + " destroyedTick=" + h.destroyedTick() + " message=" + h.message()), false);
+        }
+        return list.size();
+    }
+
+    private static int lifecycleOwner(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!source.hasPermission(3)) {
+            source.sendFailure(Component.literal(PREFIX + "Owner assignment requires administrative permission level 3"));
+            return 0;
+        }
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        String playerName = StringArgumentType.getString(context, "player");
+        var data = settlements().worldData();
+        if (data.get(settlementId).isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
+            return 0;
+        }
+        try {
+            UUID owner = "clear".equalsIgnoreCase(playerName) ? null : resolveOnlinePlayer(source, playerName);
+            if (!"clear".equalsIgnoreCase(playerName) && owner == null) {
+                source.sendFailure(Component.literal(PREFIX + "Player not online/parseable: " + playerName));
+                return 0;
+            }
+            var service = lifecycleServiceOrFail(source);
+            if (service == null) return 0;
+            var lifecycle = data.lifecycle(settlementId).orElseGet(
+                    () -> com.newfrontiers.lifecycle.SettlementLifecycleRecord.initial(settlementId, service.now()));
+            data.putLifecycle(lifecycle.withOwner(owner, service.now()));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Settlement owner set settlement=" + settlementId
+                    + " owner=" + owner), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Owner update failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int lifecycleBypass(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!source.hasPermission(3)) {
+            source.sendFailure(Component.literal(PREFIX + "Protection bypass requires administrative permission level 3"));
+            return 0;
+        }
+        String playerName = StringArgumentType.getString(context, "player");
+        boolean enabled = com.mojang.brigadier.arguments.BoolArgumentType.getBool(context, "enabled");
+        UUID playerId = resolveOnlinePlayer(source, playerName);
+        if (playerId == null) {
+            source.sendFailure(Component.literal(PREFIX + "Player not online/parseable: " + playerName));
+            return 0;
+        }
+        try {
+            settlements().worldData().setProtectionBypass(playerId, enabled);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Protection admin bypass player=" + playerName
+                    + " [" + playerId + "] enabled=" + enabled + " (persisted/auditable)"), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Bypass update failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int lifecycleSetStop(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (!source.hasPermission(3)) {
+            source.sendFailure(Component.literal(PREFIX + "Transaction checkpoint control requires permission level 3"));
+            return 0;
+        }
+        UUID tx = UuidArgument.getUuid(context, "transaction");
+        String state = StringArgumentType.getString(context, "state");
+        var service = lifecycleServiceOrFail(source);
+        if (service == null) return 0;
+        try {
+            service.setPauseAfter(tx, "none".equalsIgnoreCase(state) ? "" : state);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Transaction " + tx + " pauseAfter="
+                    + ("none".equalsIgnoreCase(state) ? "" : state)), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Setstop failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int lifecycleAdvance(CommandContext<CommandSourceStack> context, int steps) {
+        CommandSourceStack source = context.getSource();
+        var service = lifecycleServiceOrFail(source);
+        if (service == null) return 0;
+        UUID tx = UuidArgument.getUuid(context, "transaction");
+        try {
+            int applied = service.advanceTransaction(tx, steps);
+            var record = settlements().worldData().destructionTransaction(tx).orElseThrow();
+            source.sendSuccess(() -> Component.literal(PREFIX + "Transaction " + tx + " steps=" + applied
+                    + " state=" + record.state() + " amount=" + record.amount()
+                    + " message=" + record.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Advance failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int lifecycleSupply(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = settlements().worldData();
+        long treasuries = data.economies().stream().mapToLong(e -> e.currencyBalance()).sum();
+        long wallets = data.playerWallets().stream().mapToLong(w -> w.balance()).sum();
+        long estates = data.conquestEstates().stream().mapToLong(e -> e.balance()).sum();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Currency supply total=" + (treasuries + wallets + estates)
+                + " treasuries=" + treasuries + " wallets=" + wallets + " estates=" + estates
+                + " estateAccounts=" + data.conquestEstates().size()), false);
+        return 1;
+    }
+
+    private static int lifecycleForceExtinct(CommandContext<CommandSourceStack> context, String attackerName,
+                                              String boundary) {
+        CommandSourceStack source = context.getSource();
+        if (!source.hasPermission(3)) {
+            source.sendFailure(Component.literal(PREFIX + "Force extinction requires administrative permission level 3"));
+            return 0;
+        }
+        var service = lifecycleServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        UUID attacker = attackerName == null || "none".equalsIgnoreCase(attackerName) ? null
+                : resolveOnlinePlayer(source, attackerName);
+        if (attackerName != null && !"none".equalsIgnoreCase(attackerName) && attacker == null) {
+            source.sendFailure(Component.literal(PREFIX + "Attacker player not online/parseable: " + attackerName));
+            return 0;
+        }
+        try {
+            int count = service.forceExtinguish(settlementId, attacker, "",
+                    boundary == null || "none".equalsIgnoreCase(boundary) ? "" : boundary);
+            var data = settlements().worldData();
+            var pending = data.nonTerminalDestructionFor(settlementId);
+            String txMessage = "tx=none";
+            if (pending.isPresent()) {
+                var tx = pending.get();
+                int applied = service.advanceTransaction(tx.id(), 16);
+                var after = data.destructionTransaction(tx.id()).orElseThrow();
+                txMessage = "tx=" + tx.id() + " state=" + after.state() + " steps=" + applied
+                        + " pauseAfter=" + after.pauseAfterState();
+            }
+            String summary = "Force-extinct admin operation settlement=" + settlementId
+                    + " markedDead=" + count + " attacker=" + attacker + " " + txMessage;
+            source.sendSuccess(() -> Component.literal(PREFIX + summary), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Force-extinct failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int protectionStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.protection.ProtectionService.current().orElse(null);
+        var adapter = com.newfrontiers.protection.WorldEditAdapter.current();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Protection status: "
+                + (service == null ? "service=unavailable" : service.status())
+                + " worldEdit=[" + (adapter == null ? "not-initialized" : adapter.statusLine()) + "]"), false);
+        return 1;
+    }
+
+    private static int protectionClaim(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        int x = IntegerArgumentType.getInteger(context, "x");
+        int z = IntegerArgumentType.getInteger(context, "z");
+        var service = com.newfrontiers.protection.ProtectionService.current().orElse(null);
+        var hit = service == null ? java.util.Optional.<com.newfrontiers.protection.ProtectionService.ClaimHit>empty()
+                : service.claimAt(source.getLevel(), new net.minecraft.core.BlockPos(x, 64, z));
+        source.sendSuccess(() -> Component.literal(PREFIX + "Protection claim at " + x + "," + z + " => "
+                + hit.map(h -> h.settlementId() + "/" + h.kind()).orElse("unclaimed")), false);
+        return 1;
+    }
+
+    private static int protectionInspect(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var data = settlements().worldData();
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var settlement = data.get(settlementId).orElse(null);
+        if (settlement == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement: " + settlementId));
+            return 0;
+        }
+        var lifecycle = data.lifecycle(settlementId).orElse(null);
+        var territory = data.territoryPlan(settlementId).orElse(null);
+        var service = com.newfrontiers.protection.ProtectionService.current().orElse(null);
+        var centerHit = service == null ? java.util.Optional.<com.newfrontiers.protection.ProtectionService.ClaimHit>empty()
+                : service.claimAt(source.getLevel(), settlement.center());
+        boolean centerProtected = centerHit.isPresent();
+        String centerClaimOwner = centerHit.map(h -> h.settlementId() + "/" + h.kind()).orElse("none");
+        source.sendSuccess(() -> Component.literal(PREFIX + "Protection settlement=" + settlement.name() + " [" + settlementId
+                + "] state=" + (lifecycle == null ? "MISSING" : lifecycle.state())
+                + " owner=" + (lifecycle == null ? null : lifecycle.ownerPlayerId())
+                + " territory=" + (territory == null ? "none" : "bounds=[" + territory.minX() + "," + territory.minZ()
+                        + ".." + territory.maxX() + "," + territory.maxZ() + "] complete=" + territory.preparationComplete())
+                + " centerClaimProtected=" + centerProtected
+                + " centerClaimOwner=" + centerClaimOwner
+                + " buildings=" + data.buildingsForSettlement(settlementId).size()
+                + " projects=" + data.projectsForSettlement(settlementId).size()
+                + " farms=" + data.farms().stream().filter(f -> f.settlementId().equals(settlementId)).count()
+                + " warehouse=" + data.centralWarehouse(settlementId).isPresent()), false);
+        return 1;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> footpathNode() {

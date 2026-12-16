@@ -71,6 +71,12 @@ public final class ServerLifecycle {
             SettlementService settlements = SettlementService.load(event.getServer());
             NpcService.load(settlements, event.getServer());
             EconomyService.start(settlements, scheduler);
+            com.newfrontiers.lifecycle.SettlementLifecycleService.start(settlements, event.getServer(), scheduler);
+            com.newfrontiers.protection.ProtectionService protection =
+                    com.newfrontiers.protection.ProtectionService.start(settlements.worldData(), event.getServer());
+            String worldEditVersion = net.neoforged.fml.ModList.get().getModContainerById("worldedit")
+                    .map(container -> container.getModInfo().getVersion().toString()).orElse(null);
+            com.newfrontiers.protection.WorldEditAdapter.start(protection, event.getServer(), worldEditVersion);
             DiplomacyService diplomacy = DiplomacyService.load(settlements)
                     .withClock(() -> event.getServer().overworld().getGameTime());
             diplomacy.scheduleExpirations(scheduler);
@@ -198,6 +204,13 @@ public final class ServerLifecycle {
         com.newfrontiers.planning.CityPlanService.clear();
         ConstructionService.current().ifPresent(ConstructionService::stop);
         EconomyService.current().ifPresent(EconomyService::stop);
+        com.newfrontiers.lifecycle.SettlementLifecycleService.current().ifPresent(
+                com.newfrontiers.lifecycle.SettlementLifecycleService::stop);
+        com.newfrontiers.lifecycle.SettlementLifecycleService.clear();
+        com.newfrontiers.protection.ProtectionService.current().ifPresent(
+                com.newfrontiers.protection.ProtectionService::stop);
+        com.newfrontiers.protection.ProtectionService.clear();
+        com.newfrontiers.protection.WorldEditAdapter.clear();
         NpcService.clear();
         RailwayService.current().ifPresent(RailwayService::stop);
         RailwayService.clear();

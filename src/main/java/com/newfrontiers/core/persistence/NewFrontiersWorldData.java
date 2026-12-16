@@ -17,12 +17,20 @@ import com.newfrontiers.diplomacy.DiplomaticEvent;
 import com.newfrontiers.diplomacy.ReputationKey;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.footpath.FootpathRoute;
+import com.newfrontiers.lifecycle.AttackContribution;
+import com.newfrontiers.lifecycle.ConquestEstateAccount;
+import com.newfrontiers.lifecycle.DestructionTransaction;
+import com.newfrontiers.lifecycle.SettlementDestructionHistory;
+import com.newfrontiers.lifecycle.SettlementLifecycleRecord;
+import com.newfrontiers.lifecycle.SettlementLifecycleState;
 import com.newfrontiers.infrastructure.InfrastructureProject;
 import com.newfrontiers.infrastructure.InfrastructureRecord;
 import com.newfrontiers.logistics.LogisticsRequest;
 import com.newfrontiers.logistics.NetworkConnection;
 import com.newfrontiers.logistics.Waypoint;
 import com.newfrontiers.npc.NpcDataException;
+import com.newfrontiers.npc.NpcLifeState;
+import com.newfrontiers.npc.NpcNeeds;
 import com.newfrontiers.railway.CargoManifest;
 import com.newfrontiers.railway.RailwayAssignment;
 import com.newfrontiers.railway.RailwayConstructionProject;
@@ -85,7 +93,8 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 12;
+    public static final int CURRENT_SCHEMA_VERSION = 13;
+    public static final int MAX_ATTACK_CONTRIBUTIONS = 512;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
     private static final String TAG_SETTLEMENTS = "settlements";
@@ -139,6 +148,12 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_TERRITORY_PLANS = "territoryPlans";
     private static final String TAG_SETTLEMENT_BLUEPRINTS = "settlementBlueprints";
     private static final String TAG_FOOTPATHS = "footpaths";
+    private static final String TAG_SETTLEMENT_LIFECYCLES = "settlementLifecycles";
+    private static final String TAG_DESTRUCTION_TRANSACTIONS = "destructionTransactions";
+    private static final String TAG_DESTRUCTION_HISTORY = "settlementDestructionHistory";
+    private static final String TAG_CONQUEST_ESTATES = "conquestEstates";
+    private static final String TAG_PROTECTION_BYPASSES = "protectionBypasses";
+    private static final String TAG_ATTACK_CONTRIBUTIONS = "attackContributions";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -158,7 +173,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(8, NewFrontiersWorldData::migrateV8ToV9),
             Map.entry(9, NewFrontiersWorldData::migrateV9ToV10),
             Map.entry(10, NewFrontiersWorldData::migrateV10ToV11),
-            Map.entry(11, NewFrontiersWorldData::migrateV11ToV12));
+            Map.entry(11, NewFrontiersWorldData::migrateV11ToV12),
+            Map.entry(12, NewFrontiersWorldData::migrateV12ToV13));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -173,6 +189,13 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, TerritoryPlan> territoryPlans = new LinkedHashMap<>();
     private final Map<UUID, String> settlementBlueprints = new LinkedHashMap<>();
     private final Map<UUID, FootpathRoute> footpaths = new LinkedHashMap<>();
+    private final Map<UUID, SettlementLifecycleRecord> settlementLifecycles = new LinkedHashMap<>();
+    private final Map<UUID, DestructionTransaction> destructionTransactions = new LinkedHashMap<>();
+    private final Map<UUID, SettlementDestructionHistory> destructionHistory = new LinkedHashMap<>();
+    private final Map<String, ConquestEstateAccount> conquestEstates = new LinkedHashMap<>();
+    private final Map<UUID, Boolean> protectionBypasses = new LinkedHashMap<>();
+    private final List<AttackContribution> attackContributions = new ArrayList<>();
+    private long protectionRevision;
     private final Map<UUID, FarmRecord> farms = new LinkedHashMap<>();
     private final Map<UUID, WorkerAssignment> workers = new LinkedHashMap<>();
     private final Map<ReputationKey, Integer> reputation = new LinkedHashMap<>();
@@ -336,7 +359,9 @@ public final class NewFrontiersWorldData extends SavedData {
         readTerritoryPlans(tag);
         readSettlementBlueprints(tag);
         readFootpaths(tag);
+        readLifecycleStores(tag);
         boolean repaired = repairMissingEconomies();
+        repaired |= repairMissingLifecycleRecords();
         readRejected(tag.get(TAG_REJECTED));
 
         this.schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -1416,6 +1441,57 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
+    /**
+     * Real 12->13 migration: preserve all state, add lifecycle/transaction/estate stores, and give
+     * persisted legacy population counts durable NPC identities. No old record is silently dropped.
+     */
+    private static CompoundTag migrateV12ToV13(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        ListTag npcs = migrated.contains(TAG_NPCS, Tag.TAG_LIST)
+                ? migrated.getList(TAG_NPCS, Tag.TAG_COMPOUND) : new ListTag();
+        Map<UUID, Integer> existing = new LinkedHashMap<>();
+        for (int i = 0; i < npcs.size(); i++) {
+            CompoundTag raw = npcs.getCompound(i);
+            if (raw.hasUUID("settlementId")) {
+                existing.merge(raw.getUUID("settlementId"), 1, Integer::sum);
+            }
+        }
+        if (migrated.contains(TAG_SETTLEMENTS, Tag.TAG_LIST)) {
+            ListTag settlements = migrated.getList(TAG_SETTLEMENTS, Tag.TAG_COMPOUND);
+            for (int i = 0; i < settlements.size(); i++) {
+                CompoundTag raw = settlements.getCompound(i);
+                try {
+                    SettlementRecord record = SettlementRecord.fromTag(raw);
+                    int have = existing.getOrDefault(record.id(), 0);
+                    for (int ordinal = have; ordinal < record.population(); ordinal++) {
+                        UUID npcId = UUID.nameUUIDFromBytes(("newfrontiers:legacy-resident:"
+                                + record.id() + ":" + ordinal).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        NpcRecord resident = new NpcRecord(npcId, record.id(),
+                                "Legacy Resident " + (ordinal + 1), record.cultureId(), record.factionId(),
+                                "", record.dimension(), record.center(), null, NpcNeeds.initial(),
+                                NpcLifeState.ALIVE, null, record.foundedTick());
+                        npcs.add(resident.toTag());
+                    }
+                } catch (SettlementDataException | RuntimeException ignored) {
+                    // Invalid settlement tags remain quarantined by the normal parser.
+                }
+            }
+        }
+        migrated.put(TAG_NPCS, npcs);
+        putEmptyListIfAbsent(migrated, TAG_SETTLEMENT_LIFECYCLES);
+        putEmptyListIfAbsent(migrated, TAG_DESTRUCTION_TRANSACTIONS);
+        putEmptyListIfAbsent(migrated, TAG_DESTRUCTION_HISTORY);
+        putEmptyListIfAbsent(migrated, TAG_CONQUEST_ESTATES);
+        putEmptyListIfAbsent(migrated, TAG_PROTECTION_BYPASSES);
+        putEmptyListIfAbsent(migrated, TAG_ATTACK_CONTRIBUTIONS);
+        migrated.putInt(TAG_SCHEMA_VERSION, 13);
+        return migrated;
+    }
+
+    private static void putEmptyListIfAbsent(CompoundTag tag, String key) {
+        if (!tag.contains(key, Tag.TAG_LIST)) tag.put(key, new ListTag());
+    }
+
     private void readTerritoryPlans(CompoundTag tag) {
         forEachCompound(tag.get(TAG_TERRITORY_PLANS), raw -> {
             try {
@@ -1502,6 +1578,87 @@ public final class NewFrontiersWorldData extends SavedData {
                 rejected.add(new RejectedRecord(raw, e.getMessage()));
             }
         });
+    }
+
+    private void readLifecycleStores(CompoundTag tag) {
+        forEachCompound(tag.get(TAG_SETTLEMENT_LIFECYCLES), raw -> {
+            try {
+                SettlementLifecycleRecord record = SettlementLifecycleRecord.fromTag(raw);
+                if (!settlements.containsKey(record.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "lifecycle record references unknown settlement"));
+                } else if (settlementLifecycles.putIfAbsent(record.settlementId(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate lifecycle record for settlement"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_DESTRUCTION_TRANSACTIONS), raw -> {
+            try {
+                DestructionTransaction transaction = DestructionTransaction.fromTag(raw);
+                if (!settlements.containsKey(transaction.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "destruction transaction references unknown settlement"));
+                } else if (destructionTransactions.putIfAbsent(transaction.id(), transaction) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate destruction transaction id"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_DESTRUCTION_HISTORY), raw -> {
+            try {
+                SettlementDestructionHistory history = SettlementDestructionHistory.fromTag(raw);
+                if (destructionHistory.putIfAbsent(history.settlementId(), history) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate destruction history for settlement"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_CONQUEST_ESTATES), raw -> {
+            try {
+                ConquestEstateAccount account = ConquestEstateAccount.fromTag(raw);
+                if (conquestEstates.putIfAbsent(account.key(), account) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate conquest estate account"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_PROTECTION_BYPASSES), raw -> {
+            if (raw.hasUUID("playerId")) {
+                protectionBypasses.put(raw.getUUID("playerId"), raw.getBoolean("enabled"));
+            } else {
+                rejected.add(new RejectedRecord(raw, "protection bypass missing player id"));
+            }
+        });
+        forEachCompound(tag.get(TAG_ATTACK_CONTRIBUTIONS), raw -> {
+            try {
+                attackContributions.add(AttackContribution.fromTag(raw));
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+        if (attackContributions.size() > MAX_ATTACK_CONTRIBUTIONS) {
+            attackContributions.subList(0, attackContributions.size() - MAX_ATTACK_CONTRIBUTIONS).clear();
+        }
+    }
+
+    private boolean repairMissingLifecycleRecords() {
+        boolean repaired = false;
+        for (SettlementRecord settlement : settlements.values()) {
+            if (settlementLifecycles.containsKey(settlement.id())) continue;
+            int living = 0, dead = 0;
+            for (NpcRecord npc : npcs.values()) {
+                if (!npc.settlementId().equals(settlement.id())) continue;
+                if (npc.isAlive()) living++; else dead++;
+            }
+            settlementLifecycles.put(settlement.id(), new SettlementLifecycleRecord(settlement.id(),
+                    SettlementLifecycleState.ACTIVE, living, dead, 0, null, null, 0L, 0L,
+                    "migrated/initialized active lifecycle"));
+            repaired = true;
+        }
+        return repaired;
     }
 
     private void readRejected(Tag rejectedTag) {
@@ -1824,7 +1981,9 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         settlements.put(record.id(), record);
         economies.putIfAbsent(record.id(), SettlementEconomy.createDefault(record.id()));
+        settlementLifecycles.putIfAbsent(record.id(), SettlementLifecycleRecord.initial(record.id(), 0L));
         markDirty();
+        protectionChanged();
     }
 
     public void update(SettlementRecord record) throws SettlementDataException {
@@ -1873,6 +2032,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         centralWarehouses.put(warehouse.settlementId(), warehouse);
         markDirty();
+        protectionChanged();
     }
 
     public boolean removeCentralWarehouse(UUID settlementId) {
@@ -1882,6 +2042,7 @@ public final class NewFrontiersWorldData extends SavedData {
         boolean removed = centralWarehouses.remove(settlementId) != null;
         if (removed) {
             markDirty();
+            protectionChanged();
         }
         return removed;
     }
@@ -1910,6 +2071,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         territoryPlans.put(plan.settlementId(), plan);
         markDirty();
+        protectionChanged();
     }
 
     public Optional<String> settlementBlueprintArchive(UUID settlementId) {
@@ -1931,6 +2093,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         settlementBlueprints.put(settlementId, json);
         markDirty();
+        protectionChanged();
     }
 
     public List<FootpathRoute> footpaths() {
@@ -1951,6 +2114,7 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("duplicate footpath id: " + route.id());
         }
         markDirty();
+        protectionChanged();
     }
 
     public void updateFootpath(FootpathRoute route) throws SettlementDataException {
@@ -1960,6 +2124,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         footpaths.put(route.id(), route);
         markDirty();
+        protectionChanged();
     }
 
     public Optional<PerimeterSegment> perimeterSegment(UUID id) {
@@ -1994,6 +2159,7 @@ public final class NewFrontiersWorldData extends SavedData {
         ensureWritable();
         if (id != null && buildings.remove(id) != null) {
             markDirty();
+            protectionChanged();
         }
     }
 
@@ -2006,6 +2172,7 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("duplicate project id");
         }
         markDirty();
+        protectionChanged();
     }
 
     public void updateProject(ConstructionProject project) throws SettlementDataException {
@@ -2036,6 +2203,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         buildings.put(building.id(), building);
         markDirty();
+        protectionChanged();
     }
 
     public List<BuildingInstance> buildings() {
@@ -2053,6 +2221,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         farms.put(farm.id(), farm);
         markDirty();
+        protectionChanged();
     }
 
     public void updateFarm(FarmRecord farm) throws SettlementDataException {
@@ -2062,6 +2231,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         farms.put(farm.id(), farm);
         markDirty();
+        protectionChanged();
     }
 
     public Optional<FarmRecord> farm(UUID id) {
@@ -3208,6 +3378,8 @@ public final class NewFrontiersWorldData extends SavedData {
             });
             buildings.values().removeIf(building -> building.settlementId().equals(id));
             centralWarehouses.remove(id);
+        settlementLifecycles.remove(id);
+        destructionTransactions.values().removeIf(tx -> tx.settlementId().equals(id));
         territoryPlans.remove(id);
         settlementBlueprints.remove(id);
         footpaths.values().removeIf(route -> route.settlementA().equals(id) || route.settlementB().equals(id));
@@ -3290,6 +3462,7 @@ public final class NewFrontiersWorldData extends SavedData {
                             || removedWaypoints.contains(survey.waypointId())
                             || removedSegments.contains(survey.segmentId()));
             markDirty();
+            protectionChanged();
         }
         return Optional.ofNullable(removed);
     }
@@ -3304,6 +3477,7 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("NPC already exists: " + record.id());
         }
         npcs.put(record.id(), record);
+        refreshLifecycleNpcCounts(record.settlementId());
         markDirty();
     }
 
@@ -3314,6 +3488,7 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("NPC does not exist: " + record.id());
         }
         npcs.put(record.id(), record);
+        refreshLifecycleNpcCounts(record.settlementId());
         markDirty();
     }
 
@@ -3324,9 +3499,22 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         NpcRecord removed = npcs.remove(id);
         if (removed != null) {
+            refreshLifecycleNpcCounts(removed.settlementId());
             markDirty();
         }
         return Optional.ofNullable(removed);
+    }
+
+    private void refreshLifecycleNpcCounts(UUID settlementId) {
+        SettlementLifecycleRecord record = settlementLifecycles.get(settlementId);
+        if (record == null) return;
+        int living = 0, dead = 0;
+        for (NpcRecord npc : npcs.values()) {
+            if (!npc.settlementId().equals(settlementId)) continue;
+            if (npc.isAlive()) living++; else dead++;
+        }
+        settlementLifecycles.put(settlementId, record.withCounts(living, dead,
+                record.unresolvedRecords(), record.lastReconciledTick()));
     }
 
     public List<NpcRecord> npcs() {
@@ -3536,6 +3724,33 @@ public final class NewFrontiersWorldData extends SavedData {
             footpathList.add(route.toTag());
         }
         root.put(TAG_FOOTPATHS, footpathList);
+        saveLifecycleStores(root);
+    }
+
+    private void saveLifecycleStores(CompoundTag root) {
+        ListTag lifecycles = new ListTag();
+        for (SettlementLifecycleRecord record : settlementLifecycles.values()) lifecycles.add(record.toTag());
+        root.put(TAG_SETTLEMENT_LIFECYCLES, lifecycles);
+        ListTag transactions = new ListTag();
+        for (DestructionTransaction transaction : destructionTransactions.values()) transactions.add(transaction.toTag());
+        root.put(TAG_DESTRUCTION_TRANSACTIONS, transactions);
+        ListTag history = new ListTag();
+        for (SettlementDestructionHistory record : destructionHistory.values()) history.add(record.toTag());
+        root.put(TAG_DESTRUCTION_HISTORY, history);
+        ListTag estates = new ListTag();
+        for (ConquestEstateAccount account : conquestEstates.values()) estates.add(account.toTag());
+        root.put(TAG_CONQUEST_ESTATES, estates);
+        ListTag bypasses = new ListTag();
+        for (Map.Entry<UUID, Boolean> entry : protectionBypasses.entrySet()) {
+            CompoundTag tag = new CompoundTag();
+            tag.putUUID("playerId", entry.getKey());
+            tag.putBoolean("enabled", entry.getValue());
+            bypasses.add(tag);
+        }
+        root.put(TAG_PROTECTION_BYPASSES, bypasses);
+        ListTag attacks = new ListTag();
+        for (AttackContribution contribution : attackContributions) attacks.add(contribution.toTag());
+        root.put(TAG_ATTACK_CONTRIBUTIONS, attacks);
     }
 
     private void savePhase11(CompoundTag root) {
@@ -3755,11 +3970,204 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     public List<SettlementRecord> settlements() {
+        return settlements.values().stream().filter(record -> !isSettlementDestroyed(record.id())).toList();
+    }
+
+    public List<SettlementRecord> allSettlementRecords() {
         return List.copyOf(settlements.values());
     }
 
     public int settlementCount() {
-        return settlements.size();
+        return (int) settlements.keySet().stream().filter(id -> !isSettlementDestroyed(id)).count();
+    }
+
+    public boolean isSettlementDestroyed(UUID settlementId) {
+        SettlementLifecycleRecord record = settlementLifecycles.get(settlementId);
+        return record != null && record.state() == SettlementLifecycleState.DESTROYED;
+    }
+
+    public boolean isSettlementActive(UUID settlementId) {
+        return settlements.containsKey(settlementId) && !isSettlementDestroyed(settlementId);
+    }
+
+    public Optional<SettlementLifecycleRecord> lifecycle(UUID settlementId) {
+        return settlementId == null ? Optional.empty() : Optional.ofNullable(settlementLifecycles.get(settlementId));
+    }
+
+    public List<SettlementLifecycleRecord> lifecycles() {
+        return List.copyOf(settlementLifecycles.values());
+    }
+
+    public void putLifecycle(SettlementLifecycleRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("lifecycle record references unknown settlement");
+        }
+        SettlementLifecycleRecord previous = settlementLifecycles.put(record.settlementId(), record);
+        markDirty();
+        if (previous == null || previous.state() != record.state()) protectionChanged();
+    }
+
+    public Optional<DestructionTransaction> destructionTransaction(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(destructionTransactions.get(id));
+    }
+
+    public List<DestructionTransaction> destructionTransactions() {
+        return List.copyOf(destructionTransactions.values());
+    }
+
+    public Optional<DestructionTransaction> nonTerminalDestructionFor(UUID settlementId) {
+        return destructionTransactions.values().stream()
+                .filter(tx -> tx.settlementId().equals(settlementId) && !tx.state().terminal()).findFirst();
+    }
+
+    public boolean putDestructionTransaction(DestructionTransaction transaction) throws SettlementDataException {
+        ensureWritable();
+        if (transaction == null || !settlements.containsKey(transaction.settlementId())) {
+            throw new SettlementDataException("destruction transaction references unknown settlement");
+        }
+        DestructionTransaction existing = destructionTransactions.get(transaction.id());
+        if (existing != null) {
+            if (!existing.equals(transaction)) {
+                throw new SettlementDataException("destruction transaction id conflict: " + transaction.id());
+            }
+            return false;
+        }
+        for (DestructionTransaction other : destructionTransactions.values()) {
+            if (other.settlementId().equals(transaction.settlementId()) && !other.state().terminal()
+                    && !other.id().equals(transaction.id())) {
+                throw new SettlementDataException("settlement already has a pending destruction transaction: " + other.id());
+            }
+        }
+        destructionTransactions.put(transaction.id(), transaction);
+        markDirty();
+        return true;
+    }
+
+    public void updateDestructionTransaction(DestructionTransaction transaction) throws SettlementDataException {
+        ensureWritable();
+        if (transaction == null || !destructionTransactions.containsKey(transaction.id())) {
+            throw new SettlementDataException("unknown destruction transaction");
+        }
+        destructionTransactions.put(transaction.id(), transaction);
+        markDirty();
+    }
+
+    public Optional<SettlementDestructionHistory> destructionHistory(UUID settlementId) {
+        return settlementId == null ? Optional.empty() : Optional.ofNullable(destructionHistory.get(settlementId));
+    }
+
+    public List<SettlementDestructionHistory> destructionHistories() {
+        return List.copyOf(destructionHistory.values());
+    }
+
+    public void putDestructionHistory(SettlementDestructionHistory history) throws SettlementDataException {
+        ensureWritable();
+        if (history == null || !settlements.containsKey(history.settlementId())) {
+            throw new SettlementDataException("destruction history references unknown settlement");
+        }
+        destructionHistory.put(history.settlementId(), history);
+        markDirty();
+    }
+
+    public Optional<ConquestEstateAccount> conquestEstate(String key) {
+        return key == null ? Optional.empty() : Optional.ofNullable(conquestEstates.get(key));
+    }
+
+    public List<ConquestEstateAccount> conquestEstates() {
+        return List.copyOf(conquestEstates.values());
+    }
+
+    public void putConquestEstate(ConquestEstateAccount account) throws SettlementDataException {
+        ensureWritable();
+        if (account == null) throw new SettlementDataException("conquest estate account is required");
+        conquestEstates.put(account.key(), account);
+        markDirty();
+    }
+
+    public boolean isProtectionBypass(UUID playerId) {
+        return playerId != null && Boolean.TRUE.equals(protectionBypasses.get(playerId));
+    }
+
+    public void setProtectionBypass(UUID playerId, boolean enabled) throws SettlementDataException {
+        ensureWritable();
+        if (playerId == null) throw new SettlementDataException("player id is required");
+        protectionBypasses.put(playerId, enabled);
+        markDirty();
+    }
+
+    public Map<UUID, Boolean> protectionBypasses() {
+        return Map.copyOf(protectionBypasses);
+    }
+
+    public void addAttackContribution(AttackContribution contribution) throws SettlementDataException {
+        ensureWritable();
+        if (contribution == null) throw new SettlementDataException("attack contribution is required");
+        attackContributions.add(contribution);
+        if (attackContributions.size() > MAX_ATTACK_CONTRIBUTIONS) {
+            attackContributions.subList(0, attackContributions.size() - MAX_ATTACK_CONTRIBUTIONS).clear();
+        }
+        markDirty();
+    }
+
+    public List<AttackContribution> attackContributions() {
+        return List.copyOf(attackContributions);
+    }
+
+    public List<AttackContribution> attackContributionsForSettlement(UUID settlementId) {
+        return attackContributions.stream().filter(c -> c.settlementId().equals(settlementId)).toList();
+    }
+
+    public void clearAttackContributions(UUID settlementId) throws SettlementDataException {
+        ensureWritable();
+        if (attackContributions.removeIf(c -> c.settlementId().equals(settlementId))) markDirty();
+    }
+
+    public boolean hasQuarantinedNpcForSettlement(UUID settlementId) {
+        if (settlementId == null) return false;
+        for (RejectedRecord rejectedRecord : rejected) {
+            CompoundTag tag = rejectedRecord.tag();
+            if (tag.hasUUID("settlementId") && settlementId.equals(tag.getUUID("settlementId"))
+                    && tag.hasUUID("id")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Releases active territory/warehouse/perimeter/footpath membership without erasing history/assets. */
+    public int releaseSettlementTerritory(UUID settlementId) throws SettlementDataException {
+        ensureWritable();
+        if (settlementId == null) return 0;
+        int removed = 0;
+        if (territoryPlans.remove(settlementId) != null) removed++;
+        int before = perimeterSegments.size();
+        perimeterSegments.values().removeIf(segment -> segment.settlementId().equals(settlementId));
+        removed += before - perimeterSegments.size();
+        if (centralWarehouses.remove(settlementId) != null) removed++;
+        before = footpaths.size();
+        footpaths.values().removeIf(route -> route.settlementA().equals(settlementId)
+                || route.settlementB().equals(settlementId));
+        removed += before - footpaths.size();
+        if (removed > 0) {
+            markDirty();
+            protectionChanged();
+        }
+        return removed;
+    }
+
+    public List<com.newfrontiers.railway.RailwayTariffReservation> openTariffReservationsFor(UUID payerSettlementId) {
+        return railwayTariffReservations.values().stream()
+                .filter(r -> r.status().isOpen() && (payerSettlementId == null
+                        || payerSettlementId.equals(r.payerSettlementId()))).toList();
+    }
+
+    public long protectionRevision() {
+        return protectionRevision;
+    }
+
+    public void protectionChanged() {
+        protectionRevision++;
     }
 
     public int npcCount() {

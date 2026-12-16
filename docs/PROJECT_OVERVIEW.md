@@ -1,9 +1,9 @@
 # New Frontiers — Project Overview
 
-**Document status:** includes Settlement Generation 2.2 production/operational/reliability closure (local mission evidence under `run/asset_pipeline/settlement_generation_2_2/`) and Settlement Generation 2.3 bridge correction, four-preset/facility expansion and persistent inter-settlement footpaths (local mission evidence under `run/asset_pipeline/settlement_generation_2_3/`).
+**Document status:** includes Settlement Generation 2.2 production/operational/reliability closure (local mission evidence under `run/asset_pipeline/settlement_generation_2_2/`), Settlement Generation 2.3 bridge correction, four-preset/facility expansion and persistent inter-settlement footpaths (`run/asset_pipeline/settlement_generation_2_3/`), and Settlement Generation 2.4 protection, extinction lifecycle, conquest transfer and optional WorldEdit adapter (`run/asset_pipeline/settlement_generation_2_4/`).
 **Date:** 2026-12-16
 **Target:** Minecraft Java Edition 1.21.1, NeoForge 21.1.x (verified 21.1.268), Java 21
-**Current world schema:** 10 (Phase 8–11 state additive; malformed records quarantined)
+**Current world schema:** 13 (Phase 8–11 and Generation 2.1–2.4 state additive; malformed records quarantined; schema 12 migrates to 13)
 
 ## 1. What New Frontiers is
 
@@ -126,6 +126,24 @@ Generation 2 remains the default path. Normal `newfrontiers settlement create` s
 ## Settlement Generation 2.3 bridge, facility and footpath extension
 
 Generation 2.3 (2026-12-16) builds on 2.2 without changing the default 34-structure catalogue/capacity contract. It corrects road/bridge deck elevation and support generation (all deck columns share one dry height, every deck cell has direct support, piers at endpoints/every third row; `RoadWalkabilityValidator` regression coverage and saved-Anvil Gen2.2 defect audit), and adds three extra optional NWU Create production definitions (`nwu_frontier_flint_works` 13×6×11 gravel->flint, `nwu_frontier_sand_mill` 11×6×13 sandstone->sand, `nwu_frontier_terracotta_mill` 13×6×13 terracotta->red_sand) physically built and operationally verified with exact physical input/output, collection, single-copy restart and physical residual audit. It adds four mine structural/site presets (iron/coal × preindustrial/industrial) whose placement gate requires an actual loaded-chunk `MineSiteSurvey` target ore and whose structures contain no ore/extraction features, plus two observation towers and two outposts as structural presets only. It adds persistent `minecraft:dirt_path` inter-settlement footpaths: stable deterministic route IDs, deterministic per-dimension MST network planning, one-wide paths with oak stair elevation transitions, dry supported deep-water dirt-path bridges with piers, obstruction clearance, additive schema-12 `footpaths` persistence, normal central-warehouse material flow, and idempotent build/reconcile/restart behavior. Acceptance covered a fresh uneven-terrain world (`NF_Settlement_Gen23_Uneven`) and two fresh water-crossing worlds (`NF_Settlement_Gen23_Water` and `NF_Settlement_Gen23_Bridge`), with saved-Anvil audits, 11 screenshots of all new structures plus footpaths/bridge/overview, and 570/570 JUnit + 46/46 GameTests. Optional external-mod research (WorldEdit, Xaero World Map/Minimap) documented without adding dependencies/bundling third-party material; Gen 2.4/2.5 boundaries are planning notes only. See `docs/SETTLEMENT_GENERATION_2_3.md` and `docs/research/SETTLEMENT_GENERATION_2_3_EXTERNAL_RESEARCH.md`.
+
+## Settlement Generation 2.4 protection, extinction lifecycle and optional WorldEdit adapter
+
+Generation 2.4 (2026-12-16) builds on 2.3 without changing default generation, the 34-structure
+capacity contract or material accounting. It adds native server-authoritative chunk-indexed
+settlement protection (active settlement/territory/blueprint envelope/building/project/farm/
+warehouse/footpath claims; owner/faction/explicit persisted admin bypass authorization; guards for
+break/place/interact/explosion/piston/lava/trample/tool/commands; failed-placement refund and
+resync; unprotected terrain remains editable), authoritative persisted-NPC population extinction
+with quarantine/unloaded safety, durable `ELIGIBLE -> ... -> COMPLETED` destruction transactions
+with tariff reservation release, exact-once player/faction/neutral estate conquest transfer and
+bounded estate supply accounting, additive schema-13 persistence with schema-12 migration, and an
+absent-safe reflection-only optional WorldEdit 7.3.8 `EditSessionEvent`/`Extent` adapter (no bundled
+dependency). Acceptance evidence includes Scenarios A-G, dedicated-server restart at every
+transaction boundary, saved-Anvil audits, 579/579 JUnit and 46/46 GameTests; local artifacts under
+ignored `run/asset_pipeline/settlement_generation_2_4/`. High-bank cliff-height bridge hardening
+remains deferred/NOT VERIFIED. See `docs/SETTLEMENT_GENERATION_2_4.md` and
+`docs/research/SETTLEMENT_GENERATION_2_4_EXTERNAL_RESEARCH.md`.
 
 ## Licensing policy (2026-12-16 migration)
 

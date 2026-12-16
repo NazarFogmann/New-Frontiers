@@ -220,13 +220,24 @@ balancing/measurement. These are ideas only; none are implemented.
 - Evidence and handoff: ignored `run/asset_pipeline/settlement_generation_2_3/` reports/logs/screenshots/physical audits/material ledgers, `docs/SETTLEMENT_GENERATION_2_3.md`, and verified local backup bundle.
 - **Known limitations (NOT fixed in 2.3):** footpath deep-water bridge acceptance uses low-bank water crossing (deck at water surface-relative channel); cliff-height bank deck ramping is not generalized/verified. Scenario C deepened the isolated river channel for deep-water test coverage; isolated setup also cleared natural sweet_berry_bush flora and some stale footpath-build conflicts as disclosed in the 2.3 doc. Scenario A built the full sitework footprint, barn/warehouse, 3 existing production and all 11 new structures, but did not re-build all 30 main residential/civic plots in that world (default catalogue/capacity unchanged; 2.1/2.2 full-build evidence remains historical).
 
-## Future work — Settlement Generation 2.4 / 2.5 boundaries (NOT STARTED)
+## Generation 2.4 — settlement protection, extinction lifecycle, conquest transfer and optional WorldEdit adapter (COMPLETE)
+**Status: COMPLETE for the 2.4 mission scope; high-bank bridge hardening remains NOT VERIFIED/deferred.**
 
-These are planning boundaries only; no implementation or dependency was added in 2.3.
+- Native server-authoritative chunk-indexed protection (`com.newfrontiers.protection`): claims from active settlement lifecycle, territory polygons, persisted blueprint envelopes, buildings, projects, farms, warehouse/containers and footpaths; owner/faction/explicit persisted admin bypass authorization; NeoForge guards for break/place/right-click/entity/explosion/piston/lava/trample/tool/command; failed placement refund + inventory resync; ordinary unprotected terrain remains editable.
+- Authoritative population extinction (`com.newfrontiers.lifecycle`): persisted `NpcRecord` identities/lifecycles, durable founder/legacy identities, malformed/quarantined record blocking, unloaded/partial/restart safety.
+- Durable destruction lifecycle: `ELIGIBLE -> PREPARED -> SETTLEMENT_FINALIZED -> TERRITORY_RELEASED -> BALANCE_TRANSFERRED -> COMPLETED`, deterministic tx IDs/references, tariff reservation release, historical record/building preservation, active claim/territory release, exact-once source debit and player/faction/neutral-estate credit, bounded conquest estate accounts and total currency supply conservation.
+- Optional reflection-only WorldEdit 7.3.8 adapter: absent-safe/version-gated/fail-safe, `EditSessionEvent`/`Extent` proxy blocking unauthorized protected mutations before dispatch, authorized admin/console support, no dependency or bundled external jar.
+- Schema 13 additive persistence with real schema-12->13 legacy migration and quarantine behavior.
+- Verification: JUnit 579/579, GameTests 46/46, license/JAR validation, Scenario A real-client protection + saved-Anvil audit, Scenario B/C/D/F lifecycle/quarantine/quarantine-blocked extinction evidence, Scenario E dedicated-server restart at all five boundaries, Scenario G isolated WorldEdit runtime matrix; local evidence under `run/asset_pipeline/settlement_generation_2_4/`.
+- Evidence and handoff: `docs/SETTLEMENT_GENERATION_2_4.md`, `docs/research/SETTLEMENT_GENERATION_2_4_EXTERNAL_RESEARCH.md`, ignored reports/logs/screenshots and verified local backup bundle.
 
-- **Generation 2.4 — optional WorldEdit interoperability and terrain/bridge hardening.** Candidate scope: absent-safe optional adapter around a supported WorldEdit API (research baseline: WorldEdit 7.3.8 NeoForge for MC 1.21.1, GPL-3.0-only, `sha512=e039492d…` in `docs/research/SETTLEMENT_GENERATION_2_3_EXTERNAL_RESEARCH.md`) for operator inspection/export, plus own-code high-bank bridge/terrain generalization. Boundaries: New Frontiers remains authoritative for settlements/footpaths/materials; no mandatory WorldEdit dependency; no bundled/relicensed third-party code; separate license review and explicit mission before any adapter ships.
+## Future work — Settlement Generation 2.5 boundary (NOT STARTED)
+
+These are planning notes only; no implementation or dependency was added in 2.4.
+
 - **Generation 2.5 — optional Xaero map/minimap route/waypoint visibility.** Candidate scope: optional client-only read-only projection of durable footpath/settlement markers if a supported API or written permission exists (research baseline: Xaero's World Map 1.47.0 and Minimap 26.6.0 NeoForge 1.21.1, All Rights Reserved, exact SHA-512 hashes recorded). Boundaries: no bundled/copied ARR code/assets, no Mixin/internal class assumptions, no server dependency on Xaero, absent-safe no-op behavior, no unloaded-terrain leakage.
-- Phase 13 and both future generations remain **NOT STARTED** pending an explicit new mission.
+- Phase 13 and Generation 2.5 remain **NOT STARTED** pending an explicit new mission.
+- High-bank cliff-height bridge hardening was not implemented in 2.4 and remains **NOT VERIFIED**; existing 2.3 dry/supported/walkable bridge guarantees are preserved unchanged.
 
 ## Licensing policy (2026-12-16 migration)
 

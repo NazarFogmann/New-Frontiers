@@ -1,6 +1,6 @@
 # Dependency Matrix
 
-**Status:** synchronized with the Phase 11 repository state (2026-12-14).
+**Status:** synchronized with the Settlement Generation 2.4 repository state (2026-12-16).
 **Authoritative sources:** `gradle.properties`, `build.gradle`, `src/main/templates/META-INF/neoforge.mods.toml`.
 
 ## 1. Platform and build toolchain
@@ -57,6 +57,12 @@ See `docs/LICENSING_AND_PROVENANCE.md` and `docs/SUPERB_WARFARE_RESEARCH.md`.
   compile/runtime dependencies. The game runs with bundled original building fallback definitions
   when no external datapack is installed; external assets are not committed/bundled.
 - **Prism Launcher / local client performance mods:** test environment tools only, not shipped.
+- **WorldEdit 7.3.8 (optional, isolated research/adapter verification):** GPL-3.0-only upstream;
+  never a build or required runtime dependency, never bundled in the New Frontiers JAR. The
+  optional `WorldEditAdapter` uses reflection only and is absent-safe/version-gated/fail-safe. The
+  sandbox jar and source notes remain under ignored
+  `run/asset_pipeline/settlement_generation_2_4/external_research/`; see
+  `docs/research/SETTLEMENT_GENERATION_2_4_EXTERNAL_RESEARCH.md`.
 
 ## 3. Known compatibility notes and risks
 
@@ -73,8 +79,9 @@ See `docs/LICENSING_AND_PROVENANCE.md` and `docs/SUPERB_WARFARE_RESEARCH.md`.
 
 ## 4. Verification snapshot
 
-- Final unit suite: **466 tests passed, 0 failed**.
-- Final required GameTests: **44/44 passed** on clean test world.
+- Final unit suite (Generation 2.4): **579 tests passed, 0 failed**; required GameTests **46/46
+  passed** on final code; dev/release license validation passed and JAR inspection confirmed no
+  bundled WorldEdit or other third-party code.
 - Clean clone from `phase-11-final` bundle: build passed, 466 unit tests passed, 44/44 GameTests
   passed after supplying local required mod jars in `run/mods/`; jar SHA-256 matched
   `9BBC6D89CB9F5536608F92A9D0E6EC82EC0EDBFE5D33298924B8B589AFF07F56`.

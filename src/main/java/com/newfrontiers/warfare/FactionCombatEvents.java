@@ -100,6 +100,8 @@ public final class FactionCombatEvents {
                     tick));
             if (record != null) {
                 applyCasualty(data, record, actor);
+                com.newfrontiers.lifecycle.SettlementLifecycleService.current()
+                        .ifPresent(service -> service.recordAttack(record, event.getSource()));
             }
         } catch (Throwable e) {
             LOGGER.debug("Faction death observation failed: {}", e.getMessage());
@@ -112,17 +114,13 @@ public final class FactionCombatEvents {
         if (settlement == null) {
             return;
         }
-        if (settlement.population() > 0) {
-            SettlementRecord updated = new SettlementRecord(settlement.id(), settlement.name(),
-                    settlement.cultureId(), settlement.factionId(), settlement.dimension(), settlement.center(),
-                    settlement.stage(), settlement.population() - 1, settlement.foundedTick());
-            data.update(updated);
-        }
         long tick = FactionCombatService.current().map(FactionCombatService::now).orElse(0L);
+        // Authoritative population is derived from persisted NpcRecords by NpcService/lifecycle.
+        int living = (int) data.npcsForSettlement(settlement.id()).stream()
+                .filter(com.newfrontiers.npc.NpcRecord::isAlive).count();
         data.addRegionalEvent(new com.newfrontiers.regional.RegionalEventRecord(UUID.randomUUID(),
                 settlement.id(), "COMBAT_CASUALTY", "observed hostile combat death of " + record.name(),
-                "settlement population reduced to " + Math.max(0, settlement.population() - 1)
-                        + "; faction engagements recorded",
+                "authoritative living population " + living + "; faction engagements recorded",
                 "restore security and allow migration/recovery", tick));
         if (actor != null && actor.bloc() != null && !actor.bloc().isBlank() && !targetBlocBlank(record)
                 && !actor.bloc().equals(record.blocId())) {
