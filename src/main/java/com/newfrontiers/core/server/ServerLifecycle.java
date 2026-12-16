@@ -77,6 +77,7 @@ public final class ServerLifecycle {
             String worldEditVersion = net.neoforged.fml.ModList.get().getModContainerById("worldedit")
                     .map(container -> container.getModInfo().getVersion().toString()).orElse(null);
             com.newfrontiers.protection.WorldEditAdapter.start(protection, event.getServer(), worldEditVersion);
+            com.newfrontiers.cartography.CartographyService.start(settlements, event.getServer(), scheduler);
             DiplomacyService diplomacy = DiplomacyService.load(settlements)
                     .withClock(() -> event.getServer().overworld().getGameTime());
             diplomacy.scheduleExpirations(scheduler);
@@ -211,6 +212,9 @@ public final class ServerLifecycle {
                 com.newfrontiers.protection.ProtectionService::stop);
         com.newfrontiers.protection.ProtectionService.clear();
         com.newfrontiers.protection.WorldEditAdapter.clear();
+        com.newfrontiers.cartography.CartographyService.current().ifPresent(
+                com.newfrontiers.cartography.CartographyService::stop);
+        com.newfrontiers.cartography.CartographyService.clear();
         NpcService.clear();
         RailwayService.current().ifPresent(RailwayService::stop);
         RailwayService.clear();

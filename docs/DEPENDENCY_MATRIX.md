@@ -1,6 +1,6 @@
 # Dependency Matrix
 
-**Status:** synchronized with the Settlement Generation 2.4 repository state (2026-12-16).
+**Status:** synchronized with the Settlement Generation 2.5 repository state (2026-12-16).
 **Authoritative sources:** `gradle.properties`, `build.gradle`, `src/main/templates/META-INF/neoforge.mods.toml`.
 
 ## 1. Platform and build toolchain
@@ -63,6 +63,13 @@ See `docs/LICENSING_AND_PROVENANCE.md` and `docs/SUPERB_WARFARE_RESEARCH.md`.
   sandbox jar and source notes remain under ignored
   `run/asset_pipeline/settlement_generation_2_4/external_research/`; see
   `docs/research/SETTLEMENT_GENERATION_2_4_EXTERNAL_RESEARCH.md`.
+- **Xaero's Minimap 26.6.0 / World Map 1.47.0 (optional client-only display integration):**
+  All Rights Reserved upstream; never build or required runtime dependencies, never bundled or
+  copied. Client-only reflection/ASM adapters are exact-version gated and absent-safe; New
+  Frontiers works without either mod. Local jars/notes remain under ignored
+  `run/asset_pipeline/settlement_generation_2_5/external_research/`; see
+  `docs/research/SETTLEMENT_GENERATION_2_5_EXTERNAL_RESEARCH.md`. WorldEdit 7.3.8 remains
+  optional from 2.4.
 
 ## 3. Known compatibility notes and risks
 
@@ -79,9 +86,14 @@ See `docs/LICENSING_AND_PROVENANCE.md` and `docs/SUPERB_WARFARE_RESEARCH.md`.
 
 ## 4. Verification snapshot
 
-- Final unit suite (Generation 2.4): **579 tests passed, 0 failed**; required GameTests **46/46
-  passed** on final code; dev/release license validation passed and JAR inspection confirmed no
-  bundled WorldEdit or other third-party code.
+- Final unit suite (Generation 2.5): **590 tests passed, 0 failed**; required GameTests **48/48
+  passed** on final code; dev/release license validation **0 errors/0 warnings** and JAR
+  inspection (**2,125,440 bytes / 722 entries**) confirmed no bundled WorldEdit, Xaero or other
+  third-party classes/jars.
+- Generation 2.5 optional client matrix: runtime-verified Xaero Minimap 26.6.0 markers/personal
+  waypoint preservation and World Map 1.47.0 generated-border rendering/live refresh, plus
+  no-Xaero, Minimap-only, World Map-only, both-mod, reconnect/restart and Nether separation; no
+  Xaero/WorldEdit jars were added to the build/runtime dependency declarations.
 - Clean clone from `phase-11-final` bundle: build passed, 466 unit tests passed, 44/44 GameTests
   passed after supplying local required mod jars in `run/mods/`; jar SHA-256 matched
   `9BBC6D89CB9F5536608F92A9D0E6EC82EC0EDBFE5D33298924B8B589AFF07F56`.

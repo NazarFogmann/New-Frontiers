@@ -1,9 +1,9 @@
 # New Frontiers — Project Overview
 
-**Document status:** includes Settlement Generation 2.2 production/operational/reliability closure (local mission evidence under `run/asset_pipeline/settlement_generation_2_2/`), Settlement Generation 2.3 bridge correction, four-preset/facility expansion and persistent inter-settlement footpaths (`run/asset_pipeline/settlement_generation_2_3/`), and Settlement Generation 2.4 protection, extinction lifecycle, conquest transfer and optional WorldEdit adapter (`run/asset_pipeline/settlement_generation_2_4/`).
+**Document status:** includes Settlement Generation 2.2 production/operational/reliability closure (local mission evidence under `run/asset_pipeline/settlement_generation_2_2/`), Settlement Generation 2.3 bridge correction, four-preset/facility expansion and persistent inter-settlement footpaths (`run/asset_pipeline/settlement_generation_2_3/`), Settlement Generation 2.4 protection, extinction lifecycle, conquest transfer and optional WorldEdit adapter (`run/asset_pipeline/settlement_generation_2_4/`), and Settlement Generation 2.5 authoritative faction territory, settlement markers and optional Xaero World Map/Minimap integration (`run/asset_pipeline/settlement_generation_2_5/`).
 **Date:** 2026-12-16
 **Target:** Minecraft Java Edition 1.21.1, NeoForge 21.1.x (verified 21.1.268), Java 21
-**Current world schema:** 13 (Phase 8–11 and Generation 2.1–2.4 state additive; malformed records quarantined; schema 12 migrates to 13)
+**Current world schema:** 14 (Phase 8–11 and Generation 2.1–2.5 state additive; malformed records quarantined; schema 12 migrates to 13 via `migrateV12ToV13`, schema 13 migrates to 14 via `migrateV13ToV14`)
 
 ## 1. What New Frontiers is
 
@@ -144,6 +144,29 @@ transaction boundary, saved-Anvil audits, 579/579 JUnit and 46/46 GameTests; loc
 ignored `run/asset_pipeline/settlement_generation_2_4/`. High-bank cliff-height bridge hardening
 remains deferred/NOT VERIFIED. See `docs/SETTLEMENT_GENERATION_2_4.md` and
 `docs/research/SETTLEMENT_GENERATION_2_4_EXTERNAL_RESEARCH.md`.
+
+## Settlement Generation 2.5 authoritative territory, markers and optional Xaero integration
+
+Generation 2.5 (2026-12-16) builds additively without changing default generation, the 34-structure
+capacity contract, protection/lifecycle/conquest semantics or 2.3/2.4 behavior. It adds:
+authoritative persistent UUID-keyed dimension-scoped global faction territory represented as
+bounded chunk cells (max 4,096/record; bounded 64x64 admin rectangles; overlap-safe/quarantined;
+explicit admin commands only; political territory remains separate from protection claims) with
+deterministic boundary extraction; active-settlement map markers (persisted center/name/faction/
+category/stage; destroyed settlements excluded; rename/faction updates; neutral unaffiliated
+support); a versioned server-to-client snapshot/delta protocol with dimension-aware maps, paged
+CRC32 transfers, revision ordering, stale/duplicate/partial rejection and reconnect/resync
+recovery; additive schema-14 persistence (`factionTerritories`, `mapRevision`, real
+`migrateV13ToV14`); and optional client-only Xaero World Map 1.47.0 borders/tooltips and Minimap
+26.6.0 third-party waypoint markers behind exact version gates, with no compile/runtime dependency
+and no bundled All Rights Reserved code/assets. Acceptance evidence covers isolated Scenarios A-H,
+no-Xaero/Minimap-only/World Map-only/both client profiles, live updates, preserved personal
+waypoints, Nether separation, reconnect/clean restart and bounded 4,096-chunk pagination with
+590/590 JUnit, 48/48 GameTests and 0-error/0-warning license validation; local evidence under
+ignored `run/asset_pipeline/settlement_generation_2_5/`. See `docs/SETTLEMENT_GENERATION_2_5.md`
+and `docs/research/SETTLEMENT_GENERATION_2_5_EXTERNAL_RESEARCH.md`. High-bank bridge hardening
+remains NOT VERIFIED/deferred; Xaero support is exact-version and may need adapter updates for
+future Xaero releases.
 
 ## Licensing policy (2026-12-16 migration)
 

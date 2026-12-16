@@ -178,4 +178,5 @@ wallets and conquest estates.
   same scope boundary as the 2.3 acceptance; default catalogue/capacity unchanged).
 - `Gen24_Conquest3` extinction occurred at a coordinate overlapped by later settlements; claim
   release semantics are verified by `ProtectionAndWorldEditTest` and active listing exclusion.
-- Generation 2.5 (optional Xaero client-side map/minimap visibility) remains **NOT STARTED**.
+- Generation 2.5 (authoritative territory/markers and optional Xaero client-side map/minimap
+  visibility) has since been completed in a separate mission; see `docs/SETTLEMENT_GENERATION_2_5.md`.

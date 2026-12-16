@@ -210,6 +210,49 @@ public final class SettlementService {
         return data.allSettlementRecords().stream().sorted(DISPLAY_ORDER).toList();
     }
 
+    public SettlementRecord setFaction(UUID settlementId, String newFactionId)
+            throws SettlementDataException {
+        SettlementRecord record = data.get(settlementId)
+                .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+        String normalized;
+        try {
+            normalized = ContentIds.normalize(newFactionId);
+        } catch (IllegalArgumentException e) {
+            throw new SettlementDataException("invalid faction id: " + newFactionId, e);
+        }
+        ResourceLocation faction = ResourceLocation.tryParse(normalized);
+        boolean unaffiliated = com.newfrontiers.cartography.MapSnapshotBuilder.UNAFFILIATED.equals(normalized)
+                || "newfrontiers:neutral".equals(normalized);
+        if (faction == null || (!unaffiliated && PoliticalRegistry.current().bloc(faction).isEmpty())) {
+            throw new SettlementDataException("unknown faction: " + newFactionId);
+        }
+        if (record.factionId().equals(normalized)) return record;
+        SettlementRecord updated;
+        try {
+            updated = new SettlementRecord(record.id(), record.name(), record.cultureId(), normalized,
+                    record.dimension(), record.center(), record.stage(), record.population(), record.foundedTick());
+        } catch (IllegalArgumentException e) {
+            throw new SettlementDataException("invalid settlement ownership update: " + e.getMessage(), e);
+        }
+        data.update(updated);
+        return updated;
+    }
+
+    public SettlementRecord rename(UUID settlementId, String newName) throws SettlementDataException {
+        SettlementRecord record = data.get(settlementId)
+                .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+        SettlementRecord updated;
+        try {
+            updated = new SettlementRecord(record.id(), newName, record.cultureId(), record.factionId(),
+                    record.dimension(), record.center(), record.stage(), record.population(), record.foundedTick());
+        } catch (IllegalArgumentException e) {
+            throw new SettlementDataException("invalid settlement name: " + e.getMessage(), e);
+        }
+        if (updated.equals(record)) return record;
+        data.update(updated);
+        return updated;
+    }
+
     /** Administrative stage change used by Phase 4 construction diagnostics. */
     public SettlementRecord setStage(UUID settlementId, SettlementStage stage)
             throws SettlementDataException {

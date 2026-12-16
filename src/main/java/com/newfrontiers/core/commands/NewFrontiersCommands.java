@@ -12,6 +12,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import com.newfrontiers.cartography.CartographyService;
 import com.newfrontiers.economy.EconomyDataException;
 import com.newfrontiers.economy.EconomyService;
 import com.newfrontiers.economy.ItemResource;
@@ -165,6 +166,7 @@ public final class NewFrontiersCommands {
                 .then(footpathNode())
                 .then(lifecycleNode())
                 .then(protectionNode())
+                .then(com.newfrontiers.core.commands.MapCommands.node())
                 .then(farmNode())
                 .then(waypointNode())
                 .then(networkNode())
@@ -247,6 +249,15 @@ public final class NewFrontiersCommands {
                                 .then(Commands.argument("stage", StringArgumentType.string())
                                         .suggests(NewFrontiersCommands::suggestStages)
                                         .executes(NewFrontiersCommands::setSettlementStage))))
+                .then(Commands.literal("rename")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .then(Commands.argument("name", StringArgumentType.string())
+                                        .executes(NewFrontiersCommands::renameSettlement))))
+                .then(Commands.literal("setfaction")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .then(Commands.argument("faction", StringArgumentType.string())
+                                        .suggests(NewFrontiersCommands::suggestBlocs)
+                                        .executes(NewFrontiersCommands::setSettlementFaction))))
                 .then(Commands.literal("delete")
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::deleteSettlement)))
@@ -4095,6 +4106,44 @@ public final class NewFrontiersCommands {
             return 1;
         } catch (SettlementDataException e) {
             source.sendFailure(Component.literal(PREFIX + "Set stage failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int renameSettlement(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        SettlementService service = settlementServiceOrFail(source);
+        if (service == null) return 0;
+        UUID id = UuidArgument.getUuid(context, "id");
+        String name = StringArgumentType.getString(context, "name");
+        try {
+            SettlementRecord updated = service.rename(id, name);
+            CartographyService.current().ifPresent(CartographyService::reconcileNow);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Settlement renamed to '" + updated.name()
+                    + "' [" + updated.id() + "] mapRevision="
+                    + settlements().worldData().mapRevision()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Rename failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int setSettlementFaction(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        SettlementService service = settlementServiceOrFail(source);
+        if (service == null) return 0;
+        UUID id = UuidArgument.getUuid(context, "id");
+        String faction = StringArgumentType.getString(context, "faction");
+        try {
+            SettlementRecord updated = service.setFaction(id, faction);
+            CartographyService.current().ifPresent(CartographyService::reconcileNow);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Settlement faction set to "
+                    + updated.factionId() + " [" + updated.id() + "] mapRevision="
+                    + settlements().worldData().mapRevision()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Set faction failed: " + e.getMessage()));
             return 0;
         }
     }

@@ -4,6 +4,7 @@
 package com.newfrontiers.core.persistence;
 
 import com.newfrontiers.economy.EconomyDataException;
+import com.newfrontiers.cartography.FactionTerritory;
 import com.newfrontiers.construction.BuildingInstance;
 import com.newfrontiers.construction.CentralWarehouse;
 import com.newfrontiers.construction.PerimeterSegment;
@@ -93,7 +94,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 13;
+    public static final int CURRENT_SCHEMA_VERSION = 14;
     public static final int MAX_ATTACK_CONTRIBUTIONS = 512;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
@@ -154,6 +155,8 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_CONQUEST_ESTATES = "conquestEstates";
     private static final String TAG_PROTECTION_BYPASSES = "protectionBypasses";
     private static final String TAG_ATTACK_CONTRIBUTIONS = "attackContributions";
+    private static final String TAG_FACTION_TERRITORIES = "factionTerritories";
+    private static final String TAG_MAP_REVISION = "mapRevision";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -174,7 +177,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(9, NewFrontiersWorldData::migrateV9ToV10),
             Map.entry(10, NewFrontiersWorldData::migrateV10ToV11),
             Map.entry(11, NewFrontiersWorldData::migrateV11ToV12),
-            Map.entry(12, NewFrontiersWorldData::migrateV12ToV13));
+            Map.entry(12, NewFrontiersWorldData::migrateV12ToV13),
+            Map.entry(13, NewFrontiersWorldData::migrateV13ToV14));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -193,6 +197,8 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, DestructionTransaction> destructionTransactions = new LinkedHashMap<>();
     private final Map<UUID, SettlementDestructionHistory> destructionHistory = new LinkedHashMap<>();
     private final Map<String, ConquestEstateAccount> conquestEstates = new LinkedHashMap<>();
+    private final Map<UUID, FactionTerritory> factionTerritories = new LinkedHashMap<>();
+    private long mapRevision;
     private final Map<UUID, Boolean> protectionBypasses = new LinkedHashMap<>();
     private final List<AttackContribution> attackContributions = new ArrayList<>();
     private long protectionRevision;
@@ -360,6 +366,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readSettlementBlueprints(tag);
         readFootpaths(tag);
         readLifecycleStores(tag);
+        readCartographyStores(tag);
         boolean repaired = repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         readRejected(tag.get(TAG_REJECTED));
@@ -1488,6 +1495,15 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
+    /** Real 13->14 migration: preserve all state and add the authoritative cartography stores. */
+    private static CompoundTag migrateV13ToV14(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_FACTION_TERRITORIES);
+        if (!migrated.contains(TAG_MAP_REVISION, Tag.TAG_LONG)) migrated.putLong(TAG_MAP_REVISION, 0L);
+        migrated.putInt(TAG_SCHEMA_VERSION, 14);
+        return migrated;
+    }
+
     private static void putEmptyListIfAbsent(CompoundTag tag, String key) {
         if (!tag.contains(key, Tag.TAG_LIST)) tag.put(key, new ListTag());
     }
@@ -1984,6 +2000,7 @@ public final class NewFrontiersWorldData extends SavedData {
         settlementLifecycles.putIfAbsent(record.id(), SettlementLifecycleRecord.initial(record.id(), 0L));
         markDirty();
         protectionChanged();
+        bumpMapRevision();
     }
 
     public void update(SettlementRecord record) throws SettlementDataException {
@@ -1992,8 +2009,15 @@ public final class NewFrontiersWorldData extends SavedData {
         if (!settlements.containsKey(record.id())) {
             throw new SettlementDataException("settlement does not exist: " + record.id());
         }
-        settlements.put(record.id(), record);
+        SettlementRecord previous = settlements.put(record.id(), record);
         markDirty();
+        if (previous == null || !previous.name().equals(record.name())
+                || !previous.factionId().equals(record.factionId())
+                || !previous.dimension().equals(record.dimension())
+                || !previous.center().equals(record.center())
+                || previous.stage() != record.stage()) {
+            bumpMapRevision();
+        }
     }
 
     public Optional<Integer> storedRelation(DiplomacyKey key) {
@@ -3463,6 +3487,7 @@ public final class NewFrontiersWorldData extends SavedData {
                             || removedSegments.contains(survey.segmentId()));
             markDirty();
             protectionChanged();
+            bumpMapRevision();
         }
         return Optional.ofNullable(removed);
     }
@@ -3725,6 +3750,55 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         root.put(TAG_FOOTPATHS, footpathList);
         saveLifecycleStores(root);
+        saveCartographyStores(root);
+    }
+
+    private void saveCartographyStores(CompoundTag root) {
+        ListTag territories = new ListTag();
+        for (FactionTerritory territory : factionTerritories.values()) territories.add(territory.toTag());
+        root.put(TAG_FACTION_TERRITORIES, territories);
+        root.putLong(TAG_MAP_REVISION, mapRevision);
+    }
+
+    private void readCartographyStores(CompoundTag tag) {
+        mapRevision = Math.max(0L, tag.getLong(TAG_MAP_REVISION));
+        forEachCompound(tag.get(TAG_FACTION_TERRITORIES), raw -> {
+            try {
+                FactionTerritory territory = FactionTerritory.fromTag(raw);
+                if (factionTerritories.containsKey(territory.id())) {
+                    rejected.add(new RejectedRecord(raw, "duplicate territory id " + territory.id()));
+                    return;
+                }
+                if (territory.active()) {
+                    String conflict = findTerritoryConflict(territory, null);
+                    if (conflict != null) {
+                        rejected.add(new RejectedRecord(raw, conflict));
+                        return;
+                    }
+                }
+                factionTerritories.put(territory.id(), territory);
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+    }
+
+    private String findTerritoryConflict(FactionTerritory candidate, UUID excludeId) {
+        if (!candidate.active()) return null;
+        String dimension = candidate.dimensionId();
+        java.util.Set<Long> cells = new java.util.HashSet<>(candidate.chunkCells());
+        for (FactionTerritory other : factionTerritories.values()) {
+            if (!other.active() || other.id().equals(candidate.id())
+                    || (excludeId != null && other.id().equals(excludeId))) continue;
+            if (!other.dimensionId().equals(dimension)) continue;
+            for (long cell : other.chunkCells()) {
+                if (cells.contains(cell)) {
+                    return "territory overlaps active territory " + other.id() + " at chunk "
+                            + FactionTerritory.chunkX(cell) + "," + FactionTerritory.chunkZ(cell);
+                }
+            }
+        }
+        return null;
     }
 
     private void saveLifecycleStores(CompoundTag root) {
@@ -4005,7 +4079,52 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         SettlementLifecycleRecord previous = settlementLifecycles.put(record.settlementId(), record);
         markDirty();
-        if (previous == null || previous.state() != record.state()) protectionChanged();
+        if (previous == null || previous.state() != record.state()) {
+            protectionChanged();
+            bumpMapRevision();
+        }
+    }
+
+    public long mapRevision() {
+        return mapRevision;
+    }
+
+    public void bumpMapRevision() {
+        mapRevision++;
+        markDirty();
+    }
+
+    public List<FactionTerritory> factionTerritories() {
+        return List.copyOf(factionTerritories.values());
+    }
+
+    public Optional<FactionTerritory> factionTerritory(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(factionTerritories.get(id));
+    }
+
+    /** Validates duplicate ID and active-cell overlap, persists the territory and bumps map revision. */
+    public boolean putFactionTerritory(FactionTerritory territory) throws SettlementDataException {
+        ensureWritable();
+        if (territory == null) throw new SettlementDataException("territory is required");
+        if (!factionTerritories.containsKey(territory.id())) {
+            String conflict = findTerritoryConflict(territory, null);
+            if (conflict != null) throw new SettlementDataException(conflict);
+        } else {
+            String conflict = findTerritoryConflict(territory, territory.id());
+            if (conflict != null) throw new SettlementDataException(conflict);
+        }
+        FactionTerritory previous = factionTerritories.put(territory.id(), territory);
+        if (territory.equals(previous)) return false;
+        bumpMapRevision();
+        return true;
+    }
+
+    public Optional<FactionTerritory> removeFactionTerritory(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null) return Optional.empty();
+        FactionTerritory removed = factionTerritories.remove(id);
+        if (removed != null) bumpMapRevision();
+        return Optional.ofNullable(removed);
     }
 
     public Optional<DestructionTransaction> destructionTransaction(UUID id) {

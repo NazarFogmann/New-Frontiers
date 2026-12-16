@@ -231,13 +231,16 @@ balancing/measurement. These are ideas only; none are implemented.
 - Verification: JUnit 579/579, GameTests 46/46, license/JAR validation, Scenario A real-client protection + saved-Anvil audit, Scenario B/C/D/F lifecycle/quarantine/quarantine-blocked extinction evidence, Scenario E dedicated-server restart at all five boundaries, Scenario G isolated WorldEdit runtime matrix; local evidence under `run/asset_pipeline/settlement_generation_2_4/`.
 - Evidence and handoff: `docs/SETTLEMENT_GENERATION_2_4.md`, `docs/research/SETTLEMENT_GENERATION_2_4_EXTERNAL_RESEARCH.md`, ignored reports/logs/screenshots and verified local backup bundle.
 
-## Future work — Settlement Generation 2.5 boundary (NOT STARTED)
+## Generation 2.5 — authoritative faction territory, settlement markers and optional Xaero map/minimap integration (COMPLETE)
+**Status: COMPLETE for the 2.5 mission scope; high-bank bridge hardening remains NOT VERIFIED/deferred from 2.4.**
 
-These are planning notes only; no implementation or dependency was added in 2.4.
-
-- **Generation 2.5 — optional Xaero map/minimap route/waypoint visibility.** Candidate scope: optional client-only read-only projection of durable footpath/settlement markers if a supported API or written permission exists (research baseline: Xaero's World Map 1.47.0 and Minimap 26.6.0 NeoForge 1.21.1, All Rights Reserved, exact SHA-512 hashes recorded). Boundaries: no bundled/copied ARR code/assets, no Mixin/internal class assumptions, no server dependency on Xaero, absent-safe no-op behavior, no unloaded-terrain leakage.
-- Phase 13 and Generation 2.5 remain **NOT STARTED** pending an explicit new mission.
-- High-bank cliff-height bridge hardening was not implemented in 2.4 and remains **NOT VERIFIED**; existing 2.3 dry/supported/walkable bridge guarantees are preserved unchanged.
+- Authoritative global faction territory (`com.newfrontiers.cartography`): persisted UUID-keyed, dimension-scoped, chunk-aligned cells (max 4,096/record), bounded rectangle creation (max 64x64 chunks), overlap-safe create/update/load with deterministic quarantine of malformed/conflicting records; political territory is separate from 2.4 protection claims; explicit admin commands only, no automatic territory fabrication.
+- Settlement markers derived exclusively from persisted active settlement/lifecycle records: persisted center/dimension/name/faction/stage, neutral `newfrontiers:unaffiliated` support, deterministic bloc colors/symbols, destroyed/deleted exclusion, rename/faction update deltas, population-only no-op.
+- Versioned map protocol (`MapNetwork`, `MapCodec`, `ClientMapCache`): dimension-aware snapshots/deltas, paged max-12,000-byte transfers with CRC32 and a 1 MiB encoded cap, bounded marker/territory/cell counts, revision ordering, stale/duplicate/partial rejection and resync requests, initial join snapshots and delta publication on `mapRevision`.
+- Optional client-only Xaero integration (`com.newfrontiers.client.map`): exact version gates for Minimap 26.6.0 and World Map 1.47.0, absent/unsupported/init-failed fail-safe status, World Map runtime ASM highlighter subclass for faction border fills/outlines/tooltips with live invalidation, Minimap third-party waypoint origin preserving personal waypoints, dimension re-sync, and no compile/runtime dependency or bundled All Rights Reserved code/assets.
+- Schema 14 additive persistence (`factionTerritories`, `mapRevision`, real `migrateV13ToV14` with backup-before-write and no territory fabrication).
+- Verification: JUnit 590/590, required GameTests 48/48, dev/release license validation 0 errors/0 warnings, JAR inspection with no bundled third-party classes/jars; isolated-node server/client acceptance Scenarios A-H covering no-Xaero, Minimap-only, World Map-only, both-mod, sequential configurations, live marker/territory updates, personal waypoint preservation, reconnect/restart persistence, large bounded territory pagination/performance and Overworld/Nether separation; local evidence under `run/asset_pipeline/settlement_generation_2_5/`.
+- Evidence and handoff: `docs/SETTLEMENT_GENERATION_2_5.md`, `docs/research/SETTLEMENT_GENERATION_2_5_EXTERNAL_RESEARCH.md`, ignored reports/logs/screenshots and verified local backup bundle. Xaero runtime support is exact-version and may require updates for future Xaero releases; high-bank cliff bridge hardening remains NOT VERIFIED/deferred.
 
 ## Licensing policy (2026-12-16 migration)
 

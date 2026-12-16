@@ -2,8 +2,8 @@
 
 **Status:** Phases 0–12 COMPLETE for their documented/approved scopes (Phase 12 explicit deferred/
 nonblocking limitations); Phase 13 not started.
-**Current world-data schema:** **13**. Phase 8–11 and Settlement Generation 2.1–2.4 state is stored in additive tags; missing tags
-load empty and malformed records are quarantined per record; schema-12->13 migration is additive with backup-before-write.
+**Current world-data schema:** **14**. Phase 8–11 and Settlement Generation 2.1–2.5 state is stored in additive tags; missing tags
+load empty and malformed records are quarantined per record; schema-12->13 and schema-13->14 migrations are additive with backup-before-write.
 
 ## 1. Goals and hard rules
 
@@ -224,3 +224,20 @@ records via a revision counter; no claim state is storage-only. Scenario F injec
 record into `Gen24_Corrupt` and verified restart/force-extinct stayed `ACTIVE` with `unresolved=1`
 and no destruction transaction/history. **High-bank bridge hardening remains NOT VERIFIED/deferred**
 and no bridge/walkability persistence changed in 2.4.
+
+## Settlement Generation 2.5 persistence note
+
+Schema advances additively to **14** with real `migrateV13ToV14`: existing data is preserved and
+empty `factionTerritories` plus `mapRevision=0` are added when absent, without fabricating any
+territory. New additive stores: `factionTerritories` (UUID id, owner faction, dimension, sorted
+deduplicated chunk cells up to 4,096, revision, created/updated ticks, active flag, source) and
+`mapRevision`. Malformed records and active cell overlaps in the same dimension are quarantined in
+`rejected` while valid records load; unknown/future schemas remain read-only. `mapRevision` bumps
+on settlement creation/deletion, visible settlement updates (name/faction/dimension/center/stage),
+lifecycle state transitions and territory mutations, not population-only updates. Protocol data
+is derived from persisted state on demand; no client display marker/territory is stored in world
+save. Final acceptance world NBT audit (`run/asset_pipeline/settlement_generation_2_5/reports/
+validation/persistence_audit.json`): schema 14, mapRevision 45, 8 settlement records (7 active,
+1 destroyed), 10 active territories (Overworld 9 records/50 cells, Nether 1 record/4 cells), 0
+rejected records; clean restart restored `Cartography service ready: revision=41, 7 markers, 10
+territories` and final map revision 45. High-bank bridge hardening remains NOT VERIFIED/deferred.

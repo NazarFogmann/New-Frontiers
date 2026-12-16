@@ -40,6 +40,7 @@ public final class NewFrontiers {
 
         NpcRegistry.ENTITY_TYPES.register(modEventBus);
         modEventBus.addListener(NpcRegistry::onEntityAttributes);
+        modEventBus.addListener(com.newfrontiers.network.MapNetwork::registerPayloads);
 
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStarting);
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStarted);

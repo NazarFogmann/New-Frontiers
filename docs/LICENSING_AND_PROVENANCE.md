@@ -226,6 +226,20 @@ for optional reflection-only adapter verification; no WorldEdit or other third-p
 were added as a build/runtime dependency or bundled into the New Frontiers JAR. See
 `docs/research/SETTLEMENT_GENERATION_2_4_EXTERNAL_RESEARCH.md`.
 
+## Settlement Generation 2.5 additions (2026-12-16)
+
+Settlement Generation 2.5 added no new creative assets; all original building definitions remain
+listed in `docs/licensing/ASSET_ATTRIBUTION.md` under their existing CC-BY-SA-4.0 terms. New Java
+source/tests (`com.newfrontiers.cartography`, `com.newfrontiers.network`,
+`com.newfrontiers.client.map`, `CartographyTest`/`CartographyGameTests`) carry
+`SPDX-License-Identifier: GPL-3.0-or-later` and the 2026 New Frontiers contributors copyright.
+Xaero's Minimap 26.6.0 and World Map 1.47.0 are All Rights Reserved upstream; the jars were
+downloaded and inspected only inside the ignored local sandbox for optional reflection/ASM client
+adapter verification and are never bundled/copied or declared as build/runtime dependencies. The
+runtime-generated highlighter subclass is New Frontiers-owned bytecode that references optional
+Xaero API only when present; see
+`docs/research/SETTLEMENT_GENERATION_2_5_EXTERNAL_RESEARCH.md` for provenance and hashes.
+
 ## Release/distribution checklist
 
 - [x] Project source license chosen: GNU GPL v3.0 or later (`LICENSE`, `mod_license=GPL-3.0-or-later`,
@@ -235,7 +249,7 @@ were added as a build/runtime dependency or bundled into the New Frontiers JAR. 
 - [x] README and this document state the same policy: source GPL, assets CC-BY-SA, third-party terms
       retained, unresolved assets excluded, no endorsement of unofficial builds.
 - [x] No Mojang game files or assets redistributed.
-- [x] No Create/Superb Warfare/Kotlin for Forge/Millénaire/WorldEdit jars, code or assets bundled/copied.
+- [x] No Create/Superb Warfare/Kotlin for Forge/Millénaire/WorldEdit/Xaero jars, code or assets bundled/copied.
 - [x] Create and Kotlin for Forge declared required; Superb Warfare declared optional (no jar bundled).
 - [x] No third-party schematic with unclear permission included in the repository/mod; local-only
       assets excluded from Git and JAR.
