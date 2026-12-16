@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 New Frontiers contributors
+
 package com.newfrontiers.construction;
 
 /** Explicit policy controlling which existing blocks a building may replace. */

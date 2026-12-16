@@ -262,3 +262,17 @@ or automated Create railway dispatch; detailed local-only reports are under
 ## Settlement Generation 2.2 architecture and reliability additions
 
 `BuildingDefinitionLoader` now enforces production metadata integrity (farm offsets within structure bounds, required blocks physically present, expected outputs non-empty, output block required, duplicate production asset rejection by structure signature). `CityPlanService.selectProductionCatalog` defensively excludes decorative-only, mismatched and duplicate production assets and exposes real-vs-blocked production inventory. `ProjectExecutor` rotates farm water-source/output/kinetic offsets and persists `FarmRecord.rotation` as an additive optional NBT tag (schema 12 unchanged); `FarmService.observe/collect` honor rotation and mark both source (Create capability) and destination inventories/chunks dirty after collection so collected output cannot reappear after save/restart. NWU production definitions use contained water basins (v2 farm + new aggregate mill/clay works) with explicit entrance openings. `CityPlanner` prepares reserved entrance apron cells (skipping road-owned cells); `TerrainAdaptation` keeps center-door headroom strict while tolerating one-block-higher lateral road edges; `ConstructionService.createSiteworkProject` sorts clear/air ops before fills so block updates (e.g. dirt path under uncleared foliage) cannot cause final-validation mismatches. `SimulationMetrics` adds true server-tick work duration and scheduler task-count sampling between `ServerTickEvent.Pre` and `Post` while retaining the existing tick-period ring; `SimulationMetrics.describe()`/`newfrontiers simulation metrics` report both. Tests: 541 JUnit, 46/46 dedicated GameTests. Details and measurements are in `docs/SETTLEMENT_GENERATION_2_2.md`.
+
+## Licensing policy (2026-12-16 migration)
+
+Original New Frontiers source code and project software materials are licensed under
+**GPL-3.0-or-later** (`LICENSE`, `LICENSES/GPL-3.0-or-later.txt`). Original project-owned creative
+assets (including original building schematics/structure templates and original artwork if added)
+are licensed under **CC-BY-SA-4.0** (`LICENSE-ASSETS`, `LICENSES/CC-BY-SA-4.0.txt`,
+`docs/licensing/ASSET_ATTRIBUTION.md`). Distributed forks/derivative modifications must comply with
+the applicable copyleft license and preserve notices/source/ShareAlike obligations; private
+undistributed modifications do not trigger GPL source-distribution duties; commercial
+redistribution is permitted under the applicable license conditions; the project owner does not
+endorse unofficial forks/builds. Third-party dependencies/assets retain their own licenses
+(`THIRD_PARTY_NOTICES.md`, `NOTICE`); unresolved-redistribution materials are quarantined outside
+public distributions. See `docs/LICENSING_AND_PROVENANCE.md` and `docs/audits/LICENSE_MIGRATION_AUDIT.md`.

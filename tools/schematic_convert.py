@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 New Frontiers contributors
+
 """Read Litematica .litematic and vanilla structure .nbt files and convert them into
 New Frontiers building-definition JSON blocks (or inspect their palette/dimensions).
 

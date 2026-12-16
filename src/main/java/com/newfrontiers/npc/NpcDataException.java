@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 New Frontiers contributors
+
 package com.newfrontiers.npc;
 
 /** Raised when persisted NPC data is malformed or cannot be changed safely. */

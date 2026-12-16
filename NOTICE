@@ -1,0 +1,17 @@
+New Frontiers
+Copyright (c) 2026 New Frontiers contributors
+
+Licensing:
+- Original project source code: GNU General Public License v3.0 or later
+  (SPDX-License-Identifier: GPL-3.0-or-later). See LICENSE and
+  LICENSES/GPL-3.0-or-later.txt.
+- Original project creative assets: Creative Commons Attribution-ShareAlike
+  4.0 International (SPDX-License-Identifier: CC-BY-SA-4.0). See LICENSE-ASSETS
+  and docs/licensing/ASSET_ATTRIBUTION.md.
+- Third-party dependencies, assets, template files and build tooling retain
+  their original licenses and are not relicensed by this project. See
+  THIRD_PARTY_NOTICES.md and docs/LICENSING_AND_PROVENANCE.md.
+
+No third-party code, mod JARs, external schematics or unresolved-license
+assets are bundled in the New Frontiers mod JAR. The project owner does not
+endorse unofficial forks or third-party builds.

@@ -1,0 +1,15 @@
+License migration GameTest verification summary
+Date: 2026-12-16
+Command: gradlew.bat --no-daemon runGameTestServer --console=plain
+Working directory: E:\New Frontiers
+Exit code: 0
+Raw log: run/license_migration_gametest.log (ignored local file)
+
+Key output:
+[03:28:49] [Server thread/INFO] [minecraft/GameTestServer]: 46 tests are now running at position -7744565, -59, -6546244!
+[03:28:51] [Server thread/INFO] [minecraft/GameTestServer]: ========= 46 GAME TESTS COMPLETE IN 1.874 s ======================
+[03:28:51] [Server thread/INFO] [minecraft/GameTestServer]: All 46 required tests passed :)
+[03:28:51] [Server thread/INFO] [minecraft/GameTestServer]: ====================================================
+
+BUILD SUCCESSFUL in 30s
+8 actionable tasks: 5 executed, 3 up-to-date

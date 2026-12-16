@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 New Frontiers contributors
+
 plugins {
     id 'java-library'
     id 'maven-publish'
@@ -24,6 +27,26 @@ sourceSets.main.resources {
     // Exclude common development only resources from finalized outputs
     exclude("**/*.bbmodel") // BlockBench project files
     exclude("src/generated/**/.cache") // datagen cache files
+    // Restricted/local-only external assets must never enter distributable resources.
+    exclude("**/*.litematic")
+    exclude("**/*.schem")
+    exclude("**/bread_farm*")
+    exclude("**/external_schematics/**")
+}
+
+// Package project licensing and third-party notices into the mod JAR.
+tasks.named('processResources', ProcessResources).configure {
+    from('LICENSE')
+    from('LICENSE-ASSETS')
+    from('NOTICE')
+    from('THIRD_PARTY_NOTICES.md')
+    from('TEMPLATE_LICENSE.txt')
+    from('docs/licensing/ASSET_ATTRIBUTION.md') {
+        rename { 'ASSET_ATTRIBUTION.md' }
+    }
+    from('LICENSES') {
+        into 'LICENSES'
+    }
 }
 
 // ModDevGradle places Minecraft/NeoForge on the main compile/runtime classpath. Unit tests need
@@ -185,6 +208,24 @@ tasks.named('test') {
         events 'passed', 'failed', 'skipped'
         exceptionFormat 'full'
     }
+}
+
+// Licensing validation: development checks are part of check; release mode also inspects the JAR.
+def licensePython = System.getProperty('os.name').toLowerCase().contains('windows') ? 'python' : 'python3'
+tasks.register('validateLicensing', Exec) {
+    group = 'verification'
+    description = 'Validate license files, SPDX headers, attribution inventory and active policy consistency.'
+    commandLine licensePython, file('tools/validate_licensing.py').absolutePath, '--mode', 'dev'
+}
+tasks.register('validateReleaseLicensing', Exec) {
+    group = 'verification'
+    description = 'Release gate: validate repository licensing and inspect the built mod JAR.'
+    dependsOn tasks.named('jar')
+    commandLine licensePython, file('tools/validate_licensing.py').absolutePath, '--mode', 'release',
+            '--jar', file("${buildDir}/libs/${mod_id}-${mod_version}.jar").absolutePath
+}
+tasks.named('check').configure {
+    dependsOn tasks.named('validateLicensing')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

@@ -246,20 +246,48 @@ Phase 11 detailed local-only material (ignored by Git, retained in the working d
 
 ## License
 
-Original New Frontiers project materials — including original Java source code, project-authored
-resources/data definitions, project-authored documentation, build scripts/tools owned by the
-project, and original tests — are licensed under the **MIT License** (SPDX: `MIT`). The full
-standard license text is in the repository root [`LICENSE`](LICENSE) file.
+New Frontiers uses a split copyleft policy for original project materials:
 
-Community members may inspect, modify, fork, and redistribute the project under the permissions
-and conditions of the MIT License. The project owner does **not** plan to publish official compiled
-`.jar` releases or maintain an official binary distribution channel. Community-maintained forks
-and builds are not official New Frontiers releases endorsed by the project owner, and community
-redistribution is not prohibited by the project.
+- **Source code — GPL-3.0-or-later.** Original New Frontiers source code, tests, build scripts and
+  project-authored functional software/data are licensed under the **GNU General Public License
+  v3.0 or later** (`SPDX-License-Identifier: GPL-3.0-or-later`). The full official GPL-3.0 text and
+  project notice are in the root [`LICENSE`](LICENSE) file and
+  [`LICENSES/GPL-3.0-or-later.txt`](LICENSES/GPL-3.0-or-later.txt).
+- **Original creative assets — CC-BY-SA-4.0.** Original project-owned creative assets, including
+  original building schematics and structure templates (and original artwork/models/textures if
+  added later), are licensed under the **Creative Commons Attribution-ShareAlike 4.0 International**
+  license (`SPDX-License-Identifier: CC-BY-SA-4.0`). See [`LICENSE-ASSETS`](LICENSE-ASSETS) and
+  [`docs/licensing/ASSET_ATTRIBUTION.md`](docs/licensing/ASSET_ATTRIBUTION.md) for the coverage
+  notice, attribution/ShareAlike obligations and full legal code.
 
-The MIT License applies only to original New Frontiers materials. Third-party dependencies
-(Minecraft, NeoForge, Create, Superb Warfare, Kotlin for Forge, and other upstream components) and
-any externally sourced building assets retain their own licenses and terms; they are **not**
-relicensed as MIT by this project. See
-[`docs/LICENSING_AND_PROVENANCE.md`](docs/LICENSING_AND_PROVENANCE.md) for the full scope,
-third-party notices, external-asset policy and community-modification guidance.
+### What this means for users, forks and distributors
+
+- **Distributed forks and derivative modifications must comply with the applicable copyleft
+  licenses.** Distributed modified GPL-covered software must remain under GPL-3.0-or-later (or a
+  GPL-compatible copyleft license), preserve notices, mark changes and provide the corresponding
+  source as required by GPL-3.0-or-later. Adapted CC-BY-SA-4.0 creative assets must preserve
+  attribution, indicate changes and be shared under CC-BY-SA-4.0 or a compatible license.
+- **Private modifications that are not distributed** do not trigger the GPL source-distribution
+  obligations. The GPL is not a non-commercial license and does not prohibit all commercial or
+  independent closed-source activity; **commercial redistribution is permitted** under the
+  applicable license conditions, including the same source/notice/copyleft obligations for
+  distributed covered derivative software.
+- **No endorsement of unofficial builds.** The project owner does not endorse unofficial forks or
+  third-party builds, and community builds must not be represented as official New Frontiers
+  releases. The project owner does not plan to publish official compiled `.jar` releases or
+  maintain an official binary distribution channel.
+- **Third-party materials retain their own licenses.** Minecraft, NeoForge, Create, Superb Warfare,
+  Kotlin for Forge, Gradle wrapper, NeoForged MDK template files, JUnit and other upstream
+  components/assets are **not** relicensed under New Frontiers' GPL/CC licenses. See
+  [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), [`NOTICE`](NOTICE) and
+  [`docs/LICENSING_AND_PROVENANCE.md`](docs/LICENSING_AND_PROVENANCE.md).
+- **Unresolved-redistribution materials are excluded from public distributions.** External
+  schematics/assets with unclear permission (for example the local-only Bread Farm research download
+  and Phase 11 external schematic research) are quarantined outside Git and public builds. The
+  project JAR includes the applicable license and notice files but no third-party mod JARs or
+  externally sourced assets.
+
+Source files and metadata use SPDX headers and [`REUSE.toml`](REUSE.toml) for formats that cannot
+carry comments. `gradlew`/`gradlew.bat` are Gradle wrapper files under Apache-2.0;
+`TEMPLATE_LICENSE.txt` is the preserved NeoForged MDK template MIT notice. The previous MIT project
+policy is historical and recorded in [`docs/audits/LICENSE_MIGRATION_AUDIT.md`](docs/audits/LICENSE_MIGRATION_AUDIT.md).

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 New Frontiers contributors
+
 package com.newfrontiers.railway;
 
 /** Persistent lifecycle of a route decision record. */

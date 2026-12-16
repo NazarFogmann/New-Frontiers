@@ -1,5 +1,7 @@
 # Phase 0 Report — Research, Environment Setup & Technical Foundation
 
+> **Historical Phase 0 report — licensing state at the time was MIT.** This historical report records the Phase 0 licensing decision (MIT) and research; MIT is superseded by the 2026-12-16 migration to GPL-3.0-or-later for original source and CC-BY-SA-4.0 for original creative assets. See `docs/LICENSING_AND_PROVENANCE.md` and `docs/audits/LICENSE_MIGRATION_AUDIT.md` for current policy. Third-party license notes here remain third-party facts, not project policy.
+
 **Date:** 2026-12-13
 **Overall status:** **COMPLETE** (with explicitly listed optional behaviours not verified)
 

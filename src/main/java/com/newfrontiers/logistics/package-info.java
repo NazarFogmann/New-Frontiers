@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 New Frontiers contributors
+
 /**
  * Phase 6 transport-independent logistics core: logical waypoints, network connections, route
  * planning, logistics requests and the adapter boundary.

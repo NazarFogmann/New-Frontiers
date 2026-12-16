@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 New Frontiers contributors
+
 package com.newfrontiers.economy;
 
 /** Raised when persisted economic data is malformed or cannot be mutated safely. */

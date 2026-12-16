@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 New Frontiers contributors
+
 package com.newfrontiers.diplomacy;
 
 /** Documented 0..100 reputation scale. Reputation is directional bloc-to-bloc standing. */

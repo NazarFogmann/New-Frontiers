@@ -1,0 +1,44 @@
+New Frontiers - final mod JAR license and content inspection
+Date: 2026-12-16
+Artifact: build/libs/newfrontiers-0.1.0.jar
+Size: 1864279 bytes
+SHA-256: 1e38b5dc304fe92cbbda999d2aba66e008810e15c2876411957503a771e39c53
+Total ZIP entries: 628
+
+License/notice entries:
+  LICENSE: present, 36047 bytes, sha256=d071c463ca3120d61c3292ef337d204c38281974f7567d1cd00a23664c414f53
+  LICENSE-ASSETS: present, 22076 bytes, sha256=23fa345a4a29fda545422a60af0900cd68ace30837e4b48acf35d63d77bcce35
+  NOTICE: present, 847 bytes, sha256=d7f799ef0272e6dc01d9e475468d63859a559986b6fdb9cfb504d86f95f11b96
+  THIRD_PARTY_NOTICES.md: present, 6102 bytes, sha256=a6228e3a186c3a57372edd44e005048bf21276d9a9880de92611fcd8a80c20a5
+  TEMPLATE_LICENSE.txt: present, 1183 bytes, sha256=109b4750c5eba4e13bdff98cdfe1cee32e08ebb33fa04a18a853e0ee7cbd821f
+  ASSET_ATTRIBUTION.md: present, 9087 bytes, sha256=0ff34de105124c4ceb4a8cfa6ba91e9499ec00f2533af2d8bbf911dd8e1e6f4c
+  LICENSES/GPL-3.0-or-later.txt: present, 35149 bytes, sha256=3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
+  LICENSES/CC-BY-SA-4.0.txt: present, 20138 bytes, sha256=28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5
+  LICENSES/Apache-2.0.txt: present, 11358 bytes, sha256=cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  LICENSES/MIT.txt: present, 1078 bytes, sha256=24f09d6d1dc1534b8efcaca939ddec1969cac255471aae25d299ab8e81ada29f
+
+Official license embedded-text checks:
+  LICENSES/GPL-3.0-or-later.txt: MATCH (3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986)
+  LICENSES/CC-BY-SA-4.0.txt: MATCH (28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5)
+  LICENSES/Apache-2.0.txt: MATCH (cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30)
+  LICENSE contains GPL-3.0-or-later marker: True
+  LICENSE contains complete official GPL-3.0 text: True
+  LICENSE-ASSETS contains CC-BY-SA-4.0 marker: True
+  LICENSE-ASSETS contains complete official CC BY-SA 4.0 legal code: True
+
+Mod metadata:
+  license="GPL-3.0-or-later"
+  META-INF/neoforge.mods.toml license=GPL-3.0-or-later: True
+  META-INF/neoforge.mods.toml contains license="MIT": False
+
+Content boundary checks:
+  class entries: 540
+  classes outside com/newfrontiers/: 0
+  nested .jar entries: 0
+  restricted/external asset entries: 0
+  source/evidence/local-only entries: 0
+  NBT entries (4): data/newfrontiers/structure/empty.nbt, data/newfrontiers/structure/gametest_large_empty.nbt, data/newfrontiers/structure/railway_curve_large.nbt, data/newfrontiers/structure/railway_platform.nbt
+  resource entries (non-class): 88
+  zip integrity (testzip): None
+
+Result: PASS - all required license/notice entries present, official texts match, mod metadata is GPL-3.0-or-later, no foreign classes/jars/restricted assets detected.

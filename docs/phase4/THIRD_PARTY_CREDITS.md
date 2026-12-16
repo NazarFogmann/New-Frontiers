@@ -1,7 +1,8 @@
 # Phase 4 — Third-Party Credits and Asset Restrictions
 
-**Project status:** open-source source repository; original New Frontiers materials are licensed
-under the MIT License (`LICENSE`). This does not cancel third-party licence terms.
+> **Historical Phase 4 credits snapshot — licensing policy superseded.** This document records third-party provenance and restrictions at the time of Phase 4. Its reference to the project's MIT policy is historical: original New Frontiers source is now GPL-3.0-or-later and original creative assets are CC-BY-SA-4.0. Third-party notices remain as recorded here; see current `docs/LICENSING_AND_PROVENANCE.md`, `THIRD_PARTY_NOTICES.md`, and `docs/audits/LICENSE_MIGRATION_AUDIT.md`.
+
+**Project status (historical snapshot):** open-source source repository; at the time of Phase 4 original project materials were MIT-licensed. Current policy is GPL-3.0-or-later for original source and CC-BY-SA-4.0 for original creative assets; third-party terms remain unchanged.
 
 ## Adopted third-party assets
 

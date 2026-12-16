@@ -33,11 +33,12 @@ the virtual stock ledger was added. Existing single-definition cultures remain u
 invented duplicate assets); the NWU acceptance catalogue has exactly three unique facilities and no
 reserved/blocked placeholders.
 
-The shipped source catalogue also now includes the project-generated original MIT
+The shipped source catalogue also now includes the project-generated original
 `newfrontiers:gen_shared_port_warehouse` central-warehouse definition (converted from the existing
 project asset pipeline output `nf_shared_port_warehouse.nbt`), so a fresh installation without an
 external datapack can build the single central barn/warehouse and its 16 physical containers. The
-definition was previously only present in 2.1 acceptance-world datapack; source inventory audit found
+definition is an original project creative/building asset licensed CC-BY-SA-4.0 under the current
+asset policy; it was previously only present in 2.1 acceptance-world datapack; source inventory audit found
 the fallback warehouse lacked container metadata.
 
 ## 2. Create operational verification

@@ -208,3 +208,17 @@ balancing/measurement. These are ideas only; none are implemented.
 - Terrain: stony-peaks (anchor 2357,105,-1865) and rolling-meadow settlements physically prepared and fully built 34/34 structures each; added entrance-apron hardening, strict-center/lenient-side adaptation, clear-before-fill sitework ordering; audits 0 mismatches, 0 water leaks.
 - Performance: eight bounded scenarios measured (idle, one active settlement, full-footprint preparation, progressive construction, three-settlement background simulation, radius-96 terrain analysis, restart reconciliation, fully constructed settlement), with true tick-work MSPT sampling added to `SimulationMetrics`.
 - Evidence and handoff: ignored `run/asset_pipeline/settlement_generation_2_2/` reports/logs/screenshots/physical audits/material ledgers and verified backup bundle; summary in `docs/SETTLEMENT_GENERATION_2_2.md`.
+
+## Licensing policy (2026-12-16 migration)
+
+Original New Frontiers source code and project software materials are licensed under
+**GPL-3.0-or-later** (`LICENSE`, `LICENSES/GPL-3.0-or-later.txt`). Original project-owned creative
+assets (including original building schematics/structure templates and original artwork if added)
+are licensed under **CC-BY-SA-4.0** (`LICENSE-ASSETS`, `LICENSES/CC-BY-SA-4.0.txt`,
+`docs/licensing/ASSET_ATTRIBUTION.md`). Distributed forks/derivative modifications must comply with
+the applicable copyleft license and preserve notices/source/ShareAlike obligations; private
+undistributed modifications do not trigger GPL source-distribution duties; commercial
+redistribution is permitted under the applicable license conditions; the project owner does not
+endorse unofficial forks/builds. Third-party dependencies/assets retain their own licenses
+(`THIRD_PARTY_NOTICES.md`, `NOTICE`); unresolved-redistribution materials are quarantined outside
+public distributions. See `docs/LICENSING_AND_PROVENANCE.md` and `docs/audits/LICENSE_MIGRATION_AUDIT.md`.

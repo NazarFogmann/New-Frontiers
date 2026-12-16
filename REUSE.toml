@@ -1,0 +1,42 @@
+version = 1
+
+# Project-owned creative assets: original building schematics and structure templates
+[[annotations]]
+path = ["src/main/resources/data/newfrontiers/buildings/**", "src/main/resources/data/newfrontiers/structure/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 New Frontiers contributors"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# Project documentation, policy records, notices and tracked evidence logs
+[[annotations]]
+path = ["docs/**", "README.md", "Designbible.md", "NOTICE", "THIRD_PARTY_NOTICES.md"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 New Frontiers contributors"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# Project functional game data and metadata template (not artwork)
+[[annotations]]
+path = ["src/main/resources/data/newfrontiers/blocs/**", "src/main/resources/data/newfrontiers/cultures/**", "src/main/resources/data/newfrontiers/diplomacy/**", "src/main/resources/data/newfrontiers/infrastructure/**", "src/main/resources/data/newfrontiers/market/**", "src/main/resources/data/newfrontiers/railway/**", "src/main/templates/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 New Frontiers contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Project runtime/config files tracked at repository root
+[[annotations]]
+path = [".gitattributes", ".gitignore", "banned-ips.json", "banned-players.json", "ops.json", "usercache.json", "whitelist.json", "server.properties"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 New Frontiers contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Third-party files preserved under their original licenses (not project-owned)
+[[annotations]]
+path = ["gradlew", "gradlew.bat", "gradle/wrapper/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2015-2021 the original authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["TEMPLATE_LICENSE.txt"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2023 NeoForged project"
+SPDX-License-Identifier = "MIT"

@@ -1,0 +1,20 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.2.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Reusing configuration cache.
+> Task :jarJar NO-SOURCE
+> Task :generateModMetadata UP-TO-DATE
+> Task :createMinecraftArtifacts UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :compileJava UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :jar UP-TO-DATE
+
+> Task :validateReleaseLicensing
+License validation mode=release: errors=0 warnings=0
+  note: checked SPDX headers on 385 source/config files
+  note: checked 33 resource files for classification/restricted assets
+  note: inspected JAR E:\New Frontiers\build\libs\newfrontiers-0.1.0.jar (1864279 bytes, 628 entries)
+
+BUILD SUCCESSFUL in 6s
+6 actionable tasks: 1 executed, 5 up-to-date
+Configuration cache entry reused.
