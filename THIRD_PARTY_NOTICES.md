@@ -18,7 +18,7 @@ Frontiers source tree or final mod JAR unless explicitly stated.
 | NeoForge | 21.1.268 (`[21.1.268,)` in metadata) | NeoForge project terms; project research records LGPL-2.1. Upstream copyright/license notices remain with NeoForge | Required loader/API; not bundled in the New Frontiers JAR |
 | Create | 6.0.10 (`[6.0.10,6.1.0)`) | Jar metadata: `license = "Read attached LICENSE.md"`; project research records code MIT and assets All Rights Reserved (simibubi/Creators of Create) | Required runtime mod; not bundled, copied or relicensed; only block/item registry ids and a narrow reflective kinetic probe are used |
 | Kotlin for Forge | 5.13.0 (`[5.13.0,6.0.0)`) | Project research records LGPL-2.1-only | Required Kotlin runtime provider; not bundled or relicensed |
-| Superb Warfare | 0.8.9.2 (`[0.8.9.2,0.9.0)`) | Jar metadata declares `GNU General Public License v3.0`; project research also records LGPL text and All Rights Reserved assets; upstream ambiguity retained | **Optional** integration accessed only via reflection/events; no compile-time classes, code, assets or JAR bundled; not relicensed |
+| Superb Warfare | 0.8.9.2 (`[0.8.9.2,0.9.0)`) | Jar metadata declares `GNU General Public License v3.0`; project research also records LGPL text and All Rights Reserved assets; upstream ambiguity retained | **Required runtime dependency** (Generation 2.6) accessed via runtime registries/capabilities and isolated reflection/events; no compile-time classes, code, assets or JAR bundled; not relicensed |
 
 ## Build, test and template tooling
 

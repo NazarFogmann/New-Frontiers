@@ -78,6 +78,7 @@ public final class ServerLifecycle {
                     .map(container -> container.getModInfo().getVersion().toString()).orElse(null);
             com.newfrontiers.protection.WorldEditAdapter.start(protection, event.getServer(), worldEditVersion);
             com.newfrontiers.cartography.CartographyService.start(settlements, event.getServer(), scheduler);
+            com.newfrontiers.armory.ArmoryService.start(settlements, event.getServer(), scheduler);
             DiplomacyService diplomacy = DiplomacyService.load(settlements)
                     .withClock(() -> event.getServer().overworld().getGameTime());
             diplomacy.scheduleExpirations(scheduler);
@@ -215,6 +216,9 @@ public final class ServerLifecycle {
         com.newfrontiers.cartography.CartographyService.current().ifPresent(
                 com.newfrontiers.cartography.CartographyService::stop);
         com.newfrontiers.cartography.CartographyService.clear();
+        com.newfrontiers.armory.ArmoryService.current().ifPresent(
+                com.newfrontiers.armory.ArmoryService::stop);
+        com.newfrontiers.armory.ArmoryService.clear();
         NpcService.clear();
         RailwayService.current().ifPresent(RailwayService::stop);
         RailwayService.clear();

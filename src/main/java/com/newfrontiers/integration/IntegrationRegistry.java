@@ -11,10 +11,8 @@ import org.slf4j.Logger;
 /**
  * Reports integration dependencies without referencing their classes.
  *
- * <p>Create and Kotlin for Forge are required by the supported New Frontiers profile. Superb
- * Warfare is an optional military integration: when absent, the core simulation runs normally
- * and Phase 10 military actions that require Superb Warfare entities or combat events report an
- * explicit unavailable diagnostic. NeoForge's dependency metadata enforces the required mods;
+ * <p>Create, Superb Warfare and Kotlin for Forge are required by the supported New Frontiers
+ * profile. NeoForge's dependency metadata enforces the mandatory runtime dependencies;
  * this registry exists for diagnostics and for isolating optional-class boundaries. Integration
  * packages under {@code com.newfrontiers.integration.create} and
  * {@code com.newfrontiers.integration.superbwarfare} are never loaded unless their mod is present.</p>
@@ -24,8 +22,8 @@ public final class IntegrationRegistry {
     public static final String SUPERB_WARFARE = "superbwarfare";
     public static final String KOTLIN_FOR_FORGE = "kotlinforforge";
 
-    private static final List<String> REQUIRED_MODS = List.of(CREATE, KOTLIN_FOR_FORGE);
-    private static final List<String> OPTIONAL_MODS = List.of(SUPERB_WARFARE);
+    private static final List<String> REQUIRED_MODS = List.of(CREATE, KOTLIN_FOR_FORGE, SUPERB_WARFARE);
+    private static final List<String> OPTIONAL_MODS = List.of();
 
     private IntegrationRegistry() {
     }

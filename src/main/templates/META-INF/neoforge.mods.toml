@@ -17,10 +17,10 @@ Settlements develop autonomously, build their own infrastructure and trade acros
 waypoint network. Railway freight is carried only by real Create trains, and only while
 the server is running.
 
-New Frontiers requires Create and Kotlin for Forge for its supported profile. Superb Warfare
-is an optional military integration: when it is absent, settlements, diplomacy, economy,
-logistics and construction continue to work and military combat actions report a clear
-unavailable message.
+New Frontiers requires Create, Superb Warfare and Kotlin for Forge for its supported profile.
+Superb Warfare supplies the real registered firearms, ammunition, projectiles, magazines and
+combat mechanics used by Generation 2.6 faction armories. New Frontiers does not bundle or copy
+Superb Warfare code or assets.
 '''
 
 # ---------------------------------------------------------------------------
@@ -51,13 +51,12 @@ unavailable message.
     ordering="AFTER"
     side="BOTH"
 
-# Superb Warfare is an optional military integration. The core domain and all Phase 0-9
-# systems run without it; Phase 10 military actions that require real Superb Warfare
-# entities or combat events report an explicit unavailable diagnostic instead.
+# Superb Warfare is a mandatory runtime dependency for Generation 2.6 armories, real NPC
+# firearms, ammunition and native projectile combat. It is not bundled; loaders reject absence.
 [[dependencies.${mod_id}]]
     modId="superbwarfare"
-    type="optional"
-    reason="Optional Phase 10 military integration; the core settlement/economy/diplomacy/logistics simulation runs without Superb Warfare."
+    type="required"
+    reason="Generation 2.6 faction armories, NPC weapon loadouts and native firearm combat require Superb Warfare 0.8.9.2."
     versionRange="${superbwarfare_version_range}"
     ordering="AFTER"
     side="BOTH"

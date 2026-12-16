@@ -8,7 +8,10 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.items.wrapper.InvWrapper;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -26,6 +29,12 @@ public final class NpcRegistry {
                     .build(NewFrontiers.MODID + ":npc"));
 
     private NpcRegistry() {
+    }
+
+    public static void onRegisterCapabilities(RegisterCapabilitiesEvent event) {
+        // Exposes the real per-NPC equipment inventory to Superb Warfare's entity ammo consumer.
+        event.registerEntity(Capabilities.ItemHandler.ENTITY, NPC.get(),
+                (npc, context) -> new InvWrapper(npc.armoryInventory()));
     }
 
     public static void onEntityAttributes(EntityAttributeCreationEvent event) {

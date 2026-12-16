@@ -241,3 +241,23 @@ validation/persistence_audit.json`): schema 14, mapRevision 45, 8 settlement rec
 1 destroyed), 10 active territories (Overworld 9 records/50 cells, Nether 1 record/4 cells), 0
 rejected records; clean restart restored `Cartography service ready: revision=41, 7 markers, 10
 territories` and final map revision 45. High-bank bridge hardening remains NOT VERIFIED/deferred.
+
+
+## Settlement Generation 2.6 persistence note
+
+Schema advances additively to **15** with a real `migrateV14ToV15` that preserves every prior tag
+and creates empty `armoryProcurements`, `npcLoadouts`, `npcPurses`, `moneyLoot` and
+`deathRecoveries` lists when absent; no weapons, ammunition, purses or equipment are fabricated
+during migration. New records validate UUID identity, references (settlement/NPC existence),
+bounded quantities, non-negative balances and referential fields; malformed records are quarantined
+in `rejected`. `SettlementLifecycleService.totalCurrencySupply()` and the market monetary report
+include NPC purses and pending death money loot alongside treasuries, player wallets and conquest
+estates. Reconciliation is bounded and restart-safe: pending procurements complete/refund with
+idempotent currency references, pending money loot is marked consumed when the player wallet
+journal contains `npc-loot:<id>`, death transactions resume to completion with deterministic ammo
+drop UUIDs/escrow full ItemStacks, and loaded NPCs are hydrated from authoritative loadout records
+(no duplicate equipment in entity NBT). Acceptance world audit loaded schema 15 with 58 NPC records,
+54 loadouts, 28 procurements, 6 death recoveries and 6 loot records (0 quarantined); clean restart
+preserved every examined loadout weapon/magazine/carried reserve and stock count, and the
+24,908-credit supply was conserved across funding, death, pickup, full-warehouse escrow delivery
+and restart. High-bank bridge hardening remains NOT VERIFIED/deferred.

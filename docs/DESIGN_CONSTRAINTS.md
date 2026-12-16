@@ -125,8 +125,10 @@ revision or ADR.
 
 ## 13. Integrations
 
-60. Create and Kotlin for Forge are required by the supported profile; Superb Warfare is an optional
-    Phase 10 military integration with safe absence fallback (supersedes the earlier mandatory wording).
+60. Create, Kotlin for Forge and Superb Warfare 0.8.9.2 are required runtime dependencies for the
+    Generation 2.6 profile (see updated dependency matrix), accessed through isolated runtime or
+    reflection boundaries; missing or unsupported mandatory mods are rejected by NeoForge and the
+    reflective Superb Warfare bridge fails closed with a diagnostic if its API is absent.
 61. Integration boundaries remain isolated so version-specific adapter code can be replaced without
     contaminating generic construction or production code.
 62. Missing mandatory mods produce a NeoForge dependency error; the mod does not provide an

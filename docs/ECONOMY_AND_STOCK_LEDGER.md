@@ -198,3 +198,22 @@ silk/porcelain items exists. See `docs/CULTURAL_PROFILES.md`.
 ## Generation 2.2 physical production boundary
 
 The three verified NWU production facilities produce physical items in real Create millstone output inventories; `farm collect` moves those real ItemStacks to a real physical warehouse container. This physical flow remains distinct from the abstract settlement `StockLedger`; no automatic or hidden physical?virtual conversion, fabricated inventory, free item consumption or modded weapon/military production chain was added. Facility outputs are basic vanilla goods except the existing Create milling output `create:wheat_flour`/seeds; construction materials continue to be delivered/consumed through exact physical ledgers (acceptance 11,645 items exact; rolling 14,073; stony 13,812; zero residuals/discrepancies).
+
+
+## Generation 2.6 faction procurement, NPC purses and death loot
+
+- `ArmoryService` extends existing economy accounting rather than creating a second currency. Faction
+  treasuries pay exact-once procurement costs (`unitPrice * quantity` from the maintained 15-entry
+  recipe-cost catalogue) with idempotent debit/refund references; physical ItemStacks are delivered
+  to loaded faction warehouse containers and verified. Failed/insufficient purchases create no
+  items and never debit twice.
+- NPC personal purses are real persisted balances funded only by legitimate settlement-treasury
+  transfers (`armory fund`, idempotent reference); no wallet is seeded for free. Death debits a
+  deterministic bounded fraction (25%-100%, seeded per death identity) into pending money loot; a
+  zero-balance NPC creates no money. Pickup credits the existing player wallet exactly once via
+  `npc-loot:<id>` journal reference; duplicate pickup/reconciliation cannot double-credit.
+- `SettlementLifecycleService.totalCurrencySupply()` and `MarketService.monetaryReport()` include
+  treasury balances, player wallets, conquest estates, NPC purses and pending money loot. Local
+  acceptance verified a constant 24,908-credit total across funding, death, restart, pickup and
+  delivery; procurement purchases remain documented monetary sinks. No player-facing weapon or
+  ammunition production chain was introduced.

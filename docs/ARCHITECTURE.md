@@ -3,7 +3,7 @@
 **Status:** Phases 0–12 are COMPLETE for their documented/approved scopes (Phase 12 has explicit
 deferred/nonblocking limitations); Phase 13 has not started.
 **Target:** Minecraft 1.21.1, NeoForge 21.1.268, Java 21.
-**World schema:** 14 (Phase 8–11 and Settlement Generation 2.1–2.5 state is additive tags; malformed records quarantined; schema-12->13 migration creates durable legacy NPC/lifecycle identities and schema-13->14 adds empty `factionTerritories`/`mapRevision` without fabricating territory).
+**World schema:** 15 (Phase 8-11 and Settlement Generation 2.1-2.6 state is additive tags; malformed records quarantined; schema-12->13 creates durable legacy NPC/lifecycle identities, schema-13->14 adds `factionTerritories`/`mapRevision`, and schema-14->15 adds empty `armoryProcurements`/`npcLoadouts`/`npcPurses`/`moneyLoot`/`deathRecoveries` without fabricating items, purses or territory).
 
 ## 1. Architectural principles
 
@@ -55,8 +55,9 @@ com.newfrontiers
   world                       GameTest suites (including Phase 11 GameTests)
 ```
 
-Optional integration access is isolated behind adapters; no Superb Warfare type appears in
-domain signatures or imports, and the SW jar is never linked or bundled.
+Superb Warfare 0.8.9.2 is a mandatory runtime dependency as of Generation 2.6; integration access is
+isolated behind reflective adapters and real runtime capability APIs. No Superb Warfare type appears
+in core domain signatures or compile-time imports, and the SW jar is never linked or bundled.
 
 ## 3. Runtime lifecycle and scheduling
 
@@ -195,7 +196,9 @@ small workshop/residence; other categories remain original custom fallback defin
 - **Create 6.0.10** is required (`type="required"` in `neoforge.mods.toml`, range
   `[6.0.10,6.1.0)`). Create owns real trains/stations/schedules/packages and kinetic machinery.
   New Frontiers plans routes/tariffs and verifies physical cargo through isolated adapters.
-- **Superb Warfare 0.8.9.2** is optional (`type="optional"`, range `[0.8.9.2,0.9.0)`).
+- **Superb Warfare 0.8.9.2** is required (`type="required"`, range `[0.8.9.2,0.9.0)`) for the
+  Generation 2.6 profile; the isolated reflective bridge fails closed with `INIT_FAILED` if the
+  version is present without its expected API classes and NeoForge rejects absence/other versions.
   `SuperbWarfareAdapter`/`ReflectiveSuperbWarfareAdapter`/`SuperbWarfareEventBridge` use reflection
   only, no compile-time SW imports or code/assets. With SW absent the server boots, the bridge
   stays inactive and SW-requiring actions report an unavailable diagnostic.
@@ -299,3 +302,22 @@ redistribution is permitted under the applicable license conditions; the project
 endorse unofficial forks/builds. Third-party dependencies/assets retain their own licenses
 (`THIRD_PARTY_NOTICES.md`, `NOTICE`); unresolved-redistribution materials are quarantined outside
 public distributions. See `docs/LICENSING_AND_PROVENANCE.md` and `docs/audits/LICENSE_MIGRATION_AUDIT.md`.
+
+
+## 12. Generation 2.6 armory and armed NPC architecture
+
+`com.newfrontiers.armory.ArmoryService` runs on the server lifecycle and bounded scheduler
+(`armory:reconcile`, configurable interval/max loadouts per pass). It derives physical stock from
+existing loaded `CentralWarehouse` containers, executes idempotent procurement/loadout/death/escrow/
+loot transactions on `NewFrontiersWorldData` schema-15 stores, and hydrates `NpcEntity` from the
+authoritative `LoadoutRecord`. `NpcRegistry` exposes `Capabilities.ItemHandler.ENTITY` over the
+NPC's real 27-slot armory inventory. `SuperbWarfareGunBridge` is the only version-sensitive layer:
+it validates Superb Warfare 0.8.9.2's `GunData`/`GunProp` API at initialization and invokes the
+native tick/reload/shoot methods on real registered weapons, so projectiles, damage, magazines and
+reload consumption remain owned by SW. `ArmoryLoadoutPolicy` maps existing settlement stage and
+NPC role to deterministic era/role plans; `ArmoryCatalog` maintains the 15-entry recipe-cost price
+table. `HostileMobNpcTargetGoal` attaches only to hostile `Enemy` mobs at entity join (no duplicate
+goals) using vanilla target selection. `ProtectionService`/`ProtectionEvents` keep 2.4 behavior
+except for a scoped authorization for explosions from an NPC of the protected settlement's own
+faction against non-NPC entities so RPG specialists can defend their territory. Combat never
+changes territory ownership, and Xaero/map protocol code stays isolated from military logic.

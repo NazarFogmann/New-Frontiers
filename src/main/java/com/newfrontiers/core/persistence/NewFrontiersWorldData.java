@@ -5,6 +5,7 @@ package com.newfrontiers.core.persistence;
 
 import com.newfrontiers.economy.EconomyDataException;
 import com.newfrontiers.cartography.FactionTerritory;
+import com.newfrontiers.armory.ArmoryRecords;
 import com.newfrontiers.construction.BuildingInstance;
 import com.newfrontiers.construction.CentralWarehouse;
 import com.newfrontiers.construction.PerimeterSegment;
@@ -94,7 +95,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 14;
+    public static final int CURRENT_SCHEMA_VERSION = 15;
     public static final int MAX_ATTACK_CONTRIBUTIONS = 512;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
@@ -157,6 +158,11 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_ATTACK_CONTRIBUTIONS = "attackContributions";
     private static final String TAG_FACTION_TERRITORIES = "factionTerritories";
     private static final String TAG_MAP_REVISION = "mapRevision";
+    private static final String TAG_ARMORY_PROCUREMENTS = "armoryProcurements";
+    private static final String TAG_NPC_LOADOUTS = "npcLoadouts";
+    private static final String TAG_NPC_PURSES = "npcPurses";
+    private static final String TAG_MONEY_LOOT = "moneyLoot";
+    private static final String TAG_DEATH_RECOVERIES = "deathRecoveries";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -178,7 +184,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(10, NewFrontiersWorldData::migrateV10ToV11),
             Map.entry(11, NewFrontiersWorldData::migrateV11ToV12),
             Map.entry(12, NewFrontiersWorldData::migrateV12ToV13),
-            Map.entry(13, NewFrontiersWorldData::migrateV13ToV14));
+            Map.entry(13, NewFrontiersWorldData::migrateV13ToV14),
+            Map.entry(14, NewFrontiersWorldData::migrateV14ToV15));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -199,6 +206,11 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<String, ConquestEstateAccount> conquestEstates = new LinkedHashMap<>();
     private final Map<UUID, FactionTerritory> factionTerritories = new LinkedHashMap<>();
     private long mapRevision;
+    private final Map<UUID, ArmoryRecords.ProcurementRecord> armoryProcurements = new LinkedHashMap<>();
+    private final Map<UUID, ArmoryRecords.LoadoutRecord> npcLoadouts = new LinkedHashMap<>();
+    private final Map<UUID, ArmoryRecords.PurseRecord> npcPurses = new LinkedHashMap<>();
+    private final Map<UUID, ArmoryRecords.MoneyLootRecord> moneyLoot = new LinkedHashMap<>();
+    private final Map<UUID, ArmoryRecords.DeathRecoveryRecord> deathRecoveries = new LinkedHashMap<>();
     private final Map<UUID, Boolean> protectionBypasses = new LinkedHashMap<>();
     private final List<AttackContribution> attackContributions = new ArrayList<>();
     private long protectionRevision;
@@ -367,6 +379,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readFootpaths(tag);
         readLifecycleStores(tag);
         readCartographyStores(tag);
+        readArmoryStores(tag);
         boolean repaired = repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         readRejected(tag.get(TAG_REJECTED));
@@ -1501,6 +1514,18 @@ public final class NewFrontiersWorldData extends SavedData {
         putEmptyListIfAbsent(migrated, TAG_FACTION_TERRITORIES);
         if (!migrated.contains(TAG_MAP_REVISION, Tag.TAG_LONG)) migrated.putLong(TAG_MAP_REVISION, 0L);
         migrated.putInt(TAG_SCHEMA_VERSION, 14);
+        return migrated;
+    }
+
+    /** Real 14->15 migration: preserve all state and add empty Generation 2.6 armory stores. */
+    private static CompoundTag migrateV14ToV15(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_ARMORY_PROCUREMENTS);
+        putEmptyListIfAbsent(migrated, TAG_NPC_LOADOUTS);
+        putEmptyListIfAbsent(migrated, TAG_NPC_PURSES);
+        putEmptyListIfAbsent(migrated, TAG_MONEY_LOOT);
+        putEmptyListIfAbsent(migrated, TAG_DEATH_RECOVERIES);
+        migrated.putInt(TAG_SCHEMA_VERSION, 15);
         return migrated;
     }
 
@@ -3751,6 +3776,86 @@ public final class NewFrontiersWorldData extends SavedData {
         root.put(TAG_FOOTPATHS, footpathList);
         saveLifecycleStores(root);
         saveCartographyStores(root);
+        saveArmoryStores(root);
+    }
+
+    private void saveArmoryStores(CompoundTag root) {
+        ListTag procurements = new ListTag();
+        for (ArmoryRecords.ProcurementRecord record : armoryProcurements.values()) procurements.add(record.toTag());
+        root.put(TAG_ARMORY_PROCUREMENTS, procurements);
+        ListTag loadouts = new ListTag();
+        for (ArmoryRecords.LoadoutRecord record : npcLoadouts.values()) loadouts.add(record.toTag());
+        root.put(TAG_NPC_LOADOUTS, loadouts);
+        ListTag purses = new ListTag();
+        for (ArmoryRecords.PurseRecord record : npcPurses.values()) purses.add(record.toTag());
+        root.put(TAG_NPC_PURSES, purses);
+        ListTag loot = new ListTag();
+        for (ArmoryRecords.MoneyLootRecord record : moneyLoot.values()) loot.add(record.toTag());
+        root.put(TAG_MONEY_LOOT, loot);
+        ListTag recoveries = new ListTag();
+        for (ArmoryRecords.DeathRecoveryRecord record : deathRecoveries.values()) recoveries.add(record.toTag());
+        root.put(TAG_DEATH_RECOVERIES, recoveries);
+    }
+
+    private void readArmoryStores(CompoundTag tag) {
+        forEachCompound(tag.get(TAG_ARMORY_PROCUREMENTS), raw -> {
+            try {
+                ArmoryRecords.ProcurementRecord record = ArmoryRecords.ProcurementRecord.fromTag(raw);
+                if (!settlements.containsKey(record.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "armory procurement references unknown settlement"));
+                } else if (armoryProcurements.putIfAbsent(record.id(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate armory procurement id"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed armory procurement: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_NPC_LOADOUTS), raw -> {
+            try {
+                ArmoryRecords.LoadoutRecord record = ArmoryRecords.LoadoutRecord.fromTag(raw);
+                if (!npcs.containsKey(record.npcId())) {
+                    rejected.add(new RejectedRecord(raw, "npc loadout references unknown NPC"));
+                } else if (npcLoadouts.putIfAbsent(record.npcId(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate npc loadout record"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed npc loadout: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_NPC_PURSES), raw -> {
+            try {
+                ArmoryRecords.PurseRecord record = ArmoryRecords.PurseRecord.fromTag(raw);
+                if (!npcs.containsKey(record.npcId())) {
+                    rejected.add(new RejectedRecord(raw, "npc purse references unknown NPC"));
+                } else if (npcPurses.putIfAbsent(record.npcId(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate npc purse"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed npc purse: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_MONEY_LOOT), raw -> {
+            try {
+                ArmoryRecords.MoneyLootRecord record = ArmoryRecords.MoneyLootRecord.fromTag(raw);
+                if (moneyLoot.putIfAbsent(record.id(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate money loot id"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed money loot: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_DEATH_RECOVERIES), raw -> {
+            try {
+                ArmoryRecords.DeathRecoveryRecord record = ArmoryRecords.DeathRecoveryRecord.fromTag(raw);
+                if (!npcs.containsKey(record.npcId())) {
+                    rejected.add(new RejectedRecord(raw, "death recovery references unknown NPC"));
+                } else if (deathRecoveries.putIfAbsent(record.id(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate death recovery id"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed death recovery: " + e.getMessage()));
+            }
+        });
     }
 
     private void saveCartographyStores(CompoundTag root) {
@@ -4083,6 +4188,119 @@ public final class NewFrontiersWorldData extends SavedData {
             protectionChanged();
             bumpMapRevision();
         }
+    }
+
+    public Optional<ArmoryRecords.LoadoutRecord> loadout(UUID npcId) {
+        return npcId == null ? Optional.empty() : Optional.ofNullable(npcLoadouts.get(npcId));
+    }
+
+    public List<ArmoryRecords.LoadoutRecord> npcLoadouts() {
+        return List.copyOf(npcLoadouts.values());
+    }
+
+    public void putLoadout(ArmoryRecords.LoadoutRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !npcs.containsKey(record.npcId())) {
+            throw new SettlementDataException("loadout references unknown NPC");
+        }
+        npcLoadouts.put(record.npcId(), record);
+        markDirty();
+    }
+
+    public Optional<ArmoryRecords.LoadoutRecord> removeLoadout(UUID npcId) {
+        ArmoryRecords.LoadoutRecord removed = npcId == null ? null : npcLoadouts.remove(npcId);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<ArmoryRecords.ProcurementRecord> armoryProcurement(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(armoryProcurements.get(id));
+    }
+
+    public List<ArmoryRecords.ProcurementRecord> armoryProcurements() {
+        return List.copyOf(armoryProcurements.values());
+    }
+
+    public void putArmoryProcurement(ArmoryRecords.ProcurementRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("procurement references unknown settlement");
+        }
+        armoryProcurements.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<ArmoryRecords.PurseRecord> npcPurse(UUID npcId) {
+        return npcId == null ? Optional.empty() : Optional.ofNullable(npcPurses.get(npcId));
+    }
+
+    public List<ArmoryRecords.PurseRecord> npcPurses() {
+        return List.copyOf(npcPurses.values());
+    }
+
+    public void putNpcPurse(ArmoryRecords.PurseRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !npcs.containsKey(record.npcId())) {
+            throw new SettlementDataException("purse references unknown NPC");
+        }
+        npcPurses.put(record.npcId(), record);
+        markDirty();
+    }
+
+    public Optional<ArmoryRecords.MoneyLootRecord> moneyLoot(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(moneyLoot.get(id));
+    }
+
+    public List<ArmoryRecords.MoneyLootRecord> moneyLoot() {
+        return List.copyOf(moneyLoot.values());
+    }
+
+    public void putMoneyLoot(ArmoryRecords.MoneyLootRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) throw new SettlementDataException("money loot must not be null");
+        moneyLoot.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<ArmoryRecords.DeathRecoveryRecord> deathRecovery(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(deathRecoveries.get(id));
+    }
+
+    public List<ArmoryRecords.DeathRecoveryRecord> deathRecoveries() {
+        return List.copyOf(deathRecoveries.values());
+    }
+
+    public void putDeathRecovery(ArmoryRecords.DeathRecoveryRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !npcs.containsKey(record.npcId())) {
+            throw new SettlementDataException("death recovery references unknown NPC");
+        }
+        deathRecoveries.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<ArmoryRecords.ProcurementRecord> removeArmoryProcurement(UUID id) {
+        ArmoryRecords.ProcurementRecord removed = id == null ? null : armoryProcurements.remove(id);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<ArmoryRecords.PurseRecord> removeNpcPurse(UUID npcId) {
+        ArmoryRecords.PurseRecord removed = npcId == null ? null : npcPurses.remove(npcId);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<ArmoryRecords.MoneyLootRecord> removeMoneyLoot(UUID id) {
+        ArmoryRecords.MoneyLootRecord removed = id == null ? null : moneyLoot.remove(id);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<ArmoryRecords.DeathRecoveryRecord> removeDeathRecovery(UUID id) {
+        ArmoryRecords.DeathRecoveryRecord removed = id == null ? null : deathRecoveries.remove(id);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
     }
 
     public long mapRevision() {

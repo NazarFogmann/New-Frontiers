@@ -16,10 +16,10 @@ class DependencyMetadataTest {
     }
 
     @Test
-    void createAndKotlinAreRequiredWhileSuperbWarfareIsOptional() throws Exception {
+    void createKotlinAndSuperbWarfareAreRequired() throws Exception {
         String toml = metadata();
         assertRequired(toml, "create");
-        assertOptional(toml, "superbwarfare");
+        assertRequired(toml, "superbwarfare");
         assertRequired(toml, "kotlinforforge");
         assertTrue(toml.contains("create_version_range"));
         assertTrue(toml.contains("superbwarfare_version_range"));

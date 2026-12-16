@@ -68,7 +68,7 @@ public final class CartographyGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 100, required = true)
-    public static void cartographyMarkerLifecycleAndSchema14Persistence(GameTestHelper helper) throws Exception {
+    public static void cartographyMarkerLifecycleAndSchemaPersistence(GameTestHelper helper) throws Exception {
         NewFrontiersWorldData data = NewFrontiersWorldData.empty();
         UUID activeId = UUID.randomUUID();
         UUID destroyedId = UUID.randomUUID();
@@ -92,9 +92,9 @@ public final class CartographyGameTests {
         }
         CompoundTag root = data.save(new CompoundTag(), null);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
-        if (loaded.schemaVersion() != 14 || !loaded.isSettlementActive(activeId)
+        if (loaded.schemaVersion() != NewFrontiersWorldData.CURRENT_SCHEMA_VERSION || !loaded.isSettlementActive(activeId)
                 || loaded.isSettlementActive(destroyedId) || loaded.mapRevision() != data.mapRevision()) {
-            helper.fail("schema 14 cartography persistence failed");
+            helper.fail("current schema cartography persistence failed: " + loaded.schemaVersion());
             return;
         }
         helper.succeed();

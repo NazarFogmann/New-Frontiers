@@ -135,7 +135,7 @@ class CartographyTest {
     }
 
     @Test
-    void schema13MigratesAdditivelyTo14AndDoesNotFabricateTerritories() throws Exception {
+    void schema13MigratesAdditivelyToCurrentSchemaAndDoesNotFabricateTerritories() throws Exception {
         NewFrontiersWorldData old = NewFrontiersWorldData.empty();
         SettlementRecord existing = settlement(old, "LegacyMapTown", FACTION_A);
         CompoundTag root = old.save(new CompoundTag(), null);
@@ -146,7 +146,7 @@ class CartographyTest {
         assertTrue(migrated.wasMigrated());
         assertEquals(13, migrated.migratedFromVersion());
         assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, migrated.schemaVersion());
-        assertEquals(14, migrated.schemaVersion());
+        assertEquals(15, migrated.schemaVersion());
         assertEquals(0L, migrated.mapRevision());
         assertTrue(migrated.factionTerritories().isEmpty());
         assertTrue(migrated.get(existing.id()).isPresent());

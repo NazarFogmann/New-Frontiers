@@ -157,6 +157,19 @@ public final class NewFrontiersConfig {
             .comment("Maximum non-terminal infrastructure projects in the world.")
             .defineInRange("infrastructureMaxActiveProjects", 8, 1, 128);
 
+    // --- Generation 2.6 armory -------------------------------------------------------------
+    public static final ModConfigSpec.IntValue ARMORY_PREINDUSTRIAL_PISTOL_PERCENT = BUILDER
+            .comment("Deterministic percentage (0-10) of eligible preindustrial NPCs allowed a basic pistol.")
+            .defineInRange("armoryPreindustrialPistolPercent", 5, 0, 10);
+
+    public static final ModConfigSpec.IntValue ARMORY_RECONCILE_INTERVAL_TICKS = BUILDER
+            .comment("Ticks between bounded armory procurement/recovery reconciliation passes.")
+            .defineInRange("armoryReconcileIntervalTicks", 20, 5, 1200);
+
+    public static final ModConfigSpec.IntValue ARMORY_MAX_LOADOUTS_PER_PASS = BUILDER
+            .comment("Maximum NPC loadouts reconciled in one bounded armory pass.")
+            .defineInRange("armoryMaxLoadoutsPerPass", 16, 1, 128);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private NewFrontiersConfig() {

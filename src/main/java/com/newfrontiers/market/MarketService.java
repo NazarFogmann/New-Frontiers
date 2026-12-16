@@ -782,7 +782,22 @@ public final class MarketService {
                 completedSinks = Math.addExact(completedSinks, purchase.totalCost());
             }
         }
-        return new MonetaryReport(data.settlements().size(), treasury, wallets, treasury + wallets,
+        long estates = 0L;
+        for (com.newfrontiers.lifecycle.ConquestEstateAccount account : data.conquestEstates()) {
+            estates = Math.addExact(estates, account.balance());
+        }
+        long purses = 0L;
+        for (com.newfrontiers.armory.ArmoryRecords.PurseRecord purse : data.npcPurses()) {
+            purses = Math.addExact(purses, purse.balance());
+        }
+        long pendingLoot = 0L;
+        for (com.newfrontiers.armory.ArmoryRecords.MoneyLootRecord loot : data.moneyLoot()) {
+            if (loot.status() == com.newfrontiers.armory.ArmoryRecords.MoneyLootRecord.Status.PENDING) {
+                pendingLoot = Math.addExact(pendingLoot, loot.amount());
+            }
+        }
+        return new MonetaryReport(data.settlements().size(), treasury, wallets,
+                treasury + wallets + estates + purses + pendingLoot,
                 pendingDebits, completedSinks, data.marketTransactions().size(),
                 data.marketOffers().stream().filter(o -> o.status().isOpen()).count());
     }

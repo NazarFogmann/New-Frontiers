@@ -530,6 +530,12 @@ public final class SettlementLifecycleService {
         for (SettlementEconomy economy : data.economies()) total += economy.currencyBalance();
         for (PlayerWallet wallet : data.playerWallets()) total += wallet.balance();
         for (ConquestEstateAccount account : data.conquestEstates()) total += account.balance();
+        for (com.newfrontiers.armory.ArmoryRecords.PurseRecord purse : data.npcPurses()) total += purse.balance();
+        for (com.newfrontiers.armory.ArmoryRecords.MoneyLootRecord loot : data.moneyLoot()) {
+            if (loot.status() == com.newfrontiers.armory.ArmoryRecords.MoneyLootRecord.Status.PENDING) {
+                total += loot.amount();
+            }
+        }
         return total;
     }
 

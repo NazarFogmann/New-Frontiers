@@ -29,6 +29,8 @@ public final class PoliticalRegistry {
     public static final ResourceLocation NEW_WORLD_UNION = id("new_world_union");
     public static final ResourceLocation EUROPEAN_COLONIAL_LEAGUE = id("european_colonial_league");
     public static final ResourceLocation EASTERN_PACT = id("eastern_pact");
+    /** Explicit neutral marker already used by settlement/cartography visuals; not a military bloc. */
+    public static final ResourceLocation UNAFFILIATED = id("unaffiliated");
 
     public static final ResourceLocation NORTH_AMERICAN = id("north_american");
     public static final ResourceLocation SOUTH_AMERICAN = id("south_american");
@@ -248,7 +250,7 @@ public final class PoliticalRegistry {
                 return new IdentityResult(IdentityStatus.UNKNOWN_CULTURE, null, rawBloc,
                         "legacy culture alias has no canonical definition");
             }
-            if (!profile.blocId().equals(rawBloc)) {
+            if (!profile.blocId().equals(rawBloc) && !UNAFFILIATED.equals(rawBloc)) {
                 return new IdentityResult(IdentityStatus.CONTRADICTORY, resolvedCulture, rawBloc,
                         "legacy culture resolves to " + resolvedCulture + " but bloc is " + rawBloc);
             }
@@ -260,11 +262,11 @@ public final class PoliticalRegistry {
             return new IdentityResult(IdentityStatus.UNKNOWN_CULTURE, null, rawBloc,
                     "unknown culture " + rawCulture);
         }
-        if (!blocs.containsKey(rawBloc)) {
+        if (!blocs.containsKey(rawBloc) && !UNAFFILIATED.equals(rawBloc)) {
             return new IdentityResult(IdentityStatus.UNKNOWN_BLOC, profile.id(), null,
                     "unknown political bloc " + rawBloc);
         }
-        if (!profile.blocId().equals(rawBloc)) {
+        if (!profile.blocId().equals(rawBloc) && !UNAFFILIATED.equals(rawBloc)) {
             return new IdentityResult(IdentityStatus.CONTRADICTORY, profile.id(), rawBloc,
                     "culture " + profile.id() + " belongs to " + profile.blocId() + ", not " + rawBloc);
         }

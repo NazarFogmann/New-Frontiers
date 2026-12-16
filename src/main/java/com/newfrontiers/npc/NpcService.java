@@ -18,8 +18,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import com.newfrontiers.warfare.HostileMobNpcTargetGoal;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -96,7 +100,7 @@ public final class NpcService {
                 settlementId,
                 name,
                 profile.id().toString(),
-                profile.blocId().toString(),
+                blocId.toString(),
                 NpcRecord.NO_PROFESSION,
                 level.dimension(),
                 homePosition,
@@ -285,6 +289,15 @@ public final class NpcService {
         if (!(event.getLevel() instanceof ServerLevel)) {
             return;
         }
+        if (event.getEntity() instanceof Mob mob && mob instanceof Enemy) {
+            for (WrappedGoal wrapped : mob.targetSelector.getAvailableGoals()) {
+                if (wrapped.getGoal() instanceof HostileMobNpcTargetGoal) {
+                    return;
+                }
+            }
+            mob.targetSelector.addGoal(2, new HostileMobNpcTargetGoal(mob));
+            return;
+        }
         if (!(event.getEntity() instanceof NpcEntity entity)) {
             return;
         }
@@ -305,6 +318,9 @@ public final class NpcService {
         if (service == null || entity.getNpcId() == null) {
             return;
         }
+        // Generation 2.6: capture actual armory equipment/ammunition and personal purse proceeds
+        // through the persistent exactly-once death transaction before the NPC becomes DEAD.
+        com.newfrontiers.armory.ArmoryService.onNpcDeath(entity);
         service.markDead(entity.getNpcId());
     }
 

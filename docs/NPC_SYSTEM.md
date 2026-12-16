@@ -164,3 +164,23 @@ Schema 2 stores NPC records in the `npcs` list. Records are validated on load:
 - Same-NPC-id duplicate injection was not runtime-verified due to a test-helper limitation.
 - Reconciliation scans loaded entities for one NPC on demand; it is not designed as a per-tick global
   scan.
+
+
+## Generation 2.6 armory, roles and combat extension
+
+- `NpcEntity` owns a real 27-slot `SimpleContainer` armory inventory (exposed to Superb Warfare
+  through `Capabilities.ItemHandler.ENTITY`) and `ArmoryService` hydrates the main-hand weapon and
+  carried ammunition from the authoritative schema-15 `LoadoutRecord`; entity NBT does not store a
+  duplicate copy of issued equipment.
+- Minimal role taxonomy `CIVILIAN`, `GUARD`, `RIFLEMAN`, `SNIPER`, `ANTI_ARMOR` derives from the
+  existing profession string or explicit armory loadout command; era derives from settlement stage.
+- Armed NPCs use real Superb Warfare firearms/ammo through server-authoritative switches; RPG is
+  specialist-only; preindustrial NPCs use crossbows/swords with a deterministic bounded pistol
+  exception. Civilians only defend when threatened/nearby, do not hunt distant mobs and do not
+  target same-faction or neutral/non-hostile entities.
+- Hostile mobs receive `HostileMobNpcTargetGoal` on entity join (only `Enemy` mobs) so they can
+  acquire living New Frontiers NPCs like players; unarmed NPCs can be attacked and killed.
+- Death invokes an idempotent armory transaction before the NPC is marked dead (weapon recovery,
+  ammunition drops, deterministic purse loot); the physical entity is not the authoritative item
+  store. `NpcService` still performs one bounded loaded-entity reconciliation at startup and never
+  force-loads chunks.

@@ -184,8 +184,8 @@ balancing/measurement. These are ideas only; none are implemented.
   delivery, and no free items.
 - Bounded scheduler work, idempotent UUID/reference-journal operations, and additive schema
   evolution with malformed-record quarantine.
-- Create and Kotlin for Forge remain required; Superb Warfare remains optional with safe absent
-  fallback; no Superb Warfare code/assets are copied or bundled.
+- Create, Kotlin for Forge and Superb Warfare 0.8.9.2 remain required runtime dependencies in the
+  2.6 profile; no Superb Warfare code/assets are copied or bundled.
 - Historical phase tags and backup bundles are preserved; Phase 12 is complete for approved scope
   and no Phase 13 work begins without an explicit new mission.
 
@@ -255,3 +255,27 @@ redistribution is permitted under the applicable license conditions; the project
 endorse unofficial forks/builds. Third-party dependencies/assets retain their own licenses
 (`THIRD_PARTY_NOTICES.md`, `NOTICE`); unresolved-redistribution materials are quarantined outside
 public distributions. See `docs/LICENSING_AND_PROVENANCE.md` and `docs/audits/LICENSE_MIGRATION_AUDIT.md`.
+
+
+## Generation 2.6 - Faction armories, procurement and armed NPC combat (COMPLETE)
+**Status: COMPLETE for the 2.6 mission scope; high-bank bridge hardening remains NOT VERIFIED/deferred from 2.4.**
+
+- Mandatory Superb Warfare 0.8.9.2 dependency metadata/range; real registered weapon/ammo IDs and
+  isolated reflective native firing bridge; `Capabilities.ItemHandler.ENTITY` registration exposes
+  the NPC's real armory inventory for SW reload consumption.
+- Persistent physical warehouse stocks, 15-entry maintained recipe-cost procurement catalogue,
+  exact-once treasury debit/delivery/reconciliation, finite ammo loadouts by era/role, deterministic
+  preindustrial pistol cap, native firing/reload/out-of-ammo behaviour, hostile mobs targeting NPCs.
+- Exact-once death transaction: controlling Generation 2.5 territory faction warehouse receives the
+  actual weapon ItemStack/NBT; full/absent storage or unclaimed deaths retain durable full-stack
+  escrow; carried ammunition drops as real items; deterministic 25-100% personal-purse money loot
+  picks up exactly once via player wallet; total currency supply includes purses/pending loot.
+- Schema 15 additive migration (`migrateV14ToV15`), five new validated armory stores with quarantine,
+  bounded reconciliation. Acceptance: 596/596 JUnit, 52/52 GameTests, fresh isolated dedicated
+  server + real client (5 screenshots), 24,908-credit conservation and negative dependency tests.
+  See `docs/SETTLEMENT_GENERATION_2_6.md` and `docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md`.
+
+## Generation 2.7 - NPC Daily Life & Work Schedules (NEXT, NOT STARTED)
+Future mission: day/night work schedules, bed allocation/sleeping, workplace assignment and
+combat/emergency overrides. Generation 2.6 arms NPCs and supplies reusable custody/equipment state;
+do not add caravan/train/railway cargo or night scheduling prematurely.

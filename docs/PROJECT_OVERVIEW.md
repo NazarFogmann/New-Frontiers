@@ -31,7 +31,7 @@ its code or assets; Millénaire is a design reference only.
 | Real logistics | Waypoints/network routing, logistics requests, virtual overland caravans and real Create railway freight are distinct; only verified physical deliveries count as rail cargo deliveries. |
 | Hybrid simulation | Loaded areas can be physical; distant settlements use compact bounded background simulation without chunk force-loading or offline progress. |
 | Server authority | Logical server owns simulation state and world mutation; world blocks/containers/entities/combat are authoritative. |
-| Integration policy | Create and Kotlin for Forge are required by the supported profile; Superb Warfare is an optional reflective integration with safe absent fallback. |
+| Integration policy | Create, Kotlin for Forge and Superb Warfare 0.8.9.2 are required runtime dependencies for the Generation 2.6 profile; Superb Warfare access stays behind runtime APIs and an isolated reflective bridge, is never copied/bundled, and missing/unsupported versions are rejected or fail closed with diagnostics. |
 | Honest engineering | No virtual trains, no free items/fabricated combat/offline progress, bounded work, additive persistence, documented limitations. |
 
 ## 3. Political blocs and cultural branches
@@ -181,3 +181,20 @@ redistribution is permitted under the applicable license conditions; the project
 endorse unofficial forks/builds. Third-party dependencies/assets retain their own licenses
 (`THIRD_PARTY_NOTICES.md`, `NOTICE`); unresolved-redistribution materials are quarantined outside
 public distributions. See `docs/LICENSING_AND_PROVENANCE.md` and `docs/audits/LICENSE_MIGRATION_AUDIT.md`.
+
+
+## Settlement Generation 2.6 faction armories and armed NPC combat
+
+Generation 2.6 (2026-12-16) builds additively without changing the 2.5 cartography, 2.4
+protection/lifecycle/conquest/economy, 2.3 construction/footpaths or default 34-structure
+behaviour. Superb Warfare 0.8.9.2 is now a mandatory runtime dependency declared in NeoForge
+metadata; it remains unbundled and uncopied. New code (`com.newfrontiers.armory`) provides physical
+warehouse-backed faction stocks, 15-entry recipe-cost procurement debiting faction treasuries,
+era/role loadouts with finite ammunition, reflective native SW gun control for `NpcEntity` using
+its real `Capabilities.ItemHandler.ENTITY` armory inventory, hostile-mob NPC targeting, exact-once
+territory-based weapon recovery with full-stack escrow, physical ammunition drops and deterministic
+bounded personal-purse loot, plus schema-15 additive persistence. Acceptance: 596/596 JUnit,
+52/52 GameTests, isolated fresh client/server scenarios, 5 screenshots, negative missing/unsupported/
+API-missing dependency tests and 24,908-credit conserved supply audit. High-bank cliff bridge
+hardening remains NOT VERIFIED/deferred. See `docs/SETTLEMENT_GENERATION_2_6.md` and
+`docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md`.

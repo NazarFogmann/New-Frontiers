@@ -92,7 +92,7 @@ and `neoforge.mods.toml`) are:
 | Minecraft Java Edition | 1.21.1 | Mojang proprietary terms / EULA | Required game platform; game client/server files are not redistributed by this repository |
 | NeoForge | 21.1.268 (`[21.1.268,)` in metadata) | NeoForge project license terms (LGPL-2.1 recorded in project research; verify upstream notices for any public binary distribution) | Required loader/API dependency; not bundled in New Frontiers JAR; upstream notices remain with NeoForge |
 | Create | 6.0.10 (`[6.0.10,6.1.0)`) | Jar metadata: `license = "Read attached LICENSE.md"`; project research records code MIT and assets All Rights Reserved | Required runtime dependency for trains/stations/packages and kinetic farms; not bundled or copied into New Frontiers; only registry ids and reflective speed probe used |
-| Superb Warfare | 0.8.9.2 (`[0.8.9.2,0.9.0)`) | Jar metadata declares GPL-3.0; upstream ambiguity documented (LGPL text also present, assets All Rights Reserved) | **Optional** military integration accessed only through reflective adapter/events; no compile-time linking, no code/asset copying, not bundled; not relicensed |
+| Superb Warfare | 0.8.9.2 (`[0.8.9.2,0.9.0)`) | Jar metadata declares GPL-3.0; upstream ambiguity documented (LGPL text also present, assets All Rights Reserved) | **Required** runtime dependency (Generation 2.6) accessed through runtime registries/capabilities and isolated reflection/events; no compile-time linking, no code/asset copying, not bundled; not relicensed |
 | Kotlin for Forge | 5.13.0 (`[5.13.0,6.0.0)`) | LGPL-2.1-only recorded in project research | Required Kotlin language/runtime provider; not bundled |
 
 Additional build/research items:
@@ -250,7 +250,7 @@ Xaero API only when present; see
       retained, unresolved assets excluded, no endorsement of unofficial builds.
 - [x] No Mojang game files or assets redistributed.
 - [x] No Create/Superb Warfare/Kotlin for Forge/Millénaire/WorldEdit/Xaero jars, code or assets bundled/copied.
-- [x] Create and Kotlin for Forge declared required; Superb Warfare declared optional (no jar bundled).
+- [x] Create, Kotlin for Forge and Superb Warfare 0.8.9.2 declared required runtime dependencies (no third-party jar bundled or copied).
 - [x] No third-party schematic with unclear permission included in the repository/mod; local-only
       assets excluded from Git and JAR.
 - [x] JAR packaging configured to include `LICENSE`, `LICENSE-ASSETS`, `NOTICE`,
@@ -260,3 +260,18 @@ Xaero API only when present; see
 - [ ] If community members choose to build/distribute binaries, they must independently review
       third-party notices and any external assets they add; no official binary release is planned
       by the project owner.
+
+
+## Settlement Generation 2.6 additions (2026-12-16)
+
+Settlement Generation 2.6 added no new creative assets; original project assets remain under
+CC-BY-SA-4.0. New Java source/tests (`com.newfrontiers.armory`, `HostileMobNpcTargetGoal`,
+`ArmoryTest`, `ArmoryGameTests`, armory command/persistence changes) are project-authored under
+GPL-3.0-or-later with SPDX headers. Superb Warfare 0.8.9.2 is now a **mandatory runtime dependency**
+declared in `neoforge.mods.toml`; its jar and source are researched only in the ignored local
+sandbox and are never copied, nested or bundled into New Frontiers. New Frontiers uses only
+runtime registry/capability interaction and an isolated reflective firearm bridge
+(`SuperbWarfareGunBridge`); no SW classes are imported at compile time. The maintained procurement
+catalogue contains only IDs and independently authored price metadata, not SW code/assets.
+See `docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md` and
+`docs/SETTLEMENT_GENERATION_2_6.md`.

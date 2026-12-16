@@ -12,6 +12,8 @@ Java **21**.
 > **Settlement Generation 2.2** is COMPLETE for its mission scope: Generation 2 remains the default new-settlement path, the NWU acceptance catalogue has three unique production facilities, all three were physically built and operationally verified (real Create processing/output, collection, restart with no duplication), both legacy GameTests are fixed, stony-peaks and rolling-meadow settlements were physically built, and all eight profiling scenarios were measured. See [`docs/SETTLEMENT_GENERATION_2_2.md`](docs/SETTLEMENT_GENERATION_2_2.md).
 > **Settlement Generation 2.3** is COMPLETE for its mission scope: corrected dry/supported road/bridge walkability (including regression audits of the Gen2.2 submerged-deck defect), three additional real Create production facilities (gravel->flint, sandstone->sand, terracotta->red_sand) physically built and operationally accepted through restart, four mine-site presets, two observation towers and two outposts as structural/site presets only, and persistent idempotent inter-settlement dirt-path footpaths with deep-water bridge support accepted in fresh uneven/water-crossing worlds. 570/570 JUnit and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_3.md`](docs/SETTLEMENT_GENERATION_2_3.md).
 > **Settlement Generation 2.4** is COMPLETE for its mission scope: server-authoritative chunk-indexed protection, authoritative persisted-identity population extinction, durable destruction/conquest transfer lifecycle with restart recovery at every boundary, additive schema-13 persistence, and an optional reflection-only WorldEdit 7.3.8 adapter with isolated runtime acceptance. 579/579 JUnit tests and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_4.md`](docs/SETTLEMENT_GENERATION_2_4.md).
+> **Settlement Generation 2.6** is COMPLETE for its mission scope: mandatory Superb Warfare 0.8.9.2 runtime dependency; persistent faction armories using loaded physical warehouse containers; treasury-funded exact-once procurement of real SW weapons/ammunition; era/role loadouts for modern civilians, riflemen, snipers, anti-armor specialists, guards and preindustrial crossbow/sword NPCs (bounded deterministic pistol exception); native NPC firearm firing, real ammunition consumption/reload, projectile damage and finite reserves; hostile-mob targeting of NPCs; exact-once territory-based weapon recovery with durable no-storage escrow, physical ammunition drops and deterministic personal-purse money loot with supply conservation; additive schema-15 persistence. 596/596 JUnit tests, 52/52 GameTests, real isolated client/server acceptance and negative dependency tests pass; see [`docs/SETTLEMENT_GENERATION_2_6.md`](docs/SETTLEMENT_GENERATION_2_6.md) and [`docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md`](docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md).
+>
 > **Settlement Generation 2.5** is COMPLETE for its mission scope: authoritative persistent UUID-keyed, dimension-scoped global faction territory with deterministic bounded boundary extraction; settlement markers derived only from persisted active settlements; a versioned server-to-client snapshot/delta synchronization protocol with paged CRC32 transfers and stale/duplicate/partial rejection; additive schema-14 persistence with schema-13 migration; and optional client-only Xaero World Map 1.47.0 borders/tooltips and Minimap 26.6.0 waypoint markers (reflection/ASM gated, absent-safe, All Rights Reserved jars never bundled or required). 590/590 JUnit tests and 48/48 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_5.md`](docs/SETTLEMENT_GENERATION_2_5.md).
 
 ## Completed-phase overview
@@ -32,6 +34,23 @@ retained **locally and intentionally not committed** (`docs/phases/PHASE_11_*`,
 the verified behavior and limitations.
 
 ## What New Frontiers does
+
+### Faction armories and armed NPCs (Generation 2.6)
+- Mandatory **Superb Warfare 0.8.9.2** dependency (not bundled/copied). Real faction warehouses
+  hold physical weapon/ammunition ItemStacks; procurement debits faction treasuries exactly once
+  for real SW guns/ammo (15-entry maintained recipe-cost catalogue); loadouts are era/role aware
+  and extract real stock (no free equipment). NPC entities expose their real armory inventory as
+  `Capabilities.ItemHandler.ENTITY`, so SW's own reload/shoot code operates the actual registered
+  weapon and creates native projectiles/damage. Infinite ammo does not exist; carried reserves are
+  consumed on reload.
+- Hostile mobs can target New Frontiers NPCs; armed NPCs defend settlements/self with handguns,
+  rifles, sniper rifles, RPGs, crossbows or swords according to role, range, line of sight and
+  real class stock. Same-faction and non-hostile factions are protected.
+- Death transactions return the actual weapon/NBT to the faction controlling the death territory
+  (Generation 2.5 political territory), retain full-Stack durable escrow when storage is full/
+  absent or territory is unclaimed, drop remaining carried ammunition as real item entities, and
+  convert a deterministic bounded portion of an existing personal purse into exactly-once player
+  loot. `totalCurrencySupply()` and monetary reports include NPC purses and pending loot.
 
 ### Autonomous settlements and urban development
 - **Settlement Generation 2.4 (default):** normal `newfrontiers settlement create` still runs the organic 30+3 planner and explicit preparation; Generation 2.4 adds server-authoritative chunk-indexed settlement protection (break/place/interact/explosion/piston/lava/trample/tool/command guards with explicit auditable admin bypass), authoritative persisted-NPC population extinction, durable `ELIGIBLE -> ... -> COMPLETED` destruction and exact-once conquest transfer/estate lifecycle conserving total currency supply, additive schema-13 persistence/migration, and an absent-safe reflection-only optional WorldEdit 7.3.8 adapter. Legacy settlements remain loadable; `settlement createlegacy` is explicit compatibility. See `docs/SETTLEMENT_GENERATION_2_1.md`, `docs/SETTLEMENT_GENERATION_2_2.md`, `docs/SETTLEMENT_GENERATION_2_3.md` and `docs/SETTLEMENT_GENERATION_2_4.md`.
@@ -83,13 +102,15 @@ the verified behavior and limitations.
   anti-inflation guarantee is claimed.
 
 ### Background simulation and persistence
-- World state uses overworld `SavedData` with **schema 14**. Phase 8-11 and Settlement Generation
-  2.1-2.5 additions (`settlementBlueprints`, optional farm `rotation`, additive `footpaths`,
+- World state uses overworld `SavedData` with **schema 15**. Phase 8-11 and Settlement Generation
+  2.1-2.6 additions (`settlementBlueprints`, optional farm `rotation`, additive `footpaths`,
   2.4 additive `settlementLifecycles`/`destructionTransactions`/`settlementDestructionHistory`/
   `conquestEstates`/`protectionBypasses`/`attackContributions`, and 2.5 additive
-  `factionTerritories`/`mapRevision`) are additive tags; malformed records are quarantined and
+  `factionTerritories`/`mapRevision`, and 2.6 additive `armoryProcurements`, `npcLoadouts`,
+  `npcPurses`, `moneyLoot`, `deathRecoveries`) are additive tags; malformed records are quarantined and
   unknown/future schemas are never downgraded; schema 12 migrates additively via
-  `migrateV12ToV13` and schema 13 migrates additively via `migrateV13ToV14`.
+  `migrateV12ToV13` and schema 13 migrates additively via `migrateV13ToV14`, and schema 14 migrates additively via
+  `migrateV14ToV15`.
 - Loaded and unloaded settlements advance deterministic numeric production/consumption through the
   bounded scheduler; no offline progress and no settlement chunk force-loading.
 - Persistent coalescing event queue, bounded engagement/event/transaction histories, atomic save
@@ -126,7 +147,8 @@ the verified behavior and limitations.
 - Real NPC-versus-NPC melee uses vanilla `MeleeAttackGoal`; targets are diplomacy-filtered, a
   friendly-fire guard cancels non-hostile damage, and damage/kill/casualty records are observed
   from real vanilla events.
-- Optional Superb Warfare turret integration builds scoreboard teams from active conflict blocs and
+- Superb Warfare 0.8.9.2 is a mandatory dependency in Generation 2.6 (real armory firearms and
+  native NPC combat, not bundled); its turret integration builds scoreboard teams from active conflict blocs and
   turret owners, blocks friendly fire, clears teams on ceasefire and records observed turret
   ammunition decreases as bounded engagements/regional events. No damage, ammo or entities are
   fabricated.
@@ -141,7 +163,7 @@ the verified behavior and limitations.
 | Java | 21 | Required runtime | Language/runtime |
 | Create | 6.0.10 (`[6.0.10,6.1.0)`) | Required runtime dependency | Real trains, stations, schedules, packages, kinetic machinery/farms |
 | Kotlin for Forge | 5.13.0 (`[5.13.0,6.0.0)`) | Required runtime provider | Kotlin runtime/provider for the supported profile and Superb Warfare |
-| Superb Warfare | 0.8.9.2 (`[0.8.9.2,0.9.0)`) | **Optional** integration | Real turrets/projectiles/vehicles/items; accessed via reflective adapter/event bridge only |
+| Superb Warfare | 0.8.9.2 (`[0.8.9.2,0.9.0)`) | **Required** runtime dependency (2.6) | Real registered firearms/ammunition/projectiles, turrets/vehicles/items and native combat mechanics; accessed via runtime registries/capabilities and isolated reflective adapters only; not bundled/copied |
 
 New Frontiers is the authority for settlement/NPC/economy/politics/urban/regional/warfare domain
 state, material/currency accounting, planning and verification. Create owns real railway and kinetic
@@ -308,3 +330,13 @@ Source files and metadata use SPDX headers and [`REUSE.toml`](REUSE.toml) for fo
 carry comments. `gradlew`/`gradlew.bat` are Gradle wrapper files under Apache-2.0;
 `TEMPLATE_LICENSE.txt` is the preserved NeoForged MDK template MIT notice. The previous MIT project
 policy is historical and recorded in [`docs/audits/LICENSE_MIGRATION_AUDIT.md`](docs/audits/LICENSE_MIGRATION_AUDIT.md).
+
+## Settlement Generation 2.6 armory extension
+
+Generation 2.6 adds `com.newfrontiers.armory` (`ArmoryService`, `SuperbWarfareGunBridge`,
+`ArmoryLoadoutPolicy`, `ArmoryCatalog`, `NpcRole`, `ArmoryRecords`), physical faction warehouse
+stock and treasury-funded procurement, era/role loadouts, native Superb Warfare 0.8.9.2 firearm
+operation for non-player NPCs, hostile-mob NPC targeting (`HostileMobNpcTargetGoal`), exact-once
+death recovery/ammo drops/personal-purse loot, schema-15 additive persistence and
+`/newfrontiers armory` diagnostics. Superb Warfare is now a mandatory runtime dependency. See
+`docs/SETTLEMENT_GENERATION_2_6.md` and `docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md`.

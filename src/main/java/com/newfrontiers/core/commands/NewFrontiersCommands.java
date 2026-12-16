@@ -167,6 +167,7 @@ public final class NewFrontiersCommands {
                 .then(lifecycleNode())
                 .then(protectionNode())
                 .then(com.newfrontiers.core.commands.MapCommands.node())
+                .then(com.newfrontiers.core.commands.ArmoryCommands.node())
                 .then(farmNode())
                 .then(waypointNode())
                 .then(networkNode())
@@ -638,12 +639,20 @@ public final class NewFrontiersCommands {
 
     private static int lifecycleSupply(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
+        var service = lifecycleServiceOrFail(source);
+        if (service == null) return 0;
         var data = settlements().worldData();
+        long total = service.totalCurrencySupply();
         long treasuries = data.economies().stream().mapToLong(e -> e.currencyBalance()).sum();
         long wallets = data.playerWallets().stream().mapToLong(w -> w.balance()).sum();
         long estates = data.conquestEstates().stream().mapToLong(e -> e.balance()).sum();
-        source.sendSuccess(() -> Component.literal(PREFIX + "Currency supply total=" + (treasuries + wallets + estates)
+        long purses = data.npcPurses().stream().mapToLong(p -> p.balance()).sum();
+        long pendingLoot = data.moneyLoot().stream()
+                .filter(l -> l.status() == com.newfrontiers.armory.ArmoryRecords.MoneyLootRecord.Status.PENDING)
+                .mapToLong(l -> l.amount()).sum();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Currency supply total=" + total
                 + " treasuries=" + treasuries + " wallets=" + wallets + " estates=" + estates
+                + " npcPurses=" + purses + " pendingMoneyLoot=" + pendingLoot
                 + " estateAccounts=" + data.conquestEstates().size()), false);
         return 1;
     }

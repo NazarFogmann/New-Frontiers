@@ -1,6 +1,6 @@
 # Dependency Matrix
 
-**Status:** synchronized with the Settlement Generation 2.5 repository state (2026-12-16).
+**Status:** synchronized with the Settlement Generation 2.6 repository state (2026-12-16).
 **Authoritative sources:** `gradle.properties`, `build.gradle`, `src/main/templates/META-INF/neoforge.mods.toml`.
 
 ## 1. Platform and build toolchain
@@ -23,22 +23,21 @@ No global Gradle installation is required; `JAVA_HOME` must point to JDK 21.
 |---|---|---|---|
 | Create | **6.0.10**; `[6.0.10,6.1.0)` | **required**, `side=BOTH`, ordering `AFTER` | Real trains/stations/schedules/packages and kinetic farms/machinery. New Frontiers plans/verifies through isolated adapters; does not bundle Create. |
 | Kotlin for Forge | **5.13.0**; `[5.13.0,6.0.0)` | **required**, `side=BOTH`, ordering `AFTER` | Kotlin language/runtime provider for supported profile and Superb Warfare; no gameplay content; not bundled. |
-| Superb Warfare | **0.8.9.2** hotfix; `[0.8.9.2,0.9.0)` | **optional**, `side=BOTH`, ordering `AFTER` | Optional military integration via reflective adapter/event bridge (verified turrets `hpj_11`, `laser_tower`, `waveforce_tower`; real projectiles/vehicles/items). No compile-time linking, no copied code/assets, not bundled. |
+| Superb Warfare | **0.8.9.2** hotfix; `[0.8.9.2,0.9.0)` | **required**, `side=BOTH`, ordering `AFTER` | Mandatory Generation 2.6 runtime dependency: real registered weapons/ammunition/projectiles and native firearm mechanics are used through isolated reflection/events; physical weapon/ammo IDs feed armories and NPC loadouts. No compile-time linking, no copied code/assets, not bundled. Hotfix jar SHA-256 `F1003F5E6B9D8A6C5E27592AA33DF9B88C87B71FF3B5E623F4224222AE140535`. |
 
-### 2.1 Superb Warfare absence / compatibility behavior
+### 2.1 Superb Warfare failure / compatibility behavior
 
-- `neoforge.mods.toml` declares `superbwarfare` with `type="optional"`; Create and Kotlin for Forge
-  remain mandatory.
-- **Without Superb Warfare:** the server boots; `SuperbWarfareEventBridge` logs that it stays
-  inactive; `IntegrationRegistry`/diagnostics report the optional integration absent; military
-  actions requiring real SW entities/events report an explicit unavailable diagnostic; settlements,
-  urban/market/regional/construction/logistics/economy/diplomacy, persisted Phase 11 state and
-  inspection commands continue to work. Dedicated no-SW boot was verified in Phase 11
-  (`phase11_p03_server_nosw.log`, local-only evidence).
-- **With Superb Warfare 0.8.9.2:** reflective turret spawn/association, real hit/kill observation,
-  Phase 11 turret scoreboard-team bridge, observed ammo decreases, physical finished-item catalog
-  purchases (real items delivered; no raw-material shortcut) are active. Real `hpj_11` combat
-  against a hostile entity/NPC was verified on dedicated servers.
+- `neoforge.mods.toml` declares `superbwarfare` with `type="required"` and range `[0.8.9.2,0.9.0)`;
+  Create, Kotlin for Forge and Superb Warfare are all mandatory.
+- **Without Superb Warfare or unsupported version:** NeoForge dependency sorting rejects server
+  startup with `Missing or unsupported mandatory dependencies` (verified with real missing jar and
+  metadata-only fake 0.8.9.1: `Actual version: [MISSING]` / `0.8.9.1`, expected `[0.8.9.2,0.9.0)`).
+- **With metadata-satisfying SW 0.8.9.2 missing its API classes:** the server starts with
+  `Armory compatibility disabled: ... ClassNotFoundException: com.atsuishio.superbwarfare.data.gun.GunData`
+  and `armory status` reports `bridge=INIT_FAILED` (fail-closed diagnostic, no fabricated combat).
+- **With actual Superb Warfare 0.8.9.2:** armory diagnostics report `bridge=ACTIVE (... firearm API
+  verified)`; real native NPC Glock/AK/SVD/RPG fire, reload, physical ammo consumption, projectiles
+  and damage are active; Phase 10/11 military adapters remain available.
 - **Without Create or Kotlin for Forge:** NeoForge rejects loading with the mandatory dependency
   error; these are required by the supported profile and not substituted with fake implementations.
 
@@ -46,8 +45,10 @@ No global Gradle installation is required; `JAVA_HOME` must point to JDK 21.
 
 Superb Warfare code/licence signals are ambiguous (GPL-3.0 in README/metadata, LGPL text present,
 assets All Rights Reserved). New Frontiers therefore uses only reflection/events:
-`SuperbWarfareAdapter`, `ReflectiveSuperbWarfareAdapter`, `SuperbWarfareEventBridge`. No SW classes
-are imported or linked at compile time, no SW jar is bundled, and no SW code/assets are copied.
+`SuperbWarfareAdapter`, `ReflectiveSuperbWarfareAdapter`, `SuperbWarfareEventBridge` and the
+Generation 2.6 armory bridge `SuperbWarfareGunBridge` (plus real runtime registry/capability
+interaction). No SW classes are imported or linked at compile time, no SW jar is bundled, and no SW
+code/assets are copied.
 See `docs/LICENSING_AND_PROVENANCE.md` and `docs/SUPERB_WARFARE_RESEARCH.md`.
 
 ### 2.3 Optional/not runtime dependencies
@@ -79,6 +80,7 @@ See `docs/LICENSING_AND_PROVENANCE.md` and `docs/SUPERB_WARFARE_RESEARCH.md`.
 | Flywheel/Ponder versions bundled by Create and SW | Co-install tested on dedicated server/client profile; monitor upgrades |
 | Kotlin for Forge version mismatch | Required range `[5.13.0,6.0.0)`; SW also requires KFF |
 | SW licence ambiguity | Reflective boundary only; no linking/copy/bundling; written clarification advisable before public distribution |
+| SW version drift | Required range `[0.8.9.2,0.9.0)`; bridge validates exact API at init and fails closed (`INIT_FAILED`/`UNSUPPORTED_VERSION`) with diagnostic |
 | SW turret AI targeting priority | SW prioritizes vanilla hostile mobs over NPC targets; New Frontiers supplies diplomacy teams/friendly-fire guards/target validation, not replacement AI |
 | SW vehicle chunk keep-loaded behavior | SW itself may hold live vehicle chunks loaded; New Frontiers calls no force-loading API and treats unloaded chunks as unresolved |
 | Removing Create from an existing world | Unsupported; blocks/systems requiring Create may disappear or fail; NeoForge rejects missing mandatory dependency |
@@ -86,10 +88,10 @@ See `docs/LICENSING_AND_PROVENANCE.md` and `docs/SUPERB_WARFARE_RESEARCH.md`.
 
 ## 4. Verification snapshot
 
-- Final unit suite (Generation 2.5): **590 tests passed, 0 failed**; required GameTests **48/48
+- Final unit suite (Generation 2.6): **596 tests passed, 0 failed**; required GameTests **52/52
   passed** on final code; dev/release license validation **0 errors/0 warnings** and JAR
-  inspection (**2,125,440 bytes / 722 entries**) confirmed no bundled WorldEdit, Xaero or other
-  third-party classes/jars.
+  inspection confirmed no bundled Create, Superb Warfare, Kotlin for Forge, WorldEdit, Xaero or
+  other third-party classes/jars (see `docs/SETTLEMENT_GENERATION_2_6.md` and local evidence).
 - Generation 2.5 optional client matrix: runtime-verified Xaero Minimap 26.6.0 markers/personal
   waypoint preservation and World Map 1.47.0 generated-border rendering/live refresh, plus
   no-Xaero, Minimap-only, World Map-only, both-mod, reconnect/restart and Nether separation; no
@@ -108,3 +110,15 @@ See `docs/LICENSING_AND_PROVENANCE.md` and `docs/SUPERB_WARFARE_RESEARCH.md`.
 - Re-run full build + unit tests + required GameTests + dedicated compatibility checks before
   widening Minecraft/NeoForge/Create/Superb Warfare/KFF ranges.
 - Update this matrix and licensing/provenance documentation with any dependency change.
+
+
+## 6. Generation 2.6 dependency verification snapshot
+
+- Real profile: Minecraft 1.21.1, NeoForge 21.1.268, Create 6.0.10, Kotlin for Forge 5.13.0,
+  Superb Warfare 0.8.9.2 hotfix (`superbwarfare-0.8.9.2-hotfix.jar`). Dedicated server reported all
+  three required dependencies detected and `Armory Super Warfare compatibility active: Superb
+  Warfare 0.8.9.2 firearm API verified`; real client joined with Superb Warfare 0.8.9.2 loaded and
+  no Xaero (minimap/worldmap absent).
+- Negative tests in ignored sandbox: missing SW rejected, fake 0.8.9.1 rejected, fake 0.8.9.2
+  without API classes started with explicit `bridge=INIT_FAILED` diagnostic. No SW jar/code/assets
+  entered the New Frontiers JAR; final JAR inspection is recorded in local evidence.

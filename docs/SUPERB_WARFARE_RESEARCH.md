@@ -2,7 +2,11 @@
 
 **Status:** Phase 11 implementation COMPLETE. Phase 10 Superb Warfare integration remains compatible
 and is extended by Phase 11 faction warfare/market features. Phase 12 is complete for approved
-scope with explicit limitations; no Superb Warfare implementation changes were made in Phase 12.
+scope with explicit limitations. **Generation 2.6 update:** Superb Warfare 0.8.9.2 is now a
+mandatory runtime dependency and `com.newfrontiers.armory` adds real NPC firearm/ammunition/
+projectile operation and armory procurement; see
+`docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md` and
+`docs/SETTLEMENT_GENERATION_2_6.md`.
 **Verified target:** Superb Warfare **0.8.9.2** (`superbwarfare-0.8.9.2-hotfix.jar`) with
 Minecraft 1.21.1, NeoForge 21.1.268, Create 6.0.10, Kotlin for Forge 5.13.0.
 **Licensing boundary:** optional integration, reflection/events only, no compile-time SW classes,

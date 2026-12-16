@@ -12,6 +12,7 @@ import com.newfrontiers.construction.FarmRecord;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.footpath.FootpathRoute;
 import com.newfrontiers.lifecycle.SettlementLifecycleRecord;
+import com.newfrontiers.npc.NpcEntity;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.TerritoryPlan;
 import com.newfrontiers.warfare.FactionCombatRuntime;
@@ -349,6 +350,18 @@ public final class ProtectionService {
         if (!isProtected(level, pos)) return true;
         Optional<ClaimHit> hit = claimAt(level, pos);
         return hit.isPresent() && sourcePlayer != null && isAuthorized(sourcePlayer, hit.get().settlementId());
+    }
+
+    /** Generation 2.6: a faction's own armed NPC may use explosions defensively inside its territory. */
+    public boolean isFactionNpcExplosionAllowed(Level level, BlockPos pos, Player sourcePlayer,
+                                                net.minecraft.world.entity.LivingEntity sourceNpc) {
+        if (isEnvironmentalExplosionAllowed(level, pos, sourcePlayer)) return true;
+        if (!(sourceNpc instanceof NpcEntity npc) || !isProtected(level, pos)) return false;
+        Optional<ClaimHit> hit = claimAt(level, pos);
+        if (hit.isEmpty()) return false;
+        SettlementRecord settlement = data.get(hit.get().settlementId()).orElse(null);
+        String bloc = FactionCombatRuntime.blocOf(npc);
+        return settlement != null && bloc != null && !bloc.isBlank() && bloc.equals(settlement.blocId());
     }
 
     public String status() {

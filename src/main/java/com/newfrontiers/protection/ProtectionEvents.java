@@ -182,6 +182,17 @@ public final class ProtectionEvents {
             Player source = event.getExplosion().getIndirectSourceEntity() instanceof Player p ? p : null;
             if (source == null) source = event.getExplosion().getDirectSourceEntity() instanceof Player p ? p : null;
             final Player authorized = source;
+            net.minecraft.world.entity.LivingEntity npcSource = null;
+            Entity direct = event.getExplosion().getDirectSourceEntity();
+            if (direct instanceof net.minecraft.world.entity.projectile.Projectile projectile
+                    && projectile.getOwner() instanceof net.minecraft.world.entity.LivingEntity owner) {
+                npcSource = owner;
+            } else if (event.getExplosion().getIndirectSourceEntity() != null) {
+                npcSource = event.getExplosion().getIndirectSourceEntity();
+            } else if (direct instanceof net.minecraft.world.entity.LivingEntity living) {
+                npcSource = living;
+            }
+            final net.minecraft.world.entity.LivingEntity explosionSource = npcSource;
             List<BlockPos> blocks = event.getAffectedBlocks();
             Iterator<BlockPos> it = blocks.iterator();
             while (it.hasNext()) {
@@ -198,7 +209,8 @@ public final class ProtectionEvents {
                 Entity entity = entities.next();
                 if (entity instanceof NpcEntity) continue;
                 if (service.isProtected(level, entity.blockPosition())
-                        && !service.isEnvironmentalExplosionAllowed(level, entity.blockPosition(), authorized)) {
+                        && !service.isFactionNpcExplosionAllowed(level, entity.blockPosition(), authorized,
+                                explosionSource)) {
                     entities.remove();
                 }
             }
