@@ -23,6 +23,7 @@ public final class RoadRoutePlanner {
     public static final int MAX_GRADIENT_RISE = 1;
     public static final int BRIDGE_DEPTH_THRESHOLD = 5;
     public static final int MAX_NODES = 24_000;
+    public static final int INTER_SETTLEMENT_MAX_NODES = 128_000;
     public static final double RAMP_COST = 2.0;
     public static final double FILL_COST = 6.0;
     public static final double BRIDGE_COST = 24.0;
@@ -103,7 +104,13 @@ public final class RoadRoutePlanner {
     }
 
     public static Plan plan(Terrain terrain, int startX, int startZ, int endX, int endZ, int radius) {
+        return plan(terrain, startX, startZ, endX, endZ, radius, MAX_NODES);
+    }
+
+    public static Plan plan(Terrain terrain, int startX, int startZ, int endX, int endZ, int radius,
+                            int maxNodes) {
         int bounded = Math.max(4, Math.min(radius, 96));
+        int nodeLimit = Math.max(1, Math.min(maxNodes, 250_000));
         Cell start = terrain.sample(startX, startZ);
         Cell end = terrain.sample(endX, endZ);
         if (!start.loaded() || !end.loaded()) {
@@ -113,7 +120,10 @@ public final class RoadRoutePlanner {
         List<DirectRejection> directRejections = assessDirect(terrain, start, end);
         Map<Long, Double> best = new HashMap<>();
         Map<Long, Node> nodes = new HashMap<>();
-        PriorityQueue<Node> queue = new PriorityQueue<>(Comparator.comparingDouble(Node::cost)
+        // Admissible A* heuristic (Manhattan) keeps long inter-settlement routes inside MAX_NODES.
+        PriorityQueue<Node> queue = new PriorityQueue<>(Comparator
+                .comparingDouble((Node n) -> n.cost() + Math.abs(n.x() - endX) + Math.abs(n.z() - endZ))
+                .thenComparingDouble(Node::cost)
                 .thenComparingLong(Node::key));
         long startKey = key(startX, startZ);
         Node startNode = new Node(startKey, startX, startZ, 0.0, 0, null, null);
@@ -129,7 +139,7 @@ public final class RoadRoutePlanner {
         int minZ = Math.min(startZ, endZ) - bounded;
         int maxZ = Math.max(startZ, endZ) + bounded;
         int[][] directions = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
-        while (!queue.isEmpty() && visited < MAX_NODES) {
+        while (!queue.isEmpty() && visited < nodeLimit) {
             Node current = queue.poll();
             if (current.cost() > best.getOrDefault(current.key(), Double.MAX_VALUE) + 1e-9) {
                 continue;

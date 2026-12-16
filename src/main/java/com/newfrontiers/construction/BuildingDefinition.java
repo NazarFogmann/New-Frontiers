@@ -139,6 +139,16 @@ public record BuildingDefinition(
             throw new IllegalArgumentException("max stage must not precede required stage");
         }
         role = role == null ? "" : role.trim().toLowerCase(java.util.Locale.ROOT);
+        if (role.startsWith("mine_") && !role.matches("mine_(iron|coal)_(preindustrial|industrial)")) {
+            throw new IllegalArgumentException("unknown mine preset role: " + role);
+        }
+        if (role.startsWith("observation_tower_")
+                && !role.matches("observation_tower_(preindustrial|industrial)")) {
+            throw new IllegalArgumentException("unknown observation tower preset role: " + role);
+        }
+        if (role.startsWith("outpost_") && !role.matches("outpost_(preindustrial|industrial)")) {
+            throw new IllegalArgumentException("unknown outpost preset role: " + role);
+        }
         perimeterLayout = perimeterLayout == null ? "" : perimeterLayout.trim().toLowerCase(java.util.Locale.ROOT);
         if (perimeterLayout.isEmpty() && role.startsWith("perimeter_")) {
             int split = role.lastIndexOf('_');
@@ -249,23 +259,58 @@ public record BuildingDefinition(
         return farmSpec != null;
     }
 
+    public boolean isMine() {
+        return role.startsWith("mine_");
+    }
+
+    public String mineResource() {
+        if (!isMine()) return "";
+        String rest = role.substring("mine_".length());
+        int split = rest.indexOf('_');
+        return split > 0 ? rest.substring(0, split) : rest;
+    }
+
+    public boolean isObservationTower() {
+        return role.startsWith("observation_tower_");
+    }
+
+    public boolean isOutpost() {
+        return role.startsWith("outpost_");
+    }
+
+    /** Returns "preindustrial", "industrial" or empty when the role has no era suffix. */
+    public String presetEra() {
+        if (!(isMine() || isObservationTower() || isOutpost())) return "";
+        if (role.endsWith("_preindustrial")) return "preindustrial";
+        if (role.endsWith("_industrial")) return "industrial";
+        return "";
+    }
+
     /** Relative positions for farm functional components. */
     public record FarmSpec(
             BlockPos outputOffset,
             List<BlockPos> kineticOffsets,
             Set<ResourceLocation> requiredBlocks,
             List<ItemResource> expectedOutputs,
-            BlockPos waterSourceOffset) {
+            BlockPos waterSourceOffset,
+            List<ItemResource> expectedInputs) {
         public FarmSpec {
             Objects.requireNonNull(outputOffset, "outputOffset");
             kineticOffsets = kineticOffsets == null ? List.of() : List.copyOf(kineticOffsets);
             requiredBlocks = requiredBlocks == null ? Set.of() : Set.copyOf(requiredBlocks);
             expectedOutputs = expectedOutputs == null ? List.of() : List.copyOf(expectedOutputs);
+            expectedInputs = expectedInputs == null ? List.of() : List.copyOf(expectedInputs);
+        }
+
+        public FarmSpec(BlockPos outputOffset, List<BlockPos> kineticOffsets,
+                Set<ResourceLocation> requiredBlocks, List<ItemResource> expectedOutputs,
+                BlockPos waterSourceOffset) {
+            this(outputOffset, kineticOffsets, requiredBlocks, expectedOutputs, waterSourceOffset, List.of());
         }
 
         public FarmSpec(BlockPos outputOffset, List<BlockPos> kineticOffsets,
                 Set<ResourceLocation> requiredBlocks, List<ItemResource> expectedOutputs) {
-            this(outputOffset, kineticOffsets, requiredBlocks, expectedOutputs, null);
+            this(outputOffset, kineticOffsets, requiredBlocks, expectedOutputs, null, List.of());
         }
 
         public boolean hasWaterSource() {

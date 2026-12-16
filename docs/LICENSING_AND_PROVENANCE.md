@@ -205,6 +205,16 @@ code in `src/main/java/com/newfrontiers` was written for this project.
 6. Phase 4 `Bread Farm (.nbt)` research download remains unshipped/unredistributed due to unclear
    permission; see `docs/PHASE4_SCHEMATIC_PROVENANCE.md` and `docs/licensing/ASSET_ATTRIBUTION.md`.
 
+## Settlement Generation 2.3 additions (2026-12-16)
+
+Settlement Generation 2.3 added 11 original project-authored building definitions under
+`src/main/resources/data/newfrontiers/buildings/` (three NWU production facilities, four mine
+presets, two observation towers, two outposts), all licensed CC-BY-SA-4.0 and listed in
+`docs/licensing/ASSET_ATTRIBUTION.md`. New Java/Python source files carry `SPDX-License-Identifier:
+GPL-3.0-or-later` and the 2026 New Frontiers contributors copyright. WorldEdit and Xaero World
+Map/Minimap were researched only in an ignored local sandbox with no build/runtime dependency and
+no bundled code/assets; see `docs/research/SETTLEMENT_GENERATION_2_3_EXTERNAL_RESEARCH.md`.
+
 ## Release/distribution checklist
 
 - [x] Project source license chosen: GNU GPL v3.0 or later (`LICENSE`, `mod_license=GPL-3.0-or-later`,

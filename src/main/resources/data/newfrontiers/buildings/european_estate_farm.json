@@ -39,6 +39,7 @@
     "kinetic_offsets": [[2, 1, 0], [2, 1, 1], [2, 1, 2], [2, 1, 3], [2, 1, 4], [2, 2, 4], [2, 3, 4]],
     "water_source_offset": [3, 2, 0],
     "required_blocks": ["create:water_wheel", "create:shaft", "create:gearbox", "create:millstone"],
-    "expected_outputs": ["create:wheat_flour"]
+    "expected_outputs": ["create:wheat_flour"],
+    "expected_inputs": ["minecraft:wheat"]
   }
 }

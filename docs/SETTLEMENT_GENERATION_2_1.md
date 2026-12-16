@@ -90,3 +90,13 @@ tag with gzip-compressed JSON byte arrays; malformed archive records are quarant
 Legacy schema-12 records without an archive are unchanged. Gen2 settlements enforce persisted
 capacity (default 30 main + 1 barn + 3 production = 34 reserved) in `SettlementBuildingCap`;
 legacy settlements retain the hard 30 cap.
+
+## Generation 2.3 terrain/bridge correction note
+
+The Gen2.2 road bridge defect (submerged deck edge cells and missing deck support on a stony-bridge
+span) is corrected in `CityPlanner`: water columns are raised above the water surface, each bridge
+span shares a single maximum deck elevation across its full width, every bridge deck cell receives
+direct support below, and piers are placed at endpoint/every-third span rows. `RoadWalkabilityValidator`
+now physically audits dry decks/approaches, waterlogging, continuity, walkable stair-resolved steps,
+direct support and endpoint road/network connections in both directions. Regression tests and fresh
+water-crossing footpath/bridge acceptance are documented in `docs/SETTLEMENT_GENERATION_2_3.md`.

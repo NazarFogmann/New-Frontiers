@@ -954,7 +954,7 @@ public final class CityPlanner {
         TerrainAnalyzer.Cell prev = null;
         for (int[] p : rev) {
             TerrainAnalyzer.Cell c = analyzer.analyze(p[0], p[1]);
-            int roadY = c.waterDepth() > 5 ? c.groundY() + c.waterDepth() + 1 : c.groundY() + 1;
+            int roadY = roadSurfaceY(c);
             path.add(new Point3(p[0], roadY, p[1]));
             if (prev != null) maxSlope = Math.max(maxSlope, Math.abs(c.groundY() - prev.groundY()) * 100);
             if (c.terrainClass() == TerrainClass.WATER) {
@@ -966,6 +966,48 @@ public final class CityPlanner {
         return new RoadRoute(path, maxSlope, fills, bridges, slopeRejected[0], totalCost,
                 "dijkstra expanded=" + expanded + " cost=" + String.format(java.util.Locale.ROOT, "%.1f", totalCost)
                         + " maxSlope=" + maxSlope + "% fill=" + fills + " bridge=" + bridges);
+    }
+
+    /** Component endpoints and every third span row of each bridge deck get a pier to ground. */
+    private Set<Long> bridgeSupportSlices() {
+        Set<Long> result = new HashSet<>();
+        Set<Long> unvisited = new HashSet<>();
+        for (Map.Entry<Long, RoadCell> entry : roadCellsByPos.entrySet()) {
+            RoadCell rc = entry.getValue();
+            if (rc.role().equals("bridge") || rc.role().equals("bridge_edge")) unvisited.add(entry.getKey());
+        }
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        while (!unvisited.isEmpty()) {
+            long seed = unvisited.iterator().next();
+            List<Long> component = new ArrayList<>();
+            List<Long> queue = new ArrayList<>();
+            queue.add(seed);
+            unvisited.remove(seed);
+            int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+            int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+            for (int qi = 0; qi < queue.size(); qi++) {
+                long k = queue.get(qi);
+                component.add(k);
+                RoadCell rc = roadCellsByPos.get(k);
+                minX = Math.min(minX, rc.x()); maxX = Math.max(maxX, rc.x());
+                minZ = Math.min(minZ, rc.z()); maxZ = Math.max(maxZ, rc.z());
+                for (int[] d : dirs) {
+                    Long nk = key(rc.x() + d[0], rc.z() + d[1]);
+                    if (unvisited.remove(nk)) queue.add(nk);
+                }
+            }
+            boolean alongX = (maxX - minX) >= (maxZ - minZ);
+            int minAlong = alongX ? minX : minZ;
+            int maxAlong = alongX ? maxX : maxZ;
+            for (long k : component) {
+                RoadCell rc = roadCellsByPos.get(k);
+                int along = alongX ? rc.x() : rc.z();
+                if (along == minAlong || along == maxAlong || Math.floorMod(along - minAlong, 3) == 0) {
+                    result.add(k);
+                }
+            }
+        }
+        return result;
     }
 
     private boolean isInsideEnvelopeForRoute(int x, int z) {
@@ -1019,6 +1061,13 @@ public final class CityPlanner {
                 route.fillCells, route.bridgeCells, route.slopeRejected, route.terrainCost, reason));
     }
 
+    /** Road/deck top block Y; any water column is crossed above its surface, never submerged. */
+    private static int roadSurfaceY(TerrainAnalyzer.Cell cell) {
+        return cell.waterDepth() > 0
+                ? cell.groundY() + cell.waterDepth() + 1
+                : cell.groundY() + 1;
+    }
+
     private List<RoadCell> addExpandedRoadCells(RoadRoute route, String roadClass, int width) {
         List<RoadCell> added = new ArrayList<>();
         List<Point3> path = route.path;
@@ -1034,6 +1083,11 @@ public final class CityPlanner {
             int half = width / 2;
             TerrainAnalyzer.Cell centerTerrain = analyzer.analyze(p.x(), p.z());
             boolean bridge = centerTerrain.waterDepth() > 5;
+            // Evaluate every width column first: a bridge deck must be one dry, continuous elevation
+            // across the full width, even when an edge column touches shallow water or a bank.
+            List<int[]> columns = new ArrayList<>();
+            List<TerrainAnalyzer.Cell> terrains = new ArrayList<>();
+            int deckY = Integer.MIN_VALUE;
             for (int off = -half; off <= half; off++) {
                 int cx = p.x() + perpX * off;
                 int cz = p.z() + perpZ * off;
@@ -1045,7 +1099,17 @@ public final class CityPlanner {
                 }
                 TerrainAnalyzer.Cell tc = analyzer.analyze(cx, cz);
                 if (!tc.usableForRoad()) continue;
-                int y = tc.waterDepth() > 5 ? tc.groundY() + tc.waterDepth() + 1 : tc.groundY() + 1;
+                int y = roadSurfaceY(tc);
+                if (bridge) deckY = Math.max(deckY, y);
+                columns.add(new int[] {cx, cz, off});
+                terrains.add(tc);
+            }
+            for (int ci = 0; ci < columns.size(); ci++) {
+                int cx = columns.get(ci)[0];
+                int cz = columns.get(ci)[1];
+                int off = columns.get(ci)[2];
+                TerrainAnalyzer.Cell tc = terrains.get(ci);
+                int y = bridge ? deckY : roadSurfaceY(tc);
                 boolean edge = Math.abs(off) == half;
                 String role;
                 String state;
@@ -1528,6 +1592,7 @@ public final class CityPlanner {
         }
         // Roads (block-level surface, supports, shallow fill, deep bridge deck/pillars/rail).
         if (config.includeRoadsPhysical) {
+            Set<Long> bridgeSupportSlices = bridgeSupportSlices();
             Set<Long> keys = new LinkedHashSet<>(roadCellsByPos.keySet());
             for (Long k : keys) {
                 RoadCell rc = roadCellsByPos.get(k);
@@ -1535,14 +1600,18 @@ public final class CityPlanner {
                 boolean bridge = rc.role().equals("bridge") || rc.role().equals("bridge_edge");
                 if (bridge) {
                     putOp(ops, rc.x(), rc.y(), rc.z(), rc.state(), "road", "deep bridge deck");
+                    String pillar = rp == null || rp.bridgePillar().isBlank()
+                            ? "minecraft:stone_bricks" : rp.bridgePillar();
+                    // Every deck cell has a solid deck-support block directly beneath it; abutments
+                    // and periodic piers below that reach the terrain/water bed.
+                    putOp(ops, rc.x(), rc.y() - 1, rc.z(), pillar, "road", "deep bridge deck support");
                     if (rc.role().equals("bridge_edge")) {
                         String rail = rp == null || rp.bridgeRail().isBlank() ? "minecraft:oak_fence" : rp.bridgeRail();
                         putOp(ops, rc.x(), rc.y() + 1, rc.z(), rail, "road", "deep bridge railing");
                     }
-                    if (rc.role().equals("bridge") && Math.floorMod(rc.x() + rc.z(), 7) == 0) {
+                    if (bridgeSupportSlices.contains(key(rc.x(), rc.z()))) {
                         int groundTop = c.groundY();
-                        String pillar = rp == null || rp.bridgePillar().isBlank() ? "minecraft:stone_bricks" : rp.bridgePillar();
-                        for (int y = groundTop + 1; y < rc.y(); y++) {
+                        for (int y = groundTop + 1; y < rc.y() - 1; y++) {
                             putOp(ops, rc.x(), y, rc.z(), pillar, "road", "deep bridge support pillar");
                             fills++;
                         }

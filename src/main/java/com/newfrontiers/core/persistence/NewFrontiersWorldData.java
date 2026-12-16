@@ -16,6 +16,7 @@ import com.newfrontiers.diplomacy.DiplomaticConflict;
 import com.newfrontiers.diplomacy.DiplomaticEvent;
 import com.newfrontiers.diplomacy.ReputationKey;
 import com.newfrontiers.economy.SettlementEconomy;
+import com.newfrontiers.footpath.FootpathRoute;
 import com.newfrontiers.infrastructure.InfrastructureProject;
 import com.newfrontiers.infrastructure.InfrastructureRecord;
 import com.newfrontiers.logistics.LogisticsRequest;
@@ -137,6 +138,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_PERIMETER_SEGMENTS = "perimeterSegments";
     private static final String TAG_TERRITORY_PLANS = "territoryPlans";
     private static final String TAG_SETTLEMENT_BLUEPRINTS = "settlementBlueprints";
+    private static final String TAG_FOOTPATHS = "footpaths";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -170,6 +172,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, PerimeterSegment> perimeterSegments = new LinkedHashMap<>();
     private final Map<UUID, TerritoryPlan> territoryPlans = new LinkedHashMap<>();
     private final Map<UUID, String> settlementBlueprints = new LinkedHashMap<>();
+    private final Map<UUID, FootpathRoute> footpaths = new LinkedHashMap<>();
     private final Map<UUID, FarmRecord> farms = new LinkedHashMap<>();
     private final Map<UUID, WorkerAssignment> workers = new LinkedHashMap<>();
     private final Map<ReputationKey, Integer> reputation = new LinkedHashMap<>();
@@ -332,6 +335,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readPerimeterSegments(tag);
         readTerritoryPlans(tag);
         readSettlementBlueprints(tag);
+        readFootpaths(tag);
         boolean repaired = repairMissingEconomies();
         readRejected(tag.get(TAG_REJECTED));
 
@@ -1484,6 +1488,22 @@ public final class NewFrontiersWorldData extends SavedData {
         });
     }
 
+    private void readFootpaths(CompoundTag tag) {
+        forEachCompound(tag.get(TAG_FOOTPATHS), raw -> {
+            try {
+                FootpathRoute route = FootpathRoute.fromTag(raw);
+                if (!settlements.containsKey(route.settlementA())
+                        || !settlements.containsKey(route.settlementB())) {
+                    rejected.add(new RejectedRecord(raw, "footpath references unknown settlement"));
+                } else if (footpaths.putIfAbsent(route.id(), route) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate footpath id"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, e.getMessage()));
+            }
+        });
+    }
+
     private void readRejected(Tag rejectedTag) {
         if (!(rejectedTag instanceof ListTag list)) {
             return;
@@ -1910,6 +1930,35 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("settlement blueprint archive is empty or exceeds bounded size");
         }
         settlementBlueprints.put(settlementId, json);
+        markDirty();
+    }
+
+    public List<FootpathRoute> footpaths() {
+        return List.copyOf(footpaths.values());
+    }
+
+    public Optional<FootpathRoute> footpath(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(footpaths.get(id));
+    }
+
+    public void addFootpath(FootpathRoute route) throws SettlementDataException {
+        ensureWritable();
+        if (route == null) throw new SettlementDataException("footpath record must not be null");
+        if (!settlements.containsKey(route.settlementA()) || !settlements.containsKey(route.settlementB())) {
+            throw new SettlementDataException("footpath references unknown settlement");
+        }
+        if (footpaths.putIfAbsent(route.id(), route) != null) {
+            throw new SettlementDataException("duplicate footpath id: " + route.id());
+        }
+        markDirty();
+    }
+
+    public void updateFootpath(FootpathRoute route) throws SettlementDataException {
+        ensureWritable();
+        if (route == null || !footpaths.containsKey(route.id())) {
+            throw new SettlementDataException("unknown footpath route");
+        }
+        footpaths.put(route.id(), route);
         markDirty();
     }
 
@@ -3161,6 +3210,7 @@ public final class NewFrontiersWorldData extends SavedData {
             centralWarehouses.remove(id);
         territoryPlans.remove(id);
         settlementBlueprints.remove(id);
+        footpaths.values().removeIf(route -> route.settlementA().equals(id) || route.settlementB().equals(id));
             perimeterSegments.values().removeIf(segment -> segment.settlementId().equals(id));
             farms.values().removeIf(farm -> farm.settlementId().equals(id));
             java.util.Set<UUID> removedInfrastructureProjects = new java.util.LinkedHashSet<>();
@@ -3481,6 +3531,11 @@ public final class NewFrontiersWorldData extends SavedData {
             blueprintList.add(blueprintTag);
         }
         root.put(TAG_SETTLEMENT_BLUEPRINTS, blueprintList);
+        ListTag footpathList = new ListTag();
+        for (FootpathRoute route : footpaths.values()) {
+            footpathList.add(route.toTag());
+        }
+        root.put(TAG_FOOTPATHS, footpathList);
     }
 
     private void savePhase11(CompoundTag root) {

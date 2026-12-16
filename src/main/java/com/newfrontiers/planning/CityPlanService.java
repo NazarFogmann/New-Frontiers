@@ -980,6 +980,7 @@ public final class CityPlanService {
         List<PlotBuilding> out = new ArrayList<>();
         for (BuildingDefinition def : registry.definitions()) {
             if (def.isPerimeter() || def.isCentralWarehouse() || def.id().equals(barn.id())) continue;
+            if (def.isMine() || def.isObservationTower() || def.isOutpost()) continue;
             if (def.category() == com.newfrontiers.construction.BuildingCategory.INFRASTRUCTURE) continue;
             if (!def.isCompatible(culture, bloc)) continue;
             // Full-capacity blueprint plans future-town buildings even while the settlement starts at
@@ -993,6 +994,7 @@ public final class CityPlanService {
         if (out.isEmpty()) {
             for (BuildingDefinition def : registry.definitions()) {
                 if (def.isPerimeter() || def.isCentralWarehouse() || def.id().equals(barn.id())) continue;
+                if (def.isMine() || def.isObservationTower() || def.isOutpost()) continue;
                 if (def.category() == com.newfrontiers.construction.BuildingCategory.INFRASTRUCTURE) continue;
                 if (def.requiresCreate()) continue;
                 PlotBuilding pb = toPlotBuilding(def);

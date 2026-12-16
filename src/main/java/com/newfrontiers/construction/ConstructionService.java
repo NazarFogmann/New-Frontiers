@@ -262,6 +262,7 @@ public final class ConstructionService {
             throw new SettlementDataException("selected site failed final terrain validation: "
                     + adaptation.rejectionReason());
         }
+        requireMineResourceSite(level, definition, origin, definition.structure().size());
 
         long tick = com.newfrontiers.core.simulation.SimulationClock.ticksThisSession();
         if (definition.isCentralWarehouse()) {
@@ -403,6 +404,7 @@ public final class ConstructionService {
             plannedOrigin = snapped;
             adaptation = planned;
         }
+        requireMineResourceSite(level, definition, plannedOrigin, rotatedSize);
         long tick = com.newfrontiers.core.simulation.SimulationClock.ticksThisSession();
         if (definition.isCentralWarehouse()) {
             WarehouseSupport.ensureStaging(data, world, registry, settlement, definition, plannedOrigin, steps,
@@ -430,6 +432,18 @@ public final class ConstructionService {
                 adaptation.operations().size(), adaptation.foundationBlocks(), adaptation.clearedBlocks(),
                 project.status());
         return project;
+    }
+
+    /** Mine presets are structure/site definitions only; placement still requires real target ore nearby. */
+    private void requireMineResourceSite(ServerLevel level, BuildingDefinition definition, BlockPos origin,
+                                         Vec3i rotatedSize) throws SettlementDataException {
+        if (!definition.isMine()) return;
+        MineSiteSurvey.Result survey = MineSiteSurvey.survey(level, origin, rotatedSize,
+                definition.mineResource(), MineSiteSurvey.DEFAULT_RADIUS);
+        if (!survey.present()) {
+            throw new SettlementDataException("mine preset " + definition.id() + " rejected: " + survey.reason());
+        }
+        LOGGER.info("Mine site survey {} at {}: {}", definition.id(), origin.toShortString(), survey.reason());
     }
 
     /** Perimeter modules may legally overlap only blocks already matching their own blueprint (e.g. rail track). */

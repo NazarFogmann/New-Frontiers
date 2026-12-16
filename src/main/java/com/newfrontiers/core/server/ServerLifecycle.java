@@ -87,6 +87,7 @@ public final class ServerLifecycle {
                     NetworkService.current().orElseThrow());
             ConstructionService constructionService = ConstructionService.start(settlements, scheduler, event.getServer());
             com.newfrontiers.planning.CityPlanService.start(settlements, constructionService, scheduler, event.getServer());
+            com.newfrontiers.footpath.FootpathService.start(settlements, constructionService, event.getServer());
             FarmService.start(settlements, scheduler, event.getServer());
 
             // Phase 9: persistent background simulation, virtual caravans and player wallets.
@@ -190,6 +191,9 @@ public final class ServerLifecycle {
         MilitaryRuntime.current().ifPresent(MilitaryService::stop);
         MilitaryRuntime.clear();
         FarmService.current().ifPresent(FarmService::stop);
+        com.newfrontiers.footpath.FootpathService.current().ifPresent(
+                com.newfrontiers.footpath.FootpathService::stop);
+        com.newfrontiers.footpath.FootpathService.clear();
         com.newfrontiers.planning.CityPlanService.current().ifPresent(com.newfrontiers.planning.CityPlanService::stop);
         com.newfrontiers.planning.CityPlanService.clear();
         ConstructionService.current().ifPresent(ConstructionService::stop);

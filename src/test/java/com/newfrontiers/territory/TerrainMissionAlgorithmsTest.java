@@ -132,6 +132,26 @@ class TerrainMissionAlgorithmsTest {
     }
 
     @Test
+    void longWaterCrossingRouteStaysWithinNodeBound() {
+        Grid grid = new Grid();
+        for (int x = -110; x <= 210; x++) {
+            for (int z = -80; z <= 80; z++) {
+                if (x >= 135 && x <= 144) grid.water(x, z, 64, 8, true);
+                else grid.land(x, z, 64);
+            }
+        }
+        RoadRoutePlanner.Plan plan = RoadRoutePlanner.plan(grid, 0, 0, 180, 0, 80,
+                RoadRoutePlanner.INTER_SETTLEMENT_MAX_NODES);
+        assertTrue(plan.feasible(), plan.reason());
+        assertEquals(10, plan.bridgeCells());
+        assertTrue(plan.expandedNodes() < RoadRoutePlanner.INTER_SETTLEMENT_MAX_NODES,
+                "long water crossing must stay inside the bounded inter-settlement node cap: "
+                        + plan.expandedNodes());
+        assertEquals(0, plan.path().stream().filter(s -> s.x() >= 135 && s.x() <= 144)
+                .filter(s -> s.action() != RoadRoutePlanner.Action.BRIDGE_DEEP_WATER).count());
+    }
+
+    @Test
     void collisionHeightTraversalRejectsFullBlockJumpAndAcceptsSlabStair() {
         List<RoadTraversalValidator.Cell> jump = List.of(
                 new RoadTraversalValidator.Cell(0, 0, RoadTraversalValidator.BlockKind.FULL, 64, 3, 3),

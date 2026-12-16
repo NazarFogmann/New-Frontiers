@@ -255,6 +255,63 @@ class CityPlannerTest {
     }
 
     @Test
+    void bridgeDeckAndApproachesAreDryAboveWaterAndEveryDeckCellHasSupport() {
+        TerrainAnalyzer.Sampler waterBands = (x, z) -> {
+            if (z <= -25 && z >= -30) {
+                return new TerrainAnalyzer.RawSample(x, z, true, 63, 8, "minecraft:water", 0, false, false, false);
+            }
+            if (z <= -14 && z >= -17) {
+                return new TerrainAnalyzer.RawSample(x, z, true, 63, 2, "minecraft:water", 0, false, false, false);
+            }
+            return new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:grass_block", 0, false, false, false);
+        };
+        PlannerConfig config = new PlannerConfig();
+        config.mainBuildingPlots = 1;
+        config.productionPlots = 0;
+        config.candidateMinRadius = 34;
+        config.candidateMaxRadius = 38;
+        config.candidateCount = 2;
+        config.plannerSearchRadius = 85;
+        config.maxPreparationCost = 2_000_000;
+        config.maxTerrainCost = 2_000_000;
+        CityPlanner.Outcome outcome = CityPlanner.plan(new TerrainAnalyzer(waterBands),
+                request(config, waterBands));
+        assertTrue(outcome.feasible(), String.join("\n", outcome.diagnostics()));
+        CityBlueprint bp = outcome.blueprint();
+        java.util.Map<String, String> finalOps = new java.util.HashMap<>();
+        for (var op : bp.sitework().operations()) {
+            finalOps.put(op.x() + "|" + op.y() + "|" + op.z(), op.state());
+        }
+        java.util.Map<String, CityBlueprint.RoadCell> cells = new java.util.HashMap<>();
+        for (var seg : bp.roads().segments()) {
+            for (var cell : seg.cells()) cells.put(cell.x() + "|" + cell.z(), cell);
+        }
+        int bridgeCells = 0;
+        for (var cell : cells.values()) {
+            TerrainAnalyzer.Cell terrain = outcome.analyzer().analyze(cell.x(), cell.z());
+            String state = finalOps.get(cell.x() + "|" + cell.y() + "|" + cell.z());
+            assertNotNull(state, "road cell must have a physical surface op at " + cell);
+            assertFalse(state.equals("minecraft:water") || state.contains("waterlogged=true"),
+                    "road surface must not be water/waterlogged at " + cell);
+            if (terrain.waterDepth() > 0) {
+                int waterSurface = terrain.groundY() + terrain.waterDepth();
+                assertTrue(cell.y() > waterSurface,
+                        "water road cell is submerged at " + cell.x() + "," + cell.y() + "," + cell.z()
+                                + " waterSurface=" + waterSurface);
+            }
+            if (cell.role().equals("bridge") || cell.role().equals("bridge_edge")) {
+                bridgeCells++;
+                String support = finalOps.get(cell.x() + "|" + (cell.y() - 1) + "|" + cell.z());
+                assertNotNull(support, "bridge deck cell lacks direct support below: " + cell);
+                assertTrue(support.equals("minecraft:stone_bricks") || support.equals("minecraft:cobblestone"),
+                        "bridge support must be solid: " + support);
+            }
+        }
+        assertTrue(bridgeCells > 0);
+        assertTrue(bp.roads().connected() && bp.roads().reachesBarn());
+    }
+
+    @Test
     void wallClearanceAndCapacityProfileStayConfigurableAndValidated() {
         PlannerConfig config = new PlannerConfig();
         config.wallClearance = 9;

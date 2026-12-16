@@ -177,3 +177,13 @@ recorded separately from facility output.
   (audited 0 mismatches); acceptance/rolling plans have 0 deep-bridge cells. Visual inspection
   covered overviews, production facilities/basins, sloped streets/terraces, streets/entrances and
   walls; deep-bridge screenshot coverage is in the stony-peaks visual evidence.
+
+## Post-2.2 correction note (Generation 2.3)
+
+The saved Gen2.2 stony-peaks world was physically re-audited during Settlement Generation 2.3 and
+the submerged bridge-deck defect was found at deck edge cells (x=2216..2218, z=-1853..-1843 where
+edge ops were at y=58 under water y=60..62 while the deck center was y=63) with missing direct deck
+support. The shared bridge logic and validation were corrected in Generation 2.3; this 2.2 record
+is retained as historical evidence and is not retroactively rewritten. See
+`docs/SETTLEMENT_GENERATION_2_3.md` for the root cause, fix, regression tests and new acceptance
+worlds.

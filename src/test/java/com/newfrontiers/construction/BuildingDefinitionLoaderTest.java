@@ -200,7 +200,8 @@ class BuildingDefinitionLoaderTest {
                     "output_offset": %s,
                     "kinetic_offsets": [[0,0,0]],
                     "required_blocks": ["%s"],
-                    "expected_outputs": [%s]
+                    "expected_outputs": [%s],
+                    "expected_inputs": ["minecraft:cobblestone"]
                   }
                 }
                 """.formatted(id, outputOffset, requiredBlock,
@@ -225,6 +226,13 @@ class BuildingDefinitionLoaderTest {
         BuildingRegistry outsideOutput = BuildingDefinitionLoader.load(manager(singleBuilding(outside)));
         assertTrue(outsideOutput.diagnostics().stream().anyMatch(diagnostic ->
                 diagnostic.message().contains("output_offset is outside structure bounds")));
+
+        String missingInputs = productionJson("newfrontiers:bad_farm_d", "minecraft:gravel",
+                "create:millstone", "[0,0,0]").replace("\"expected_inputs\": [\"minecraft:cobblestone\"]",
+                "\"expected_inputs\": []");
+        BuildingRegistry noInputs = BuildingDefinitionLoader.load(manager(singleBuilding(missingInputs)));
+        assertTrue(noInputs.diagnostics().stream().anyMatch(diagnostic ->
+                diagnostic.message().contains("expected_inputs must not be empty")));
     }
 
     @Test

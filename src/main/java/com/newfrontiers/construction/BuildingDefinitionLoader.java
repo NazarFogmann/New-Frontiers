@@ -351,6 +351,9 @@ public final class BuildingDefinitionLoader {
         if (farm.expectedOutputs().isEmpty()) {
             diagnostics.add(error(id, "farm expected_outputs must not be empty; decorative-only farm metadata is invalid"));
         }
+        if (farm.expectedInputs().isEmpty()) {
+            diagnostics.add(error(id, "farm expected_inputs must not be empty; production requires explicit input accounting"));
+        }
         for (BlockPos offset : farm.kineticOffsets()) {
             if (!insideOffset(offset, size)) {
                 diagnostics.add(error(id, "farm kinetic_offset " + offset.toShortString() + " is outside structure bounds"));
@@ -429,6 +432,15 @@ public final class BuildingDefinitionLoader {
                 }
             }
         }
+        List<ItemResource> inputs = new ArrayList<>();
+        if (json.has("expected_inputs") && json.get("expected_inputs").isJsonArray()) {
+            for (JsonElement element : json.getAsJsonArray("expected_inputs")) {
+                ResourceLocation item = ResourceLocation.tryParse(element.getAsString());
+                if (item != null) {
+                    inputs.add(ItemResource.of(item));
+                }
+            }
+        }
         if (output == null) {
             return null;
         }
@@ -439,7 +451,7 @@ public final class BuildingDefinitionLoader {
                 diagnostics.add(error(id, "farm water_source_offset must be [x,y,z]"));
             }
         }
-        return new BuildingDefinition.FarmSpec(output, kinetic, required, outputs, waterSource);
+        return new BuildingDefinition.FarmSpec(output, kinetic, required, outputs, waterSource, inputs);
     }
 
     private static BlockPos optionalOffset(JsonObject json, String key, ResourceLocation id,

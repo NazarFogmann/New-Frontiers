@@ -162,6 +162,7 @@ public final class NewFrontiersCommands {
                 .then(diplomacyNode())
                 .then(buildingNode())
                 .then(constructionNode())
+                .then(footpathNode())
                 .then(farmNode())
                 .then(waypointNode())
                 .then(networkNode())
@@ -286,11 +287,147 @@ public final class NewFrontiersCommands {
                         .then(Commands.argument("id", ResourceLocationArgument.id())
                                 .suggests(NewFrontiersCommands::suggestBuildings)
                                 .executes(NewFrontiersCommands::validateBuilding)))
+                .then(Commands.literal("minesurvey")
+                        .then(Commands.argument("x", IntegerArgumentType.integer())
+                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                        .then(Commands.argument("resource", StringArgumentType.word())
+                                                .executes(context -> mineSurvey(context, 12))
+                                                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 32))
+                                                        .executes(context -> mineSurvey(context,
+                                                                IntegerArgumentType.getInteger(context, "radius"))))))))
                 .then(Commands.literal("place")
                         .then(Commands.argument("id", ResourceLocationArgument.id())
                                 .suggests(NewFrontiersCommands::suggestBuildings)
                                 .then(Commands.argument("settlement", UuidArgument.uuid())
                                         .executes(NewFrontiersCommands::placeBuilding))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> footpathNode() {
+        return Commands.literal("footpath")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("plan").executes(NewFrontiersCommands::planFootpathNetwork))
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listFootpaths))
+                .then(Commands.literal("reconcile").executes(NewFrontiersCommands::reconcileFootpaths))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("route", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectFootpath)))
+                .then(Commands.literal("build")
+                        .then(Commands.argument("route", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::buildFootpath)));
+    }
+
+    private static int mineSurvey(CommandContext<CommandSourceStack> context, int radius) {
+        CommandSourceStack source = context.getSource();
+        int x = IntegerArgumentType.getInteger(context, "x");
+        int z = IntegerArgumentType.getInteger(context, "z");
+        String resource = StringArgumentType.getString(context, "resource");
+        var level = source.getLevel();
+        int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                x, z) - 1;
+        BlockPos origin = new BlockPos(x, top + 1, z);
+        var result = com.newfrontiers.construction.MineSiteSurvey.survey(level, origin,
+                new net.minecraft.core.Vec3i(1, 1, 1), resource, radius);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Minesurvey resource=" + result.resource()
+                + " present=" + result.present() + " matches=" + result.matchingBlocks()
+                + " loadedColumns=" + result.loadedColumns() + " unloadedColumns=" + result.unloadedColumns()
+                + " scanned=" + result.blocksScanned() + " targets=" + result.targetBlocks()
+                + " message=" + result.reason()), false);
+        return result.present() ? 1 : 0;
+    }
+
+    private static com.newfrontiers.footpath.FootpathService footpathServiceOrFail(CommandSourceStack source) {
+        var service = com.newfrontiers.footpath.FootpathService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Footpath service is not loaded"));
+            return null;
+        }
+        return service.get();
+    }
+
+    private static int planFootpathNetwork(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = footpathServiceOrFail(source);
+        if (service == null) return 0;
+        try {
+            var result = service.planNetwork();
+            source.sendSuccess(() -> Component.literal(PREFIX + "Footpath network routes=" + result.routes().size()
+                    + " created=" + result.created() + " existing=" + result.existing() + " blocked="
+                    + result.blocked()), false);
+            for (var note : result.notes()) {
+                source.sendSuccess(() -> Component.literal("  " + note), false);
+            }
+            for (var route : result.routes()) {
+                source.sendSuccess(() -> Component.literal("  [" + route.id() + "] "
+                        + route.settlementA() + " <-> " + route.settlementB() + " status=" + route.status()
+                        + " points=" + route.points().size() + " project=" + route.projectId()), false);
+            }
+            return result.blocked() == 0 ? 1 : 0;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "footpath plan failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listFootpaths(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = footpathServiceOrFail(source);
+        if (service == null) return 0;
+        var routes = service.routes();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Footpaths (" + routes.size() + "):"), false);
+        for (var route : routes) {
+            source.sendSuccess(() -> Component.literal("  [" + route.id() + "] "
+                    + route.settlementA() + " <-> " + route.settlementB() + " status=" + route.status()
+                    + " points=" + route.points().size() + " project=" + route.projectId()
+                    + " message=" + route.message()), false);
+        }
+        return routes.size();
+    }
+
+    private static int reconcileFootpaths(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = footpathServiceOrFail(source);
+        if (service == null) return 0;
+        service.reconcileAll();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Footpaths reconciled: " + service.routes().size()
+                + " route(s)"), false);
+        return 1;
+    }
+
+    private static int inspectFootpath(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = footpathServiceOrFail(source);
+        if (service == null) return 0;
+        UUID id = UuidArgument.getUuid(context, "route");
+        var route = settlements().worldData().footpath(id);
+        if (route.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "No footpath with id " + id));
+            return 0;
+        }
+        var r = route.get();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Footpath [" + r.id() + "] "
+                + r.settlementA() + " <-> " + r.settlementB() + " dimension=" + r.dimension()
+                + " status=" + r.status() + " start=" + r.start() + " end=" + r.end()
+                + " points=" + r.points().size() + " project=" + r.projectId()
+                + " message=" + r.message()), false);
+        return 1;
+    }
+
+    private static int buildFootpath(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = footpathServiceOrFail(source);
+        if (service == null) return 0;
+        UUID id = UuidArgument.getUuid(context, "route");
+        try {
+            var result = service.buildRoute(id);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Footpath build route=" + result.route().id()
+                    + " status=" + result.route().status() + " project=" + result.projectId()
+                    + " operations=" + result.operationCount() + " reused=" + result.reusedProject()
+                    + " message=" + result.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "footpath build failed: " + e.getMessage()));
+            return 0;
+        }
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> constructionNode() {
