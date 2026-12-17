@@ -157,12 +157,15 @@ public final class RailwayTrainService {
                 throw new SettlementDataException(
                         "schedule changed outside New Frontiers; restore refused to protect player data");
             }
-            CreateRailwayAdapter.ScheduleApplyResult restored = adapter.restoreSchedule(trainId,
-                    train.originalSchedule());
+            CreateRailwayAdapter.ScheduleApplyResult restored;
+            try {
+                restored = adapter.restoreSchedule(trainId, train.originalSchedule());
+            } catch (RuntimeException e) {
+                markRestoreRetryable(train, tick, e.getMessage(), e);
+                throw e;
+            }
             if (!restored.applied()) {
-                RailwayTrain failed = train.withStatus(RailwayTrainStatus.UNAVAILABLE, tick,
-                        "schedule restoration failed: " + restored.message());
-                data.updateRailwayTrain(failed);
+                markRestoreRetryable(train, tick, restored.message(), null);
                 throw new SettlementDataException("schedule restoration failed: " + restored.message());
             }
         }
@@ -232,10 +235,25 @@ public final class RailwayTrainService {
         return available;
     }
 
+    private void markRestoreRetryable(RailwayTrain train, long tick, String reason, Throwable cause) {
+        try {
+            RailwayTrain failed = train.withStatus(RailwayTrainStatus.ASSIGNED, tick,
+                    "schedule restoration failed; orphan reconciliation will retry: "
+                            + (reason == null || reason.isBlank() ? "unknown error" : reason));
+            data.updateRailwayTrain(failed);
+        } catch (SettlementDataException | RuntimeException rollback) {
+            if (cause != null) {
+                cause.addSuppressed(rollback);
+            }
+            LOGGER.error("Train {} schedule restore failure could not be persisted; "
+                    + "state remains retryable: {}", train.trainId(), rollback.getMessage());
+        }
+    }
+
     private static boolean sameTag(CompoundTag a, CompoundTag b) {
         CompoundTag left = a == null ? new CompoundTag() : a;
         CompoundTag right = b == null ? new CompoundTag() : b;
-        return left.toString().equals(right.toString());
+        return left.equals(right);
     }
 
     public Optional<RailwayTrain> get(UUID trainId) {

@@ -206,7 +206,7 @@ public final class MaterialSupply {
         List<BlockPos> sources = eligibleSources(data, world, registry, project);
         Map<ItemResource, Integer> missing = new LinkedHashMap<>();
         List<ItemResource> resources = sortedResources(requested.keySet());
-        Map<Long, Map<ItemResource, Integer>> alreadyReserved = activeReservations(data);
+        Map<SourceKey, Map<ItemResource, Integer>> alreadyReserved = activeReservations(data);
         Map<Long, Map<ItemResource, Integer>> physical = new LinkedHashMap<>();
         for (BlockPos source : sources) {
             MaterialStore store = world.materialStore(project.dimension(), source);
@@ -235,7 +235,8 @@ public final class MaterialSupply {
                     continue;
                 }
                 int available = counts.getOrDefault(resource, 0);
-                int reserved = alreadyReserved.getOrDefault(source.asLong(), Map.of())
+                int reserved = alreadyReserved.getOrDefault(
+                        new SourceKey(project.dimension(), source.asLong()), Map.of())
                         .getOrDefault(resource, 0);
                 int extra = Math.max(0, available - reserved);
                 int take = Math.min(needed, extra);
@@ -344,7 +345,7 @@ public final class MaterialSupply {
         Map<ItemResource, Integer> reserved = collectReserved(project);
         Map<ItemResource, Long> available = new LinkedHashMap<>();
         Map<ItemResource, Integer> missing = new LinkedHashMap<>();
-        Map<Long, Map<ItemResource, Integer>> active = activeReservations(data);
+        Map<SourceKey, Map<ItemResource, Integer>> active = activeReservations(data);
         for (ItemResource resource : sortedResources(remaining.keySet())) {
             long physical = 0L;
             long usableByThis = 0L;
@@ -356,7 +357,8 @@ public final class MaterialSupply {
                 long count = store.count(resource);
                 physical += count;
                 int ownThere = project.reservedFrom(source, resource);
-                int allReservedThere = active.getOrDefault(source.asLong(), Map.of())
+                int allReservedThere = active.getOrDefault(
+                        new SourceKey(project.dimension(), source.asLong()), Map.of())
                         .getOrDefault(resource, 0);
                 int reservedByOthers = Math.max(0, allReservedThere - ownThere);
                 usableByThis += Math.max(0, count - reservedByOthers);
@@ -423,14 +425,20 @@ public final class MaterialSupply {
         return source.asLong() + "|" + resource.itemId() + "|" + resource.components();
     }
 
-    private static Map<Long, Map<ItemResource, Integer>> activeReservations(NewFrontiersWorldData data) {
-        Map<Long, Map<ItemResource, Integer>> totals = new LinkedHashMap<>();
+    private record SourceKey(ResourceKey<Level> dimension, long position) {
+    }
+
+    private static Map<SourceKey, Map<ItemResource, Integer>> activeReservations(
+            NewFrontiersWorldData data) {
+        Map<SourceKey, Map<ItemResource, Integer>> totals = new LinkedHashMap<>();
         for (ConstructionProject project : data.projects()) {
             if (project.status().isTerminal()) {
                 continue;
             }
             for (MaterialReservation reservation : project.reservations()) {
-                totals.computeIfAbsent(reservation.source().asLong(), k -> new LinkedHashMap<>())
+                totals.computeIfAbsent(
+                        new SourceKey(project.dimension(), reservation.source().asLong()),
+                        k -> new LinkedHashMap<>())
                         .merge(reservation.resource(), reservation.amount(), Integer::sum);
             }
         }

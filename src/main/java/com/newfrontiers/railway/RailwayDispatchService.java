@@ -49,6 +49,9 @@ public final class RailwayDispatchService {
         if (request.isTerminal()) {
             throw new SettlementDataException("logistics request is already " + request.status());
         }
+        if (hasActiveAssignment(requestId)) {
+            throw new SettlementDataException("logistics request already has an active railway assignment");
+        }
         RailwayRouteService.Assessment assessment = routes.assess(requestId);
         if (!assessment.feasible() || !assessment.trainReady()) {
             throw new SettlementDataException("railway dispatch prerequisites are not ready: "
@@ -85,12 +88,19 @@ public final class RailwayDispatchService {
             throw new SettlementDataException(
                     "live Create route distance is unavailable; dispatch refused");
         }
-        if (data.get(payerSettlementId(request)).isEmpty()) {
+        UUID payerId = payerSettlementId(request);
+        if (data.get(payerId).isEmpty()) {
             throw new SettlementDataException("dispatch requester is not a known settlement");
+        }
+        if (!data.isSettlementActive(payerId)) {
+            throw new SettlementDataException("dispatch requester settlement is not active");
+        }
+        if (data.isEconomyQuarantined(payerId)) {
+            throw new SettlementDataException("dispatch requester settlement economy is quarantined");
         }
         UUID assignmentId = UUID.randomUUID();
         RailwayTariffReservation tariff = tariffs.reserve(requestId, assignmentId,
-                payerSettlementId(request), destination.settlementId(), distanceBlocks,
+                payerId, destination.settlementId(), distanceBlocks,
                 manifest.requestedQuantity(), tick);
         try {
             return completeDispatch(request, manifest, source, destination, assessment,
@@ -111,6 +121,12 @@ public final class RailwayDispatchService {
             }
             throw e;
         }
+    }
+
+    private boolean hasActiveAssignment(UUID requestId) {
+        return data.railwayAssignments().stream()
+                .filter(assignment -> assignment.requestId().equals(requestId))
+                .anyMatch(assignment -> !assignment.status().isTerminal());
     }
 
     private UUID payerSettlementId(LogisticsRequest request) throws SettlementDataException {
@@ -297,32 +313,73 @@ public final class RailwayDispatchService {
                 .orElseThrow(() -> new SettlementDataException("assignment manifest is missing"));
         if (assignment.trainId() != null
                 && adapter.train(assignment.trainId()).isEmpty()) {
-            RailwayAssignment recovery = assignment.status().canTransitionTo(
-                    RailwayAssignmentStatus.RECOVERY_REQUIRED)
-                    ? assignment.withStatus(RailwayAssignmentStatus.RECOVERY_REQUIRED, tick,
-                            "real Create train disappeared")
-                    : assignment;
+            if (assignment.status() == RailwayAssignmentStatus.RECOVERY_REQUIRED
+                    || !assignment.status().canTransitionTo(RailwayAssignmentStatus.RECOVERY_REQUIRED)) {
+                return assignment;
+            }
+            RailwayAssignment recovery = assignment.withStatus(RailwayAssignmentStatus.RECOVERY_REQUIRED,
+                    tick, "real Create train disappeared");
             data.updateRailwayAssignment(recovery);
             return recovery;
         }
-        cargo.poll(manifest.id(), tick);
-        if (assignment.trainId() != null) {
-            RailwayStation destination = data.railwayStation(assignment.destinationStationId())
+        CargoManifest polled = cargo.poll(manifest.id(), tick);
+        RailwayAssignment current = propagateManifestState(assignment, polled, tick);
+        if (current.status().isTerminal()
+                || polled.state() == RailwayCargoState.FAILED
+                || polled.state() == RailwayCargoState.CANCELLED) {
+            return current;
+        }
+        if (current.trainId() != null) {
+            RailwayStation destination = data.railwayStation(current.destinationStationId())
                     .orElse(null);
             if (destination != null
-                    && adapter.trainAtStation(assignment.trainId(), destination.createStationId())) {
+                    && adapter.trainAtStation(current.trainId(), destination.createStationId())) {
                 adapter.runMailTransfer(destination.createStationId());
-                RailwayAssignment ready = assignment.status().canTransitionTo(
-                        RailwayAssignmentStatus.ARRIVAL_PENDING_VERIFICATION)
-                        ? assignment.withStatus(RailwayAssignmentStatus.ARRIVAL_PENDING_VERIFICATION, tick,
-                                "real train present at destination station")
-                        : assignment;
-                data.updateRailwayAssignment(ready);
-                verifier.verify(assignment.id(), tick);
-                return data.railwayAssignment(assignment.id()).orElse(ready);
+                RailwayAssignment ready = current;
+                if (current.status() != RailwayAssignmentStatus.ARRIVAL_PENDING_VERIFICATION
+                        && current.status().canTransitionTo(
+                                RailwayAssignmentStatus.ARRIVAL_PENDING_VERIFICATION)) {
+                    ready = current.withStatus(RailwayAssignmentStatus.ARRIVAL_PENDING_VERIFICATION, tick,
+                            "real train present at destination station");
+                    data.updateRailwayAssignment(ready);
+                }
+                try {
+                    verifier.verify(assignment.id(), tick);
+                } catch (SettlementDataException | RuntimeException e) {
+                    LOGGER.warn("Railway delivery verification failed for assignment {} at tick {}; "
+                            + "the assignment remains retryable: {}", assignmentId, tick, describe(e));
+                }
+                return data.railwayAssignment(assignmentId).orElse(ready);
             }
         }
-        return assignment;
+        return current;
+    }
+
+    private RailwayAssignment propagateManifestState(RailwayAssignment assignment, CargoManifest manifest,
+            long tick) throws SettlementDataException {
+        RailwayAssignmentStatus target = switch (manifest.state()) {
+            case RECOVERY_REQUIRED -> RailwayAssignmentStatus.RECOVERY_REQUIRED;
+            case FAILED -> RailwayAssignmentStatus.FAILED;
+            case CANCELLED -> RailwayAssignmentStatus.CANCELLED;
+            default -> null;
+        };
+        if (target == null || assignment.status() == target
+                || assignment.status().isTerminal()) {
+            return assignment;
+        }
+        if (!assignment.status().canTransitionTo(target)) {
+            if ((target == RailwayAssignmentStatus.FAILED || target == RailwayAssignmentStatus.CANCELLED)
+                    && assignment.status().canTransitionTo(RailwayAssignmentStatus.FAILED)) {
+                target = RailwayAssignmentStatus.FAILED;
+            } else {
+                return assignment;
+            }
+        }
+        String message = "manifest " + manifest.state().name().toLowerCase(java.util.Locale.ROOT)
+                + ": " + manifest.message();
+        RailwayAssignment updated = assignment.withStatus(target, tick, bounded(message, 512));
+        data.updateRailwayAssignment(updated);
+        return updated;
     }
 
     public RailwayAssignment cancel(UUID assignmentId, long tick) throws SettlementDataException {
@@ -339,23 +396,79 @@ public final class RailwayDispatchService {
             throw new SettlementDataException("assignment cannot be cancelled: " + describe(e), e);
         }
         data.updateRailwayAssignment(cancelled);
+        CargoManifest manifest = data.cargoManifest(assignment.manifestId()).orElse(null);
+        int delivered = manifest == null ? 0 : manifest.deliveredQuantity();
         tariffs.forAssignment(assignmentId).ifPresent(reservation -> {
             try {
-                tariffs.release(reservation.id(), tick, "dispatch cancelled");
+                if (delivered > 0) {
+                    tariffs.settle(reservation.id(), delivered, tick);
+                } else {
+                    tariffs.release(reservation.id(), tick, "dispatch cancelled");
+                }
             } catch (SettlementDataException | RuntimeException e) {
-                LOGGER.error("Railway tariff release failed after cancel for assignment {}; "
+                LOGGER.error("Railway tariff settlement failed after cancel for assignment {}; "
                         + "reconcile will retry: {}", assignmentId, describe(e));
             }
         });
-        if (assignment.trainId() != null) {
-            try {
-                trains.release(assignment.trainId(), tick);
-            } catch (SettlementDataException | RuntimeException e) {
-                LOGGER.warn("Railway train release failed after cancel for assignment {}; "
-                        + "orphan reconciliation will retry: {}", assignmentId, describe(e));
+        try {
+            terminalizeManifest(manifest, tick);
+            terminalizeRequest(assignment.requestId(), manifest, tick);
+        } finally {
+            if (assignment.trainId() != null) {
+                try {
+                    trains.release(assignment.trainId(), tick);
+                } catch (SettlementDataException | RuntimeException e) {
+                    LOGGER.warn("Railway train release failed after cancel for assignment {}; "
+                            + "orphan reconciliation will retry: {}", assignmentId, describe(e));
+                }
             }
         }
         return cancelled;
+    }
+
+    private void terminalizeManifest(CargoManifest manifest, long tick) throws SettlementDataException {
+        if (manifest == null) {
+            return;
+        }
+        CargoManifest current = data.cargoManifest(manifest.id()).orElse(null);
+        if (current == null || current.state().isTerminal()) {
+            return;
+        }
+        String message = bounded("cancelled railway dispatch; physical package "
+                + current.packageOrderId() + " at " + current.packageAddress()
+                + " remains in the world: " + current.message(), 512);
+        if (current.state().canTransitionTo(RailwayCargoState.FAILED)) {
+            data.updateCargoManifest(current.withState(RailwayCargoState.FAILED, tick, message));
+            return;
+        }
+        if (!current.state().canTransitionTo(RailwayCargoState.RECOVERY_REQUIRED)) {
+            return;
+        }
+        CargoManifest recovery = current.withState(RailwayCargoState.RECOVERY_REQUIRED, tick, message);
+        data.updateCargoManifest(recovery);
+        if (recovery.state().canTransitionTo(RailwayCargoState.FAILED)) {
+            data.updateCargoManifest(recovery.withState(RailwayCargoState.FAILED, tick, message));
+        } else if (recovery.state().canTransitionTo(RailwayCargoState.CANCELLED)) {
+            data.updateCargoManifest(recovery.withState(RailwayCargoState.CANCELLED, tick, message));
+        }
+    }
+
+    private void terminalizeRequest(UUID requestId, CargoManifest manifest, long tick)
+            throws SettlementDataException {
+        LogisticsRequest request = data.logisticsRequest(requestId).orElse(null);
+        if (request == null || request.isTerminal()) {
+            return;
+        }
+        String message = bounded("cancelled railway dispatch; physical package "
+                + (manifest == null ? "manifest" : "manifest " + manifest.id())
+                + " and its items remain in the world", 256);
+        LogisticsStatus target = request.status().canTransitionTo(LogisticsStatus.CANCELLED)
+                ? LogisticsStatus.CANCELLED : LogisticsStatus.FAILED;
+        try {
+            data.updateLogisticsRequest(request.withStatus(target, tick, message));
+        } catch (IllegalStateException e) {
+            data.updateLogisticsRequest(request.withStatus(LogisticsStatus.FAILED, tick, message));
+        }
     }
 
     /**

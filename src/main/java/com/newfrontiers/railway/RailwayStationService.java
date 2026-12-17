@@ -36,6 +36,9 @@ public final class RailwayStationService {
                 .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
         Waypoint waypoint = data.waypoint(waypointId)
                 .orElseThrow(() -> new SettlementDataException("unknown waypoint: " + waypointId));
+        if (!waypoint.settlementId().equals(settlementId)) {
+            throw new SettlementDataException("waypoint does not belong to settlement " + settlementId);
+        }
         if (!adapter.available()) {
             throw new SettlementDataException("Create railway integration is unavailable");
         }
@@ -49,6 +52,10 @@ public final class RailwayStationService {
         if (data.railwayStations().stream()
                 .anyMatch(existing -> existing.createStationId().equals(createStationId))) {
             throw new SettlementDataException("Create station is already associated");
+        }
+        if (data.railwayStations().stream()
+                .anyMatch(existing -> existing.waypointId().equals(waypointId))) {
+            throw new SettlementDataException("waypoint is already associated with a railway station");
         }
         RailwayStation record = new RailwayStation(UUID.randomUUID(), settlementId, waypointId,
                 createStationId, station.dimension(), station.position(), role, RailwayStationStatus.VALID,
@@ -82,9 +89,11 @@ public final class RailwayStationService {
                 .orElseThrow(() -> new SettlementDataException("unknown railway station association: "
                         + associationId));
         boolean referenced = data.railwayAssignments().stream()
+                .filter(assignment -> !assignment.status().isTerminal())
                 .anyMatch(assignment -> assignment.sourceStationId().equals(associationId)
                         || assignment.destinationStationId().equals(associationId))
                 || data.cargoManifests().stream()
+                        .filter(manifest -> !manifest.state().isTerminal())
                         .anyMatch(manifest -> manifest.sourceStationId().equals(associationId)
                                 || manifest.destinationStationId().equals(associationId));
         if (referenced) {

@@ -9,9 +9,12 @@ import com.newfrontiers.logistics.LogisticsRequest;
 import com.newfrontiers.logistics.Waypoint;
 import com.newfrontiers.settlement.SettlementDataException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -27,6 +30,8 @@ import net.minecraft.world.item.ItemStack;
  * No abstract stock is changed and no package is fabricated.</p>
  */
 public final class RailwayCargoService {
+    private static final int ORDER_ID_ATTEMPTS = 64;
+
     private final NewFrontiersWorldData data;
     private final CreateRailwayAdapter adapter;
     private final RailwayStationService stations;
@@ -42,10 +47,23 @@ public final class RailwayCargoService {
 
     public CargoManifest stage(UUID requestId, BlockPos sourceContainer, int quantity, long tick)
             throws SettlementDataException {
+        if (quantity <= 0) {
+            throw new SettlementDataException("cargo stage quantity must be positive");
+        }
         LogisticsRequest request = data.logisticsRequest(requestId)
                 .orElseThrow(() -> new SettlementDataException("unknown logistics request: " + requestId));
         if (request.isTerminal()) {
             throw new SettlementDataException("request is already " + request.status());
+        }
+        if (quantity != request.requestedQuantity()) {
+            throw new SettlementDataException("staged quantity " + quantity
+                    + " must equal logistics request quantity " + request.requestedQuantity());
+        }
+        if (data.cargoManifests().stream()
+                .anyMatch(existing -> existing.requestId().equals(requestId)
+                        && !existing.state().isTerminal())) {
+            throw new SettlementDataException(
+                    "a non-terminal cargo manifest already exists for this request");
         }
         Waypoint sourceWaypoint = data.waypoint(request.sourceWaypoint())
                 .orElseThrow(() -> new SettlementDataException("source waypoint is missing"));
@@ -57,7 +75,8 @@ public final class RailwayCargoService {
         RailwayStation destination = stations.byWaypoint(destinationWaypoint.id(), RailwayStationRole.DESTINATION)
                 .or(() -> stations.byWaypoint(destinationWaypoint.id(), null))
                 .orElseThrow(() -> new SettlementDataException("destination station is not registered"));
-        List<CreateRailwayAdapter.PortSnapshot> sourcePorts = adapter.ports(source.createStationId());
+        List<CreateRailwayAdapter.PortSnapshot> sourcePorts = sortedPorts(
+                adapter.ports(source.createStationId()));
         if (sourcePorts.isEmpty()) {
             throw new SettlementDataException("source station has no real package port");
         }
@@ -67,8 +86,22 @@ public final class RailwayCargoService {
         if (address == null || address.isBlank()) {
             throw new SettlementDataException("destination Create station has no package address");
         }
+        CreateRailwayAdapter.PortSnapshot stagingPort = sourcePorts.stream()
+                .filter(port -> adapter.packagePortLoaded(source.createStationId(), port.position()))
+                .findFirst().orElse(null);
+        if (stagingPort == null) {
+            throw new SettlementDataException(
+                    "source package port is not loaded; refusing to stage into the offline buffer");
+        }
         UUID manifestId = UUID.randomUUID();
-        int orderId = manifestId.hashCode() & 0x7fffffff;
+        Set<Integer> usedOrderIds = new HashSet<>();
+        for (CargoManifest existing : data.cargoManifests()) {
+            usedOrderIds.add(existing.packageOrderId());
+        }
+        int orderId = allocateOrderId(manifestId, usedOrderIds);
+        CargoManifest manifest = new CargoManifest(manifestId, requestId, source.id(), destination.id(),
+                request.resource(), quantity, quantity, 0, 0, RailwayCargoState.RESERVED, null, address,
+                orderId, tick, tick, "physical cargo package staged in source port");
         Container container = container(source, sourceContainer);
         if (container == null) {
             throw new SettlementDataException("source container is missing or its chunk is unloaded");
@@ -83,21 +116,43 @@ public final class RailwayCargoService {
             restore(container, extracted);
             throw new SettlementDataException("source extraction failed; no cargo was reserved");
         }
-        Optional<ItemStack> packageStack = adapter.createPackage(extracted, address, orderId);
-        if (packageStack.isEmpty()) {
+        boolean manifestAdded = false;
+        try {
+            data.addCargoManifest(manifest);
+            manifestAdded = true;
+            Optional<ItemStack> packageStack = adapter.createPackage(extracted, address, orderId);
+            if (packageStack.isEmpty()) {
+                throw new SettlementDataException("Create package creation failed");
+            }
+            if (!adapter.insertPackage(source.createStationId(), stagingPort.position(),
+                    packageStack.get())) {
+                throw new SettlementDataException("Create package port rejected the package");
+            }
+            return manifest;
+        } catch (SettlementDataException | RuntimeException e) {
             restore(container, extracted);
-            throw new SettlementDataException("Create package creation failed");
+            if (manifestAdded) {
+                try {
+                    data.removeCargoManifest(manifestId);
+                } catch (SettlementDataException | RuntimeException rollback) {
+                    e.addSuppressed(rollback);
+                }
+            }
+            throw e;
         }
-        BlockPos port = sourcePorts.getFirst().position();
-        if (!adapter.insertPackage(source.createStationId(), port, packageStack.get())) {
-            restore(container, extracted);
-            throw new SettlementDataException("Create package port rejected the package");
+    }
+
+    /** Deterministic bounded order-id allocation that avoids every persisted package order id. */
+    static int allocateOrderId(UUID seed, Set<Integer> usedOrderIds) throws SettlementDataException {
+        int candidate = seed.hashCode() & 0x7fffffff;
+        for (int attempt = 0; attempt < ORDER_ID_ATTEMPTS; attempt++) {
+            if (!usedOrderIds.contains(candidate)) {
+                return candidate;
+            }
+            candidate = (candidate + 1) & 0x7fffffff;
         }
-        CargoManifest manifest = new CargoManifest(manifestId, requestId, source.id(), destination.id(),
-                request.resource(), quantity, quantity, 0, 0, RailwayCargoState.RESERVED, null, address,
-                orderId, tick, tick, "physical cargo package staged in source port");
-        data.addCargoManifest(manifest);
-        return manifest;
+        throw new SettlementDataException(
+                "could not allocate a unique package order id after " + ORDER_ID_ATTEMPTS + " attempts");
     }
 
     private boolean stationLoaded(RailwayStation station) {
@@ -119,8 +174,10 @@ public final class RailwayCargoService {
                 .orElseThrow(() -> new SettlementDataException("manifest source station is missing"));
         RailwayStation destination = data.railwayStation(manifest.destinationStationId())
                 .orElseThrow(() -> new SettlementDataException("manifest destination station is missing"));
-        List<CreateRailwayAdapter.PortSnapshot> sourcePorts = adapter.ports(source.createStationId());
-        List<CreateRailwayAdapter.PortSnapshot> destinationPorts = adapter.ports(destination.createStationId());
+        List<CreateRailwayAdapter.PortSnapshot> sourcePorts = sortedPorts(
+                adapter.ports(source.createStationId()));
+        List<CreateRailwayAdapter.PortSnapshot> destinationPorts = sortedPorts(
+                adapter.ports(destination.createStationId()));
         if (sourcePorts.isEmpty() || destinationPorts.isEmpty()) {
             if (!stationLoaded(source) || !stationLoaded(destination)) {
                 // Unloaded chunks are deferred, never interpreted as empty ports or lost cargo.
@@ -129,42 +186,40 @@ public final class RailwayCargoService {
             return transition(manifest, RailwayCargoState.RECOVERY_REQUIRED, tick,
                     "source or destination package port is unavailable");
         }
-        if (!adapter.packagePortLoaded(destination.createStationId(),
-                destinationPorts.getFirst().position())) {
+        boolean destinationObserved = false;
+        CreateRailwayAdapter.PackageSnapshot atDestination = null;
+        for (CreateRailwayAdapter.PortSnapshot port : destinationPorts) {
+            if (!adapter.packagePortLoaded(destination.createStationId(), port.position())) {
+                continue;
+            }
+            destinationObserved = true;
+            adapter.restorePackagePortBuffer(destination.createStationId(), port.position());
+            CreateRailwayAdapter.PackageSnapshot found = findPackage(
+                    adapter.packageSnapshotsAt(destination.createStationId(), port.position()), manifest);
+            if (found != null) {
+                atDestination = found;
+                break;
+            }
+        }
+        if (!destinationObserved) {
             return manifest;
         }
-        adapter.restorePackagePortBuffer(destination.createStationId(),
-                destinationPorts.getFirst().position());
-        boolean inSource = hasOrder(adapter.packageSnapshotsAt(source.createStationId(),
-                sourcePorts.getFirst().position()), manifest.packageOrderId());
         List<CreateRailwayAdapter.PackageSnapshot> trainPackages = manifest.trainId() == null
                 ? List.of() : adapter.trainPackageSnapshots(manifest.trainId());
-        boolean onTrain = hasOrder(trainPackages, manifest.packageOrderId());
-        List<CreateRailwayAdapter.PackageSnapshot> destinationPackages =
-                adapter.packageSnapshotsAt(destination.createStationId(), destinationPorts.getFirst().position());
-        CreateRailwayAdapter.PackageSnapshot atDestination = findOrder(destinationPackages,
-                manifest.packageOrderId());
+        boolean onTrain = findPackage(trainPackages, manifest) != null;
         if (atDestination != null) {
-            int delivered = matchingQuantity(atDestination, manifest.resource());
-            if (delivered == manifest.requestedQuantity()) {
-                CargoManifest deliveredManifest = manifest.withQuantities(manifest.reservedQuantity(),
-                        manifest.loadedQuantity(), delivered, tick,
-                        "physical package verified in destination port");
-                return advanceTo(deliveredManifest, RailwayCargoState.DELIVERED, tick,
-                        "physical package verified in destination port");
-            }
+            int delivered = Math.min(matchingQuantity(atDestination, manifest.resource()),
+                    manifest.requestedQuantity());
             if (delivered > 0) {
-                CargoManifest partial = manifest.withQuantities(manifest.reservedQuantity(),
-                        manifest.loadedQuantity(), delivered, tick, "partial package contents observed");
-                return advanceTo(partial, RailwayCargoState.PARTIALLY_DELIVERED, tick,
-                        "destination package is physically short");
+                return observeDestination(manifest, delivered, tick);
             }
         }
         if (onTrain) {
-            CargoManifest loaded = manifest.withQuantities(manifest.reservedQuantity(),
-                    manifest.requestedQuantity(), 0, tick, "package physically present on train");
+            int loadedQuantity = Math.max(manifest.loadedQuantity(), manifest.requestedQuantity());
+            CargoManifest loaded = manifest.withQuantities(manifest.reservedQuantity(), loadedQuantity,
+                    manifest.deliveredQuantity(), tick, "package physically present on train");
             if (loaded.state() == RailwayCargoState.LOADED) {
-                return loaded;
+                return persistQuantitiesIfChanged(manifest, loaded);
             }
             if (loaded.state() == RailwayCargoState.RESERVED
                     || loaded.state() == RailwayCargoState.LOADING) {
@@ -173,13 +228,78 @@ public final class RailwayCargoService {
                 return transition(loading, RailwayCargoState.LOADED, tick,
                         "package physically loaded on train");
             }
-            return loaded;
+            return persistQuantitiesIfChanged(manifest, loaded);
+        }
+        boolean sourceObserved = true;
+        boolean inSource = false;
+        for (CreateRailwayAdapter.PortSnapshot port : sourcePorts) {
+            if (!adapter.packagePortLoaded(source.createStationId(), port.position())) {
+                sourceObserved = false;
+                continue;
+            }
+            adapter.restorePackagePortBuffer(source.createStationId(), port.position());
+            if (findPackage(adapter.packageSnapshotsAt(source.createStationId(), port.position()),
+                    manifest) != null) {
+                inSource = true;
+            }
         }
         if (inSource) {
             return manifest;
         }
+        if (!sourceObserved) {
+            // A loaded train/destination snapshot did not show the package, but an unloaded source
+            // port is unknown state, never evidence of loss.
+            return manifest;
+        }
         return transition(manifest, RailwayCargoState.RECOVERY_REQUIRED, tick,
                 "package is no longer in source port, train or destination port");
+    }
+
+    private CargoManifest observeDestination(CargoManifest manifest, int delivered, long tick)
+            throws SettlementDataException {
+        boolean full = delivered >= manifest.requestedQuantity();
+        RailwayCargoState target = full ? RailwayCargoState.DELIVERED
+                : RailwayCargoState.PARTIALLY_DELIVERED;
+        String message = full ? "physical package verified in destination port"
+                : "destination package is physically short";
+        int loaded = Math.max(manifest.loadedQuantity(), delivered);
+        int reserved = manifest.reservedQuantity();
+        if (manifest.state() == target) {
+            if (manifest.deliveredQuantity() == delivered && manifest.loadedQuantity() == loaded) {
+                return manifest;
+            }
+            CargoManifest updated = manifest.withQuantities(reserved, loaded, delivered, tick, message);
+            data.updateCargoManifest(updated);
+            return updated;
+        }
+        if (manifest.state() == RailwayCargoState.PARTIALLY_DELIVERED
+                && target == RailwayCargoState.DELIVERED) {
+            CargoManifest updated = new CargoManifest(manifest.id(), manifest.requestId(),
+                    manifest.sourceStationId(), manifest.destinationStationId(), manifest.resource(),
+                    manifest.requestedQuantity(), reserved, loaded, delivered, target, manifest.trainId(),
+                    manifest.packageAddress(), manifest.packageOrderId(), manifest.createdTick(),
+                    Math.max(tick, manifest.createdTick()), message);
+            data.updateCargoManifest(updated);
+            return updated;
+        }
+        CargoManifest base = manifest.withQuantities(reserved, loaded, delivered, tick, message);
+        CargoManifest advanced = advanceToPersisted(base, target, tick, message);
+        if (advanced.state() == manifest.state()) {
+            return persistQuantitiesIfChanged(manifest, advanced);
+        }
+        return advanced;
+    }
+
+    private CargoManifest persistQuantitiesIfChanged(CargoManifest original, CargoManifest candidate)
+            throws SettlementDataException {
+        if (candidate.state() == original.state()
+                && candidate.reservedQuantity() == original.reservedQuantity()
+                && candidate.loadedQuantity() == original.loadedQuantity()
+                && candidate.deliveredQuantity() == original.deliveredQuantity()) {
+            return original;
+        }
+        data.updateCargoManifest(candidate);
+        return candidate;
     }
 
     public boolean verifyDestination(UUID manifestId) throws SettlementDataException {
@@ -187,19 +307,25 @@ public final class RailwayCargoService {
                 .orElseThrow(() -> new SettlementDataException("unknown cargo manifest: " + manifestId));
         RailwayStation destination = data.railwayStation(manifest.destinationStationId())
                 .orElseThrow(() -> new SettlementDataException("destination station is missing"));
-        List<CreateRailwayAdapter.PortSnapshot> ports = adapter.ports(destination.createStationId());
+        List<CreateRailwayAdapter.PortSnapshot> ports = sortedPorts(
+                adapter.ports(destination.createStationId()));
         if (ports.isEmpty()) {
             return false;
         }
-        if (!adapter.packagePortLoaded(destination.createStationId(), ports.getFirst().position())) {
-            return false;
+        for (CreateRailwayAdapter.PortSnapshot port : ports) {
+            if (!adapter.packagePortLoaded(destination.createStationId(), port.position())) {
+                continue;
+            }
+            adapter.restorePackagePortBuffer(destination.createStationId(), port.position());
+            CreateRailwayAdapter.PackageSnapshot packageSnapshot = findPackage(
+                    adapter.packageSnapshotsAt(destination.createStationId(), port.position()), manifest);
+            if (packageSnapshot != null
+                    && matchingQuantity(packageSnapshot, manifest.resource())
+                            == manifest.requestedQuantity()) {
+                return true;
+            }
         }
-        adapter.restorePackagePortBuffer(destination.createStationId(), ports.getFirst().position());
-        CreateRailwayAdapter.PackageSnapshot packageSnapshot = findOrder(
-                adapter.packageSnapshotsAt(destination.createStationId(), ports.getFirst().position()),
-                manifest.packageOrderId());
-        return packageSnapshot != null
-                && matchingQuantity(packageSnapshot, manifest.resource()) == manifest.requestedQuantity();
+        return false;
     }
 
     public CargoManifest manifest(UUID id) {
@@ -223,7 +349,7 @@ public final class RailwayCargoService {
         return updated;
     }
 
-    private CargoManifest advanceTo(CargoManifest manifest, RailwayCargoState target, long tick,
+    private CargoManifest advanceToPersisted(CargoManifest manifest, RailwayCargoState target, long tick,
             String message) throws SettlementDataException {
         CargoManifest current = manifest;
         for (RailwayCargoState step : List.of(RailwayCargoState.LOADING, RailwayCargoState.LOADED,
@@ -231,7 +357,7 @@ public final class RailwayCargoService {
             if (current.state() == target) {
                 break;
             }
-            if (current.state().canTransitionTo(step)) {
+            if (current.state().canTransitionTo(step) && current.state() != step) {
                 current = transition(current, step, tick, message);
             }
         }
@@ -239,7 +365,7 @@ public final class RailwayCargoService {
     }
 
     private Container container(RailwayStation station, BlockPos position) {
-        if (position == null) {
+        if (position == null || server == null) {
             return null;
         }
         ServerLevel level = server.getLevel(station.dimension());
@@ -301,14 +427,32 @@ public final class RailwayCargoService {
         container.setChanged();
     }
 
-    private static boolean hasOrder(List<CreateRailwayAdapter.PackageSnapshot> packages, int orderId) {
-        return packages.stream().anyMatch(packageSnapshot -> packageSnapshot.orderId() == orderId);
+    private static List<CreateRailwayAdapter.PortSnapshot> sortedPorts(
+            List<CreateRailwayAdapter.PortSnapshot> ports) {
+        if (ports == null || ports.isEmpty()) {
+            return List.of();
+        }
+        List<CreateRailwayAdapter.PortSnapshot> ordered = new ArrayList<>(ports);
+        ordered.sort(Comparator.comparingLong(
+                (CreateRailwayAdapter.PortSnapshot port) -> port.position().asLong())
+                .thenComparing(port -> port.position().toString()));
+        return List.copyOf(ordered);
     }
 
-    private static CreateRailwayAdapter.PackageSnapshot findOrder(
-            List<CreateRailwayAdapter.PackageSnapshot> packages, int orderId) {
-        return packages.stream().filter(packageSnapshot -> packageSnapshot.orderId() == orderId)
-                .findFirst().orElse(null);
+    private static CreateRailwayAdapter.PackageSnapshot findPackage(
+            List<CreateRailwayAdapter.PackageSnapshot> packages, CargoManifest manifest) {
+        for (CreateRailwayAdapter.PackageSnapshot packageSnapshot : packages) {
+            if (packageSnapshot.orderId() != manifest.packageOrderId()) {
+                continue;
+            }
+            String address = packageSnapshot.address();
+            if (address != null && !address.isBlank()
+                    && !address.equals(manifest.packageAddress())) {
+                continue;
+            }
+            return packageSnapshot;
+        }
+        return null;
     }
 
     private static int matchingQuantity(CreateRailwayAdapter.PackageSnapshot packageSnapshot,

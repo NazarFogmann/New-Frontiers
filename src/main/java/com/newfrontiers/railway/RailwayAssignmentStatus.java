@@ -49,7 +49,7 @@ public enum RailwayAssignmentStatus {
             case DELIVERY_VERIFICATION -> EnumSet.of(DELIVERED, PARTIALLY_DELIVERED, FAILED,
                     RECOVERY_REQUIRED);
             case PARTIALLY_DELIVERED -> EnumSet.of(DELIVERED, FAILED);
-            case RECOVERY_REQUIRED -> EnumSet.of(FAILED, CANCELLED);
+            case RECOVERY_REQUIRED -> EnumSet.of(ARRIVAL_PENDING_VERIFICATION, FAILED, CANCELLED);
             case DELIVERED, FAILED, CANCELLED -> EnumSet.noneOf(RailwayAssignmentStatus.class);
         };
     }

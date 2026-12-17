@@ -100,12 +100,22 @@ public final class RailwayRouteService {
         if (sourceSettlement == null || destinationSettlement == null) {
             return false;
         }
-        if (sourceSettlement.blocId().equals(destinationSettlement.blocId())) {
+        if (!data.isSettlementActive(sourceSettlement.id())
+                || !data.isSettlementActive(destinationSettlement.id())
+                || data.isEconomyQuarantined(sourceSettlement.id())
+                || data.isEconomyQuarantined(destinationSettlement.id())) {
+            return false;
+        }
+        var sourceBloc = parseBloc(sourceSettlement.blocId());
+        var destinationBloc = parseBloc(destinationSettlement.blocId());
+        if (sourceBloc == null || destinationBloc == null) {
+            return false;
+        }
+        if (sourceBloc.equals(destinationBloc)) {
             return true;
         }
-        var sourceBloc = net.minecraft.resources.ResourceLocation.tryParse(sourceSettlement.blocId());
-        var destinationBloc = net.minecraft.resources.ResourceLocation.tryParse(destinationSettlement.blocId());
-        if (sourceBloc == null || destinationBloc == null) {
+        if (com.newfrontiers.warfare.FactionDiplomacy.isHostile(data, sourceSettlement.blocId(),
+                destinationSettlement.blocId())) {
             return false;
         }
         List<DiplomaticAgreement> treaties = data.agreements().stream()
@@ -115,6 +125,13 @@ public final class RailwayRouteService {
                 .filter(agreement -> agreement.includes(sourceBloc) && agreement.includes(destinationBloc))
                 .toList();
         return treaties.stream().anyMatch(treaty -> treaty.terms().allows(request.resource()));
+    }
+
+    private static net.minecraft.resources.ResourceLocation parseBloc(String blocId) {
+        if (blocId == null || blocId.isBlank()) {
+            return null;
+        }
+        return net.minecraft.resources.ResourceLocation.tryParse(blocId.trim());
     }
 
     public record Assessment(boolean feasible, boolean trainReady, UUID sourceStationId,
