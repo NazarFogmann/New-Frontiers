@@ -60,6 +60,7 @@ public final class MarketService {
     private long trades;
     private long purchasesCompleted;
     private int settlementCursor;
+    private int purchaseCursor;
 
     public MarketService(NewFrontiersWorldData data, FinishedItemCatalog catalog, WalletService wallets,
             MinecraftServer server, SimulationScheduler scheduler) {
@@ -506,10 +507,19 @@ public final class MarketService {
         int completed = 0;
         List<FinishedPurchase> pending = data.finishedPurchases().stream()
                 .filter(p -> p.status() == FinishedPurchase.PurchaseStatus.PENDING)
-                .sorted(Comparator.comparingLong(FinishedPurchase::createdTick))
-                .limit(Math.max(1, maxPurchases))
+                .sorted(java.util.Comparator.comparing(p -> p.id().toString()))
                 .toList();
-        for (FinishedPurchase purchase : pending) {
+        if (pending.isEmpty()) {
+            purchaseCursor = 0;
+            return 0;
+        }
+        int limit = Math.max(1, maxPurchases);
+        int start = Math.floorMod(purchaseCursor, pending.size());
+        int count = Math.min(limit, pending.size());
+        purchaseCursor = (start + count) % pending.size();
+        List<FinishedPurchase> window = new java.util.ArrayList<>(count);
+        for (int i = 0; i < count; i++) window.add(pending.get((start + i) % pending.size()));
+        for (FinishedPurchase purchase : window) {
             SettlementRecord settlement = data.get(purchase.settlementId()).orElse(null);
             if (settlement == null || server == null) {
                 continue;

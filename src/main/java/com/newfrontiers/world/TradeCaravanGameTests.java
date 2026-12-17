@@ -201,6 +201,11 @@ public final class TradeCaravanGameTests {
             fixture.npcs.add(robber.id());
             NpcService.ActionResult spawned = npcService.spawn(level.getServer(), robber.id());
             if (!spawned.success()) throw new IllegalStateException("robber spawn failed: " + spawned.message());
+            // This scenario isolates proximity robbery accounting; keep the robber passive so it
+            // does not destroy the carrier before cooldown-bounded robberies can complete.
+            if (robber.entityUuid() != null && level.getEntity(robber.entityUuid()) instanceof NpcEntity robberEntity) {
+                robberEntity.setNoAi(true);
+            }
         }
         fixture.totalSupplyBefore = SettlementLifecycleService.current().orElseThrow().totalCurrencySupply();
         TradeCaravanRecords.TradeShipmentRecord shipment = service.dispatch(source.id(), destination.id(),

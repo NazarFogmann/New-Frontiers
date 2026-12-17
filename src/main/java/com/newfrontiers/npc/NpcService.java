@@ -136,7 +136,7 @@ public final class NpcService {
                 createdTick);
         data.addNpc(record);
         try {
-            syncSettlementPopulation(settlementId, createdTick);
+            if (record.isResident()) syncSettlementPopulation(settlementId, createdTick);
         } catch (SettlementDataException | RuntimeException e) {
             try {
                 data.removeNpc(record.id());
@@ -211,7 +211,9 @@ public final class NpcService {
         com.newfrontiers.dailylife.DailyLifeService.onNpcRemoved(npcId);
         cleanupNpcRecords(data, npcId);
         data.removeNpc(npcId);
-        syncSettlementPopulation(record.get().settlementId(), server == null ? 0L : server.getTickCount());
+        if (record.get().isResident()) {
+            syncSettlementPopulation(record.get().settlementId(), server == null ? 0L : server.getTickCount());
+        }
         return record;
     }
 

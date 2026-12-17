@@ -70,6 +70,8 @@ public final class TradeCaravanService {
     private final MinecraftServer server;
     private final SimulationScheduler scheduler;
     private boolean active = true;
+    private int shipmentCursor;
+    private int terminalCursor;
     private long passes;
     private long lastPassNanos;
     private int lastPassWork;
@@ -166,9 +168,12 @@ public final class TradeCaravanService {
                 .filter(record -> record.stage().active())
                 .sorted(Comparator.comparing(record -> record.id().toString()))
                 .toList();
+        int start = activeShipments.isEmpty() ? 0 : Math.floorMod(shipmentCursor, activeShipments.size());
+        int count = Math.min(limit, activeShipments.size());
         int work = 0;
-        for (TradeCaravanRecords.TradeShipmentRecord shipment : activeShipments) {
-            if (work >= limit) break;
+        for (int i = 0; i < count; i++) {
+            TradeCaravanRecords.TradeShipmentRecord shipment =
+                    activeShipments.get((start + i) % activeShipments.size());
             work++;
             try {
                 reconcileShipment(shipment, tick);
@@ -176,6 +181,7 @@ public final class TradeCaravanService {
                 LOGGER.warn("Trade caravan shipment {} reconcile failed: {}", shipment.id(), e.getMessage());
             }
         }
+        shipmentCursor = activeShipments.isEmpty() ? 0 : (start + count) % activeShipments.size();
         try {
             cleanupTerminalShipments(tick);
         } catch (Exception e) {
@@ -190,7 +196,10 @@ public final class TradeCaravanService {
                 .filter(record -> record.stage().terminal())
                 .sorted(Comparator.comparing(record -> record.id().toString()))
                 .toList();
-        for (TradeCaravanRecords.TradeShipmentRecord shipment : terminal) {
+        int start = terminal.isEmpty() ? 0 : Math.floorMod(terminalCursor, terminal.size());
+        for (int i = 0; i < terminal.size(); i++) {
+            TradeCaravanRecords.TradeShipmentRecord shipment = terminal.get((start + i) % terminal.size());
+            terminalCursor = (start + i + 1) % terminal.size();
             if (processed >= 4) break;
             boolean needsEscortDismiss = false;
             for (UUID escortId : shipment.escortNpcIds()) {

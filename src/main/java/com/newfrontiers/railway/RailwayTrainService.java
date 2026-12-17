@@ -59,9 +59,6 @@ public final class RailwayTrainService {
             throws SettlementDataException {
         RailwayTrain train = data.railwayTrain(trainId)
                 .orElseThrow(() -> new SettlementDataException("train is not registered"));
-        if (train.status() != RailwayTrainStatus.AVAILABLE) {
-            throw new SettlementDataException("train is not available for a new assignment: " + train.status());
-        }
         if (hasActiveAssignment(trainId)) {
             throw new SettlementDataException("train is used by an active railway assignment");
         }
@@ -69,6 +66,16 @@ public final class RailwayTrainService {
                 .orElseThrow(() -> new SettlementDataException("real Create train is unavailable"));
         if (!live.hasConductor()) {
             throw new SettlementDataException("train has no present conductor; Create cannot execute the schedule");
+        }
+        if (train.status() != RailwayTrainStatus.AVAILABLE) {
+            // A registered train whose conductor arrived later may still be marked UNAVAILABLE;
+            // refresh it only when no ownership conflict is recorded. ASSIGNED or conflicted
+            // trains are never hijacked.
+            boolean staleUnavailable = train.status() == RailwayTrainStatus.UNAVAILABLE
+                    && !train.scheduleOwned();
+            if (!staleUnavailable) {
+                throw new SettlementDataException("train is not available for a new assignment: " + train.status());
+            }
         }
         CompoundTag current = adapter.scheduleTag(trainId);
         CompoundTag previous = current;
