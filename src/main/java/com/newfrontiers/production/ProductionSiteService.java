@@ -1486,7 +1486,8 @@ public final class ProductionSiteService {
         ServerConstructionWorld world = new ServerConstructionWorld(server);
         ProjectExecutor executor = new ProjectExecutor();
         int budget = Math.max(1, Math.min(maxBlocks, 4096));
-        long tick = Math.max(0L, gameTime.getAsLong());
+        long tick = Math.max(Math.max(0L, gameTime.getAsLong()),
+                project.updatedTick() + com.newfrontiers.construction.MaterialSupply.RETRY_INTERVAL_TICKS);
         for (int batch = 0; batch < 64 && !project.status().isTerminal(); batch++) {
             ProjectExecutor.StepResult result = executor.step(data, world, BuildingRegistry.current(),
                     project, tick + batch, budget);
