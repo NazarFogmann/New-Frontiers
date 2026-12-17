@@ -4,7 +4,10 @@
 package com.newfrontiers.npc;
 
 import com.newfrontiers.armory.ArmoryRecords;
+import com.newfrontiers.armory.ArmoryService;
 import com.newfrontiers.construction.WorkerAssignment;
+import com.newfrontiers.economy.TreasuryOperations;
+import net.minecraft.world.item.ItemStack;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.dailylife.BedReservationRecord;
 import com.newfrontiers.politics.CultureProfile;
@@ -207,39 +210,136 @@ public final class NpcService {
         if (record.isEmpty()) {
             return Optional.empty();
         }
+        NpcRecord npc = record.get();
         discardLoadedEntities(server, npcId);
         com.newfrontiers.dailylife.DailyLifeService.onNpcRemoved(npcId);
+        reclaimNpcAssets(npc, server);
         cleanupNpcRecords(data, npcId);
         data.removeNpc(npcId);
-        if (record.get().isResident()) {
-            syncSettlementPopulation(record.get().settlementId(), server == null ? 0L : server.getTickCount());
+        if (npc.isResident()) {
+            syncSettlementPopulation(npc.settlementId(), server == null ? 0L : server.getTickCount());
         }
         return record;
     }
 
-    public void deleteForSettlement(UUID settlementId, MinecraftServer server) throws SettlementDataException {
-        List<NpcRecord> records = data.npcsForSettlement(settlementId);
+    /** Discards loaded entity projections for a settlement without touching persisted records. */
+    public void discardLoadedEntitiesForSettlement(UUID settlementId, MinecraftServer server) {
+        if (settlementId == null || server == null) return;
         Set<UUID> npcIds = new HashSet<>();
-        for (NpcRecord record : records) {
+        for (NpcRecord record : data.npcsForSettlement(settlementId)) {
             npcIds.add(record.id());
         }
-        if (!npcIds.isEmpty() && server != null) {
-            // Batch entity lookup: one pass across loaded levels instead of one scan per record.
-            for (ServerLevel level : server.getAllLevels()) {
-                for (Entity entity : level.getEntities().getAll()) {
-                    if (entity instanceof NpcEntity npc && npc.getNpcId() != null
-                            && npcIds.contains(npc.getNpcId())) {
-                        npc.discard();
-                    }
+        if (npcIds.isEmpty()) return;
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity entity : level.getEntities().getAll()) {
+                if (entity instanceof NpcEntity npc && npc.getNpcId() != null
+                        && npcIds.contains(npc.getNpcId())) {
+                    npc.discard();
                 }
             }
         }
+    }
+
+    public void deleteForSettlement(UUID settlementId, MinecraftServer server) throws SettlementDataException {
+        List<NpcRecord> records = data.npcsForSettlement(settlementId);
+        if (!records.isEmpty()) discardLoadedEntitiesForSettlement(settlementId, server);
         for (NpcRecord record : records) {
             com.newfrontiers.dailylife.DailyLifeService.onNpcRemoved(record.id());
+            reclaimNpcAssets(record, server);
             cleanupNpcRecords(data, record.id());
             data.removeNpc(record.id());
         }
         syncSettlementPopulation(settlementId, server == null ? 0L : server.getTickCount());
+    }
+
+    /**
+     * Conserves an NPC's issued equipment and currency before its records are removed: loadouts and
+     * death-recovery gear are reclaimed to faction/origin warehouses (or physically dropped at a
+     * loaded home), and purse/pending loot currency is credited to the owning settlement.
+     */
+    private void reclaimNpcAssets(NpcRecord npc, MinecraftServer server) {
+        UUID npcId = npc.id();
+        long tick = server == null ? 0L : server.overworld().getGameTime();
+        ArmoryService armory = com.newfrontiers.armory.ArmoryService.current().orElse(null);
+        List<ItemStack> remainder = new ArrayList<>();
+        if (armory != null) {
+            remainder.addAll(armory.reclaimIssuedLoadout(npcId));
+            for (ArmoryRecords.DeathRecoveryRecord recovery : List.copyOf(data.deathRecoveries())) {
+                if (npcId.equals(recovery.npcId())) {
+                    remainder.addAll(armory.reclaimRecoveryForDeletion(recovery.id(), tick));
+                }
+            }
+        }
+        dropNpcRemainder(npc, server, remainder);
+        long purseBalance = data.npcPurse(npcId).map(ArmoryRecords.PurseRecord::balance).orElse(0L);
+        long pendingLoot = data.moneyLoot().stream()
+                .filter(loot -> npcId.equals(loot.npcId())
+                        && loot.status() == ArmoryRecords.MoneyLootRecord.Status.PENDING)
+                .mapToLong(ArmoryRecords.MoneyLootRecord::amount)
+                .reduce(0L, (left, right) -> {
+                    try {
+                        return Math.addExact(left, right);
+                    } catch (ArithmeticException e) {
+                        return Long.MAX_VALUE;
+                    }
+                });
+        if (purseBalance > 0L) {
+            creditDeletedNpcCurrency(npc, purseBalance, "npc-delete:" + npcId + ":purse", tick, "purse");
+        }
+        if (pendingLoot > 0L) {
+            creditDeletedNpcCurrency(npc, pendingLoot, "npc-delete:" + npcId + ":loot", tick, "pending loot");
+        }
+        if (armory == null) {
+            boolean hadEquipment = data.loadout(npcId).map(l -> !l.weapon().isEmpty() || !l.carried().isEmpty())
+                    .orElse(false)
+                    || data.deathRecoveries().stream().anyMatch(r -> npcId.equals(r.npcId())
+                    && (!r.pendingWeapon().isEmpty() || !r.ammoStacks().isEmpty()));
+            if (hadEquipment) {
+                LOGGER.error("NPC {} deleted without armory service; issued equipment could not be reclaimed",
+                        npcId);
+            }
+        }
+    }
+
+    private void creditDeletedNpcCurrency(NpcRecord npc, long amount, String reference, long tick,
+                                          String label) {
+        UUID settlementId = npc.settlementId();
+        try {
+            if (settlementId == null || data.get(settlementId).isEmpty()
+                    || !data.isSettlementActive(settlementId) || data.isEconomyQuarantined(settlementId)) {
+                LOGGER.error("NPC {} deletion could not transfer {} {} to unavailable settlement {}; "
+                        + "explicit forfeiture logged", npc.id(), amount, label, settlementId);
+                return;
+            }
+            TreasuryOperations.credit(data, settlementId, amount, reference,
+                    "admin NPC deletion " + label + " transfer", tick);
+        } catch (SettlementDataException | RuntimeException e) {
+            LOGGER.error("NPC {} deletion could not transfer {} {} to settlement {}: {}",
+                    npc.id(), amount, label, settlementId, e.getMessage());
+        }
+    }
+
+    private void dropNpcRemainder(NpcRecord npc, MinecraftServer server, List<ItemStack> stacks) {
+        if (stacks == null || stacks.isEmpty()) return;
+        ServerLevel level = server == null ? null : server.getLevel(npc.dimension());
+        BlockPos pos = npc.homePosition();
+        if (level == null || pos == null || !level.isLoaded(pos)) {
+            LOGGER.error("NPC {} deletion could not drop {} unconserved item stack(s) at unloaded home {}",
+                    npc.id(), stacks.size(), pos);
+            return;
+        }
+        int index = 0;
+        for (ItemStack stack : stacks) {
+            if (stack == null || stack.isEmpty()) continue;
+            UUID dropId = UUID.nameUUIDFromBytes(("newfrontiers:npc-delete:" + npc.id() + ":drop:" + index++)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (level.getEntity(dropId) != null) continue;
+            net.minecraft.world.entity.item.ItemEntity item = new net.minecraft.world.entity.item.ItemEntity(
+                    level, pos.getX() + 0.5D, pos.getY() + 0.25D, pos.getZ() + 0.5D, stack.copy());
+            item.setUUID(dropId);
+            item.setPickUpDelay(0);
+            level.addFreshEntity(item);
+        }
     }
 
     /** Removes all persisted records linked to an NPC using existing WorldData APIs. */
@@ -269,6 +369,21 @@ public final class NpcService {
             if (npcId.equals(worker.npcId())) {
                 data.removeWorker(worker.id());
             }
+        }
+    }
+
+    /** Discards loaded physical projections whose persisted record is missing or dead. */
+    public static void onNpcEntityTick(NpcEntity entity) {
+        NpcService service = current;
+        if (service == null || entity == null || entity.level() == null || entity.level().isClientSide) return;
+        if (entity.tickCount % 10 != 0) return;
+        UUID npcId = entity.getNpcId();
+        if (npcId == null) return;
+        NpcRecord record = service.data.npc(npcId).orElse(null);
+        if (record == null || !record.isAlive()) {
+            entity.setTarget(null);
+            entity.getNavigation().stop();
+            entity.discard();
         }
     }
 

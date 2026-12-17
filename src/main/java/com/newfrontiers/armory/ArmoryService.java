@@ -457,6 +457,34 @@ public final class ArmoryService {
         return List.copyOf(remainder);
     }
 
+    /**
+     * Reclaims any pending weapon/ammunition from a death-recovery record before its owning NPC is
+     * administratively deleted, returning unplaceable remainder stacks to the caller.
+     */
+    public synchronized List<ItemStack> reclaimRecoveryForDeletion(UUID recoveryId, long tick) {
+        if (recoveryId == null) return List.of();
+        ArmoryRecords.DeathRecoveryRecord record = data.deathRecovery(recoveryId).orElse(null);
+        if (record == null) return List.of();
+        List<ItemStack> stacks = new ArrayList<>();
+        if (!record.pendingWeapon().isEmpty()) stacks.add(record.pendingWeapon().copy());
+        for (ItemStack stack : record.ammoStacks()) {
+            if (stack != null && !stack.isEmpty()) stacks.add(stack.copy());
+        }
+        List<ItemStack> remainder = new ArrayList<>();
+        for (ItemStack stack : stacks) {
+            ItemStack left = stack;
+            if (!record.controllingFaction().isBlank()) {
+                left = insertIntoWarehouses(record.controllingFaction(), record.dimension(), left);
+            }
+            if (!left.isEmpty() && record.settlementId() != null) {
+                left = insertIntoWarehouses(record.settlementId(), record.dimension(), left);
+            }
+            if (!left.isEmpty()) remainder.add(left);
+        }
+        data.removeDeathRecovery(recoveryId);
+        return List.copyOf(remainder);
+    }
+
     private void hydrateIfLoaded(UUID npcId, ArmoryRecords.LoadoutRecord record) {
         if (server == null) return;
         NpcRecord npc = data.npc(npcId).orElse(null);
@@ -1145,6 +1173,22 @@ public final class ArmoryService {
         UUID txId = UUID.nameUUIDFromBytes(("newfrontiers:npc-death:" + npcId).getBytes(
                 java.nio.charset.StandardCharsets.UTF_8));
         ArmoryRecords.DeathRecoveryRecord existing = data.deathRecovery(txId).orElse(null);
+        if (existing == null) {
+            // A recovery for this NPC may already hold gear from administrative escort cleanup;
+            // never create a second recovery that duplicates the same physical equipment.
+            ArmoryRecords.DeathRecoveryRecord otherGear = null;
+            for (ArmoryRecords.DeathRecoveryRecord candidate : data.deathRecoveries()) {
+                if (!npcId.equals(candidate.npcId())) continue;
+                if (!candidate.pendingWeapon().isEmpty() || !candidate.ammoStacks().isEmpty()) {
+                    otherGear = candidate;
+                    break;
+                }
+            }
+            if (otherGear != null) {
+                claimEntityAndLoadoutSafe(entity, npcId, data.loadout(npcId).orElse(null), tick);
+                return;
+            }
+        }
         if (existing != null) {
             if (existing.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED) return;
             if (existing.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.DEATH_DETECTED) {
@@ -1216,6 +1260,15 @@ public final class ArmoryService {
                 base.originalFaction(), base.controllingFaction(), base.dimension(), base.deathPos(),
                 ArmoryRecords.DeathRecoveryRecord.Stage.LOOT_CAPTURED, weapon, null, null, carried,
                 false, null, base.createdTick(), tick, "captured actual weapon/ammunition stacks");
+    }
+
+    private void claimEntityAndLoadoutSafe(NpcEntity entity, UUID npcId,
+            ArmoryRecords.LoadoutRecord loadout, long tick) {
+        try {
+            claimEntityAndLoadout(entity, npcId, tick, loadout);
+        } catch (SettlementDataException e) {
+            LOGGER.warn("Could not clear duplicate death equipment for {}: {}", npcId, e.getMessage());
+        }
     }
 
     private void claimEntityAndLoadout(NpcEntity entity, UUID npcId, long tick,

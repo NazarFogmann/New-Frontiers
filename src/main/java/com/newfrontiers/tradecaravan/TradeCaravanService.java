@@ -235,8 +235,7 @@ public final class TradeCaravanService {
             }
             if (refundPending) {
                 UUID sourceId = shipment.sourceSettlementId();
-                if (data.get(sourceId).isPresent() && data.isSettlementActive(sourceId)
-                        && !data.isEconomyQuarantined(sourceId)) {
+                if (canCreditSettlement(sourceId)) {
                     try {
                         TreasuryOperations.credit(data, sourceId, shipment.paymentRefunded(),
                                 "tradecaravan:" + shipment.id() + ":payment-refund",
@@ -244,6 +243,23 @@ public final class TradeCaravanService {
                     } catch (SettlementDataException | RuntimeException e) {
                         LOGGER.warn("Terminal refund retry pending for shipment {}: {}",
                                 shipment.id(), e.getMessage());
+                    }
+                } else {
+                    String forfeitKey = "tradecaravan:" + shipment.id() + ":refund-forfeited";
+                    if (!data.isOperationApplied(TreasuryOperations.boundedKey(forfeitKey))) {
+                        recordIncidentOnce(shipment, TradeCaravanRecords.IncidentType.SETTLEMENT_UNAVAILABLE,
+                                null, null, List.of(), shipment.paymentRefunded(),
+                                "terminal refund forfeited: source settlement unavailable", tick,
+                                "tradecaravan:" + shipment.id() + ":incident:refund-forfeited",
+                                UUID.nameUUIDFromBytes((shipment.id() + ":refund-forfeited")
+                                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                        try {
+                            TreasuryOperations.recordReceipt(data, forfeitKey,
+                                    "trade-caravan-refund-forfeit", tick);
+                        } catch (SettlementDataException | RuntimeException e) {
+                            LOGGER.warn("Could not record refund forfeiture for shipment {}: {}",
+                                    shipment.id(), e.getMessage());
+                        }
                     }
                 }
             }
@@ -274,12 +290,21 @@ public final class TradeCaravanService {
 
     private boolean isTerminalRefundApplied(TradeCaravanRecords.TradeShipmentRecord shipment) {
         String reference = "tradecaravan:" + shipment.id() + ":payment-refund";
+        if (data.isOperationApplied(TreasuryOperations.boundedKey(
+                "tradecaravan:" + shipment.id() + ":refund-forfeited"))) {
+            return true;
+        }
         if (data.isOperationApplied(TreasuryOperations.currencyKey(shipment.sourceSettlementId(), reference))) {
             return true;
         }
         return data.economy(shipment.sourceSettlementId())
                 .map(economy -> TreasuryOperations.hasCurrencyReference(economy, reference))
                 .orElse(false);
+    }
+
+    private boolean canCreditSettlement(UUID settlementId) {
+        return settlementId != null && data.get(settlementId).isPresent()
+                && data.isSettlementActive(settlementId) && !data.isEconomyQuarantined(settlementId);
     }
 
     // ---------------------------------------------------------------- dispatch
@@ -1415,18 +1440,27 @@ public final class TradeCaravanService {
                         : purse.steal(stolenMoney, tick);
                 long stillRemaining = afterSteal == null ? 0L : afterSteal.remaining();
                 if (stillRemaining > 0L) {
-                    try {
-                        TreasuryOperations.credit(data, shipment.sourceSettlementId(), stillRemaining,
-                                "tradecaravan:" + shipment.id() + ":payment-refund",
-                                "caravan robbed; remaining payment returned", tick);
-                        updated = updated.withLoss(List.of(), List.of(), 0L, 0L, stillRemaining,
-                                tick + cooldown, "all cargo stolen; remaining payment refunded to source", tick);
-                    } catch (SettlementDataException refundError) {
+                    String forfeitReason = null;
+                    if (canCreditSettlement(shipment.sourceSettlementId())) {
+                        try {
+                            TreasuryOperations.credit(data, shipment.sourceSettlementId(), stillRemaining,
+                                    "tradecaravan:" + shipment.id() + ":payment-refund",
+                                    "caravan robbed; remaining payment returned", tick);
+                            updated = updated.withLoss(List.of(), List.of(), 0L, 0L, stillRemaining,
+                                    tick + cooldown, "all cargo stolen; remaining payment refunded to source",
+                                    tick);
+                        } catch (SettlementDataException refundError) {
+                            forfeitReason = refundError.getMessage();
+                        }
+                    } else {
+                        forfeitReason = "source settlement unavailable";
+                    }
+                    if (forfeitReason != null) {
                         LOGGER.error("Robbed-empty caravan {} could not refund {} to source {} ({}); "
                                         + "recording explicit forfeiture", shipment.id(), stillRemaining,
-                                shipment.sourceSettlementId(), refundError.getMessage());
+                                shipment.sourceSettlementId(), forfeitReason);
                         updated = updated.withLoss(List.of(), List.of(), stillRemaining, 0L, 0L, tick + cooldown,
-                                "all cargo stolen; escrow forfeited: " + refundError.getMessage(), tick);
+                                "all cargo stolen; escrow forfeited: " + forfeitReason, tick);
                         forfeitureIncident = new TradeCaravanRecords.TradeIncidentRecord(
                                 UUID.nameUUIDFromBytes((shipment.id() + ":robbery-forfeit:" + sequence)
                                         .getBytes(StandardCharsets.UTF_8)),
@@ -1829,18 +1863,26 @@ public final class TradeCaravanService {
         long forfeited = 0L;
         String note;
         if (remaining > 0L) {
-            try {
-                TreasuryOperations.credit(data, shipment.sourceSettlementId(), remaining,
-                        "tradecaravan:" + shipment.id() + ":payment-refund",
-                        "caravan recovery: no recoverable cargo; escrow refunded", tick);
-                refunded = remaining;
-                note = "no recoverable cargo remains; remaining escrow refunded";
-            } catch (SettlementDataException refundError) {
-                LOGGER.error("Empty-manifest recovery for {} could not refund {} to source {}: {}",
-                        shipment.id(), remaining, shipment.sourceSettlementId(), refundError.getMessage());
+            if (canCreditSettlement(shipment.sourceSettlementId())) {
+                try {
+                    TreasuryOperations.credit(data, shipment.sourceSettlementId(), remaining,
+                            "tradecaravan:" + shipment.id() + ":payment-refund",
+                            "caravan recovery: no recoverable cargo; escrow refunded", tick);
+                    refunded = remaining;
+                    note = "no recoverable cargo remains; remaining escrow refunded";
+                } catch (SettlementDataException refundError) {
+                    LOGGER.error("Empty-manifest recovery for {} could not refund {} to source {}: {}",
+                            shipment.id(), remaining, shipment.sourceSettlementId(), refundError.getMessage());
+                    forfeited = remaining;
+                    note = "no recoverable cargo remains; escrow forfeited (source unavailable): "
+                            + refundError.getMessage();
+                }
+            } else {
+                LOGGER.error("Empty-manifest recovery for {} could not refund {}: source {} unavailable; "
+                                + "recording explicit forfeiture", shipment.id(), remaining,
+                        shipment.sourceSettlementId());
                 forfeited = remaining;
-                note = "no recoverable cargo remains; escrow forfeited (source unavailable): "
-                        + refundError.getMessage();
+                note = "no recoverable cargo remains; escrow forfeited (source unavailable)";
             }
         } else {
             note = "no recoverable cargo remains";
@@ -2067,19 +2109,25 @@ public final class TradeCaravanService {
                     shipment.id(), receiptError.getMessage());
         }
         if (remainingEscrow > 0L) {
-            try {
-                TreasuryOperations.credit(data, shipment.sourceSettlementId(), remainingEscrow,
-                        "tradecaravan:" + shipment.id() + ":payment-refund",
-                        "caravan destroyed; remaining escrow refunded", tick);
-            } catch (SettlementDataException | RuntimeException refundError) {
-                LOGGER.error("Destroyed caravan {} terminal state persisted; escrow refund {} pending retry: {}",
-                        shipment.id(), remainingEscrow, refundError.getMessage());
-                recordIncidentOnce(updated, TradeCaravanRecords.IncidentType.SETTLEMENT_UNAVAILABLE,
-                        null, null, List.of(), remainingEscrow,
-                        "escrow refund pending; source economy unavailable: " + refundError.getMessage(),
-                        tick, "tradecaravan:" + shipment.id() + ":incident:destruction-refund-pending",
-                        UUID.nameUUIDFromBytes((shipment.id() + ":destruction-refund-pending")
-                                .getBytes(StandardCharsets.UTF_8)));
+            if (!canCreditSettlement(shipment.sourceSettlementId())) {
+                LOGGER.error("Destroyed caravan {} terminal state persisted; source {} unavailable, "
+                        + "escrow refund {} deferred to explicit terminal forfeiture cleanup",
+                        shipment.id(), shipment.sourceSettlementId(), remainingEscrow);
+            } else {
+                try {
+                    TreasuryOperations.credit(data, shipment.sourceSettlementId(), remainingEscrow,
+                            "tradecaravan:" + shipment.id() + ":payment-refund",
+                            "caravan destroyed; remaining escrow refunded", tick);
+                } catch (SettlementDataException | RuntimeException refundError) {
+                    LOGGER.error("Destroyed caravan {} terminal state persisted; escrow refund {} pending retry: {}",
+                            shipment.id(), remainingEscrow, refundError.getMessage());
+                    recordIncidentOnce(updated, TradeCaravanRecords.IncidentType.SETTLEMENT_UNAVAILABLE,
+                            null, null, List.of(), remainingEscrow,
+                            "escrow refund pending; source economy unavailable: " + refundError.getMessage(),
+                            tick, "tradecaravan:" + shipment.id() + ":incident:destruction-refund-pending",
+                            UUID.nameUUIDFromBytes((shipment.id() + ":destruction-refund-pending")
+                                    .getBytes(StandardCharsets.UTF_8)));
+                }
             }
         }
         boolean dropped = false;

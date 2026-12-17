@@ -178,6 +178,7 @@ public class NpcEntity extends PathfinderMob {
     @Override
     public void tick() {
         if (this.level() != null && !this.level().isClientSide) {
+            NpcService.onNpcEntityTick(this);
             DailyLifeService.onNpcTick(this);
         }
         super.tick();

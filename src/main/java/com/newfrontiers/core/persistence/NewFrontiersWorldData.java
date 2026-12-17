@@ -3908,11 +3908,18 @@ public final class NewFrontiersWorldData extends SavedData {
                 if (issuedOrNonEmpty) {
                     long recoveryTick = Math.max(summary.tick, Math.max(0L, loadout.updatedTick()));
                     summary.tick = Math.max(summary.tick, recoveryTick);
-                    summary.addCargo(loadout.weapon());
-                    summary.addCargo(loadout.carried());
-                    UUID recoveryId = UUID.nameUUIDFromBytes(("newfrontiers:escort-recovery:" + escortId
-                            + ":" + deletedId).getBytes(StandardCharsets.UTF_8));
-                    if (!deathRecoveries.containsKey(recoveryId)) {
+                    boolean gearAlreadyEscrowed = deathRecoveries.values().stream()
+                            .anyMatch(r -> r.npcId().equals(escortId)
+                                    && (!r.pendingWeapon().isEmpty() || !r.ammoStacks().isEmpty()));
+                    // Canonical death-recovery identity prevents a later death callback on a stale
+                    // loaded escort entity from creating a second recovery for the same gear.
+                    UUID recoveryId = UUID.nameUUIDFromBytes(("newfrontiers:npc-death:" + escortId)
+                            .getBytes(StandardCharsets.UTF_8));
+                    ArmoryRecords.DeathRecoveryRecord existing = deathRecoveries.get(recoveryId);
+                    if (!gearAlreadyEscrowed && (existing == null || existing.stage()
+                            == ArmoryRecords.DeathRecoveryRecord.Stage.DEATH_DETECTED)) {
+                        summary.addCargo(loadout.weapon());
+                        summary.addCargo(loadout.carried());
                         ArmoryRecords.DeathRecoveryRecord recovery = new ArmoryRecords.DeathRecoveryRecord(
                                 recoveryId, escortId, loadout.settlementId(), loadout.factionId(),
                                 loadout.factionId(), npc.dimension(), npc.homePosition(),
@@ -4645,6 +4652,18 @@ public final class NewFrontiersWorldData extends SavedData {
             if (escortId == null) return false;
             String dismissKey = "tradecaravan:" + shipment.id() + ":escort-dismiss:" + escortId;
             if (!isOperationApplied(dismissKey)) return false;
+        }
+        // Pending refunds and pending destruction cargo drops must remain retryable until their
+        // deterministic receipt exists (or the refund was explicitly forfeited).
+        if (shipment.paymentRefunded() > 0L) {
+            String refundKey = "currency:" + shipment.sourceSettlementId() + ":tradecaravan:"
+                    + shipment.id() + ":payment-refund";
+            String forfeitKey = "tradecaravan:" + shipment.id() + ":refund-forfeited";
+            if (!isOperationApplied(refundKey) && !isOperationApplied(forfeitKey)) return false;
+        }
+        if (!shipment.droppedCargo().isEmpty()) {
+            String dropKey = "tradecaravan:" + shipment.id() + ":cargo-dropped";
+            if (!isOperationApplied(dropKey)) return false;
         }
         return true;
     }

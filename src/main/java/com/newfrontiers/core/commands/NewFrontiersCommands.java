@@ -3470,13 +3470,10 @@ public final class NewFrontiersCommands {
 
         UUID id = UuidArgument.getUuid(context, "id");
         try {
-            NpcService.current().ifPresent(npcService -> {
-                try {
-                    npcService.deleteForSettlement(id, source.getServer());
-                } catch (SettlementDataException e) {
-                    source.sendFailure(Component.literal(PREFIX + "NPC cleanup failed: " + e.getMessage()));
-                }
-            });
+            // Discard live NPC projections only; persisted NPC/linked records stay intact so the
+            // authoritative deletion transaction can account for and clean every obligation.
+            NpcService.current().ifPresent(npcService ->
+                    npcService.discardLoadedEntitiesForSettlement(id, source.getServer()));
             Optional<SettlementRecord> removed = service.delete(id);
             if (removed.isEmpty()) {
                 source.sendFailure(Component.literal(PREFIX + "No settlement with id " + id));
