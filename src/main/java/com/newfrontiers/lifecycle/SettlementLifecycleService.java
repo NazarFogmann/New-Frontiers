@@ -503,31 +503,40 @@ public final class SettlementLifecycleService {
         }
         String debitRef = "destruction:" + tx.id() + ":debit";
         String creditRef = "destruction:" + tx.id() + ":credit";
+        String debitKey = "currency:" + tx.settlementId() + ":" + debitRef;
         SettlementEconomy economy = data.ensureEconomy(tx.settlementId());
-        boolean debited = hasCurrencyReference(economy, debitRef);
+        boolean debited = data.isOperationApplied(debitKey);
         if (!debited) {
-            if (economy.currencyBalance() != amount) {
-                amount = economy.currencyBalance();
-                tx = tx.withAmount(amount, tick);
-                data.updateDestructionTransaction(tx);
-                Optional<SettlementDestructionHistory> history = data.destructionHistory(tx.settlementId());
-                if (history.isPresent()) {
-                    data.putDestructionHistory(history.get().withTransfer(amount,
-                            "balance re-evaluated at transfer time; exact remaining balance", tick));
+            debited = hasCurrencyReference(economy, debitRef);
+            if (debited) {
+                // Legacy save: the journal already proves the debit applied; backfill receipt.
+                data.recordOperationApplied(debitKey, "currency", tick);
+            } else {
+                if (economy.currencyBalance() != amount) {
+                    amount = economy.currencyBalance();
+                    tx = tx.withAmount(amount, tick);
+                    data.updateDestructionTransaction(tx);
+                    Optional<SettlementDestructionHistory> history = data.destructionHistory(tx.settlementId());
+                    if (history.isPresent()) {
+                        data.putDestructionHistory(history.get().withTransfer(amount,
+                                "balance re-evaluated at transfer time; exact remaining balance", tick));
+                    }
                 }
-            }
-            if (amount > 0L) {
-                long after;
-                try {
-                    after = Math.subtractExact(economy.currencyBalance(), amount);
-                } catch (ArithmeticException e) {
-                    throw new SettlementDataException("conquest debit overflow", e);
+                if (amount > 0L) {
+                    long after;
+                    try {
+                        after = Math.subtractExact(economy.currencyBalance(), amount);
+                    } catch (ArithmeticException e) {
+                        throw new SettlementDataException("conquest debit overflow", e);
+                    }
+                    if (after < 0L) throw new SettlementDataException("conquest debit would make balance negative");
+                    SettlementEconomy debitedEconomy = economy.withCurrency(new CurrencyTransaction(UUID.randomUUID(),
+                            tx.settlementId(), -amount, "conquest destruction debit " + tx.id(), debitRef, tick,
+                            after));
+                    data.updateEconomy(debitedEconomy);
+                    data.recordOperationApplied(debitKey, "currency", tick);
+                    economy = debitedEconomy;
                 }
-                if (after < 0L) throw new SettlementDataException("conquest debit would make balance negative");
-                SettlementEconomy debitedEconomy = economy.withCurrency(new CurrencyTransaction(UUID.randomUUID(),
-                        tx.settlementId(), -amount, "conquest destruction debit " + tx.id(), debitRef, tick, after));
-                data.updateEconomy(debitedEconomy);
-                economy = debitedEconomy;
             }
         }
         if (tx.amount() == 0L) {
@@ -537,32 +546,48 @@ public final class SettlementLifecycleService {
             UUID playerId = tx.attackerPlayerId();
             if (playerId == null) throw new SettlementDataException("player recipient missing attacker UUID");
             PlayerWallet wallet = data.playerWallet(playerId).orElseGet(() -> PlayerWallet.empty(playerId));
-            if (!wallet.hasReference(creditRef)) {
-                long next;
-                try {
-                    next = Math.addExact(wallet.balance(), tx.amount());
-                } catch (ArithmeticException e) {
-                    throw new SettlementDataException("player wallet credit overflow", e);
+            String walletKey = "wallet:" + playerId + ":" + creditRef;
+            boolean credited = data.isOperationApplied(walletKey);
+            if (!credited) {
+                credited = wallet.hasReference(creditRef);
+                if (credited) {
+                    data.recordOperationApplied(walletKey, "wallet", tick);
+                } else {
+                    long next;
+                    try {
+                        next = Math.addExact(wallet.balance(), tx.amount());
+                    } catch (ArithmeticException e) {
+                        throw new SettlementDataException("player wallet credit overflow", e);
+                    }
+                    PlayerWallet updated = wallet.withTransaction(new WalletTransaction(UUID.randomUUID(), playerId,
+                            tx.amount(), "conquest settlement " + tx.settlementId(), creditRef, tick, next));
+                    if (data.playerWallet(playerId).isEmpty()) data.ensurePlayerWallet(playerId);
+                    data.updatePlayerWallet(updated);
+                    data.recordOperationApplied(walletKey, "wallet", tick);
                 }
-                PlayerWallet updated = wallet.withTransaction(new WalletTransaction(UUID.randomUUID(), playerId,
-                        tx.amount(), "conquest settlement " + tx.settlementId(), creditRef, tick, next));
-                if (data.playerWallet(playerId).isEmpty()) data.ensurePlayerWallet(playerId);
-                data.updatePlayerWallet(updated);
             }
         } else {
             String key = tx.recipientKey();
             ConquestEstateAccount account = data.conquestEstate(key)
                     .orElseGet(() -> ConquestEstateAccount.empty(key));
-            if (!account.hasReference(creditRef)) {
-                long next;
-                try {
-                    next = Math.addExact(account.balance(), tx.amount());
-                } catch (ArithmeticException e) {
-                    throw new SettlementDataException("estate balance credit overflow", e);
+            String estateKey = "estate:" + key + ":" + creditRef;
+            boolean credited = data.isOperationApplied(estateKey);
+            if (!credited) {
+                credited = account.hasReference(creditRef);
+                if (credited) {
+                    data.recordOperationApplied(estateKey, "estate", tick);
+                } else {
+                    long next;
+                    try {
+                        next = Math.addExact(account.balance(), tx.amount());
+                    } catch (ArithmeticException e) {
+                        throw new SettlementDataException("estate balance credit overflow", e);
+                    }
+                    ConquestEstateAccount updated = account.withTransaction(new EstateTransaction(UUID.randomUUID(),
+                            key, tx.amount(), "conquest settlement " + tx.settlementId(), creditRef, tick, next));
+                    data.putConquestEstate(updated);
+                    data.recordOperationApplied(estateKey, "estate", tick);
                 }
-                ConquestEstateAccount updated = account.withTransaction(new EstateTransaction(UUID.randomUUID(),
-                        key, tx.amount(), "conquest settlement " + tx.settlementId(), creditRef, tick, next));
-                data.putConquestEstate(updated);
             }
         }
         Optional<SettlementDestructionHistory> history = data.destructionHistory(tx.settlementId());

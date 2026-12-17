@@ -422,3 +422,23 @@ persistence worktree.
     `PENDING` money loot and `PENDING` finished purchases are never pruned.
   * `operationReceipts` remain strictly append-only/durable and are **never evicted** by any of
     these caps.
+* **Fail-closed store types and non-compound entries.** All `NewFrontiersWorldData` store readers
+  now fail closed when an optional store tag is present with a non-list type (including list-only
+  readers and migrations): load returns a read-only object preserving the original NBT, rejects
+  writes, and `save` returns the original tag unchanged instead of silently dropping raw data.
+  Absent optional tags remain legacy-compatible empty stores. A non-compound element inside a store
+  list is quarantined in `rejected` as a wrapper compound `{raw: <original tag>}` with reason
+  `store entry is not a compound`, while valid sibling records still load and the quarantine
+  survives save/load. Migration `putEmptyListIfAbsent` no longer overwrites a present wrong-type
+  tag.
+* **Durable lifecycle transfer receipts.** `SettlementLifecycleService.transferBalance` records
+  durable operation receipts for each conquest currency effect after its state mutation succeeds:
+  debit key `currency:<settlementId>:destruction:<txId>:debit` (kind `currency`), player credit key
+  `wallet:<playerId>:destruction:<txId>:credit` (kind `wallet`) and estate credit key
+  `estate:<recipientKey>:destruction:<txId>:credit` (kind `estate`). Each effect checks the receipt
+  OR the existing bounded economy/wallet/estate journal reference (legacy saves) before applying;
+  legacy journal hits backfill the receipt without moving currency again. Receipts are written only
+  after the economy/wallet/estate update succeeds, so failed updates never record an unapplied
+  effect. Even when >64 newer journal entries evict the original references, repeated transfer,
+  advance, save/load or restart attempts never double-debit or double-credit and total supply is
+  conserved (PLAYER, FACTION_ESTATE and NEUTRAL_ESTATE recipients).
