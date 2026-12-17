@@ -163,8 +163,11 @@ public final class RailwayMaintenanceGameTests {
             chest.setChanged();
             RailwayMaintenanceRecord repaired = maintenance.advance(request.id(), 8, 5L, false);
             if (repaired.status() != RailwayMaintenanceStatus.COMPLETED) {
-                helper.fail("material-backed repair did not complete: " + repaired
-                        + " project=" + data.project(request.projectId()).orElse(null));
+                var projectState = data.project(request.projectId()).orElse(null);
+                helper.fail("material-backed repair did not complete: status=" + repaired.status()
+                        + " message=" + repaired.message() + " project="
+                        + (projectState == null ? "missing" : projectState.status() + " "
+                                + projectState.message()));
                 return;
             }
             if (!world.matchesAuthoredState(level.dimension(), damagedPos, TRACK_BLOCK_STATE)) {

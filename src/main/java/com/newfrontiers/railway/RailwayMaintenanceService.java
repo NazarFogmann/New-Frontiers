@@ -257,10 +257,14 @@ public final class RailwayMaintenanceService {
         }
         long safeTick = Math.max(0L, tick);
         int budget = Math.max(1, Math.min(maxBlocks, 256));
+        long stepTick = project.status() == ProjectStatus.WAITING_FOR_MATERIALS
+                && project.reservations().isEmpty()
+                ? Math.max(safeTick, project.updatedTick() + MaterialSupply.RETRY_INTERVAL_TICKS)
+                : safeTick;
         ProjectExecutor.StepResult result;
         try {
             result = new ProjectExecutor().step(data, world, BuildingRegistry.current(), project,
-                    safeTick, budget);
+                    stepTick, budget);
         } catch (SettlementDataException | RuntimeException e) {
             LOGGER.warn("Railway maintenance {} step failed: {}", record.id(), e.getMessage());
             return updateIfChanged(record, RailwayMaintenanceStatus.BLOCKED, safeTick,
