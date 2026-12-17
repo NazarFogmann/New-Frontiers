@@ -613,6 +613,35 @@ class RailwayReliabilityHardeningTest {
     }
 
     @Test
+    void dispatchIsRefusedBeforeTariffReservationWhenMonitoredInfrastructureIsUnsafe() throws Exception {
+        DispatchFixture fixture = new DispatchFixture();
+        fixture.registerTrain();
+        RailwayInfrastructureRecord damaged = new RailwayInfrastructureRecord(UUID.randomUUID(),
+                RailwayInfrastructureKind.STATION, fixture.settlement.id(),
+                fixture.settlement.blocId(), Level.OVERWORLD, fixture.sourceWaypoint.position(),
+                fixture.sourceStation.id(), RailwayInfrastructureStatus.DAMAGED, 1L, 1L, 0L, 1L,
+                "station block missing");
+        fixture.data.addRailwayInfrastructure(damaged);
+        SettlementDataException refused = assertThrows(SettlementDataException.class,
+                () -> fixture.dispatches.create(fixture.request.id(), 10L));
+        assertTrue(refused.getMessage().contains("railway infrastructure restriction"),
+                () -> "unexpected refusal: " + refused.getMessage());
+        assertTrue(fixture.tariffs.list().isEmpty());
+        assertTrue(fixture.data.railwayAssignments().isEmpty());
+        assertEquals(RailwayCargoState.RESERVED, fixture.data.cargoManifest(fixture.manifest.id())
+                .orElseThrow().state());
+
+        // UNKNOWN/unloaded status must not be treated as confirmed destruction.
+        fixture.data.updateRailwayInfrastructure(new RailwayInfrastructureRecord(damaged.id(),
+                damaged.kind(), damaged.settlementId(), damaged.factionId(), damaged.dimension(),
+                damaged.anchor(), damaged.sourceId(), RailwayInfrastructureStatus.UNKNOWN, 2L, 2L,
+                0L, 2L, "chunk unloaded; status unknown"));
+        assertTrue(RailwayInfrastructureService.dispatchRestriction(fixture.data,
+                fixture.sourceStation.id(), fixture.destinationStation.id(),
+                fixture.sourceWaypoint.id(), fixture.destinationWaypoint.id()).isEmpty());
+    }
+
+    @Test
     void dispatchPollTransitionsRecoveryOnceForMissingTrainAndManifestRecovery() throws Exception {
         DispatchFixture missingTrain = new DispatchFixture();
         UUID missingAssignment = missingTrain.addAssignment(RailwayAssignmentStatus.IN_TRANSIT,
