@@ -1,0 +1,19 @@
+{
+  "id": "newfrontiers:wheat_farm",
+  "display_name": "Wheat Farm",
+  "industry": "agriculture",
+  "geography": "FARMLAND",
+  "profession_id": "newfrontiers:farmer",
+  "outputs": [
+    {"item": "minecraft:wheat", "per_worker_per_day": 6}
+  ],
+  "workplace_jobs": 4,
+  "dormitory_capacity": 4,
+  "storage_capacity": 512,
+  "allowed_building_ids": [
+    "newfrontiers:wheat_farm_nwu",
+    "newfrontiers:wheat_farm_european",
+    "newfrontiers:wheat_farm_eastern"
+  ],
+  "special_rule": "NONE"
+}

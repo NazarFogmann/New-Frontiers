@@ -186,6 +186,7 @@ public final class NewFrontiersCommands {
                 .then(regionalNode())
                 .then(warfareNode())
                 .then(operationsNode())
+                .then(com.newfrontiers.production.ProductionCommands.node())
                 .then(diagnosticsNode()));
     }
 

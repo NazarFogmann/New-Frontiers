@@ -1,0 +1,21 @@
+{
+  "id": "newfrontiers:sawmill",
+  "display_name": "Sawmill",
+  "industry": "forestry",
+  "geography": "FOREST",
+  "profession_id": "newfrontiers:lumberjack",
+  "outputs": [
+    {"item": "minecraft:oak_log", "per_worker_per_day": 4},
+    {"item": "minecraft:spruce_log", "per_worker_per_day": 2},
+    {"item": "minecraft:oak_planks", "per_worker_per_day": 2}
+  ],
+  "workplace_jobs": 4,
+  "dormitory_capacity": 4,
+  "storage_capacity": 512,
+  "allowed_building_ids": [
+    "newfrontiers:sawmill_nwu",
+    "newfrontiers:sawmill_european",
+    "newfrontiers:sawmill_eastern"
+  ],
+  "special_rule": "NONE"
+}

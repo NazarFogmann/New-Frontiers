@@ -1,0 +1,20 @@
+{
+  "id": "newfrontiers:iron_mine",
+  "display_name": "Iron Mine",
+  "industry": "mining",
+  "geography": "MINING",
+  "profession_id": "newfrontiers:miner",
+  "outputs": [
+    {"item": "minecraft:raw_iron", "per_worker_per_day": 4}
+  ],
+  "workplace_jobs": 4,
+  "dormitory_capacity": 4,
+  "storage_capacity": 512,
+  "allowed_building_ids": [
+    "newfrontiers:iron_mine_nwu",
+    "newfrontiers:iron_mine_european",
+    "newfrontiers:iron_mine_eastern"
+  ],
+  "special_rule": "COPPER_BYPRODUCT",
+  "gem_probabilities_basis_points": {"lapis": 100, "gold": 150, "diamond": 50}
+}

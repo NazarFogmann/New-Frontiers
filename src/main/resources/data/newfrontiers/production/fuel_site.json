@@ -1,0 +1,20 @@
+{
+  "id": "newfrontiers:fuel_site",
+  "display_name": "Fuel Extraction Site",
+  "industry": "fuel",
+  "geography": "FUEL_DEPOSIT",
+  "profession_id": "newfrontiers:fuel_extractor",
+  "outputs": [
+    {"item": "newfrontiers:liquid_fuel", "per_worker_per_day": 3}
+  ],
+  "workplace_jobs": 2,
+  "dormitory_capacity": 2,
+  "storage_capacity": 512,
+  "allowed_building_ids": [
+    "newfrontiers:fuel_site_nwu",
+    "newfrontiers:fuel_site_european",
+    "newfrontiers:fuel_site_eastern"
+  ],
+  "special_rule": "FUEL_DEPOSIT",
+  "fuel_deposit": {"capacity": 512, "regen_per_day": 32}
+}

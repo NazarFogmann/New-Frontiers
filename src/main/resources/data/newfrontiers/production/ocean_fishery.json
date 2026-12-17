@@ -1,0 +1,20 @@
+{
+  "id": "newfrontiers:ocean_fishery",
+  "display_name": "Ocean Fishery",
+  "industry": "fishing",
+  "geography": "OCEAN",
+  "profession_id": "newfrontiers:fisher",
+  "outputs": [
+    {"item": "minecraft:cod", "per_worker_per_day": 4},
+    {"item": "minecraft:salmon", "per_worker_per_day": 2}
+  ],
+  "workplace_jobs": 4,
+  "dormitory_capacity": 4,
+  "storage_capacity": 384,
+  "allowed_building_ids": [
+    "newfrontiers:ocean_fishery_nwu",
+    "newfrontiers:ocean_fishery_european",
+    "newfrontiers:ocean_fishery_eastern"
+  ],
+  "special_rule": "NONE"
+}

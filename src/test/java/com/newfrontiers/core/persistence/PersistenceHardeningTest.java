@@ -82,7 +82,7 @@ class PersistenceHardeningTest {
         assertTrue(loaded.isWritable());
         assertTrue(loaded.wasMigrated());
         assertEquals(17, loaded.migratedFromVersion());
-        assertEquals(18, loaded.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
         assertTrue(loaded.isDirty());
         assertEquals(town, loaded.get(town.id()).orElseThrow());
         assertEquals(resident, loaded.npc(resident.id()).orElseThrow());
@@ -97,13 +97,13 @@ class PersistenceHardeningTest {
         assertEquals(0, loaded.rejectedCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(18, saved.getInt("schemaVersion"));
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, saved.getInt("schemaVersion"));
         assertTrue(saved.contains("operationReceipts", Tag.TAG_LIST));
         assertTrue(saved.contains("economyQuarantines", Tag.TAG_LIST));
         assertTrue(saved.contains("settlementDeletionAudits", Tag.TAG_LIST));
         NewFrontiersWorldData reloaded = NewFrontiersWorldData.load(saved, null);
         assertFalse(reloaded.wasMigrated());
-        assertEquals(18, reloaded.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, reloaded.schemaVersion());
         assertEquals(town, reloaded.get(town.id()).orElseThrow());
         assertEquals(resident, reloaded.npc(resident.id()).orElseThrow());
         assertEquals(10_250L, reloaded.economy(town.id()).orElseThrow().currencyBalance());
@@ -111,7 +111,7 @@ class PersistenceHardeningTest {
 
         // Future schema remains read-only.
         CompoundTag future = saved.copy();
-        future.putInt("schemaVersion", 19);
+        future.putInt("schemaVersion", NewFrontiersWorldData.CURRENT_SCHEMA_VERSION + 1);
         NewFrontiersWorldData readOnly = NewFrontiersWorldData.load(future, null);
         assertFalse(readOnly.isWritable());
         assertTrue(readOnly.loadError().contains("future schema"));

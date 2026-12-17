@@ -241,6 +241,7 @@ def check_assets():
                            "src/main/resources/data/newfrontiers/diplomacy/",
                            "src/main/resources/data/newfrontiers/infrastructure/",
                            "src/main/resources/data/newfrontiers/market/",
+                           "src/main/resources/data/newfrontiers/production/",
                            "src/main/resources/data/newfrontiers/railway/")
     for rel in resources:
         suffix = Path(rel).suffix.lower()
