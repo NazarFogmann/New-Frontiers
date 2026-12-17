@@ -282,6 +282,37 @@ public final class ArmoryService {
         return insertStackCount(warehouse, original) == original.getCount();
     }
 
+    /** Inserts as much as possible into one settlement's loaded warehouse containers. */
+    private ItemStack insertIntoWarehouses(UUID settlementId, ResourceKey<Level> dimension, ItemStack stack) {
+        if (stack == null || stack.isEmpty() || settlementId == null) return stack == null ? ItemStack.EMPTY : stack;
+        List<Warehouse> targets = new ArrayList<>();
+        SettlementRecord settlement = settlements.get(settlementId).orElse(null);
+        CentralWarehouse warehouse = data.centralWarehouse(settlementId).orElse(null);
+        if (settlement != null && dimension != null && dimension.equals(settlement.dimension())
+                && warehouse != null
+                && (warehouse.status() == CentralWarehouse.Status.ACTIVE
+                        || warehouse.status() == CentralWarehouse.Status.RELOCATED)
+                && warehouse.dimension().equals(settlement.dimension())) {
+            ServerLevel level = server == null ? null : server.getLevel(warehouse.dimension());
+            if (level != null) {
+                int limit = Math.min(MAX_CONTAINERS_PER_WAREHOUSE, warehouse.containers().size());
+                for (int i = 0; i < limit; i++) {
+                    BlockPos pos = warehouse.containers().get(i);
+                    if (!level.isLoaded(pos)) continue;
+                    if (level.getBlockEntity(pos) instanceof Container container) {
+                        targets.add(new Warehouse(level, settlement, pos.immutable(), container));
+                    }
+                }
+            }
+        }
+        int remaining = stack.getCount();
+        for (Warehouse target : targets) {
+            if (remaining <= 0) break;
+            remaining -= insertStackCount(target, stack.copyWithCount(remaining));
+        }
+        return remaining <= 0 ? ItemStack.EMPTY : stack.copyWithCount(remaining);
+    }
+
     /** Inserts as much as possible across faction warehouses and returns the uninserted remainder. */
     private ItemStack insertIntoWarehouses(String factionId, ResourceKey<Level> dimension, ItemStack stack) {
         if (stack == null || stack.isEmpty()) return ItemStack.EMPTY;
@@ -413,7 +444,13 @@ public final class ArmoryService {
         for (ItemStack stack : loadout.carried()) {
             if (stack != null && !stack.isEmpty()) stacks.add(stack.copy());
         }
-        List<ItemStack> remainder = reinsertBestEffort(loadout.factionId(), dimension, stacks);
+        List<ItemStack> remainingStacks = new ArrayList<>();
+        // Prefer returning issued equipment to the settlement that issued it, then other faction stock.
+        for (ItemStack stack : stacks) {
+            ItemStack left = insertIntoWarehouses(loadout.settlementId(), dimension, stack);
+            if (!left.isEmpty()) remainingStacks.add(left);
+        }
+        List<ItemStack> remainder = reinsertBestEffort(loadout.factionId(), dimension, remainingStacks);
         data.removeLoadout(npcId);
         return List.copyOf(remainder);
     }

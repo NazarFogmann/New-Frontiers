@@ -206,9 +206,6 @@ public final class TradeCaravanGameTests {
             if (robber.entityUuid() != null && level.getEntity(robber.entityUuid()) instanceof NpcEntity robberEntity) {
                 robberEntity.setNoAi(true);
             }
-            if (level.getEntity(fixture.carrierId) instanceof TradeCaravanEntity caravan) {
-                caravan.setInvulnerable(true);
-            }
         }
         fixture.totalSupplyBefore = SettlementLifecycleService.current().orElseThrow().totalCurrencySupply();
         TradeCaravanRecords.TradeShipmentRecord shipment = service.dispatch(source.id(), destination.id(),
@@ -219,6 +216,10 @@ public final class TradeCaravanGameTests {
         Entity carrier = level.getEntity(fixture.carrierId);
         if (!(carrier instanceof TradeCaravanEntity)) {
             throw new IllegalStateException("physical caravan entity was not created");
+        }
+        if (hostile) {
+            // Isolate proximity robbery accounting from melee destruction of the carrier.
+            ((TradeCaravanEntity) carrier).setInvulnerable(true);
         }
         if (escorts > 0) {
             if (shipment.escortNpcIds().size() != escorts) {
