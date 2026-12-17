@@ -128,8 +128,10 @@ public final class ArmoryCommands {
                 context.getSource().sendFailure(Component.literal(PREFIX + "No procurement price for " + item));
                 return 0;
             }
+            long authoritativeUnit = ArmoryService.procurementUnitPrice(entry.itemId()).orElse(-1L);
             context.getSource().sendSuccess(() -> Component.literal(PREFIX + "Price " + entry.itemId()
-                    + " [" + entry.category() + "] unit=" + entry.unitPrice()
+                    + " [" + entry.category() + "] unit="
+                    + (authoritativeUnit > 0L ? authoritativeUnit : "NON_TRADEABLE")
                     + " material=" + entry.materialCost() + " processing=" + entry.processingCost()
                     + " overhead=" + entry.procurementOverhead() + " recipe=" + entry.recipeSource()
                     + (entry.ammoId().isBlank() ? "" : " ammo=" + entry.ammoId())), false);
@@ -138,8 +140,11 @@ public final class ArmoryCommands {
         context.getSource().sendSuccess(() -> Component.literal(PREFIX + "Procurement prices (catalogue v"
                 + catalog.version() + "):"), false);
         for (ArmoryCatalog.Entry entry : catalog.entries()) {
+            long authoritativeUnit = ArmoryService.procurementUnitPrice(entry.itemId()).orElse(-1L);
             context.getSource().sendSuccess(() -> Component.literal("  " + entry.itemId() + " "
-                    + entry.category() + " unit=" + entry.unitPrice() + " material=" + entry.materialCost()
+                    + entry.category() + " unit="
+                    + (authoritativeUnit > 0L ? authoritativeUnit : "NON_TRADEABLE")
+                    + " material=" + entry.materialCost()
                     + " processing=" + entry.processingCost() + " overhead=" + entry.procurementOverhead()), false);
         }
         return catalog.entries().size();
