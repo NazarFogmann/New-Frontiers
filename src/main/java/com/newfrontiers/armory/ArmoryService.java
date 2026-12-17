@@ -14,6 +14,7 @@ import com.newfrontiers.economy.PlayerWallet;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.economy.TreasuryOperations;
 import com.newfrontiers.economy.WalletTransaction;
+import com.newfrontiers.economy.catalog.CataloguePricing;
 import com.newfrontiers.lifecycle.SettlementLifecycleState;
 import com.newfrontiers.market.MinecraftContainerAccess;
 import com.newfrontiers.npc.NpcEntity;
@@ -774,6 +775,22 @@ public final class ArmoryService {
         return false;
     }
 
+    /**
+     * Authoritative procurement unit price: ArmoryCatalog remains the eligibility table, while the
+     * active item catalogue supplies the price. The ArmoryCatalog unit price is only a fallback when
+     * no catalogue service is initialized (static unit tests).
+     */
+    public static java.util.OptionalLong procurementUnitPrice(ResourceLocation itemId) {
+        if (itemId == null) {
+            return java.util.OptionalLong.empty();
+        }
+        ArmoryCatalog.Entry entry = ArmoryCatalog.defaultCatalog().find(itemId).orElse(null);
+        if (entry == null) {
+            return java.util.OptionalLong.empty();
+        }
+        return CataloguePricing.unitPrice(itemId, () -> java.util.OptionalLong.of(entry.unitPrice()));
+    }
+
     public synchronized ArmoryRecords.ProcurementRecord procure(UUID transactionId, UUID settlementId,
                                                                ResourceLocation itemId, int quantity, long tick) {
         if (transactionId == null) throw new IllegalArgumentException("procurement transaction id is required");
@@ -791,13 +808,15 @@ public final class ArmoryService {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(e.getMessage());
         }
+        long unitPrice = procurementUnitPrice(entry.itemId()).orElseThrow(() ->
+                new IllegalArgumentException("armory item is not tradeable in the item catalogue: " + itemId));
         if (quantity <= 0 || quantity > 4096) throw new IllegalArgumentException("invalid quantity");
         if (!BuiltInRegistries.ITEM.containsKey(itemId)) {
             throw new IllegalArgumentException("catalogue item is not installed: " + itemId);
         }
         long totalCost;
         try {
-            totalCost = Math.multiplyExact(entry.unitPrice(), (long) quantity);
+            totalCost = Math.multiplyExact(unitPrice, (long) quantity);
         } catch (ArithmeticException e) {
             throw new IllegalArgumentException("procurement cost overflow");
         }
@@ -806,7 +825,7 @@ public final class ArmoryService {
             throw new IllegalArgumentException("no loaded eligible faction warehouse container for delivery");
         }
         ArmoryRecords.ProcurementRecord pending = new ArmoryRecords.ProcurementRecord(transactionId, settlementId,
-                itemId, quantity, entry.unitPrice(), totalCost, destination.pos(), false,
+                itemId, quantity, unitPrice, totalCost, destination.pos(), false,
                 ArmoryRecords.ProcurementRecord.Status.PENDING, tick, tick, "procurement prepared");
         try {
             data.putArmoryProcurement(pending);

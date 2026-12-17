@@ -11,6 +11,7 @@ import com.newfrontiers.economy.MonetaryReport;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.economy.TreasuryOperations;
 import com.newfrontiers.economy.WalletService;
+import com.newfrontiers.economy.catalog.CataloguePricing;
 import com.newfrontiers.regional.Specialization;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
@@ -225,6 +226,11 @@ public final class MarketService {
                 if (server != null && !net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(entry.itemId())) {
                     continue;
                 }
+                java.util.OptionalLong authoritativePrice = CataloguePricing.unitPrice(entry.itemId(),
+                        () -> java.util.OptionalLong.of(entry.basePrice()));
+                if (authoritativePrice.isEmpty()) {
+                    continue;
+                }
                 int physicalStock = container.count(entry.itemId());
                 if (physicalStock <= 0 || finishedOffers >= 4) {
                     continue;
@@ -238,7 +244,8 @@ public final class MarketService {
                 upsertOffer(new MarketOffer(id, settlement.id(), OfferType.RAW_FOR_FINISHED, raw, rawQty,
                         entry.itemId(), 1, 0L, 0L, maxUnits, maxUnits, 3, storage, OfferStatus.OPEN,
                         now, now, now + OFFER_LIFETIME_TICKS,
-                        "physical market stock=" + physicalStock + "; explicit price=" + entry.basePrice()), now);
+                        "physical market stock=" + physicalStock + "; catalogue price="
+                                + authoritativePrice.getAsLong()), now);
                 finishedOffers++;
                 generated++;
             }
@@ -373,6 +380,9 @@ public final class MarketService {
         }
         FinishedItemCatalog.Entry entry = catalog.find(itemId).orElseThrow(() ->
                 new SettlementDataException("unknown or unsupported finished item (no explicit price): " + itemId));
+        long unitPrice = CataloguePricing.unitPrice(itemId,
+                () -> java.util.OptionalLong.of(entry.basePrice())).orElseThrow(() ->
+                new SettlementDataException("finished item is not tradeable in the item catalogue: " + itemId));
         validateQuantity(quantity);
         if (server != null && !net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(itemId)) {
             throw new SettlementDataException("catalogued finished item is not installed in this runtime: " + itemId);
@@ -380,9 +390,9 @@ public final class MarketService {
         if (data.get(settlementId).isEmpty()) {
             throw new SettlementDataException("unknown settlement: " + settlementId);
         }
-        long total = Math.multiplyExact(entry.basePrice(), (long) quantity);
+        long total = Math.multiplyExact(unitPrice, (long) quantity);
         FinishedPurchase pending = new FinishedPurchase(purchaseId, settlementId, itemId, quantity,
-                entry.basePrice(), total, destinationPos, false, FinishedPurchase.PurchaseStatus.PENDING,
+                unitPrice, total, destinationPos, false, FinishedPurchase.PurchaseStatus.PENDING,
                 tick, tick, "purchase planned; destination resolved before debit");
         ServerLevel level = server == null || data.get(settlementId).isEmpty() ? null
                 : server.getLevel(data.get(settlementId).get().dimension());
@@ -448,7 +458,11 @@ public final class MarketService {
             return purchase;
         }
         FinishedItemCatalog.Entry entry = catalog.require(purchase.itemId());
-        if (entry.basePrice() != purchase.unitPrice()) {
+        long authoritativePrice = CataloguePricing.unitPrice(purchase.itemId(),
+                () -> java.util.OptionalLong.of(entry.basePrice())).orElseThrow(() ->
+                new SettlementDataException("finished item is no longer tradeable in the item catalogue: "
+                        + purchase.itemId()));
+        if (authoritativePrice != purchase.unitPrice()) {
             throw new SettlementDataException("catalogue price changed for pending purchase " + purchase.id());
         }
         if (purchase.debited()) {
@@ -748,8 +762,13 @@ public final class MarketService {
             case RAW_FOR_FINISHED -> {
                 ResourceLocation reward = offer.rewardItem();
                 int rewardCount = offer.rewardItemCount() * units;
-                if (reward == null || !catalog.find(reward).isPresent()) {
+                FinishedItemCatalog.Entry rewardEntry = reward == null ? null : catalog.find(reward).orElse(null);
+                if (rewardEntry == null) {
                     throw new SettlementDataException("finished market reward is not catalogued");
+                }
+                if (CataloguePricing.unitPrice(reward,
+                        () -> java.util.OptionalLong.of(rewardEntry.basePrice())).isEmpty()) {
+                    throw new SettlementDataException("finished market reward is not tradeable: " + reward);
                 }
                 ensureUnreservedStock(settlementContainer, offer.storagePos(),
                         settlementDimension(offer.settlementId()), reward, rewardCount);
@@ -870,7 +889,13 @@ public final class MarketService {
                 continue;
             }
             ResourceLocation ammo = ResourceLocation.fromNamespaceAndPath("superbwarfare", "small_shell_ap");
-            if (!catalog.find(ammo).isPresent() || container.count(ammo) >= 16) {
+            FinishedItemCatalog.Entry ammoEntry = catalog.find(ammo).orElse(null);
+            if (ammoEntry == null || container.count(ammo) >= 16) {
+                continue;
+            }
+            long unitPrice = CataloguePricing.unitPrice(ammo,
+                    () -> java.util.OptionalLong.of(ammoEntry.basePrice())).orElse(0L);
+            if (unitPrice <= 0L) {
                 continue;
             }
             boolean recent = data.finishedPurchases().stream()
@@ -880,7 +905,12 @@ public final class MarketService {
             if (recent) {
                 continue;
             }
-            long cost = catalog.require(ammo).basePrice() * 8L;
+            long cost;
+            try {
+                cost = Math.multiplyExact(unitPrice, 8L);
+            } catch (ArithmeticException overflow) {
+                continue;
+            }
             long available;
             try {
                 available = data.availableCurrency(settlement.id());
@@ -893,7 +923,7 @@ public final class MarketService {
             try {
                 UUID purchaseId = UUID.randomUUID();
                 FinishedPurchase purchase = new FinishedPurchase(purchaseId, settlement.id(), ammo, 8,
-                        catalog.require(ammo).basePrice(), cost, storage, false,
+                        unitPrice, cost, storage, false,
                         FinishedPurchase.PurchaseStatus.PENDING, now, now, "autonomous military procurement");
                 data.putFinishedPurchase(purchase);
                 FinishedPurchase result = completePurchase(purchase, container, now);

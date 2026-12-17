@@ -16,7 +16,12 @@ import java.util.Map;
 import java.util.Optional;
 import net.minecraft.resources.ResourceLocation;
 
-/** Explicit, versioned, bounded price catalogue for finished modded items. */
+/**
+ * Explicit, versioned, bounded finished-item eligibility catalogue.
+ *
+ * <p>At runtime the active item catalogue is the price authority; {@link Entry#basePrice()} is
+ * only a compatibility fallback when no catalogue service is initialized (static unit tests).</p>
+ */
 public final class FinishedItemCatalog {
     public static final String RESOURCE = "/data/newfrontiers/market/finished_items.json";
     private static final FinishedItemCatalog DEFAULT = load(RESOURCE);

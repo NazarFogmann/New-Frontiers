@@ -31,12 +31,15 @@ import net.minecraft.world.item.crafting.StonecutterRecipe;
  * Lazy runtime item catalogue service enumerating {@link BuiltInRegistries#ITEM} for the in-scope
  * namespaces ({@code minecraft}, {@code create}, {@code superbwarfare}) by registry id only.
  *
- * <p>Recipe extraction is defensive and reflective: only vanilla shaped/shapeless/cooking/
- * stonecutting/smithing-transform recipes are read; unknown mod recipe classes are skipped and
- * reported. Unit tests use {@link ItemCatalogueBuilder} directly with synthetic ids.</p>
+ * <p>Recipe extraction is defensive and reflective: vanilla shaped/shapeless/cooking/
+ * stonecutting/smithing-transform recipes and mod processing/multi-output recipes (Create 6.0.10
+ * {@code getRollableResults}/{@code getResults} adapters) are read; unknown mod recipe classes are
+ * skipped and deterministically reported with bounded diagnostics. Unit tests use
+ * {@link ItemCatalogueBuilder} directly with synthetic ids.</p>
  */
 public final class ItemCatalogueService {
     public static final Set<String> SCOPE_NAMESPACES = Set.of("minecraft", "create", "superbwarfare");
+    public static final int MAX_SKIPPED_RECIPE_DIAGNOSTICS = 64;
     private static final Comparator<ResourceLocation> ID_ORDER =
             Comparator.comparing(ResourceLocation::toString);
 
@@ -103,6 +106,12 @@ public final class ItemCatalogueService {
         return Optional.ofNullable(current);
     }
 
+    /** Test hook: installs a synthetic service as the active runtime authority until {@link #clear()}. */
+    static synchronized void activate(ItemCatalogueService service) {
+        current = service;
+        boundServer = null;
+    }
+
     public static synchronized void clear() {
         current = null;
         boundServer = null;
@@ -153,23 +162,27 @@ public final class ItemCatalogueService {
                     Recipe<?> recipe = holder.value();
                     ResourceLocation typeKey = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType());
                     String type = typeKey == null ? "unknown" : typeKey.toString();
-                    if (!isSupportedVanillaRecipe(recipe)) {
+                    boolean vanilla = isSupportedVanillaRecipe(recipe);
+                    boolean reflective = ReflectiveRecipeAdapter.supports(recipe);
+                    if (!vanilla && !reflective) {
                         skipped.add(recipeId + " (" + type + "): unsupported or mod recipe class "
                                 + recipe.getClass().getSimpleName());
                         continue;
                     }
-                    ItemStack result = recipe.getResultItem(registries);
-                    if (result == null || result.isEmpty()) {
+                    List<RecipeSnapshot.OutputDef> outputs = new ArrayList<>();
+                    if (reflective) {
+                        outputs.addAll(ReflectiveRecipeAdapter.outputs(recipe));
+                    }
+                    if (outputs.isEmpty()) {
+                        ItemStack result = recipe.getResultItem(registries);
+                        if (result != null && !result.isEmpty()) {
+                            ReflectiveRecipeAdapter.addOutput(result, 1F, outputs);
+                        }
+                    }
+                    if (outputs.isEmpty()) {
                         skipped.add(recipeId + " (" + type + "): empty or dynamic result");
                         continue;
                     }
-                    ResourceLocation outputId = BuiltInRegistries.ITEM.getKey(result.getItem());
-                    if (outputId == null) {
-                        skipped.add(recipeId + " (" + type + "): unregistered output item");
-                        continue;
-                    }
-                    List<RecipeSnapshot.OutputDef> outputs = List.of(
-                            new RecipeSnapshot.OutputDef(outputId, result.getCount()));
                     List<List<ResourceLocation>> ingredients = new ArrayList<>();
                     boolean badIngredient = false;
                     String badReason = "";
@@ -225,7 +238,12 @@ public final class ItemCatalogueService {
                             + error.getClass().getSimpleName() + ")");
                 }
             }
-            return new RecipeSnapshot(defs, skipped);
+            int skippedTotal = skipped.size();
+            java.util.Collections.sort(skipped);
+            List<String> boundedSkipped = skipped.size() <= MAX_SKIPPED_RECIPE_DIAGNOSTICS
+                    ? skipped
+                    : new ArrayList<>(skipped.subList(0, MAX_SKIPPED_RECIPE_DIAGNOSTICS));
+            return new RecipeSnapshot(defs, boundedSkipped, skippedTotal);
         } catch (Throwable error) {
             return RecipeSnapshot.EMPTY;
         }

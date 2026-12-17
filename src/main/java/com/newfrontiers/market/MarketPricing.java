@@ -3,10 +3,17 @@
 
 package com.newfrontiers.market;
 
+import com.newfrontiers.economy.catalog.CataloguePricing;
 import java.util.OptionalLong;
 import net.minecraft.resources.ResourceLocation;
 
-/** Deterministic bounded Phase 11 market pricing; never produces negative or unbounded prices. */
+/**
+ * Deterministic bounded Phase 11 market pricing; never produces negative or unbounded prices.
+ *
+ * <p>Raw base prices and tradeability resolve through the active item catalogue. The legacy
+ * {@link #RAW_BASE} table below is only a compatibility fallback when no catalogue service is
+ * initialized (static unit-test contexts).</p>
+ */
 public final class MarketPricing {
     public static final long MIN_RAW_PRICE = 1L;
     public static final long MAX_RAW_PRICE = 40L;
@@ -31,11 +38,10 @@ public final class MarketPricing {
     }
 
     public static OptionalLong rawBasePrice(ResourceLocation item) {
-        if (item == null) {
-            return OptionalLong.empty();
-        }
-        Long value = RAW_BASE.get(item.toString());
-        return value == null ? OptionalLong.empty() : OptionalLong.of(value);
+        return CataloguePricing.unitPrice(item, () -> {
+            Long value = RAW_BASE.get(item.toString());
+            return value == null ? OptionalLong.empty() : OptionalLong.of(value);
+        });
     }
 
     public static boolean isSupportedRawItem(ResourceLocation item) {
@@ -81,8 +87,11 @@ public final class MarketPricing {
     /** Raw quantity the settlement asks for one finished item, bounded to [1, 16]. */
     public static int finishedExchangeRawQuantity(FinishedItemCatalog.Entry entry,
             ResourceLocation rawItem, int desiredStock, int stock) {
+        long finishedPrice = CataloguePricing.unitPrice(entry.itemId(),
+                () -> OptionalLong.of(entry.basePrice())).orElseThrow(() ->
+                new IllegalArgumentException("finished item is not tradeable: " + entry.itemId()));
         long rawPrice = rawUnitPrice(rawItem, demandLevel(stock, desiredStock, 0), stock, desiredStock);
-        long qty = (entry.basePrice() + rawPrice - 1L) / Math.max(1L, rawPrice);
+        long qty = (finishedPrice + rawPrice - 1L) / Math.max(1L, rawPrice);
         return (int) Math.max(1L, Math.min(16L, qty));
     }
 
