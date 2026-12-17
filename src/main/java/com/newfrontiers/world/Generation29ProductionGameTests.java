@@ -193,12 +193,12 @@ public final class Generation29ProductionGameTests {
                     level.dimension(), lavaPos, lavaPos, com.newfrontiers.npc.NpcNeeds.initial(),
                     com.newfrontiers.npc.NpcLifeState.ALIVE, null, 0L));
             // Real bed blocks for each site's first dormitory slot.
-            level.setBlockAndUpdate(coalPos.offset(2, 1, 2), Blocks.RED_BED.defaultBlockState()
+            level.setBlockAndUpdate(coalPos.offset(2, 1, 3), Blocks.RED_BED.defaultBlockState()
                     .setValue(net.minecraft.world.level.block.BedBlock.PART,
                             net.minecraft.world.level.block.state.properties.BedPart.FOOT)
                     .setValue(net.minecraft.world.level.block.BedBlock.FACING,
                             net.minecraft.core.Direction.SOUTH));
-            level.setBlockAndUpdate(coalPos.offset(2, 1, 3), Blocks.RED_BED.defaultBlockState()
+            level.setBlockAndUpdate(coalPos.offset(2, 1, 4), Blocks.RED_BED.defaultBlockState()
                     .setValue(net.minecraft.world.level.block.BedBlock.PART,
                             net.minecraft.world.level.block.state.properties.BedPart.HEAD)
                     .setValue(net.minecraft.world.level.block.BedBlock.FACING,
@@ -291,11 +291,7 @@ public final class Generation29ProductionGameTests {
                     SettlementStage.OUTPOST, 0, 0L));
             data.ensureEconomy(settlementId);
             List<Long> cells = new ArrayList<>();
-            for (int cx = -1; cx <= 1; cx++) {
-                for (int cz = -1; cz <= 1; cz++) {
-                    cells.add(FactionTerritory.chunkKey((origin.getX() >> 4) + cx, (origin.getZ() >> 4) + cz));
-                }
-            }
+            cells.add(FactionTerritory.chunkKey(origin.getX() >> 4, origin.getZ() >> 4));
             data.putFactionTerritory(new FactionTerritory(territoryId, "newfrontiers:new_world_union",
                     level.dimension().location().toString(), cells, 1L, 0L, 0L, true, "gametest"));
             level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
