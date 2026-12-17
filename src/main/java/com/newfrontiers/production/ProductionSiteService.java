@@ -1409,7 +1409,11 @@ public final class ProductionSiteService {
         }
         String prefix = REPAIR_MESSAGE_PREFIX + site.id() + ":";
         for (ConstructionProject existing : data.projects()) {
-            if (existing.message().startsWith(prefix) && !existing.status().isTerminal()) {
+            if (existing.status().isTerminal()) continue;
+            if (existing.buildingId().equals(site.buildingId())
+                    && existing.origin().equals(site.position())
+                    && existing.dimension().location().toString().equals(site.dimension())
+                    && ProductionStructureValidator.completedBuilding(data, site).isPresent()) {
                 return existing;
             }
         }
