@@ -240,6 +240,75 @@ public final class RailwayMaintenanceGameTests {
     }
 
     @GameTest(template = "gametest_large_empty", timeoutTicks = 120, required = true)
+    public static void stationDamageCreatesIncidentAndManualRepairWithoutFabrication(GameTestHelper helper)
+            throws Exception {
+        NewFrontiersWorldData data = SettlementService.current().orElseThrow().worldData();
+        ServerLevel level = helper.getLevel();
+        BlockPos stationPos = helper.absolutePos(new BlockPos(6, 3, 6));
+        UUID settlementId = UUID.randomUUID();
+        UUID waypointId = UUID.randomUUID();
+        UUID stationId = UUID.randomUUID();
+        try {
+            data.add(new SettlementRecord(settlementId, "GT Railway Station",
+                    "newfrontiers:north_american", "newfrontiers:new_world_union", level.dimension(),
+                    stationPos, SettlementStage.TOWN, 0, 0L));
+            data.addWaypoint(new Waypoint(waypointId, "GT Station WP", level.dimension(), stationPos,
+                    settlementId, WaypointCategory.TRANSPORT_INTERCHANGE, true, 0L, 0L, ""));
+            data.addRailwayStation(new RailwayStation(stationId, settlementId, waypointId,
+                    UUID.randomUUID(), level.dimension(), stationPos, RailwayStationRole.BOTH,
+                    RailwayStationStatus.VALID, 0L, 0L, "gametest station"));
+            // The physical station block is missing while the chunk is loaded: confirmed damage.
+            RailwayInfrastructureService infrastructure = new RailwayInfrastructureService(data,
+                    level.getServer(), new CreateRailwayAdapterImpl(level.getServer()));
+            RailwayMaintenanceService maintenance = new RailwayMaintenanceService(data,
+                    level.getServer(), infrastructure);
+            infrastructure.bindMaintenance(maintenance);
+            infrastructure.syncAssets(20L);
+            RailwayInfrastructureRecord record = infrastructure.forSource(stationId).orElse(null);
+            if (record == null) {
+                helper.fail("station association did not register infrastructure");
+                return;
+            }
+            infrastructure.scanBatch(21L, 512);
+            record = infrastructure.get(record.id()).orElseThrow();
+            final UUID stationInfraId = record.id();
+            if (record.status() != RailwayInfrastructureStatus.DAMAGED) {
+                helper.fail("missing station block was not DAMAGED: " + record.status() + " "
+                        + record.message());
+                return;
+            }
+            if (!level.getBlockState(stationPos).isAir()) {
+                helper.fail("station test position was not air");
+                return;
+            }
+            if (data.railwayIncidents().stream().noneMatch(incident ->
+                    incident.status() == RailwayIncidentStatus.OPEN
+                            && stationInfraId.equals(incident.infrastructureId())
+                            && incident.type() == RailwayIncidentType.STATION_UNAVAILABLE)) {
+                helper.fail("missing station did not open a STATION_UNAVAILABLE incident");
+                return;
+            }
+            RailwayMaintenanceRecord request = data.railwayMaintenancesForInfrastructure(stationInfraId)
+                    .stream().filter(candidate -> candidate.status() == RailwayMaintenanceStatus.MANUAL_REQUIRED)
+                    .findFirst().orElse(null);
+            if (request == null) {
+                helper.fail("station damage did not produce MANUAL_REQUIRED disposition: " + request);
+                return;
+            }
+            if (!level.getBlockState(stationPos).isAir()) {
+                helper.fail("manual station repair fabricated a station block");
+                return;
+            }
+            helper.succeed();
+        } finally {
+            try {
+                data.remove(settlementId);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @GameTest(template = "gametest_large_empty", timeoutTicks = 120, required = true)
     public static void unloadedRailwayInfrastructureIsUnknownNotDamaged(GameTestHelper helper)
             throws Exception {
         NewFrontiersWorldData data = SettlementService.current().orElseThrow().worldData();

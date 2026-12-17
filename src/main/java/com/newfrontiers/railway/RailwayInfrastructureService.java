@@ -523,8 +523,14 @@ public final class RailwayInfrastructureService {
 
     private void reconcileDamageIncident(RailwayInfrastructureRecord record, AssetInspection inspection,
             long tick) {
-        if (inspection.mismatches().isEmpty()) return;
-        ScanMismatch first = inspection.mismatches().getFirst();
+        ScanMismatch first;
+        if (inspection.mismatches().isEmpty()) {
+            RailwayIncidentType fallbackType = record.kind() == RailwayInfrastructureKind.STATION
+                    ? RailwayIncidentType.STATION_UNAVAILABLE : RailwayIncidentType.INFRASTRUCTURE_DAMAGE;
+            first = new ScanMismatch(record.anchor(), "", fallbackType, "unavailable");
+        } else {
+            first = inspection.mismatches().getFirst();
+        }
         RailwayIncidentType type = first.type();
         RailwayIncidentSeverity severity = record.kind() == RailwayInfrastructureKind.STATION
                 || type == RailwayIncidentType.MISSING_TRACK
@@ -537,10 +543,13 @@ public final class RailwayInfrastructureService {
                 .filter(incident -> incident.source() == RailwayIncidentSource.INFRASTRUCTURE_SCAN)
                 .filter(incident -> incident.type() == type)
                 .findFirst().orElse(null);
-        String message = bound(record.kind() + " " + record.id() + " damage at "
-                + first.position().toShortString() + ": expected " + first.expectedState()
-                + ", found " + first.actualDescription() + " (" + inspection.mismatches().size()
-                + " mismatch(es))", 240);
+        String message = inspection.mismatches().isEmpty()
+                ? bound(record.kind() + " " + record.id() + " unavailable at "
+                        + record.anchor().toShortString() + ": " + inspection.message(), 240)
+                : bound(record.kind() + " " + record.id() + " damage at "
+                        + first.position().toShortString() + ": expected " + first.expectedState()
+                        + ", found " + first.actualDescription() + " (" + inspection.mismatches().size()
+                        + " mismatch(es))", 240);
         if (existing == null) {
             long safeTick = Math.max(0L, tick);
             RailwayIncidentRecord created = new RailwayIncidentRecord(UUID.randomUUID(), type, severity,
