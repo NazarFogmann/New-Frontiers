@@ -78,6 +78,14 @@ public final class RailwayMaintenanceGameTests {
                     return;
                 }
             }
+            if (!world.matchesAuthoredState(level.dimension(), path.getFirst(), TRACK_BLOCK_STATE)) {
+                helper.fail("direct authored state check failed: actual="
+                        + level.getBlockState(path.getFirst()) + " expected=" + TRACK_BLOCK_STATE
+                        + " idMatch=" + world.matches(level.dimension(), path.getFirst(), TRACK_BLOCK_STATE)
+                        + " stateMatch=" + world.matchesState(level.dimension(), path.getFirst(),
+                                TRACK_BLOCK_STATE));
+                return;
+            }
             level.setBlockAndUpdate(chestPos.below(), Blocks.STONE.defaultBlockState());
             level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
             var chest = (net.minecraft.world.Container) level.getBlockEntity(chestPos);
