@@ -68,26 +68,30 @@ public final class RailwayRouteService {
         if (!tradeAllowed(request, sourceWaypoint, destinationWaypoint)) {
             return Assessment.invalid("no active trade treaty permits this resource between the blocs");
         }
-        RailwayTrain train = chooseTrain(sourceLive.get().graphId());
-        if (train == null) {
+        List<RailwayTrain> candidates = candidateTrains(sourceLive.get().graphId());
+        if (candidates.isEmpty()) {
             return Assessment.waiting(source, destination, "no available registered train on the railway graph");
         }
-        if (!adapter.trainAtStation(train.trainId(), source.createStationId())) {
+        Optional<RailwayTrain> atSource = candidates.stream()
+                .filter(train -> adapter.trainAtStation(train.trainId(), source.createStationId()))
+                .findFirst();
+        if (atSource.isEmpty()) {
             return Assessment.waiting(source, destination,
-                    "registered train is not present at the source station");
+                    "available registered train(s) are on the railway graph but none is present at the source station");
         }
-        return Assessment.ready(source, destination, train.trainId(),
+        return Assessment.ready(source, destination, atSource.get().trainId(),
                 "real stations, physical graph, trade permission and train are ready");
     }
 
-    private RailwayTrain chooseTrain(UUID graphId) {
+    private List<RailwayTrain> candidateTrains(UUID graphId) {
         return data.railwayTrains().stream()
                 .filter(train -> train.status() == RailwayTrainStatus.AVAILABLE)
+                .filter(train -> !trains.hasActiveAssignment(train.trainId()))
                 .filter(train -> adapter.train(train.trainId())
                         .map(snapshot -> graphId.equals(snapshot.graphId()) && snapshot.hasConductor())
                         .orElse(false))
                 .sorted(Comparator.comparing(train -> train.trainId().toString()))
-                .findFirst().orElse(null);
+                .toList();
     }
 
     private boolean tradeAllowed(LogisticsRequest request, Waypoint source, Waypoint destination) {

@@ -11,9 +11,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Registers real Create trains and manages reversible schedule ownership. */
 public final class RailwayTrainService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(RailwayTrainService.class);
     private final NewFrontiersWorldData data;
     private final CreateRailwayAdapter adapter;
 
@@ -42,16 +45,33 @@ public final class RailwayTrainService {
         return train;
     }
 
+    /** True when a non-terminal assignment still references this train. */
+    public boolean hasActiveAssignment(UUID trainId) {
+        if (trainId == null) {
+            return false;
+        }
+        return data.railwayAssignments().stream()
+                .filter(assignment -> trainId.equals(assignment.trainId()))
+                .anyMatch(assignment -> !assignment.status().isTerminal());
+    }
+
     public RailwayTrain applyDestination(UUID trainId, String stationName, long tick)
             throws SettlementDataException {
         RailwayTrain train = data.railwayTrain(trainId)
                 .orElseThrow(() -> new SettlementDataException("train is not registered"));
+        if (train.status() != RailwayTrainStatus.AVAILABLE) {
+            throw new SettlementDataException("train is not available for a new assignment: " + train.status());
+        }
+        if (hasActiveAssignment(trainId)) {
+            throw new SettlementDataException("train is used by an active railway assignment");
+        }
         CreateRailwayAdapter.TrainSnapshot live = adapter.train(trainId)
                 .orElseThrow(() -> new SettlementDataException("real Create train is unavailable"));
         if (!live.hasConductor()) {
             throw new SettlementDataException("train has no present conductor; Create cannot execute the schedule");
         }
         CompoundTag current = adapter.scheduleTag(trainId);
+        CompoundTag previous = current;
         CompoundTag original = train.originalSchedule();
         if (train.scheduleOwned()) {
             if (!sameTag(current, train.installedSchedule())) {
@@ -60,6 +80,7 @@ public final class RailwayTrainService {
                 data.updateRailwayTrain(conflict);
                 throw new SettlementDataException("train schedule changed outside New Frontiers; refusing to overwrite");
             }
+            previous = train.installedSchedule();
         } else {
             original = current;
         }
@@ -68,8 +89,15 @@ public final class RailwayTrainService {
             throw new SettlementDataException("Create rejected the schedule: " + result.message());
         }
         if (!adapter.startSchedule(trainId)) {
-            throw new SettlementDataException(
-                    "Create could not start the installed schedule; the train may lack a valid path");
+            CreateRailwayAdapter.ScheduleApplyResult restore = adapter.restoreSchedule(trainId, previous);
+            String restoreSummary = (restore.applied() ? "restored" : "restore failed")
+                    + " (" + restore.message() + ")";
+            if (!restore.applied()) {
+                LOGGER.error("Train {} schedule start failed and previous schedule restore failed: {}",
+                        trainId, restore.message());
+            }
+            throw new SettlementDataException("Create could not start the installed schedule; "
+                    + "the train may lack a valid path; previous schedule " + restoreSummary);
         }
         CompoundTag installed = adapter.scheduleTag(trainId);
         RailwayTrain assigned = train.withSchedule(true, original, installed, tick,
@@ -189,6 +217,9 @@ public final class RailwayTrainService {
             throws SettlementDataException {
         RailwayTrain train = data.railwayTrain(trainId)
                 .orElseThrow(() -> new SettlementDataException("train is not registered"));
+        if (hasActiveAssignment(trainId)) {
+            throw new SettlementDataException("train is used by an active railway assignment");
+        }
         RailwayTrain available = train.withStatus(RailwayTrainStatus.AVAILABLE, tick, message);
         data.updateRailwayTrain(available);
         return available;

@@ -19,6 +19,8 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 @EventBusSubscriber(modid = NewFrontiers.MODID, value = Dist.CLIENT)
 public final class ClientMapIntegration {
     private static final XaeroBorderHighlighter BORDER_HIGHLIGHTER = new XaeroBorderHighlighter();
+    private static final int RESYNC_REQUEST_INTERVAL_TICKS = 20;
+    private static final int INITIAL_SYNC_REQUEST_INTERVAL_TICKS = 40;
     private static int ticks;
     private static int lastSyncRequestTick = -1000;
     private static long lastHighlightedRevision = Long.MIN_VALUE;
@@ -52,11 +54,13 @@ public final class ClientMapIntegration {
             MapNetwork.sendSyncRequest(ClientMapCache.revision());
             lastSyncRequestTick = ticks;
         }
-        if (ClientMapCache.resyncNeeded() && ticks - lastSyncRequestTick >= 10) {
-            ClientMapCache.consumeResyncRequest();
+        if (ClientMapCache.resyncNeeded()
+                && ticks - lastSyncRequestTick >= RESYNC_REQUEST_INTERVAL_TICKS) {
+            // Keep the flag until a transfer is APPLIED; retry bounded so a server-cooldown drop is not lost.
             MapNetwork.sendSyncRequest(ClientMapCache.revision());
             lastSyncRequestTick = ticks;
-        } else if (ClientMapCache.revision() < 0 && ticks - lastSyncRequestTick >= 40) {
+        } else if (ClientMapCache.revision() < 0
+                && ticks - lastSyncRequestTick >= INITIAL_SYNC_REQUEST_INTERVAL_TICKS) {
             MapNetwork.sendSyncRequest(ClientMapCache.revision());
             lastSyncRequestTick = ticks;
         }
@@ -94,6 +98,7 @@ public final class ClientMapIntegration {
         lastHighlightedRevision = Long.MIN_VALUE;
         lastWaypointKey = "";
         lastCapabilities = "";
+        lastSyncRequestTick = -1000;
         hadPlayer = false;
     }
 }
