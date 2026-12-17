@@ -1,0 +1,21 @@
+{
+  "id": "newfrontiers:meat_ranch",
+  "display_name": "Meat Ranch",
+  "industry": "pasture",
+  "geography": "PASTURE",
+  "profession_id": "newfrontiers:rancher",
+  "outputs": [
+    {"item": "minecraft:beef", "per_worker_per_day": 2},
+    {"item": "minecraft:porkchop", "per_worker_per_day": 2},
+    {"item": "minecraft:chicken", "per_worker_per_day": 1}
+  ],
+  "workplace_jobs": 3,
+  "dormitory_capacity": 3,
+  "storage_capacity": 256,
+  "allowed_building_ids": [
+    "newfrontiers:meat_ranch_nwu",
+    "newfrontiers:meat_ranch_european",
+    "newfrontiers:meat_ranch_eastern"
+  ],
+  "special_rule": "NONE"
+}

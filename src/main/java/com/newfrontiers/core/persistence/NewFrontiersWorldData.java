@@ -101,8 +101,10 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 18;
+    public static final int CURRENT_SCHEMA_VERSION = 19;
     public static final int MAX_ATTACK_CONTRIBUTIONS = 512;
+    public static final int MAX_PRODUCTION_SITES = 512;
+    public static final int MAX_PRODUCTION_OWNERSHIP_TRANSFERS = 512;
     /** Bounded diagnostic trade incident store; oldest incidents are evicted on overflow. */
     public static final int MAX_TRADE_INCIDENTS = 4096;
     /** Terminal trade shipments retained; active shipments and escrow-bearing purses are never evicted. */
@@ -190,6 +192,8 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_OPERATION_RECEIPTS = "operationReceipts";
     private static final String TAG_ECONOMY_QUARANTINES = "economyQuarantines";
     private static final String TAG_SETTLEMENT_DELETION_AUDITS = "settlementDeletionAudits";
+    private static final String TAG_PRODUCTION_SITES = "productionSites";
+    private static final String TAG_PRODUCTION_OWNERSHIP_TRANSFERS = "productionOwnershipTransfers";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -215,7 +219,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(14, NewFrontiersWorldData::migrateV14ToV15),
             Map.entry(15, NewFrontiersWorldData::migrateV15ToV16),
             Map.entry(16, NewFrontiersWorldData::migrateV16ToV17),
-            Map.entry(17, NewFrontiersWorldData::migrateV17ToV18));
+            Map.entry(17, NewFrontiersWorldData::migrateV17ToV18),
+            Map.entry(18, NewFrontiersWorldData::migrateV18ToV19));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -249,6 +254,9 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<String, OperationReceipt> operationReceipts = new LinkedHashMap<>();
     private final Map<UUID, EconomyQuarantine> economyQuarantines = new LinkedHashMap<>();
     private final List<SettlementDeletionAudit> settlementDeletionAudits = new ArrayList<>();
+    private final Map<UUID, ProductionSiteRecord> productionSites = new LinkedHashMap<>();
+    private final Map<UUID, ProductionOwnershipTransferRecord> productionOwnershipTransfers =
+            new LinkedHashMap<>();
     private final Map<UUID, Boolean> protectionBypasses = new LinkedHashMap<>();
     private final List<AttackContribution> attackContributions = new ArrayList<>();
     private long protectionRevision;
@@ -423,9 +431,11 @@ public final class NewFrontiersWorldData extends SavedData {
         readArmoryStores(tag);
         readDailyLifeStores(tag);
         readTradeCaravanStores(tag);
+        boolean productionRepaired = readProductionStores(tag);
         boolean retentionTrimmed = trimRetentionStores();
         boolean trimmedAudits = readSettlementDeletionAudits(tag);
-        boolean repaired = quarantinesChanged || lifecycleMarkerChanged || retentionTrimmed;
+        boolean repaired = quarantinesChanged || lifecycleMarkerChanged || retentionTrimmed
+                || productionRepaired;
         repaired |= repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         repaired |= trimmedAudits;
@@ -1739,6 +1749,18 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
+    /**
+     * Real 18->19 migration: preserve all state and add empty production site and ownership transfer
+     * stores. No sites, ownership transfers, inventory or receipts are fabricated from legacy data.
+     */
+    private static CompoundTag migrateV18ToV19(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_PRODUCTION_SITES);
+        putEmptyListIfAbsent(migrated, TAG_PRODUCTION_OWNERSHIP_TRANSFERS);
+        migrated.putInt(TAG_SCHEMA_VERSION, 19);
+        return migrated;
+    }
+
     private static void putEmptyListIfAbsent(CompoundTag tag, String key) {
         if (!tag.contains(key)) tag.put(key, new ListTag());
     }
@@ -2236,6 +2258,7 @@ public final class NewFrontiersWorldData extends SavedData {
         savePhase11(root);
         saveSettlementInfrastructure(root);
         saveHardeningStores(root);
+        saveProductionStores(root);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -3753,6 +3776,12 @@ public final class NewFrontiersWorldData extends SavedData {
             for (ItemStack stack : stacks) addCargo(stack);
         }
 
+        void addCargoUnits(int stacks, long items) {
+            if (stacks <= 0) return;
+            cargoStacks = cargoStacks > Integer.MAX_VALUE - stacks ? Integer.MAX_VALUE : cargoStacks + stacks;
+            cargoItems = saturatedAdd(cargoItems, Math.max(0L, items));
+        }
+
         String auditMessage() {
             return "administrative settlement deletion; forfeited currency total=" + currencyForfeited
                     + " (treasury=" + treasuryForfeited + ", npcPurses=" + npcPurseForfeited
@@ -4100,6 +4129,14 @@ public final class NewFrontiersWorldData extends SavedData {
                 || !npcs.containsKey(worker.npcId()));
         removed += removeMatchingValues(buildings, building -> id.equals(building.settlementId()));
         removed += removeMatchingValues(farms, farm -> id.equals(farm.settlementId()));
+        for (ProductionSiteRecord site : new ArrayList<>(productionSites.values())) {
+            if (!id.equals(site.ownerSettlementId())) continue;
+            productionSites.remove(site.id());
+            summary.addCargoUnits(site.inventory().size(), site.inventoryTotal());
+            LOGGER.warn("Settlement deletion {} removed production site {}; accounted {} inventory unit(s)",
+                    id, site.id(), site.inventoryTotal());
+            removed++;
+        }
         removed += removeMatchingValues(infrastructureRecords, record -> id.equals(record.settlementId()));
         removed += removeMatchingValues(perimeterSegments, segment -> id.equals(segment.settlementId()));
         removed += removeMatchingValues(footpaths,
@@ -4785,6 +4822,145 @@ public final class NewFrontiersWorldData extends SavedData {
                 quarantineNonCompound(element);
             }
         }
+    }
+
+    private boolean readProductionStores(CompoundTag tag) {
+        final boolean[] changed = {false};
+        forEachCompound(tag.get(TAG_PRODUCTION_SITES), raw -> {
+            try {
+                ProductionSiteRecord record = ProductionSiteRecord.fromTag(raw);
+                if (productionSites.containsKey(record.id())) {
+                    rejected.add(new RejectedRecord(raw, "duplicate production site id " + record.id()));
+                    return;
+                }
+                if (productionSites.size() >= MAX_PRODUCTION_SITES) {
+                    rejected.add(new RejectedRecord(raw, "production site cap exceeded"));
+                    return;
+                }
+                ProductionSiteRecord stored = record;
+                if (record.ownerSettlementId() != null
+                        && !settlements.containsKey(record.ownerSettlementId())) {
+                    stored = record.withStatus(ProductionSiteRecord.Status.QUARANTINED,
+                            "quarantined: owner settlement missing", record.updatedTick());
+                    changed[0] = true;
+                    LOGGER.warn("Quarantined production site {}: owner settlement {} is missing",
+                            record.id(), record.ownerSettlementId());
+                }
+                productionSites.put(stored.id(), stored);
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed production site: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_PRODUCTION_OWNERSHIP_TRANSFERS), raw -> {
+            try {
+                ProductionOwnershipTransferRecord record = ProductionOwnershipTransferRecord.fromTag(raw);
+                if (productionOwnershipTransfers.putIfAbsent(record.id(), record) != null) {
+                    rejected.add(new RejectedRecord(raw,
+                            "duplicate production ownership transfer id " + record.id()));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw,
+                        "malformed production ownership transfer: " + e.getMessage()));
+            }
+        });
+        while (productionOwnershipTransfers.size() > MAX_PRODUCTION_OWNERSHIP_TRANSFERS) {
+            var iterator = productionOwnershipTransfers.keySet().iterator();
+            iterator.next();
+            iterator.remove();
+            changed[0] = true;
+        }
+        return changed[0];
+    }
+
+    private void saveProductionStores(CompoundTag root) {
+        ListTag sites = new ListTag();
+        for (ProductionSiteRecord record : productionSites.values()) {
+            sites.add(record.toTag());
+        }
+        root.put(TAG_PRODUCTION_SITES, sites);
+        ListTag transfers = new ListTag();
+        for (ProductionOwnershipTransferRecord record : productionOwnershipTransfers.values()) {
+            transfers.add(record.toTag());
+        }
+        root.put(TAG_PRODUCTION_OWNERSHIP_TRANSFERS, transfers);
+    }
+
+    public List<ProductionSiteRecord> productionSites() {
+        return List.copyOf(productionSites.values());
+    }
+
+    public Optional<ProductionSiteRecord> productionSite(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(productionSites.get(id));
+    }
+
+    public void addProductionSite(ProductionSiteRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("production site must not be null");
+        }
+        if (productionSites.containsKey(record.id())) {
+            throw new SettlementDataException("production site already exists: " + record.id());
+        }
+        if (productionSites.size() >= MAX_PRODUCTION_SITES) {
+            throw new SettlementDataException("production site limit reached (" + MAX_PRODUCTION_SITES + ")");
+        }
+        if (record.ownerSettlementId() != null
+                && !settlements.containsKey(record.ownerSettlementId())) {
+            throw new SettlementDataException("production site references unknown settlement "
+                    + record.ownerSettlementId());
+        }
+        productionSites.put(record.id(), record);
+        markDirty();
+    }
+
+    public void updateProductionSite(ProductionSiteRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("production site must not be null");
+        }
+        if (!productionSites.containsKey(record.id())) {
+            throw new SettlementDataException("unknown production site: " + record.id());
+        }
+        productionSites.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<ProductionSiteRecord> removeProductionSite(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        ProductionSiteRecord removed = productionSites.remove(id);
+        if (removed != null) {
+            markDirty();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public List<ProductionOwnershipTransferRecord> productionOwnershipTransfers() {
+        return List.copyOf(productionOwnershipTransfers.values());
+    }
+
+    public Optional<ProductionOwnershipTransferRecord> productionOwnershipTransfer(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(productionOwnershipTransfers.get(id));
+    }
+
+    public boolean addProductionOwnershipTransfer(ProductionOwnershipTransferRecord record)
+            throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("production ownership transfer must not be null");
+        }
+        if (productionOwnershipTransfers.putIfAbsent(record.id(), record) != null) {
+            return false;
+        }
+        while (productionOwnershipTransfers.size() > MAX_PRODUCTION_OWNERSHIP_TRANSFERS) {
+            var iterator = productionOwnershipTransfers.keySet().iterator();
+            iterator.next();
+            iterator.remove();
+        }
+        markDirty();
+        return true;
     }
 
     private void saveSettlementInfrastructure(CompoundTag root) {

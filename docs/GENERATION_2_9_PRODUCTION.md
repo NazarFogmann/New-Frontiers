@@ -1,0 +1,144 @@
+# Generation 2.9 — Production Sites Core (Phases 2.9.2–2.9.5)
+
+Owner: `impl-persistence`. Scope: schema 19 additive persistence, production definitions,
+generic site service, daily production/delivery, territory capture/reassignment, workforce
+reconciliation, placement validation, commands, lifecycle wiring and regression tests.
+
+## Persistent model (schema 19)
+
+`NewFrontiersWorldData.CURRENT_SCHEMA_VERSION` is `19`. `migrateV18ToV19` is a pure NBT transform
+that preserves every schema-18 field and adds empty lists `productionSites` and
+`productionOwnershipTransfers`. Existing backup-before-write/fail-closed load paths are unchanged:
+wrong-type production store tags fail closed into read-only protection, non-compound entries are
+quarantined, duplicate ids/malformed records are rejected into the bounded `rejected` store, and an
+unknown owner settlement converts the loaded site into `QUARANTINED` while preserving its inventory,
+accumulators, ownership ids and worker roster for operator repair.
+
+- **`ProductionSiteRecord`** (immutable, validated): UUID id, typeId, dimension, position,
+  buildingId, rotation (0..3), factionId, nullable ownerSettlementId, cultureId, status
+  (`ACTIVE`, `INACTIVE`, `PENDING_REASSIGNMENT`, `QUARANTINED`, `DAMAGED`), siteRevision,
+  ownershipRevision, bounded `lastTransferRecord`, sorted unique bounded `workerNpcIds` (<=64),
+  dormitoryCapacity/workplaceJobs (0..16), storageCapacity (1..1,000,000), sorted positive
+  `inventory` (`Map<ItemResource,Long>`, total <= storageCapacity), copperRemainder (0..4),
+  depositRemaining/depositCapacity, lastProcessedDay/lastTransferDay/pendingTransferDay (>=-1),
+  createdTick/updatedTick and bounded message.
+- **`ProductionOwnershipTransferRecord`**: deterministic id
+  `UUID.nameUUIDFromBytes("newfrontiers:production-ownership-transfer:"+siteId+":"+newRevision)`,
+  siteId, from/to faction, nullable from/to settlement, increasing from/to ownership revisions,
+  tick, bounded source (<=64), inventoryUnitCount and bounded message.
+- Caps: `productionSites` max 512 (API rejects overflow; load quarantines excess raw records),
+  `productionOwnershipTransfers` max 512 (oldest evicted on add/load).
+- Settlement administrative deletion removes sites owned by the deleted settlement and records their
+  inventory entries/total units in the `SettlementDeletionAudit` cargo stack/item counts (never
+  silently dropped).
+
+## Production definitions
+
+Classpath JSON under `data/newfrontiers/production/*.json` (`ProductionRegistry.loadClasspath()`
+scans directory and JAR classpath deterministically). Invalid files are ERROR diagnostics; install
+rejects a candidate with errors while retaining the previous registry. Nine shipped definitions:
+
+| Definition | Geography | Profession | Outputs per worker/day | Jobs/Dorm | Storage | Special |
+|---|---|---|---|---|---|---|
+| `newfrontiers:sawmill` | FOREST | `newfrontiers:lumberjack` | oak_log 4, spruce_log 2, oak_planks 2 | 4/4 | 512 | NONE |
+| `newfrontiers:coal_mine` | MINING | `newfrontiers:miner` | coal 4 | 4/4 | 512 | gems lapis 200bp, gold 100bp, diamond 25bp |
+| `newfrontiers:iron_mine` | MINING | `newfrontiers:miner` | raw_iron 4 | 4/4 | 512 | copper 20% exact remainder; gems 100/150/50bp |
+| `newfrontiers:fuel_site` | FUEL_DEPOSIT | `newfrontiers:fuel_extractor` | liquid_fuel 3 | 2/2 | 512 | deposit cap 512, regen 32/day |
+| `newfrontiers:wheat_farm` | FARMLAND | `newfrontiers:farmer` | wheat 6 | 4/4 | 512 | NONE |
+| `newfrontiers:dairy_farm` | PASTURE | `newfrontiers:rancher` | milk_bucket 3 | 3/3 | 256 | NONE |
+| `newfrontiers:meat_ranch` | PASTURE | `newfrontiers:rancher` | beef 2, porkchop 2, chicken 1 | 3/3 | 256 | NONE |
+| `newfrontiers:river_fishery` | RIVER | `newfrontiers:fisher` | cod 3, salmon 1 | 3/3 | 256 | NONE |
+| `newfrontiers:ocean_fishery` | OCEAN | `newfrontiers:fisher` | cod 4, salmon 2 | 4/4 | 384 | NONE |
+
+All `allowed_building_ids` use the `newfrontiers:` namespace with `_nwu`, `_european`, `_eastern`
+variants. `ProductionSiteService.createSite` selects the first allowed building compatible with the
+owner culture (fallback first). Copper by-product is credited as `minecraft:copper_ingot`; gem
+by-products as `minecraft:lapis_lazuli`, `minecraft:gold_ingot`, `minecraft:diamond`.
+
+## `ProductionSiteService`
+
+Static `current()/start()/stop()`; scheduler task key `production:tick` (category `production`);
+configuration `PRODUCTION_INTERVAL_TICKS`, `PRODUCTION_MAX_PER_PASS`, `PRODUCTION_MAX_DAYS_PER_PASS`,
+`PRODUCTION_MAX_SITES` (safe defaults 200/32/3/512 when config is unavailable). Passes sort sites by
+UUID, process a bounded round-robin window with a persistent cursor and never load chunks.
+
+Canonical day = `Math.floorDiv(overworld.getGameTime(), 24000L)`. New sites initialize
+lastProcessedDay/lastTransferDay to the current day (no retroactive catch-up). Pass order per site:
+capture/reassign -> workforce reconcile -> bounded missed-day production -> once-per-day delivery.
+
+- **Production:** eligible `ACTIVE` sites with an active owner settlement, matching territory and
+  known definition count alive resident roster NPCs with the matching profession. Zero workers
+  still advance `lastProcessedDay` without output. Outputs are integer per-worker/day totals;
+  storage cap accepts resources in deterministic sorted resource-id order and discards excess
+  without crediting it. Iron copper uses `(copperRemainder + ironProduced) / 5` copper and
+  `% 5` persisted remainder. Gem rolls use `java.util.Random` seeded by
+  `hash(siteId, day, gemKey)` and are recorded with the day receipt so they never reroll. Fuel
+  deposits regenerate `min(capacity, remaining + regen)` then produce at most `depositRemaining`.
+  Each processed day persists the site record and `production:<siteId>:day:<day>:process`
+  receipt together; reprocessing the day is skipped.
+- **Delivery:** after production, once per processed day when inventory is nonempty and the owner is
+  active/non-quarantined/territory-matching, the ledger is cloned with
+  `StockLedger.fromTag(ledger.toTag())`, one deterministic transaction UUID
+  (`newfrontiers:production-transfer:<siteId>:<day>:<ownershipRevision>`) is applied to the clone,
+  a new `SettlementEconomy` is built from the clone with unchanged rules/currency/journal and
+  committed via `data.updateEconomy`. Only after ledger credit commits are site inventory cleared,
+  `lastTransferDay`/`lastTransferRecord` updated, `pendingTransferDay` reset to -1 and receipt
+  `production:<siteId>:day:<day>:transfer:<ownershipRevision>` recorded. Any exception rolls the
+  site/economy back to the original objects; the stored mutable ledger is never mutated in place.
+  Ledger `DUPLICATE` or an existing transfer receipt reconciles the site inventory decrement without
+  a second credit. Missing/inactive/quarantined owners leave inventory and `lastTransferDay`
+  unchanged and set `pendingTransferDay`/message.
+- **Capture/reassignment:** authoritative owner comes from
+  `TerritoryBoundary.ownershipMap(data.factionTerritories(), dimension)`. If territory is blank,
+  differs from the site faction, or the owner settlement is invalid/inactive/wrong faction, the
+  service searches active settlements in the target faction and same dimension sorted by nearest
+  horizontal distance² then UUID. With no candidate the site becomes `PENDING_REASSIGNMENT`
+  (faction updated, owner cleared, ownershipRevision bumped only if faction changed) while inventory,
+  accumulators, last days and workers are preserved and no production/transfer occurs. With a
+  candidate the site atomically switches owner/faction/`ACTIVE`/ownershipRevision+1, moves worker
+  `NpcRecord`s to the new settlement culture/faction preserving UUID/name/profession/positions/needs/
+  life state/entity link/created tick, recomputes both settlements' resident alive population, adds
+  one deterministic ownership transfer audit record and records
+  `production:<siteId>:capture:<ownershipRevision>`. Matching ownership retries are no-ops.
+- **Workforce/housing:** desired = min(site jobs, site dormitory capacity, definition bounds).
+  Dead/missing/escort/nonresident/duplicate roster entries are removed. Vacancies are filled first
+  from living residents of the owner settlement not already assigned to any site, preferring
+  `NO_PROFESSION` then UUID order; remaining vacancies create new residents through
+  `NpcService.current().create(...)` only when the owner is active, level exists and the bounded
+  per-pass creation budget (2) allows it. New/assigned workers get the definition profession and
+  site home/workplace via reconstructed `NpcRecord`s. A missing `NpcService` skips creation and
+  logs; no chunk is loaded.
+- **Placement/create:** `createSite(owner, type, pos)` validates active owner, definition exists,
+  site cap config, faction territory at the target chunk, non-overlap with existing production
+  sites, settlement building/project footprints and settlement centre exclusion boxes, then loaded
+  terrain via `ServerTerrainProbe`. Pure `PlacementValidator` + `TerrainProbe` cover:
+  FOREST log/leaf density in a bounded 8-block horizontal box, MINING/FUEL_DEPOSIT solid non-water
+  ground, FARMLAND/PASTURE solid non-water soil, RIVER/OCEAN nearby water plus river/ocean biome
+  path. New sites initialize buildingId by culture, rotation 0, `ACTIVE`, current days, empty
+  roster, and fuel deposit = definition capacity.
+
+## Commands, lifecycle, licensing
+
+`/newfrontiers production list|inspect <id>|create <settlement> <type> <x> <y> <z>|reconcile|transfers|metrics`
+(permission level 2). `ServerLifecycle` starts/stops the service alongside other simulation
+services. `tools/validate_licensing.py` and `REUSE.toml` classify `data/newfrontiers/production/**`
+as GPL functional game data.
+
+## Verification
+
+`ProductionPersistenceTest`, `ProductionRegistryTest`, `ProductionPlacementTest` and
+`ProductionSiteServiceTest` cover schema 18->19 migration/reload, quarantine/fail-closed/duplicate/
+cap/unknown-owner/deletion audit, definitions contract, placement geography/territory/overlap,
+production scaling, copper remainder, deterministic gems, fuel deposit, storage cap, delivery
+conservation/idempotency/pending, capture/pending reassignment with save/load, workforce
+reconciliation/creation bounds/dead replacement/no duplicate assignments, and fair cursor
+scheduling. `Generation29ProductionGameTests` drives a live GameTest server through worker
+creation, production, delivery and replay.
+
+## Known limitations
+
+- Models use bounded abstract stock/terrain checks and do not place physical building structures or
+  livestock entities (Phase 2.9.6 building assets/generation separately).
+- Fuel is the abstract `newfrontiers:liquid_fuel` commodity, not a registered fluid.
+- Existing daily-life/urban assignment exclusions for production workers remain a follow-up
+  integration per the architecture document.

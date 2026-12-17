@@ -276,6 +276,23 @@ public final class NewFrontiersConfig {
             .comment("Maximum health of a physical trade caravan carrier.")
             .defineInRange("caravanMaxHealth", 60.0D, 10.0D, 500.0D);
 
+    // --- Generation 2.9 production sites -----------------------------------------------------
+    public static final ModConfigSpec.IntValue PRODUCTION_INTERVAL_TICKS = BUILDER
+            .comment("Ticks between bounded production site passes. No chunk is loaded by a pass.")
+            .defineInRange("productionIntervalTicks", 200, 20, 2400);
+
+    public static final ModConfigSpec.IntValue PRODUCTION_MAX_PER_PASS = BUILDER
+            .comment("Maximum production sites examined in one bounded pass using a round-robin cursor.")
+            .defineInRange("productionMaxPerPass", 32, 1, 256);
+
+    public static final ModConfigSpec.IntValue PRODUCTION_MAX_DAYS_PER_PASS = BUILDER
+            .comment("Maximum missed game days processed for one production site in a single pass.")
+            .defineInRange("productionMaxDaysPerPass", 3, 1, 30);
+
+    public static final ModConfigSpec.IntValue PRODUCTION_MAX_SITES = BUILDER
+            .comment("Maximum number of persisted production sites.")
+            .defineInRange("productionMaxSites", 512, 1, 512);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private NewFrontiersConfig() {

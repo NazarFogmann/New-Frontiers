@@ -1,0 +1,19 @@
+{
+  "id": "newfrontiers:dairy_farm",
+  "display_name": "Dairy Farm",
+  "industry": "pasture",
+  "geography": "PASTURE",
+  "profession_id": "newfrontiers:rancher",
+  "outputs": [
+    {"item": "minecraft:milk_bucket", "per_worker_per_day": 3}
+  ],
+  "workplace_jobs": 3,
+  "dormitory_capacity": 3,
+  "storage_capacity": 256,
+  "allowed_building_ids": [
+    "newfrontiers:dairy_farm_nwu",
+    "newfrontiers:dairy_farm_european",
+    "newfrontiers:dairy_farm_eastern"
+  ],
+  "special_rule": "NONE"
+}

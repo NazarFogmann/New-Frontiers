@@ -1,0 +1,20 @@
+{
+  "id": "newfrontiers:coal_mine",
+  "display_name": "Coal Mine",
+  "industry": "mining",
+  "geography": "MINING",
+  "profession_id": "newfrontiers:miner",
+  "outputs": [
+    {"item": "minecraft:coal", "per_worker_per_day": 4}
+  ],
+  "workplace_jobs": 4,
+  "dormitory_capacity": 4,
+  "storage_capacity": 512,
+  "allowed_building_ids": [
+    "newfrontiers:coal_mine_nwu",
+    "newfrontiers:coal_mine_european",
+    "newfrontiers:coal_mine_eastern"
+  ],
+  "special_rule": "GEM_BYPRODUCTS",
+  "gem_probabilities_basis_points": {"lapis": 200, "gold": 100, "diamond": 25}
+}

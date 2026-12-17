@@ -16,7 +16,7 @@ SPDX-License-Identifier = "CC-BY-SA-4.0"
 
 # Project functional game data and metadata template (not artwork)
 [[annotations]]
-path = ["src/main/resources/data/newfrontiers/armory/**", "src/main/resources/data/newfrontiers/blocs/**", "src/main/resources/data/newfrontiers/cultures/**", "src/main/resources/data/newfrontiers/diplomacy/**", "src/main/resources/data/newfrontiers/infrastructure/**", "src/main/resources/data/newfrontiers/market/**", "src/main/resources/data/newfrontiers/railway/**", "src/main/resources/newfrontiers.mixins.json", "src/main/templates/**"]
+path = ["src/main/resources/data/newfrontiers/armory/**", "src/main/resources/data/newfrontiers/blocs/**", "src/main/resources/data/newfrontiers/cultures/**", "src/main/resources/data/newfrontiers/diplomacy/**", "src/main/resources/data/newfrontiers/infrastructure/**", "src/main/resources/data/newfrontiers/market/**", "src/main/resources/data/newfrontiers/production/**", "src/main/resources/data/newfrontiers/railway/**", "src/main/resources/newfrontiers.mixins.json", "src/main/templates/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 New Frontiers contributors"
 SPDX-License-Identifier = "GPL-3.0-or-later"
