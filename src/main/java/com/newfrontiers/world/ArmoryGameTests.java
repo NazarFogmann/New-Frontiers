@@ -116,6 +116,13 @@ public final class ArmoryGameTests {
             }
             for (UUID npcId : npcIds) data.removeNpc(npcId);
             for (UUID settlementId : settlementIds) data.remove(settlementId);
+            for (com.newfrontiers.cartography.FactionTerritory territory
+                    : List.copyOf(data.factionTerritories())) {
+                if (territory.ownerFactionId().startsWith("newfrontiers:gt_")
+                        || "gametest territory".equals(territory.source())) {
+                    data.removeFactionTerritory(territory.id());
+                }
+            }
         } catch (Exception ignored) {
         }
     }
