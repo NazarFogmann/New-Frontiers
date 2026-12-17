@@ -386,21 +386,21 @@ public final class TradeCaravanGameTests {
                 return;
             }
             UUID escortId = shipment.escortNpcIds().getFirst();
-            NpcRecord escort = data.npc(escortId).orElse(null);
-            if (escort == null || !escort.isAlive()) {
-                fail(helper, fixture, "physical escort NPC record missing/dead");
+            if (data.npc(escortId).isPresent() || data.loadout(escortId).isPresent()) {
+                fail(helper, fixture, "terminal shipment did not deterministically dismiss temporary escort");
+                return;
+            }
+            if (data.get(fixture.sourceId).map(SettlementRecord::population).orElse(-1) != 1) {
+                fail(helper, fixture, "temporary escort inflated permanent settlement population");
                 return;
             }
             var glock = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(GLOCK_ID);
-            var loadout = data.loadout(escortId).orElse(null);
-            if (loadout == null || !com.newfrontiers.armory.ArmoryRecords.LoadoutRecord.STATUS_ISSUED
-                    .equals(loadout.status()) || loadout.weapon().isEmpty() || !loadout.weapon().is(glock)) {
-                fail(helper, fixture, "escort did not retain real armory-issued weapon");
-                return;
-            }
-            Entity escortEntity = escort.entityUuid() == null ? null : level.getEntity(escort.entityUuid());
-            if (escortEntity instanceof NpcEntity npc && npc.getMainHandItem().isEmpty()) {
-                fail(helper, fixture, "escort entity lost issued weapon while active");
+            var ammoItem = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(HANDGUN_AMMO_ID);
+            Container sourceChest = (Container) level.getBlockEntity(fixture.sourceChest);
+            Container destinationChest = (Container) level.getBlockEntity(fixture.destinationChest);
+            if (count(sourceChest, glock) + count(destinationChest, glock) != 1
+                    || count(sourceChest, ammoItem) + count(destinationChest, ammoItem) != 17) {
+                fail(helper, fixture, "dismissed escort weapon/ammunition was not conserved back to warehouses");
                 return;
             }
             // Replaying reconciliation must not duplicate cargo or payment.

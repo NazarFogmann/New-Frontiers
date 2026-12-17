@@ -202,7 +202,8 @@ public final class ArmoryGameTests {
             helper.fail("completed procurement replayed on reconciliation");
             return;
         }
-        // Interrupted after debit: existing debit reference is reused, only physical delivery completes.
+        // Legacy debited pending without a durable delivery receipt is recovered by refunding once
+        // instead of reinserting physical goods that may already have been delivered.
         long beforeDebitedPending = data.ensureEconomy(town.id()).currencyBalance();
         UUID debitedId = UUID.randomUUID();
         long debitedCost = ammoUnit * 2L;
@@ -215,10 +216,10 @@ public final class ArmoryGameTests {
                 ArmoryRecords.ProcurementRecord.Status.PENDING, 31L, 31L, "interrupted after debit"));
         service.reconcileAll();
         if (data.armoryProcurement(debitedId).orElseThrow().status()
-                != ArmoryRecords.ProcurementRecord.Status.COMPLETED
-                || data.ensureEconomy(town.id()).currencyBalance() != beforeDebitedPending - debitedCost
-                || countId(container, "superbwarfare:handgun_ammo") != ammoBefore + 5) {
-            helper.fail("debited pending procurement did not deliver exactly once without a second debit");
+                != ArmoryRecords.ProcurementRecord.Status.REFUNDED
+                || data.ensureEconomy(town.id()).currencyBalance() != beforeDebitedPending
+                || countId(container, "superbwarfare:handgun_ammo") != ammoBefore + 3) {
+            helper.fail("legacy debited pending procurement was not refunded exactly once without reinserting items");
             return;
         }
         helper.succeed();

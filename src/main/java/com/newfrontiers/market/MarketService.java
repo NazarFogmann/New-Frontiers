@@ -323,7 +323,10 @@ public final class MarketService {
                 continue;
             }
             for (BlockPos offset : definition.functionalOffsets()) {
-                BlockPos pos = building.origin().offset(offset);
+                BlockPos rotated = com.newfrontiers.construction.BlueprintRotation.rotateOffset(offset,
+                        definition.structure().size().getX(), definition.structure().size().getZ(),
+                        building.rotation());
+                BlockPos pos = building.origin().offset(rotated);
                 if (level.isLoaded(pos) && level.getBlockEntity(pos) instanceof Container) {
                     return Optional.of(pos);
                 }
