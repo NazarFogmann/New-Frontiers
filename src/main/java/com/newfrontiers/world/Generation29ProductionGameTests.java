@@ -67,6 +67,28 @@ public final class Generation29ProductionGameTests {
                     ProductionSiteRecord.Status.ACTIVE, 1, 1, "", List.of(),
                     wheat.dormitoryCapacity(), wheat.workplaceJobs(), wheat.storageCapacity(), Map.of(),
                     0L, 0L, 0L, 0L, 0L, -1L, 0L, 0L, "gametest"));
+            // Real loaded-bed validation: place the two required beds for the first two workers
+            // at the blueprinted offsets (foot z=2, head z=3, facing south).
+            level.setBlockAndUpdate(sitePos.offset(2, 1, 2), net.minecraft.world.level.block.Blocks.RED_BED
+                    .defaultBlockState().setValue(net.minecraft.world.level.block.BedBlock.PART,
+                            net.minecraft.world.level.block.state.properties.BedPart.FOOT)
+                    .setValue(net.minecraft.world.level.block.BedBlock.FACING,
+                            net.minecraft.core.Direction.SOUTH));
+            level.setBlockAndUpdate(sitePos.offset(2, 1, 3), net.minecraft.world.level.block.Blocks.RED_BED
+                    .defaultBlockState().setValue(net.minecraft.world.level.block.BedBlock.PART,
+                            net.minecraft.world.level.block.state.properties.BedPart.HEAD)
+                    .setValue(net.minecraft.world.level.block.BedBlock.FACING,
+                            net.minecraft.core.Direction.SOUTH));
+            level.setBlockAndUpdate(sitePos.offset(4, 1, 2), net.minecraft.world.level.block.Blocks.RED_BED
+                    .defaultBlockState().setValue(net.minecraft.world.level.block.BedBlock.PART,
+                            net.minecraft.world.level.block.state.properties.BedPart.FOOT)
+                    .setValue(net.minecraft.world.level.block.BedBlock.FACING,
+                            net.minecraft.core.Direction.SOUTH));
+            level.setBlockAndUpdate(sitePos.offset(4, 1, 3), net.minecraft.world.level.block.Blocks.RED_BED
+                    .defaultBlockState().setValue(net.minecraft.world.level.block.BedBlock.PART,
+                            net.minecraft.world.level.block.state.properties.BedPart.HEAD)
+                    .setValue(net.minecraft.world.level.block.BedBlock.FACING,
+                            net.minecraft.core.Direction.SOUTH));
             AtomicLong time = new AtomicLong(24_000L);
             ProductionSiteService service = new ProductionSiteService(data, registry, time::get,
                     level.getServer(), null).configureLimits(8, 3);

@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 
 class Generation29BuildingAssetsTest {
     private static final List<String> FAMILIES = List.of(
-            "sawmill", "coal_mine", "iron_mine", "fuel_site", "wheat_farm", "dairy_farm",
+            "sawmill", "coal_mine", "iron_mine", "lava_lake", "wheat_farm", "dairy_farm",
             "meat_ranch", "river_fishery", "ocean_fishery", "worker_dormitory");
     private static final List<String> VARIANTS = List.of("nwu", "european", "eastern");
     private static final List<String> EXISTING = List.of(
@@ -106,9 +106,8 @@ class Generation29BuildingAssetsTest {
 
     private static int expectedJobs(String family) {
         return switch (family) {
-            case "sawmill", "coal_mine", "iron_mine", "wheat_farm", "ocean_fishery" -> 4;
+            case "sawmill", "coal_mine", "iron_mine", "lava_lake", "wheat_farm", "ocean_fishery" -> 4;
             case "dairy_farm", "meat_ranch", "river_fishery" -> 3;
-            case "fuel_site" -> 2;
             case "worker_dormitory" -> 0;
             default -> throw new IllegalArgumentException("unknown family " + family);
         };
@@ -120,8 +119,7 @@ class Generation29BuildingAssetsTest {
 
     private static BuildingCategory expectedCategory(String family) {
         return switch (family) {
-            case "sawmill", "coal_mine", "iron_mine" -> BuildingCategory.WORKSHOP;
-            case "fuel_site" -> BuildingCategory.INFRASTRUCTURE;
+            case "sawmill", "coal_mine", "iron_mine", "lava_lake" -> BuildingCategory.WORKSHOP;
             case "wheat_farm", "dairy_farm", "meat_ranch" -> BuildingCategory.AGRICULTURE;
             case "river_fishery", "ocean_fishery" -> BuildingCategory.FOOD_PRODUCTION;
             case "worker_dormitory" -> BuildingCategory.HOUSING;

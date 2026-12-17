@@ -24,7 +24,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * Immutable Generation 2.9 production site record (schema 19).
+ * Immutable Generation 2.9 production site record (schema 20).
  *
  * <p>All simulation state for an external production facility lives here so daily processing never
  * needs a loaded chunk. Every field is validated in the compact constructor and again on load;
@@ -55,6 +55,8 @@ public record ProductionSiteRecord(
         long lastProcessedDay,
         long lastTransferDay,
         long pendingTransferDay,
+        long productionRemainder,
+        long receiptsCompactedThroughDay,
         long createdTick,
         long updatedTick,
         String message) {
@@ -65,13 +67,31 @@ public record ProductionSiteRecord(
     public static final long MAX_STORAGE_CAPACITY = 1_000_000L;
     public static final long MAX_DEPOSIT = 1_000_000L;
     public static final long MAX_COPPER_REMAINDER = 4L;
+    public static final long MAX_PRODUCTION_REMAINDER = 1_000_000L;
 
     public enum Status {
         ACTIVE,
         INACTIVE,
         PENDING_REASSIGNMENT,
         QUARANTINED,
-        DAMAGED
+        DAMAGED,
+        LEGACY_DISABLED
+    }
+
+    /** Backwards-compatible schema-19 constructor (zero multiplier remainder, no receipt watermark). */
+    public ProductionSiteRecord(UUID id, ResourceLocation typeId, String dimension, BlockPos position,
+            ResourceLocation buildingId, int rotation, String factionId, UUID ownerSettlementId,
+            String cultureId, Status status, int siteRevision, int ownershipRevision,
+            String lastTransferRecord, List<UUID> workerNpcIds, int dormitoryCapacity,
+            int workplaceJobs, long storageCapacity, Map<ItemResource, Long> inventory,
+            long copperRemainder, long depositRemaining, long depositCapacity, long lastProcessedDay,
+            long lastTransferDay, long pendingTransferDay, long createdTick, long updatedTick,
+            String message) {
+        this(id, typeId, dimension, position, buildingId, rotation, factionId, ownerSettlementId,
+                cultureId, status, siteRevision, ownershipRevision, lastTransferRecord, workerNpcIds,
+                dormitoryCapacity, workplaceJobs, storageCapacity, inventory, copperRemainder,
+                depositRemaining, depositCapacity, lastProcessedDay, lastTransferDay, pendingTransferDay,
+                0L, -1L, createdTick, updatedTick, message);
     }
 
     private static final Comparator<ItemResource> RESOURCE_ORDER = Comparator
@@ -126,6 +146,13 @@ public record ProductionSiteRecord(
         }
         if (lastProcessedDay < -1L || lastTransferDay < -1L || pendingTransferDay < -1L) {
             throw new IllegalArgumentException("day fields must be >= -1");
+        }
+        if (productionRemainder < 0L || productionRemainder > MAX_PRODUCTION_REMAINDER) {
+            throw new IllegalArgumentException("production remainder must be 0.." + MAX_PRODUCTION_REMAINDER);
+        }
+        if (receiptsCompactedThroughDay < -1L
+                || (lastProcessedDay >= 0L && receiptsCompactedThroughDay > lastProcessedDay)) {
+            throw new IllegalArgumentException("receipt compaction watermark is out of bounds");
         }
         if (createdTick < 0L || updatedTick < 0L) {
             throw new IllegalArgumentException("ticks must not be negative");
@@ -221,7 +248,7 @@ public record ProductionSiteRecord(
                 factionId, ownerSettlementId, cultureId, replacement, siteRevision, ownershipRevision,
                 lastTransferRecord, workerNpcIds, dormitoryCapacity, workplaceJobs, storageCapacity,
                 inventory, copperRemainder, depositRemaining, depositCapacity, lastProcessedDay,
-                lastTransferDay, pendingTransferDay, createdTick, newUpdatedTick, newMessage);
+                lastTransferDay, pendingTransferDay, productionRemainder, receiptsCompactedThroughDay, createdTick, newUpdatedTick, newMessage);
     }
 
     public ProductionSiteRecord withSiteRevision(int replacement) {
@@ -229,7 +256,7 @@ public record ProductionSiteRecord(
                 ownerSettlementId, cultureId, status, replacement, ownershipRevision, lastTransferRecord,
                 workerNpcIds, dormitoryCapacity, workplaceJobs, storageCapacity, inventory, copperRemainder,
                 depositRemaining, depositCapacity, lastProcessedDay, lastTransferDay, pendingTransferDay,
-                createdTick, updatedTick, message);
+                productionRemainder, receiptsCompactedThroughDay, createdTick, updatedTick, message);
     }
 
     public ProductionSiteRecord withOwnership(String newFactionId, UUID newOwnerSettlementId,
@@ -238,7 +265,7 @@ public record ProductionSiteRecord(
                 newFactionId, newOwnerSettlementId, cultureId, newStatus, siteRevision,
                 newOwnershipRevision, lastTransferRecord, workerNpcIds, dormitoryCapacity, workplaceJobs,
                 storageCapacity, inventory, copperRemainder, depositRemaining, depositCapacity,
-                lastProcessedDay, lastTransferDay, pendingTransferDay, createdTick, newUpdatedTick,
+                lastProcessedDay, lastTransferDay, pendingTransferDay, productionRemainder, receiptsCompactedThroughDay, createdTick, newUpdatedTick,
                 newMessage);
     }
 
@@ -247,7 +274,7 @@ public record ProductionSiteRecord(
                 factionId, ownerSettlementId, cultureId, status, siteRevision, ownershipRevision,
                 lastTransferRecord, workers, dormitoryCapacity, workplaceJobs, storageCapacity,
                 inventory, copperRemainder, depositRemaining, depositCapacity, lastProcessedDay,
-                lastTransferDay, pendingTransferDay, createdTick, updatedTick, message);
+                lastTransferDay, pendingTransferDay, productionRemainder, receiptsCompactedThroughDay, createdTick, updatedTick, message);
     }
 
     public ProductionSiteRecord withWorkers(List<UUID> workers) {
@@ -259,7 +286,7 @@ public record ProductionSiteRecord(
                 factionId, ownerSettlementId, cultureId, status, siteRevision, ownershipRevision,
                 lastTransferRecord, workerNpcIds, dormitoryCapacity, workplaceJobs, storageCapacity,
                 replacement, copperRemainder, depositRemaining, depositCapacity, lastProcessedDay,
-                lastTransferDay, pendingTransferDay, createdTick, updatedTick, message);
+                lastTransferDay, pendingTransferDay, productionRemainder, receiptsCompactedThroughDay, createdTick, updatedTick, message);
     }
 
     public ProductionSiteRecord withProductionDay(long day, Map<ItemResource, Long> replacement,
@@ -268,7 +295,27 @@ public record ProductionSiteRecord(
                 factionId, ownerSettlementId, cultureId, status, siteRevision, ownershipRevision,
                 lastTransferRecord, workerNpcIds, dormitoryCapacity, workplaceJobs, storageCapacity,
                 replacement, newCopperRemainder, newDepositRemaining, depositCapacity, day,
-                lastTransferDay, pendingTransferDay, createdTick, newUpdatedTick, newMessage);
+                lastTransferDay, pendingTransferDay, productionRemainder, receiptsCompactedThroughDay, createdTick, newUpdatedTick, newMessage);
+    }
+
+    public ProductionSiteRecord withProductionDay(long day, Map<ItemResource, Long> replacement,
+            long newCopperRemainder, long newDepositRemaining, long newProductionRemainder,
+            long newUpdatedTick, String newMessage) {
+        return new ProductionSiteRecord(id, typeId, dimension, position, buildingId, rotation,
+                factionId, ownerSettlementId, cultureId, status, siteRevision, ownershipRevision,
+                lastTransferRecord, workerNpcIds, dormitoryCapacity, workplaceJobs, storageCapacity,
+                replacement, newCopperRemainder, newDepositRemaining, depositCapacity, day,
+                lastTransferDay, pendingTransferDay, newProductionRemainder, receiptsCompactedThroughDay,
+                createdTick, newUpdatedTick, newMessage);
+    }
+
+    public ProductionSiteRecord withCompactedThrough(long day) {
+        return new ProductionSiteRecord(id, typeId, dimension, position, buildingId, rotation,
+                factionId, ownerSettlementId, cultureId, status, siteRevision, ownershipRevision,
+                lastTransferRecord, workerNpcIds, dormitoryCapacity, workplaceJobs, storageCapacity,
+                inventory, copperRemainder, depositRemaining, depositCapacity, lastProcessedDay,
+                lastTransferDay, pendingTransferDay, productionRemainder, day, createdTick,
+                updatedTick, message);
     }
 
     public ProductionSiteRecord withDelivered(Map<ItemResource, Long> remainingInventory, long day,
@@ -277,7 +324,7 @@ public record ProductionSiteRecord(
                 factionId, ownerSettlementId, cultureId, status, siteRevision, ownershipRevision,
                 transferRecord, workerNpcIds, dormitoryCapacity, workplaceJobs, storageCapacity,
                 remainingInventory, copperRemainder, depositRemaining, depositCapacity, lastProcessedDay,
-                day, -1L, createdTick, newUpdatedTick, newMessage);
+                day, -1L, productionRemainder, receiptsCompactedThroughDay, createdTick, newUpdatedTick, newMessage);
     }
 
     public ProductionSiteRecord withPendingTransfer(long day, String newMessage, long newUpdatedTick) {
@@ -285,7 +332,7 @@ public record ProductionSiteRecord(
                 factionId, ownerSettlementId, cultureId, status, siteRevision, ownershipRevision,
                 lastTransferRecord, workerNpcIds, dormitoryCapacity, workplaceJobs, storageCapacity,
                 inventory, copperRemainder, depositRemaining, depositCapacity, lastProcessedDay,
-                lastTransferDay, day, createdTick, newUpdatedTick, newMessage);
+                lastTransferDay, day, productionRemainder, receiptsCompactedThroughDay, createdTick, newUpdatedTick, newMessage);
     }
 
     public CompoundTag toTag() {
@@ -329,6 +376,8 @@ public record ProductionSiteRecord(
         tag.putLong("lastProcessedDay", lastProcessedDay);
         tag.putLong("lastTransferDay", lastTransferDay);
         tag.putLong("pendingTransferDay", pendingTransferDay);
+        tag.putLong("productionRemainder", productionRemainder);
+        tag.putLong("receiptsCompactedThroughDay", receiptsCompactedThroughDay);
         tag.putLong("createdTick", createdTick);
         tag.putLong("updatedTick", updatedTick);
         tag.putString("message", message);
@@ -375,6 +424,14 @@ public record ProductionSiteRecord(
             long lastProcessedDay = requireLong(tag, "lastProcessedDay");
             long lastTransferDay = requireLong(tag, "lastTransferDay");
             long pendingTransferDay = requireLong(tag, "pendingTransferDay");
+            long productionRemainder = 0L;
+            if (tag.contains("productionRemainder")) {
+                productionRemainder = requireLong(tag, "productionRemainder");
+            }
+            long receiptsCompactedThroughDay = -1L;
+            if (tag.contains("receiptsCompactedThroughDay")) {
+                receiptsCompactedThroughDay = requireLong(tag, "receiptsCompactedThroughDay");
+            }
             long createdTick = requireLong(tag, "createdTick");
             long updatedTick = requireLong(tag, "updatedTick");
             String message = requireString(tag, "message");
@@ -382,7 +439,7 @@ public record ProductionSiteRecord(
                     factionId, ownerSettlementId, cultureId, status, siteRevision, ownershipRevision,
                     lastTransferRecord, workers, dormitoryCapacity, workplaceJobs, storageCapacity,
                     inventory, copperRemainder, depositRemaining, depositCapacity, lastProcessedDay,
-                    lastTransferDay, pendingTransferDay, createdTick, updatedTick, message);
+                    lastTransferDay, pendingTransferDay, productionRemainder, receiptsCompactedThroughDay, createdTick, updatedTick, message);
         } catch (SettlementDataException e) {
             throw e;
         } catch (RuntimeException e) {

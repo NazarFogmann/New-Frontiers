@@ -132,8 +132,11 @@ public final class ProjectExecutor {
                 continue;
             }
             BlockKind kind = world.kindAt(project.dimension(), position);
+            boolean repairProject = project.message().startsWith("production-repair:");
             if (operation.adaptation()) {
-                String adaptationProblem = adaptationProblem(world, project, operation, kind, position);
+                String adaptationProblem = repairProject ? (kind == BlockKind.UNLOADED
+                        ? "required chunk unloaded at " + position.toShortString() + "; waiting" : null)
+                        : adaptationProblem(world, project, operation, kind, position);
                 if (adaptationProblem != null) {
                     blockedMessage = adaptationProblem;
                     break;
@@ -199,7 +202,8 @@ public final class ProjectExecutor {
         if (index >= totalOperations) {
             int mismatches = countMismatches(world, project, blocks, definition);
             if (mismatches == 0) {
-                if (definition.countsTowardSettlementBuildingCap()
+                boolean repairProject = project.message().startsWith("production-repair:");
+                if (!repairProject && definition.countsTowardSettlementBuildingCap()
                         && SettlementBuildingCap.usage(data, registry, project.settlementId()).used()
                                 > SettlementBuildingCap.limitFor(data, project.settlementId())) {
                     String message = "settlement building cap exceeded at completion; project paused";
@@ -207,7 +211,7 @@ public final class ProjectExecutor {
                     data.updateProject(project);
                     return new StepResult(project, placed, false, true, false, message);
                 }
-                placeWaterSource(world, project, definition);
+                if (!repairProject) placeWaterSource(world, project, definition);
                 project = transition(project, ProjectStatus.COMPLETED, "all blocks validated", tick);
                 data.updateProject(project);
                 recordCompletion(data, world, project, definition, input.id(), tick);
@@ -316,8 +320,11 @@ public final class ProjectExecutor {
                 continue;
             }
             BlockKind kind = world.kindAt(project.dimension(), position);
+            boolean repairProject = project.message().startsWith("production-repair:");
             if (operation.adaptation()) {
-                String adaptationProblem = adaptationProblem(world, project, operation, kind, position);
+                String adaptationProblem = repairProject ? (kind == BlockKind.UNLOADED
+                        ? "required chunk unloaded at " + position.toShortString() + "; waiting" : null)
+                        : adaptationProblem(world, project, operation, kind, position);
                 if (adaptationProblem != null) {
                     blockedMessage = adaptationProblem;
                     break;
@@ -418,7 +425,8 @@ public final class ProjectExecutor {
         if (index >= totalOperations) {
             int mismatches = countMismatches(world, project, blocks, definition);
             if (mismatches == 0) {
-                if (definition.countsTowardSettlementBuildingCap()
+                boolean repairProject = project.message().startsWith("production-repair:");
+                if (!repairProject && definition.countsTowardSettlementBuildingCap()
                         && SettlementBuildingCap.usage(data, registry, project.settlementId()).used()
                                 > SettlementBuildingCap.limitFor(data, project.settlementId())) {
                     String message = "settlement building cap exceeded at completion; project paused";
@@ -426,11 +434,11 @@ public final class ProjectExecutor {
                     data.updateProject(project);
                     return new StepResult(project, placed, false, true, false, message);
                 }
-                placeWaterSource(world, project, definition);
+                if (!repairProject) placeWaterSource(world, project, definition);
                 project = project.withStatusAndReservations(ProjectStatus.COMPLETED, List.of(),
-                        "all blocks validated", tick);
+                        repairProject ? "production structure repair validated" : "all blocks validated", tick);
                 data.updateProject(project);
-                recordCompletion(data, world, project, definition, input.id(), tick);
+                if (!repairProject) recordCompletion(data, world, project, definition, input.id(), tick);
                 if (definition.isFarm()
                         && data.farms().stream().noneMatch(farm -> farm.id().equals(input.id()))) {
                     BlockPos output = project.origin().offset(rotatedOffset(definition,

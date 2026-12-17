@@ -348,23 +348,19 @@ public final class ProductionRegistry {
             gold = intValue(json, "gem_gold_basis_points", 0);
             diamond = intValue(json, "gem_diamond_basis_points", 0);
         }
-        long fuelCapacity = longValue(json, "fuel_deposit_capacity", -1L);
-        long fuelRegen = longValue(json, "fuel_deposit_regen_per_day", -1L);
-        JsonObject fuel = object(json, "fuel_deposit");
-        if (fuel != null) {
-            fuelCapacity = longValue(fuel, "capacity", 0L);
-            fuelRegen = longValue(fuel, "regen_per_day",
-                    longValue(fuel, "regenPerDay", 0L));
-        } else if (fuelCapacity < 0L) {
-            fuelCapacity = 0L;
-            fuelRegen = 0L;
-        }
-        if (fuelRegen < 0L) {
-            fuelRegen = 0L;
+        long multiplierNumerator = 1L;
+        long multiplierDenominator = 1L;
+        JsonObject multiplier = object(json, "production_multiplier");
+        if (multiplier != null) {
+            multiplierNumerator = longValue(multiplier, "numerator", 1L);
+            multiplierDenominator = longValue(multiplier, "denominator", 1L);
+        } else {
+            multiplierNumerator = longValue(json, "production_multiplier_numerator", 1L);
+            multiplierDenominator = longValue(json, "production_multiplier_denominator", 1L);
         }
         return new ProductionDefinition(id, displayName, industry, geography, professionId, outputs,
                 workplaceJobs, dormitoryCapacity, storageCapacity, buildingIds, specialRule,
-                lapis, gold, diamond, fuelCapacity, fuelRegen);
+                lapis, gold, diamond, multiplierNumerator, multiplierDenominator);
     }
 
     private static String requireString(JsonObject json, String key) {

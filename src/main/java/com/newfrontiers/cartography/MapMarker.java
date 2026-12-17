@@ -25,6 +25,7 @@ public record MapMarker(
 
     public static final String CATEGORY_NEUTRAL = "NEUTRAL";
     public static final String CATEGORY_SETTLEMENT = "SETTLEMENT";
+    public static final String CATEGORY_PRODUCTION = "PRODUCTION";
 
     public MapMarker {
         Objects.requireNonNull(settlementId, "settlementId");
@@ -55,5 +56,16 @@ public record MapMarker(
     public String label() {
         if (factionId.isBlank() || CATEGORY_NEUTRAL.equals(category)) return "[" + symbol + "] " + name;
         return "[" + symbol + "] " + name + " (" + factionName + ")";
+    }
+
+    /** Multi-line-safe tooltip summary including identity, owner, type and status. */
+    public String tooltip() {
+        StringBuilder text = new StringBuilder(label());
+        if (CATEGORY_PRODUCTION.equals(category)) {
+            text.append(" | type=").append(stage).append(" | status=").append(lifecycleState);
+        } else if (!stage.isBlank() || !lifecycleState.isBlank()) {
+            text.append(" | stage=").append(stage).append(" | state=").append(lifecycleState);
+        }
+        return text.toString();
     }
 }

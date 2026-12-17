@@ -27,17 +27,16 @@ public record ProductionDefinition(
         int gemLapisBasisPoints,
         int gemGoldBasisPoints,
         int gemDiamondBasisPoints,
-        long fuelDepositCapacity,
-        long fuelDepositRegenPerDay) {
+        long multiplierNumerator,
+        long multiplierDenominator) {
 
     public static final int MAX_DISPLAY_NAME = 64;
     public static final int MAX_INDUSTRY = 64;
     public static final int MAX_OUTPUTS = 32;
     public static final int MAX_BUILDINGS = 32;
     public static final long MAX_STORAGE = 1_000_000L;
-    public static final long MAX_FUEL_DEPOSIT = 1_000_000L;
+    public static final long MAX_MULTIPLIER = 1_000L;
     public static final int BASIS_POINTS = 10_000;
-    public static final ResourceLocation LIQUID_FUEL = ResourceLocation.tryParse("newfrontiers:liquid_fuel");
 
     public record Output(ItemResource item, long perWorkerPerDay) {
         public Output {
@@ -111,19 +110,19 @@ public record ProductionDefinition(
                 && specialRule != SpecialRule.COPPER_BYPRODUCT) {
             throw new IllegalArgumentException("gem probabilities require a gem or copper special rule");
         }
-        if (specialRule == SpecialRule.FUEL_DEPOSIT) {
-            if (fuelDepositCapacity <= 0L || fuelDepositCapacity > MAX_FUEL_DEPOSIT) {
-                throw new IllegalArgumentException("fuel deposit capacity must be 1.." + MAX_FUEL_DEPOSIT);
-            }
-            if (fuelDepositRegenPerDay < 0L || fuelDepositRegenPerDay > fuelDepositCapacity) {
-                throw new IllegalArgumentException("fuel deposit regeneration is out of bounds");
-            }
-            if (outputs.stream().noneMatch(output -> output.item().itemId().equals(LIQUID_FUEL))) {
-                throw new IllegalArgumentException("fuel deposit definition requires liquid_fuel output");
-            }
-        } else if (fuelDepositCapacity != 0L || fuelDepositRegenPerDay != 0L) {
-            throw new IllegalArgumentException("fuel deposit bounds are only valid for FUEL_DEPOSIT");
+        if (multiplierNumerator <= 0L || multiplierNumerator > MAX_MULTIPLIER
+                || multiplierDenominator <= 0L || multiplierDenominator > MAX_MULTIPLIER) {
+            throw new IllegalArgumentException("production multiplier numerator/denominator must be 1.."
+                    + MAX_MULTIPLIER);
         }
+        if ((multiplierNumerator != 1L || multiplierDenominator != 1L) && outputs.size() != 1) {
+            throw new IllegalArgumentException("fractional production multiplier requires exactly one output");
+        }
+    }
+
+    /** True when this definition applies an exact rational production multiplier. */
+    public boolean hasProductionMultiplier() {
+        return multiplierNumerator != multiplierDenominator;
     }
 
     private static void validateChance(int value, String name) {

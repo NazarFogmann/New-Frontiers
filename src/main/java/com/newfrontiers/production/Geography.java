@@ -7,7 +7,6 @@ package com.newfrontiers.production;
 public enum Geography {
     FOREST,
     MINING,
-    FUEL_DEPOSIT,
     FARMLAND,
     PASTURE,
     RIVER,

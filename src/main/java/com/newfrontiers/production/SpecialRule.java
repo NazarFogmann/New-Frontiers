@@ -3,10 +3,9 @@
 
 package com.newfrontiers.production;
 
-/** Optional deterministic by-product/deposit rule for a production definition. */
+/** Optional deterministic by-product rule for a production definition. */
 public enum SpecialRule {
     NONE,
     COPPER_BYPRODUCT,
-    GEM_BYPRODUCTS,
-    FUEL_DEPOSIT
+    GEM_BYPRODUCTS
 }

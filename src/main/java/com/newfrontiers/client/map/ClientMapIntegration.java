@@ -81,7 +81,7 @@ public final class ClientMapIntegration {
                 List<MapMarker> markers = ClientMapCache.markersForDimension(dimensionId);
                 if (XaeroMapBridge.syncWaypoints(dimensionId, markers)) {
                     if (!key.equals(lastWaypointKey)) {
-                        NewFrontiers.LOGGER.info("Synced {} settlement marker(s) to Xaero for dimension {} at revision {}",
+                        NewFrontiers.LOGGER.info("Synced {} map marker(s) to Xaero for dimension {} at revision {}",
                                 markers.size(), dimensionId, ClientMapCache.revision());
                     }
                     lastWaypointKey = key;

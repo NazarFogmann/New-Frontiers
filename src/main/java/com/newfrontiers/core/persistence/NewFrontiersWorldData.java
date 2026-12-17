@@ -4,6 +4,8 @@
 package com.newfrontiers.core.persistence;
 
 import com.newfrontiers.economy.EconomyDataException;
+import com.newfrontiers.economy.ItemResource;
+import com.newfrontiers.economy.StockLedger;
 import com.newfrontiers.cartography.FactionTerritory;
 import com.newfrontiers.armory.ArmoryRecords;
 import com.newfrontiers.dailylife.BedReservationRecord;
@@ -101,7 +103,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 19;
+    public static final int CURRENT_SCHEMA_VERSION = 20;
     public static final int MAX_ATTACK_CONTRIBUTIONS = 512;
     public static final int MAX_PRODUCTION_SITES = 512;
     public static final int MAX_PRODUCTION_OWNERSHIP_TRANSFERS = 512;
@@ -194,6 +196,8 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_SETTLEMENT_DELETION_AUDITS = "settlementDeletionAudits";
     private static final String TAG_PRODUCTION_SITES = "productionSites";
     private static final String TAG_PRODUCTION_OWNERSHIP_TRANSFERS = "productionOwnershipTransfers";
+    private static final String TAG_PRODUCTION_SCHEDULER_CURSOR = "productionSchedulerCursor";
+    private static final String TAG_LEGACY_FUEL_RECORDS = "legacyFuelRecords";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -220,7 +224,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(15, NewFrontiersWorldData::migrateV15ToV16),
             Map.entry(16, NewFrontiersWorldData::migrateV16ToV17),
             Map.entry(17, NewFrontiersWorldData::migrateV17ToV18),
-            Map.entry(18, NewFrontiersWorldData::migrateV18ToV19));
+            Map.entry(18, NewFrontiersWorldData::migrateV18ToV19),
+            Map.entry(19, NewFrontiersWorldData::migrateV19ToV20));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -257,6 +262,8 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, ProductionSiteRecord> productionSites = new LinkedHashMap<>();
     private final Map<UUID, ProductionOwnershipTransferRecord> productionOwnershipTransfers =
             new LinkedHashMap<>();
+    private final Map<UUID, LegacyFuelRecord> legacyFuelRecords = new LinkedHashMap<>();
+    private int productionSchedulerCursor;
     private final Map<UUID, Boolean> protectionBypasses = new LinkedHashMap<>();
     private final List<AttackContribution> attackContributions = new ArrayList<>();
     private long protectionRevision;
@@ -432,10 +439,11 @@ public final class NewFrontiersWorldData extends SavedData {
         readDailyLifeStores(tag);
         readTradeCaravanStores(tag);
         boolean productionRepaired = readProductionStores(tag);
+        boolean legacyFuelMigrated = migrateLegacyFuelPayloads();
         boolean retentionTrimmed = trimRetentionStores();
         boolean trimmedAudits = readSettlementDeletionAudits(tag);
         boolean repaired = quarantinesChanged || lifecycleMarkerChanged || retentionTrimmed
-                || productionRepaired;
+                || productionRepaired || legacyFuelMigrated;
         repaired |= repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         repaired |= trimmedAudits;
@@ -1759,6 +1767,55 @@ public final class NewFrontiersWorldData extends SavedData {
         putEmptyListIfAbsent(migrated, TAG_PRODUCTION_OWNERSHIP_TRANSFERS);
         migrated.putInt(TAG_SCHEMA_VERSION, 19);
         return migrated;
+    }
+
+    /**
+     * Real 19->20 migration: preserve every existing record, add the production scheduler cursor and
+     * legacy-fuel audit store, and extend production-site tags with the multiplier remainder and
+     * receipt-compaction watermark. Legacy liquid-fuel sites are retained verbatim but disabled.
+     */
+    private static CompoundTag migrateV19ToV20(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (!migrated.contains(TAG_PRODUCTION_SCHEDULER_CURSOR, Tag.TAG_LONG)) {
+            migrated.putLong(TAG_PRODUCTION_SCHEDULER_CURSOR, 0L);
+        }
+        putEmptyListIfAbsent(migrated, TAG_LEGACY_FUEL_RECORDS);
+        if (migrated.get(TAG_PRODUCTION_SITES) instanceof ListTag sites) {
+            for (int i = 0; i < sites.size(); i++) {
+                if (!(sites.get(i) instanceof CompoundTag site)) continue;
+                if (!site.contains("productionRemainder", Tag.TAG_LONG)) {
+                    site.putLong("productionRemainder", 0L);
+                }
+                if (!site.contains("receiptsCompactedThroughDay", Tag.TAG_LONG)) {
+                    site.putLong("receiptsCompactedThroughDay", -1L);
+                }
+                if (isLegacyFuelSiteTag(site)) {
+                    site.putString("status", "LEGACY_DISABLED");
+                    site.putString("message", "legacy liquid-fuel site disabled; payload preserved without conversion");
+                }
+            }
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 20);
+        return migrated;
+    }
+
+    private static boolean isLegacyFuelSiteTag(CompoundTag site) {
+        String type = site.contains("typeId", Tag.TAG_STRING) ? site.getString("typeId") : "";
+        String building = site.contains("buildingId", Tag.TAG_STRING) ? site.getString("buildingId") : "";
+        String message = site.contains("message", Tag.TAG_STRING) ? site.getString("message") : "";
+        if (type.equals("newfrontiers:fuel_site") || building.contains("fuel_site")
+                || message.startsWith("legacy liquid-fuel site disabled")) {
+            return true;
+        }
+        if (site.get("inventory") instanceof ListTag inventory) {
+            for (int i = 0; i < inventory.size(); i++) {
+                if (!(inventory.get(i) instanceof CompoundTag entry)) continue;
+                if (!(entry.get("resource") instanceof CompoundTag resource)) continue;
+                String item = resource.contains("item", Tag.TAG_STRING) ? resource.getString("item") : "";
+                if (item.equals("newfrontiers:liquid_fuel")) return true;
+            }
+        }
+        return false;
     }
 
     private static void putEmptyListIfAbsent(CompoundTag tag, String key) {
@@ -4826,6 +4883,20 @@ public final class NewFrontiersWorldData extends SavedData {
 
     private boolean readProductionStores(CompoundTag tag) {
         final boolean[] changed = {false};
+        if (tag.contains(TAG_PRODUCTION_SCHEDULER_CURSOR, Tag.TAG_LONG)) {
+            productionSchedulerCursor = (int) Math.max(0L, Math.min(Integer.MAX_VALUE,
+                    tag.getLong(TAG_PRODUCTION_SCHEDULER_CURSOR)));
+        }
+        forEachCompound(tag.get(TAG_LEGACY_FUEL_RECORDS), raw -> {
+            try {
+                LegacyFuelRecord record = LegacyFuelRecord.fromTag(raw);
+                if (legacyFuelRecords.putIfAbsent(record.id(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate legacy fuel record " + record.id()));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed legacy fuel record: " + e.getMessage()));
+            }
+        });
         forEachCompound(tag.get(TAG_PRODUCTION_SITES), raw -> {
             try {
                 ProductionSiteRecord record = ProductionSiteRecord.fromTag(raw);
@@ -4883,6 +4954,10 @@ public final class NewFrontiersWorldData extends SavedData {
             transfers.add(record.toTag());
         }
         root.put(TAG_PRODUCTION_OWNERSHIP_TRANSFERS, transfers);
+        root.putLong(TAG_PRODUCTION_SCHEDULER_CURSOR, Math.max(0, productionSchedulerCursor));
+        ListTag legacy = new ListTag();
+        for (LegacyFuelRecord record : legacyFuelRecords.values()) legacy.add(record.toTag());
+        root.put(TAG_LEGACY_FUEL_RECORDS, legacy);
     }
 
     public List<ProductionSiteRecord> productionSites() {
@@ -4911,6 +4986,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         productionSites.put(record.id(), record);
         markDirty();
+        bumpMapRevision();
     }
 
     public void updateProductionSite(ProductionSiteRecord record) throws SettlementDataException {
@@ -4921,8 +4997,9 @@ public final class NewFrontiersWorldData extends SavedData {
         if (!productionSites.containsKey(record.id())) {
             throw new SettlementDataException("unknown production site: " + record.id());
         }
-        productionSites.put(record.id(), record);
+        ProductionSiteRecord previous = productionSites.put(record.id(), record);
         markDirty();
+        if (!record.equals(previous)) bumpMapRevision();
     }
 
     public Optional<ProductionSiteRecord> removeProductionSite(UUID id) throws SettlementDataException {
@@ -4932,7 +5009,15 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         ProductionSiteRecord removed = productionSites.remove(id);
         if (removed != null) {
+            for (UUID worker : removed.workerNpcIds()) {
+                boolean stillAssigned = productionSites.values().stream()
+                        .anyMatch(site -> site.workerNpcIds().contains(worker));
+                if (!stillAssigned) {
+                    bedReservations.values().removeIf(reservation -> reservation.npcId().equals(worker));
+                }
+            }
             markDirty();
+            bumpMapRevision();
         }
         return Optional.ofNullable(removed);
     }
@@ -4961,6 +5046,130 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         markDirty();
         return true;
+    }
+
+    /** Removes the liquid-fuel balance from active circulation into an audit record. */
+    private boolean migrateLegacyFuelPayloads() {
+        boolean changed = false;
+        final String legacyItem = "newfrontiers:liquid_fuel";
+        final long now = 0L;
+        for (ProductionSiteRecord site : new ArrayList<>(productionSites.values())) {
+            boolean legacy = site.typeId().toString().equals("newfrontiers:fuel_site")
+                    || site.buildingId().getPath().contains("fuel_site")
+                    || site.inventory().keySet().stream().anyMatch(key ->
+                            key.itemId().toString().equals(legacyItem));
+            if (!legacy && site.status() != ProductionSiteRecord.Status.LEGACY_DISABLED) continue;
+            UUID recordId = UUID.nameUUIDFromBytes(("newfrontiers:legacy-fuel-site:" + site.id())
+                    .getBytes(StandardCharsets.UTF_8));
+            if (!legacyFuelRecords.containsKey(recordId)) {
+                long legacyAmount = site.inventory().entrySet().stream()
+                        .filter(entry -> entry.getKey().itemId().toString().equals(legacyItem))
+                        .mapToLong(java.util.Map.Entry::getValue).sum();
+                legacyFuelRecords.put(recordId, new LegacyFuelRecord(recordId, site.ownerSettlementId(),
+                        site.id(), legacyItem, legacyAmount, site.typeId().toString(),
+                        "legacy production site disabled; original site payload preserved without conversion",
+                        now));
+                changed = true;
+            }
+            if (site.status() != ProductionSiteRecord.Status.LEGACY_DISABLED) {
+                productionSites.put(site.id(), site.withStatus(
+                        ProductionSiteRecord.Status.LEGACY_DISABLED,
+                        "legacy liquid-fuel site disabled; payload preserved without conversion", site.updatedTick()));
+                changed = true;
+            }
+        }
+        try {
+            ItemResource liquidFuel = ItemResource.parse(legacyItem);
+            for (UUID settlementId : new ArrayList<>(economies.keySet())) {
+                SettlementEconomy economy = economies.get(settlementId);
+                if (economy == null) continue;
+                StockLedger cloned = StockLedger.fromTag(economy.ledger().toTag());
+                long balance = cloned.balance(liquidFuel);
+                long reserved = cloned.reserved(liquidFuel);
+                if (balance <= 0L) continue;
+                if (reserved > 0L) cloned.release(liquidFuel, reserved);
+                cloned.remove(liquidFuel, balance);
+                economies.put(settlementId, new SettlementEconomy(settlementId, cloned, economy.rules(),
+                        economy.currencyBalance(), economy.currencyTransactions()));
+                UUID recordId = UUID.nameUUIDFromBytes(("newfrontiers:legacy-fuel-ledger:" + settlementId + ":"
+                        + legacyItem).getBytes(StandardCharsets.UTF_8));
+                legacyFuelRecords.putIfAbsent(recordId, new LegacyFuelRecord(recordId, settlementId, null,
+                        legacyItem, balance, "stock_ledger_balance",
+                        "legacy liquid-fuel ledger balance removed from active circulation; amount preserved",
+                        now));
+                changed = true;
+            }
+        } catch (RuntimeException | EconomyDataException e) {
+            LOGGER.error("Could not migrate legacy liquid-fuel ledger payload: {}", e.getMessage());
+        }
+        for (UUID offerId : new ArrayList<>(marketOffers.keySet())) {
+            MarketOffer offer = marketOffers.get(offerId);
+            if (offer == null) continue;
+            boolean legacy = offer.requestItem().toString().equals(legacyItem)
+                    || (offer.rewardItem() != null && offer.rewardItem().toString().equals(legacyItem));
+            if (legacy) {
+                marketOffers.remove(offerId);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    public List<LegacyFuelRecord> legacyFuelRecords() {
+        return List.copyOf(legacyFuelRecords.values());
+    }
+
+    public int productionSchedulerCursor() {
+        return productionSchedulerCursor;
+    }
+
+    public void setProductionSchedulerCursor(int cursor) {
+        if (readOnly) return;
+        int normalized = Math.max(0, cursor);
+        if (productionSchedulerCursor != normalized) {
+            productionSchedulerCursor = normalized;
+            markDirty();
+        }
+    }
+
+    public boolean removeOperationReceipt(String operationKey) {
+        OperationReceipt removed = operationKey == null ? null : operationReceipts.remove(operationKey);
+        if (removed != null) markDirty();
+        return removed != null;
+    }
+
+    /**
+     * Removes historical production day receipts that are permanently superseded by the durable
+     * site day watermarks. Receipts for the watermark day itself and later are retained.
+     */
+    public int compactProductionReceipts(UUID siteId) {
+        if (siteId == null) return 0;
+        ProductionSiteRecord site = productionSites.get(siteId);
+        if (site == null) return 0;
+        long keepProcessFrom = Math.max(0L, site.lastProcessedDay());
+        long keepTransferFrom = Math.max(0L, site.lastTransferDay());
+        String processPrefix = "production:" + siteId + ":day:";
+        int removed = 0;
+        for (String key : new ArrayList<>(operationReceipts.keySet())) {
+            if (!key.startsWith(processPrefix)) continue;
+            String rest = key.substring(processPrefix.length());
+            int colon = rest.indexOf(':');
+            if (colon <= 0) continue;
+            long day;
+            try {
+                day = Long.parseLong(rest.substring(0, colon));
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            String op = rest.substring(colon + 1);
+            if (op.equals("process") && day < keepProcessFrom) {
+                operationReceipts.remove(key); removed++;
+            } else if (op.startsWith("transfer") && day < keepTransferFrom) {
+                operationReceipts.remove(key); removed++;
+            }
+        }
+        if (removed > 0) markDirty();
+        return removed;
     }
 
     private void saveSettlementInfrastructure(CompoundTag root) {

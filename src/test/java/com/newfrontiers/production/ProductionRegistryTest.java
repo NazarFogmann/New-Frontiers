@@ -77,15 +77,20 @@ class ProductionRegistryTest {
         assertEquals(150, iron.gemGoldBasisPoints());
         assertEquals(50, iron.gemDiamondBasisPoints());
 
-        ProductionDefinition fuel = registry.get(id("newfrontiers:fuel_site")).orElseThrow();
-        assertEquals(Geography.FUEL_DEPOSIT, fuel.geography());
-        assertEquals(id("newfrontiers:fuel_extractor"), fuel.professionId());
-        assertEquals(SpecialRule.FUEL_DEPOSIT, fuel.specialRule());
-        assertEquals(Map.of("newfrontiers:liquid_fuel", 3L), outputs(fuel));
-        assertEquals(512L, fuel.fuelDepositCapacity());
-        assertEquals(32L, fuel.fuelDepositRegenPerDay());
-        assertEquals(2, fuel.workplaceJobs());
-        assertEquals(2, fuel.dormitoryCapacity());
+        ProductionDefinition lava = registry.get(id("newfrontiers:lava_lake")).orElseThrow();
+        assertEquals(Geography.MINING, lava.geography());
+        assertEquals(id("newfrontiers:miner"), lava.professionId());
+        assertEquals(SpecialRule.NONE, lava.specialRule());
+        assertEquals(Map.of("minecraft:coal", 4L), outputs(lava));
+        assertEquals(3L, lava.multiplierNumerator());
+        assertEquals(2L, lava.multiplierDenominator());
+        assertTrue(lava.hasProductionMultiplier());
+        assertEquals(4, lava.workplaceJobs());
+        assertEquals(4, lava.dormitoryCapacity());
+        assertEquals(512L, lava.storageCapacity());
+        assertEquals(List.of(id("newfrontiers:lava_lake_nwu"), id("newfrontiers:lava_lake_european"),
+                id("newfrontiers:lava_lake_eastern")), lava.allowedBuildingIds());
+        assertTrue(registry.get(id("newfrontiers:fuel_site")).isEmpty());
 
         ProductionDefinition wheat = registry.get(id("newfrontiers:wheat_farm")).orElseThrow();
         assertEquals(Geography.FARMLAND, wheat.geography());
@@ -130,10 +135,10 @@ class ProductionRegistryTest {
 
     private static ProductionDefinition definition(String idValue, List<ProductionDefinition.Output> outputs,
             int jobs, int dorm, long storage, List<ResourceLocation> buildings, SpecialRule rule,
-            int lapis, int gold, int diamond, long fuelCap, long fuelRegen) {
+            int lapis, int gold, int diamond, long multNum, long multDenom) {
         return new ProductionDefinition(id(idValue), "Test", "test", Geography.FOREST,
                 id("newfrontiers:lumberjack"), outputs, jobs, dorm, storage, buildings, rule,
-                lapis, gold, diamond, fuelCap, fuelRegen);
+                lapis, gold, diamond, multNum, multDenom);
     }
 
     @Test
@@ -142,29 +147,31 @@ class ProductionRegistryTest {
                 new ProductionDefinition.Output(ItemResource.parse("minecraft:wheat"), 1L));
         List<ResourceLocation> buildings = List.of(id("newfrontiers:test_nwu"));
         assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t", one, 0, 1, 10,
-                buildings, SpecialRule.NONE, 0, 0, 0, 0, 0));
+                buildings, SpecialRule.NONE, 0, 0, 0, 1, 1));
         assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t", one, 4, 3, 10,
-                buildings, SpecialRule.NONE, 0, 0, 0, 0, 0));
+                buildings, SpecialRule.NONE, 0, 0, 0, 1, 1));
         assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t", one, 1, 1, 0,
-                buildings, SpecialRule.NONE, 0, 0, 0, 0, 0));
+                buildings, SpecialRule.NONE, 0, 0, 0, 1, 1));
         assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t", one, 1, 1, 10,
                 List.of(), SpecialRule.NONE, 0, 0, 0, 0, 0));
         assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t", List.of(),
-                1, 1, 10, buildings, SpecialRule.NONE, 0, 0, 0, 0, 0));
+                1, 1, 10, buildings, SpecialRule.NONE, 0, 0, 0, 1, 1));
         assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t", one, 1, 1, 10,
-                buildings, SpecialRule.GEM_BYPRODUCTS, 10_001, 0, 0, 0, 0));
+                buildings, SpecialRule.GEM_BYPRODUCTS, 10_001, 0, 0, 1, 1));
         assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t", one, 1, 1, 10,
-                buildings, SpecialRule.NONE, 100, 0, 0, 0, 0));
+                buildings, SpecialRule.NONE, 100, 0, 0, 1, 1));
         assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t", one, 1, 1, 10,
-                buildings, SpecialRule.FUEL_DEPOSIT, 0, 0, 0, 0, 0));
+                buildings, SpecialRule.NONE, 0, 0, 0, 0, 1));
         assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t", one, 1, 1, 10,
-                buildings, SpecialRule.FUEL_DEPOSIT, 0, 0, 0, 10, 11));
-        assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t", one, 1, 1, 10,
-                buildings, SpecialRule.NONE, 0, 0, 0, 10, 1));
+                buildings, SpecialRule.NONE, 0, 0, 0, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t",
+                List.of(new ProductionDefinition.Output(ItemResource.parse("minecraft:wheat"), 1L),
+                        new ProductionDefinition.Output(ItemResource.parse("minecraft:coal"), 1L)),
+                1, 1, 10, buildings, SpecialRule.NONE, 0, 0, 0, 3, 2));
         assertThrows(IllegalArgumentException.class, () -> definition("newfrontiers:t",
                 List.of(new ProductionDefinition.Output(ItemResource.parse("minecraft:wheat"), 1L),
                         new ProductionDefinition.Output(ItemResource.parse("minecraft:wheat"), 2L)),
-                1, 1, 10, buildings, SpecialRule.NONE, 0, 0, 0, 0, 0));
+                1, 1, 10, buildings, SpecialRule.NONE, 0, 0, 0, 1, 1));
     }
 
     @Test
@@ -174,7 +181,7 @@ class ProductionRegistryTest {
             ProductionRegistry valid = ProductionRegistry.of(Map.of(id("newfrontiers:test"),
                     definition("newfrontiers:test", List.of(new ProductionDefinition.Output(
                             ItemResource.parse("minecraft:wheat"), 1L)), 1, 1, 10,
-                            List.of(id("newfrontiers:test_nwu")), SpecialRule.NONE, 0, 0, 0, 0, 0)));
+                            List.of(id("newfrontiers:test_nwu")), SpecialRule.NONE, 0, 0, 0, 1, 1)));
             assertTrue(ProductionRegistry.install(valid));
             assertTrue(ProductionRegistry.current().get(id("newfrontiers:test")).isPresent());
             ProductionRegistry broken = ProductionRegistry.validate(Map.of(),

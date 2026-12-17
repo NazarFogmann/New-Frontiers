@@ -42,6 +42,24 @@ public final class ProductionCommands {
                                                 .then(Commands.argument("y", IntegerArgumentType.integer(-30000000, 30000000))
                                                         .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
                                                                 .executes(ProductionCommands::create)))))))
+                .then(Commands.literal("construct")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .then(Commands.argument("type", ResourceLocationArgument.id())
+                                        .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                                                .then(Commands.argument("y", IntegerArgumentType.integer(-30000000, 30000000))
+                                                        .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                                                .executes(ProductionCommands::construct)))))))
+                .then(Commands.literal("propose")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(ProductionCommands::propose)))
+                .then(Commands.literal("diagnose")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(ProductionCommands::diagnose)))
+                .then(Commands.literal("repair")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(ctx -> repair(ctx, 64))
+                                .then(Commands.argument("blocks", IntegerArgumentType.integer(1, 4096))
+                                        .executes(ctx -> repair(ctx, IntegerArgumentType.getInteger(ctx, "blocks"))))))
                 .then(Commands.literal("reconcile").executes(ProductionCommands::reconcile))
                 .then(Commands.literal("transfers").executes(ProductionCommands::transfers))
                 .then(Commands.literal("metrics").executes(ProductionCommands::metrics));
@@ -92,9 +110,15 @@ public final class ProductionCommands {
                 + " jobs=" + site.workplaceJobs() + " dorm=" + site.dormitoryCapacity()
                 + " storage=" + site.storageCapacity()), false);
         source.sendSuccess(() -> Component.literal("  inventory=" + site.inventory()
-                + " copperRemainder=" + site.copperRemainder() + " deposit=" + site.depositRemaining()
-                + "/" + site.depositCapacity() + " days processed=" + site.lastProcessedDay()
-                + " transfer=" + site.lastTransferDay() + " pending=" + site.pendingTransferDay()), false);
+                + " copperRemainder=" + site.copperRemainder()
+                + " productionRemainder=" + site.productionRemainder()
+                + " days processed=" + site.lastProcessedDay()
+                + " transfer=" + site.lastTransferDay() + " pending=" + site.pendingTransferDay()
+                + " compactedThrough=" + site.receiptsCompactedThroughDay()), false);
+        long beds = service.data().bedReservations().stream()
+                .filter(reservation -> reservation.active()
+                        && site.workerNpcIds().contains(reservation.npcId())).count();
+        source.sendSuccess(() -> Component.literal("  workerBeds=" + beds + " message=" + site.message()), false);
         source.sendSuccess(() -> Component.literal("  lastTransferRecord=" + site.lastTransferRecord()
                 + " message=" + site.message() + " ticks created/updated=" + site.createdTick()
                 + "/" + site.updatedTick()), false);
@@ -120,6 +144,98 @@ public final class ProductionCommands {
         } catch (SettlementDataException | RuntimeException e) {
             source.sendFailure(Component.literal(PREFIX + "Production site creation failed: "
                     + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int construct(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ProductionSiteService service = serviceOrFail(source);
+        if (service == null) return 0;
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        ResourceLocation type = ResourceLocationArgument.getId(context, "type");
+        BlockPos position = new BlockPos(
+                IntegerArgumentType.getInteger(context, "x"),
+                IntegerArgumentType.getInteger(context, "y"),
+                IntegerArgumentType.getInteger(context, "z"));
+        try {
+            ProductionSiteRecord site = service.requestConstruction(source, settlement, type, position);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Construction requested for production site "
+                    + site.id() + " type=" + site.typeId() + " status=" + site.status()
+                    + " at " + site.position().toShortString()), false);
+            return 1;
+        } catch (SettlementDataException | RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Production construction request failed: "
+                    + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int propose(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ProductionSiteService service = serviceOrFail(source);
+        if (service == null) return 0;
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        var owner = service.data().get(settlement).orElse(null);
+        if (owner == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown settlement " + settlement));
+            return 0;
+        }
+        var need = service.organicProductionNeed(owner);
+        if (need.isEmpty()) {
+            source.sendSuccess(() -> Component.literal(PREFIX + "No justified production capacity deficit for "
+                    + owner.name()), false);
+            return 1;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Justified production capacity need for "
+                + owner.name() + ": " + need.get()), false);
+        return 1;
+    }
+
+    private static int diagnose(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        ProductionSiteService service = serviceOrFail(source);
+        if (service == null) return 0;
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            ProductionStructureValidator.Inspection inspection = service.diagnoseSite(id);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Production site diagnosis " + id
+                    + ": state=" + inspection.state() + " required=" + inspection.requiredBlocks()
+                    + " mismatches=" + inspection.mismatches().size() + " message=" + inspection.message()),
+                    false);
+            int shown = 0;
+            for (var mismatch : inspection.mismatches()) {
+                if (shown++ >= 8) break;
+                source.sendSuccess(() -> Component.literal("  missing/changed block at "
+                        + mismatch.x() + "," + mismatch.y() + "," + mismatch.z() + " expected "
+                        + mismatch.blockState()), false);
+            }
+            return 1;
+        } catch (SettlementDataException | RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Production diagnosis failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int repair(CommandContext<CommandSourceStack> context, int blocks) {
+        CommandSourceStack source = context.getSource();
+        ProductionSiteService service = serviceOrFail(source);
+        if (service == null) return 0;
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            var project = service.repairSite(id, blocks);
+            if (project == null) {
+                source.sendSuccess(() -> Component.literal(PREFIX + "Production site " + id
+                        + " requires no repair; structure validates cleanly"), false);
+                return 1;
+            }
+            var site = service.data().productionSite(id).orElse(null);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Production repair project "
+                    + project.id() + " status=" + project.status() + " message=" + project.message()
+                    + " siteStatus=" + (site == null ? "missing" : site.status())), false);
+            return project.status().isTerminal() && project.status().name().equals("COMPLETED") ? 1 : 1;
+        } catch (SettlementDataException | RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Production repair failed: " + e.getMessage()));
             return 0;
         }
     }

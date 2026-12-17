@@ -3,14 +3,22 @@
 
 package com.newfrontiers.production;
 
+import com.newfrontiers.construction.AdaptationOperation;
+import com.newfrontiers.construction.BlueprintRotation;
+import com.newfrontiers.construction.BuildingDefinition;
 import com.newfrontiers.construction.BuildingInstance;
 import com.newfrontiers.construction.BuildingRegistry;
 import com.newfrontiers.construction.ConstructionProject;
+import com.newfrontiers.construction.MaterialSupply;
+import com.newfrontiers.construction.ProjectExecutor;
+import com.newfrontiers.construction.ServerConstructionWorld;
+import com.newfrontiers.construction.StructureBlueprint;
 import com.newfrontiers.core.config.NewFrontiersConfig;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.core.persistence.ProductionOwnershipTransferRecord;
 import com.newfrontiers.core.persistence.ProductionSiteRecord;
 import com.newfrontiers.core.persistence.ProductionSiteRecord.Status;
+import com.newfrontiers.dailylife.BedReservationRecord;
 import com.newfrontiers.core.simulation.SimulationScheduler;
 import com.newfrontiers.cartography.TerritoryBoundary;
 import com.newfrontiers.economy.EconomyDataException;
@@ -37,12 +45,16 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongSupplier;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -71,7 +83,8 @@ public final class ProductionSiteService {
     private static final ItemResource LAPIS = ItemResource.parse("minecraft:lapis_lazuli");
     private static final ItemResource GOLD_INGOT = ItemResource.parse("minecraft:gold_ingot");
     private static final ItemResource DIAMOND = ItemResource.parse("minecraft:diamond");
-    private static final ItemResource LIQUID_FUEL = ItemResource.of(ProductionDefinition.LIQUID_FUEL);
+    public static final String REPAIR_MESSAGE_PREFIX = "production-repair:";
+    public static final long REPAIR_BLOCKS_PER_PASS = 64L;
     private static final Comparator<ItemResource> RESOURCE_ORDER = Comparator
             .comparing((ItemResource resource) -> resource.itemId().toString())
             .thenComparing(resource -> resource.toTag().toString());
@@ -92,6 +105,9 @@ public final class ProductionSiteService {
     private final WorkerFactory workerFactory;
     private boolean active = true;
     private int cursor;
+    private int lastPassSites;
+    private int organicCursor;
+    private final Map<UUID, Long> organicCooldownUntil = new HashMap<>();
     private int maxPerPassOverride = -1;
     private int maxDaysOverride = -1;
     private long passes;
@@ -113,6 +129,7 @@ public final class ProductionSiteService {
         this.server = server;
         this.scheduler = scheduler;
         this.workerFactory = workerFactory;
+        this.cursor = Math.max(0, data.productionSchedulerCursor());
     }
 
     public static ProductionSiteService start(SettlementService settlements, SimulationScheduler scheduler,
@@ -205,8 +222,8 @@ public final class ProductionSiteService {
     public String metricsSummary() {
         long pending = data.productionSites().stream()
                 .filter(site -> site.status() == Status.PENDING_REASSIGNMENT).count();
-        return String.format(Locale.ROOT, "passes=%d passMs=%.3f work=%d cursor=%d pending=%d",
-                passes, lastPassNanos / 1_000_000.0D, sitesWorked, cursor, pending);
+        return String.format(Locale.ROOT, "passes=%d passMs=%.3f work=%d cursor=%d sites=%d pending=%d",
+                passes, lastPassNanos / 1_000_000.0D, sitesWorked, cursor, lastPassSites, pending);
     }
 
     public int cursor() {
@@ -229,9 +246,10 @@ public final class ProductionSiteService {
         int[] creationBudget = {MAX_CREATIONS_PER_PASS};
         int processed = 0;
         int limit = Math.min(maxPerPass(), sites.size());
+        int startCursor = sites.isEmpty() ? 0 : Math.floorMod(cursor, sites.size());
         try {
             for (int i = 0; i < limit; i++) {
-                int index = (cursor + i) % sites.size();
+                int index = (startCursor + i) % sites.size();
                 ProductionSiteRecord listed = sites.get(index);
                 try {
                     processSite(listed.id(), currentDay, now, ownerCache, creationBudget);
@@ -242,9 +260,21 @@ public final class ProductionSiteService {
             }
         } finally {
             if (!sites.isEmpty()) {
-                cursor = (cursor + processed) % sites.size();
+                int start = Math.floorMod(cursor, sites.size());
+                cursor = (start + processed) % sites.size();
             } else {
                 cursor = 0;
+            }
+            lastPassSites = sites.size();
+            try {
+                data.setProductionSchedulerCursor(cursor);
+            } catch (RuntimeException ignored) {
+                // Read-only/corrupt stores keep their persisted cursor; scheduling remains bounded.
+            }
+            try {
+                organicExpansionStep(now);
+            } catch (SettlementDataException | RuntimeException e) {
+                LOGGER.warn("Organic production proposal pass failed: {}", e.getMessage());
             }
             long elapsed = Math.max(0L, System.nanoTime() - started);
             passes++;
@@ -271,8 +301,11 @@ public final class ProductionSiteService {
         Map<Long, String> owners = ownersFor(site.dimension(), ownerCache);
         site = captureIfNeeded(site, owners, nowTick);
         if (site == null) return;
-        if (site.status() == Status.QUARANTINED || site.status() == Status.DAMAGED) return;
-        if (site.status() != Status.ACTIVE) return;
+        if (site.status() == Status.QUARANTINED || site.status() == Status.LEGACY_DISABLED) return;
+        if (site.status() == Status.DAMAGED) {
+            tryResumeRepairedSite(site, nowTick);
+            return;
+        }
         if (site.ownerSettlementId() == null) return;
         SettlementRecord owner = data.get(site.ownerSettlementId()).orElse(null);
         if (owner == null || !data.isSettlementActive(owner.id())
@@ -280,6 +313,14 @@ public final class ProductionSiteService {
                 || !owner.dimension().location().toString().equals(site.dimension())) {
             return;
         }
+        if (site.status() == Status.INACTIVE) {
+            if (!physicalSiteReady(site, owner)) return;
+            ProductionSiteRecord activated = site.withStatus(Status.ACTIVE,
+                    "construction complete; production active", nowTick);
+            data.updateProductionSite(activated);
+            site = activated;
+        }
+        if (site.status() != Status.ACTIVE) return;
         String territory = TerritoryBoundary.ownerAt(owners, site.position().getX() >> 4,
                 site.position().getZ() >> 4);
         if (territory == null || !territory.equals(site.factionId())) {
@@ -291,6 +332,18 @@ public final class ProductionSiteService {
                     site.id(), site.typeId());
             return;
         }
+        if (server != null && ProductionStructureValidator.completedBuilding(data, site).isPresent()) {
+            ServerLevel validationLevel = server.getLevel(ProductionStructureValidator.dimensionKey(site.dimension()));
+            ProductionStructureValidator.Inspection inspection = ProductionStructureValidator.inspect(
+                    data, validationLevel, site);
+            if (inspection.state() == ProductionStructureValidator.InspectionState.UNLOADED) {
+                return; // never treat unloaded structure chunks as damaged
+            }
+            if (inspection.state() == ProductionStructureValidator.InspectionState.DAMAGED) {
+                markDamaged(site, inspection, nowTick);
+                return;
+            }
+        }
         if (!physicalSiteReady(site, owner)) {
             return; // building project still under construction; production/workforce wait
         }
@@ -300,6 +353,41 @@ public final class ProductionSiteService {
         site = processDays(site, definition, workers, currentDay, nowTick);
         if (site == null) return;
         deliverIfDue(site, owners, nowTick);
+        compactReceiptsForSite(site.id());
+    }
+
+    private void markDamaged(ProductionSiteRecord site, ProductionStructureValidator.Inspection inspection,
+            long nowTick) throws SettlementDataException {
+        if (site.status() == Status.DAMAGED) return;
+        String message = "structure damaged: " + inspection.mismatches().size()
+                + " block(s) missing or changed at "
+                + (inspection.mismatches().isEmpty() ? site.position().toShortString()
+                : site.position().offset(inspection.mismatches().getFirst().x(),
+                        inspection.mismatches().getFirst().y(),
+                        inspection.mismatches().getFirst().z()).toShortString());
+        if (message.length() > ProductionSiteRecord.MAX_TEXT_LENGTH) {
+            message = message.substring(0, ProductionSiteRecord.MAX_TEXT_LENGTH);
+        }
+        data.updateProductionSite(site.withStatus(Status.DAMAGED, message, Math.max(0L, nowTick)));
+        LOGGER.warn("Production site {} marked DAMAGED: {}", site.id(), message);
+    }
+
+    /** Resumes a repaired site only after the completed repair project passes full validation. */
+    private void tryResumeRepairedSite(ProductionSiteRecord site, long nowTick)
+            throws SettlementDataException {
+        if (server == null) return;
+        SettlementRecord owner = site.ownerSettlementId() == null ? null
+                : data.get(site.ownerSettlementId()).orElse(null);
+        if (owner == null || !data.isSettlementActive(owner.id())) return;
+        ServerLevel level = server.getLevel(ProductionStructureValidator.dimensionKey(site.dimension()));
+        ProductionStructureValidator.Inspection inspection = ProductionStructureValidator.inspect(data, level, site);
+        if (inspection.state() == ProductionStructureValidator.InspectionState.UNLOADED) return;
+        if (inspection.ready()) {
+            ProductionSiteRecord active = site.withStatus(Status.ACTIVE,
+                    "structure validated; production resumed", Math.max(0L, nowTick));
+            data.updateProductionSite(active);
+            LOGGER.info("Production site {} structure validated; resumed", site.id());
+        }
     }
 
     /**
@@ -423,7 +511,8 @@ public final class ProductionSiteService {
                     npc.workplacePosition(), npc.needs(), npc.lifeState(), npc.entityUuid(),
                     npc.createdTick()));
         }
-        ProductionSiteRecord updatedSite = site.withOwnership(newFaction, found.id(), Status.ACTIVE,
+        Status capturedStatus = site.status() == Status.DAMAGED ? Status.DAMAGED : Status.ACTIVE;
+        ProductionSiteRecord updatedSite = site.withOwnership(newFaction, found.id(), capturedStatus,
                 newRevision, nowTick, "ownership captured to " + found.name());
         try {
             for (NpcRecord npc : moved) {
@@ -431,6 +520,7 @@ public final class ProductionSiteService {
             }
             data.updateProductionSite(updatedSite);
             transferPhysicalAsset(fromSettlement, found, site);
+            transferWorkerBeds(site, found, nowTick);
             for (UUID oldId : oldSettlements) {
                 if (!oldId.equals(found.id())) syncPopulation(oldId);
             }
@@ -513,6 +603,21 @@ public final class ProductionSiteService {
         }
     }
 
+    /** Keeps canonical production-worker bed reservations with same dimension/bed on capture. */
+    private void transferWorkerBeds(ProductionSiteRecord site, SettlementRecord newOwner, long nowTick)
+            throws SettlementDataException {
+        Set<UUID> workers = new HashSet<>(site.workerNpcIds());
+        for (BedReservationRecord reservation : new ArrayList<>(data.bedReservations())) {
+            if (!reservation.active() || !workers.contains(reservation.npcId())) continue;
+            if (!reservation.dimensionId().equals(site.dimension())) continue;
+            if (reservation.settlementId().equals(newOwner.id())) continue;
+            if (!data.isSettlementActive(newOwner.id())) continue;
+            data.putBedReservation(new BedReservationRecord(reservation.id(), reservation.npcId(),
+                    newOwner.id(), reservation.dimensionId(), reservation.bedPos(),
+                    reservation.revision() + 1, true, Math.max(0L, nowTick)));
+        }
+    }
+
     private void syncPopulation(UUID settlementId) throws SettlementDataException {
         SettlementRecord settlement = data.get(settlementId).orElse(null);
         if (settlement == null) return;
@@ -554,10 +659,13 @@ public final class ProductionSiteService {
         boolean changed = false;
         List<UUID> kept = new ArrayList<>();
         Set<UUID> seen = new HashSet<>();
+        Set<BlockPos> usedBeds = new HashSet<>();
+        List<UUID> removedWorkers = new ArrayList<>();
         for (UUID workerId : site.workerNpcIds()) {
             UUID claimant = claimedBy.get(workerId);
             if ((claimant != null && !claimant.equals(site.id())) || !seen.add(workerId)) {
                 changed = true;
+                removedWorkers.add(workerId);
                 continue;
             }
             NpcRecord npc = data.npc(workerId).orElse(null);
@@ -565,6 +673,12 @@ public final class ProductionSiteService {
                     || !npc.settlementId().equals(owner.id())
                     || !npc.dimension().location().toString().equals(site.dimension())) {
                 changed = true;
+                removedWorkers.add(workerId);
+                continue;
+            }
+            if (!ensureWorkerBed(site, owner, workerId, usedBeds, nowTick)) {
+                changed = true;
+                removedWorkers.add(workerId);
                 continue;
             }
             kept.add(workerId);
@@ -576,12 +690,14 @@ public final class ProductionSiteService {
                 data.updateNpc(new NpcRecord(npc.id(), owner.id(), npc.name(), owner.cultureId(),
                         owner.factionId(), profession, npc.dimension(), site.position(), site.position(),
                         npc.needs(), npc.lifeState(), npc.entityUuid(), npc.createdTick()));
+                changed = true;
             }
         }
         if (kept.size() != site.workerNpcIds().size()) {
             changed = true;
         }
         if (kept.size() > desired) {
+            for (UUID removed : kept.subList(desired, kept.size())) removedWorkers.add(removed);
             kept = new ArrayList<>(kept.subList(0, desired));
             changed = true;
         }
@@ -608,6 +724,7 @@ public final class ProductionSiteService {
                     .thenComparing(npc -> npc.id().toString()));
             for (NpcRecord npc : candidates) {
                 if (vacancies <= 0) break;
+                if (!ensureWorkerBed(site, owner, npc.id(), usedBeds, nowTick)) continue;
                 data.updateNpc(new NpcRecord(npc.id(), owner.id(), npc.name(), owner.cultureId(),
                         owner.factionId(), profession, npc.dimension(), site.position(), site.position(),
                         npc.needs(), npc.lifeState(), npc.entityUuid(), npc.createdTick()));
@@ -618,6 +735,13 @@ public final class ProductionSiteService {
             }
         }
         while (vacancies > 0 && creationBudget[0] > 0 && data.isSettlementActive(owner.id())) {
+            SettlementRecord latestOwner = data.get(owner.id()).orElse(owner);
+            if (latestOwner.population() >= settlementHousingCapacity(latestOwner)) {
+                break;
+            }
+            if (!hasFreeBedCandidate(site, usedBeds)) {
+                break;
+            }
             String name = definition.displayName() + " Worker";
             if (name.length() > NpcRecord.MAX_NAME_LENGTH) {
                 name = name.substring(0, NpcRecord.MAX_NAME_LENGTH);
@@ -631,6 +755,13 @@ public final class ProductionSiteService {
                 break;
             }
             if (created == null) {
+                break;
+            }
+            if (!ensureWorkerBed(site, owner, created.id(), usedBeds, nowTick)) {
+                try {
+                    data.removeNpc(created.id());
+                } catch (SettlementDataException | RuntimeException ignored) {
+                }
                 break;
             }
             try {
@@ -655,12 +786,198 @@ public final class ProductionSiteService {
             creationBudget[0]--;
         }
         kept.sort(Comparator.comparing(UUID::toString));
+        ProductionSiteRecord updated = site;
         if (!changed && kept.equals(site.workerNpcIds())) {
             return site;
         }
-        ProductionSiteRecord updated = site.withWorkerNpcIds(kept);
+        updated = site.withWorkerNpcIds(kept);
         data.updateProductionSite(updated);
+        releaseBedsForRemovedWorkers(removedWorkers, assigned);
+        syncPopulation(owner.id());
         return updated;
+    }
+
+    // --- Canonical production-worker bed reservations ----------------------------------------
+
+    private List<BlockPos> siteBedHeads(ProductionSiteRecord site) {
+        BuildingDefinition definition = BuildingRegistry.current().get(site.buildingId()).orElse(null);
+        if (definition == null) {
+            if (server == null) {
+                List<BlockPos> synthetic = new ArrayList<>();
+                for (int i = 0; i < Math.min(site.dormitoryCapacity(), ProductionSiteRecord.MAX_CAPACITY); i++) {
+                    synthetic.add(site.position().offset(i, 0, 0));
+                }
+                return synthetic;
+            }
+            return List.of();
+        }
+        int rotation = site.rotation();
+        BuildingInstance building = ProductionStructureValidator.completedBuilding(data, site).orElse(null);
+        if (building != null) rotation = building.rotation();
+        int width = definition.structure().size().getX();
+        int depth = definition.structure().size().getZ();
+        List<BlockPos> heads = new ArrayList<>();
+        for (BlockPos local : ProductionStructureValidator.bedHeadOffsets(definition, rotation)) {
+            heads.add(site.position().offset(local.getX(), local.getY(), local.getZ()));
+        }
+        return List.copyOf(heads);
+    }
+
+    private boolean hasFreeBedCandidate(ProductionSiteRecord site, Set<BlockPos> usedBeds) {
+        List<BlockPos> heads = siteBedHeads(site);
+        if (heads.isEmpty()) return server == null && !usedBeds.contains(site.position());
+        if (server != null) {
+            ServerLevel level = server.getLevel(ProductionStructureValidator.dimensionKey(site.dimension()));
+            if (level == null) return false;
+            for (BlockPos head : heads) {
+                if (usedBeds.contains(head)) continue;
+                if (!level.isLoaded(head)) continue;
+                if (!validBedBlock(level, head, null)) continue;
+                String key = BedReservationRecord.key(site.dimension(), head);
+                BedReservationRecord existing = data.bedReservation(key).orElse(null);
+                if (existing != null && existing.active() && !existing.npcId().equals(site.workerNpcIds().stream().findFirst().orElse(null))) {
+                    NpcRecord ownerNpc = data.npc(existing.npcId()).orElse(null);
+                    if (ownerNpc != null && ownerNpc.isAlive()) continue;
+                }
+                return true;
+            }
+            return false;
+        }
+        for (BlockPos head : heads) {
+            if (usedBeds.contains(head)) continue;
+            String key = BedReservationRecord.key(site.dimension(), head);
+            BedReservationRecord existing = data.bedReservation(key).orElse(null);
+            if (existing != null && existing.active()) {
+                NpcRecord ownerNpc = data.npc(existing.npcId()).orElse(null);
+                if (ownerNpc != null && ownerNpc.isAlive()) continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private boolean ensureWorkerBed(ProductionSiteRecord site, SettlementRecord owner, UUID workerId,
+            Set<BlockPos> usedBeds, long nowTick) throws SettlementDataException {
+        List<BlockPos> heads = siteBedHeads(site);
+        if (heads.isEmpty() && server == null) {
+            // Headless unit-test fallback: one deterministic virtual bed per dormitory slot.
+            int slot = Math.max(0, site.workerNpcIds().indexOf(workerId));
+            heads = List.of(site.position().offset(slot, 0, 0));
+        }
+        if (heads.isEmpty()) return false;
+        ServerLevel level = server == null ? null
+                : server.getLevel(ProductionStructureValidator.dimensionKey(site.dimension()));
+        if (server != null && level == null) return false;
+        BedReservationRecord existingForWorker = null;
+        for (BedReservationRecord reservation : data.bedReservations()) {
+            if (!reservation.active() || !reservation.npcId().equals(workerId)) continue;
+            if (!reservation.dimensionId().equals(site.dimension())) continue;
+            if (heads.contains(reservation.bedPos())) {
+                existingForWorker = reservation;
+                break;
+            }
+        }
+        if (existingForWorker != null) {
+            BlockPos head = existingForWorker.bedPos();
+            boolean loaded = level == null || level.isLoaded(head);
+            boolean valid = !loaded || validBedBlock(level, head, workerId);
+            if (loaded && !valid) {
+                data.removeBedReservation(existingForWorker.key());
+                existingForWorker = null;
+            } else if (usedBeds.add(head)) {
+                if (!existingForWorker.settlementId().equals(owner.id()) && data.isSettlementActive(owner.id())) {
+                    data.putBedReservation(new BedReservationRecord(existingForWorker.id(), workerId,
+                            owner.id(), existingForWorker.dimensionId(), head,
+                            existingForWorker.revision() + 1, true, Math.max(0L, nowTick)));
+                }
+                return true;
+            } else {
+                data.removeBedReservation(existingForWorker.key());
+            }
+        }
+        for (BlockPos head : heads) {
+            if (usedBeds.contains(head)) continue;
+            boolean loaded = level == null || level.isLoaded(head);
+            if (server != null && !loaded) continue; // unloaded chunk: never force-load or release valid beds
+            if (level != null && !validBedBlock(level, head, workerId)) continue;
+            String key = BedReservationRecord.key(site.dimension(), head);
+            BedReservationRecord existing = data.bedReservation(key).orElse(null);
+            if (existing != null && existing.active() && !existing.npcId().equals(workerId)) {
+                NpcRecord ownerNpc = data.npc(existing.npcId()).orElse(null);
+                if (ownerNpc != null && ownerNpc.isAlive()) continue;
+                data.removeBedReservation(key);
+                existing = null;
+            }
+            UUID reservationId = existing != null && existing.npcId().equals(workerId)
+                    ? existing.id() : UUID.nameUUIDFromBytes(("newfrontiers:production-bed:" + site.id()
+                    + ":" + workerId).getBytes(StandardCharsets.UTF_8));
+            int revision = existing == null ? 1 : existing.revision() + 1;
+            data.putBedReservation(new BedReservationRecord(reservationId, workerId, owner.id(),
+                    site.dimension(), head, revision, true, Math.max(0L, nowTick)));
+            usedBeds.add(head);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean validBedBlock(ServerLevel level, BlockPos head, UUID selfNpcId) {
+        if (level == null || head == null || !level.isLoaded(head)) return false;
+        BlockState headState = level.getBlockState(head);
+        if (!(headState.getBlock() instanceof BedBlock) || headState.getValue(BedBlock.PART) != BedPart.HEAD) {
+            return false;
+        }
+        BlockPos foot = head.relative(headState.getValue(BedBlock.FACING).getOpposite());
+        if (!level.isLoaded(foot)) return false;
+        BlockState footState = level.getBlockState(foot);
+        if (!(footState.getBlock() instanceof BedBlock) || footState.getValue(BedBlock.PART) != BedPart.FOOT
+                || footState.getValue(BedBlock.FACING) != headState.getValue(BedBlock.FACING)) {
+            return false;
+        }
+        if (headState.getValue(BedBlock.OCCUPIED) || footState.getValue(BedBlock.OCCUPIED)) {
+            return false;
+        }
+        for (var player : level.players()) {
+            if (player.getSleepingPos().map(pos -> pos.equals(head)).orElse(false)) return false;
+        }
+        for (var sleeper : level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
+                new net.minecraft.world.phys.AABB(head).inflate(0.6D),
+                entity -> entity.isSleeping() && entity.getSleepingPos().map(pos -> pos.equals(head)).orElse(false))) {
+            if (!(sleeper instanceof com.newfrontiers.npc.NpcEntity npc)
+                    || selfNpcId == null || !selfNpcId.equals(npc.getNpcId())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void releaseBedsForRemovedWorkers(List<UUID> removedWorkers, Set<UUID> stillAssigned) {
+        for (UUID npcId : removedWorkers) {
+            if (npcId == null || stillAssigned.contains(npcId)) continue;
+            String keyPrefix = "";
+            for (BedReservationRecord reservation : new ArrayList<>(data.bedReservations())) {
+                if (reservation.npcId().equals(npcId)) {
+                    data.removeBedReservation(reservation.key());
+                }
+            }
+        }
+    }
+
+    private int settlementHousingCapacity(SettlementRecord owner) {
+        int capacity = 0;
+        BuildingRegistry registry = BuildingRegistry.current();
+        for (BuildingInstance building : data.buildingsForSettlement(owner.id())) {
+            BuildingDefinition definition = registry.get(building.buildingId()).orElse(null);
+            if (definition != null && definition.category() == com.newfrontiers.construction.BuildingCategory.HOUSING) {
+                capacity = (int) Math.min(Integer.MAX_VALUE, (long) capacity + definition.residentialCapacity());
+            }
+        }
+        for (ProductionSiteRecord site : data.productionSites()) {
+            if (site.ownerSettlementId() != null && site.ownerSettlementId().equals(owner.id())
+                    && site.status() != Status.QUARANTINED && site.status() != Status.LEGACY_DISABLED) {
+                capacity = (int) Math.min(Integer.MAX_VALUE, (long) capacity + site.dormitoryCapacity());
+            }
+        }
+        return capacity;
     }
 
     private NpcRecord createWorker(UUID ownerSettlementId, String name, ResourceKey<Level> dimension,
@@ -718,18 +1035,30 @@ public final class ProductionSiteService {
             if (data.isOperationApplied(processKey)) {
                 if (current.lastProcessedDay() < day) {
                     ProductionSiteRecord advanced = current.withProductionDay(day, current.inventory(),
-                            current.copperRemainder(), current.depositRemaining(), Math.max(0L, nowTick),
-                            current.message());
+                            current.copperRemainder(), current.depositRemaining(),
+                            current.productionRemainder(), Math.max(0L, nowTick), current.message());
                     data.updateProductionSite(advanced);
                     current = advanced;
                 }
                 continue;
             }
             Map<ItemResource, Long> produced = new LinkedHashMap<>();
-            for (ProductionDefinition.Output output : definition.outputs()) {
-                long amount = safeMultiply(output.perWorkerPerDay(), workers);
-                if (amount > 0L) {
-                    produced.merge(output.item(), amount, ProductionSiteService::safeAdd);
+            long productionRemainder = current.productionRemainder();
+            if (definition.hasProductionMultiplier()) {
+                // Exact rational accumulator; fractional remainder persists across days/replays.
+                ProductionDefinition.Output output = definition.outputs().getFirst();
+                long base = safeMultiply(output.perWorkerPerDay(), workers);
+                long scaled = safeAdd(safeMultiply(base, definition.multiplierNumerator()),
+                        productionRemainder);
+                long amount = scaled / definition.multiplierDenominator();
+                productionRemainder = scaled % definition.multiplierDenominator();
+                if (amount > 0L) produced.merge(output.item(), amount, ProductionSiteService::safeAdd);
+            } else {
+                for (ProductionDefinition.Output output : definition.outputs()) {
+                    long amount = safeMultiply(output.perWorkerPerDay(), workers);
+                    if (amount > 0L) {
+                        produced.merge(output.item(), amount, ProductionSiteService::safeAdd);
+                    }
                 }
             }
             long copperRemainder = current.copperRemainder();
@@ -754,22 +1083,6 @@ public final class ProductionSiteService {
                 }
             }
             long depositRemaining = current.depositRemaining();
-            if (definition.specialRule() == SpecialRule.FUEL_DEPOSIT) {
-                long capacity = current.depositCapacity() > 0L ? current.depositCapacity()
-                        : definition.fuelDepositCapacity();
-                long regen = definition.fuelDepositRegenPerDay();
-                if (regen > 0L) {
-                    depositRemaining = Math.min(capacity, safeAdd(depositRemaining, regen));
-                }
-                long fuelProduced = produced.getOrDefault(LIQUID_FUEL, 0L);
-                long actual = Math.min(fuelProduced, depositRemaining);
-                if (actual > 0L) {
-                    produced.put(LIQUID_FUEL, actual);
-                } else {
-                    produced.remove(LIQUID_FUEL);
-                }
-                depositRemaining -= actual;
-            }
             long producedTotal = totalUnits(produced);
             Map<ItemResource, Long> newInventory = applyStorageCap(current.inventory(),
                     current.storageCapacity(), produced);
@@ -779,7 +1092,7 @@ public final class ProductionSiteService {
                 message = "day " + day + " processed; storage cap discarded " + (producedTotal - accepted);
             }
             ProductionSiteRecord processed = current.withProductionDay(day, newInventory,
-                    copperRemainder, depositRemaining, Math.max(0L, nowTick), message);
+                    copperRemainder, depositRemaining, productionRemainder, Math.max(0L, nowTick), message);
             data.updateProductionSite(processed);
             data.recordOperationApplied(processKey, "production-process", Math.max(0L, nowTick));
             current = processed;
@@ -834,6 +1147,19 @@ public final class ProductionSiteService {
         seed = seed * 31L + day;
         seed = seed * 31L + gemKey.hashCode();
         return new java.util.Random(seed).nextInt(ProductionDefinition.BASIS_POINTS) < basisPoints;
+    }
+
+    private void compactReceiptsForSite(UUID siteId) throws SettlementDataException {
+        ProductionSiteRecord latest = data.productionSite(siteId).orElse(null);
+        if (latest == null || latest.lastProcessedDay() < 0L) return;
+        int removed = data.compactProductionReceipts(siteId);
+        long target = latest.lastProcessedDay();
+        if (latest.receiptsCompactedThroughDay() < target) {
+            data.updateProductionSite(latest.withCompactedThrough(target));
+        }
+        if (removed > 0) {
+            LOGGER.debug("Compacted {} historical production receipt(s) for site {}", removed, siteId);
+        }
     }
 
     private void deliverIfDue(ProductionSiteRecord site, Map<Long, String> owners, long nowTick)
@@ -1023,13 +1349,11 @@ public final class ProductionSiteService {
         long rawNow = gameTime.getAsLong();
         long now = Math.max(0L, rawNow);
         long day = Math.floorDiv(Math.max(0L, rawNow), TICKS_PER_DAY);
-        long depositCapacity = definition.specialRule() == SpecialRule.FUEL_DEPOSIT
-                ? definition.fuelDepositCapacity() : 0L;
         ProductionSiteRecord site = new ProductionSiteRecord(UUID.randomUUID(), definition.id(),
                 dimension, position, buildingId, 0, owner.factionId(), owner.id(), owner.cultureId(),
-                Status.ACTIVE, 1, 1, "", List.of(), definition.dormitoryCapacity(),
+                Status.INACTIVE, 1, 1, "", List.of(), definition.dormitoryCapacity(),
                 definition.workplaceJobs(), definition.storageCapacity(), Map.of(), 0L,
-                depositCapacity, depositCapacity, day, day, -1L, now, now, "created");
+                0L, 0L, day, day, -1L, now, now, "planned; awaiting construction completion");
         // Physical external facility: plan the real building project through the existing
         // construction pipeline before persisting an active site. Live runtime requires the
         // construction service and an owner warehouse to supply the structure.
@@ -1059,6 +1383,250 @@ public final class ProductionSiteService {
         }
         data.addProductionSite(site);
         return site;
+    }
+
+    // --- Structure diagnostics and material-backed repair ------------------------------------
+
+    public ProductionStructureValidator.Inspection diagnoseSite(UUID siteId) throws SettlementDataException {
+        if (server == null) throw new SettlementDataException("server is unavailable for structure diagnostics");
+        ProductionSiteRecord site = siteId == null ? null : data.productionSite(siteId).orElse(null);
+        if (site == null) throw new SettlementDataException("unknown production site: " + siteId);
+        ServerLevel level = server.getLevel(ProductionStructureValidator.dimensionKey(site.dimension()));
+        return ProductionStructureValidator.inspect(data, level, site);
+    }
+
+    /**
+     * Plans a material-backed repair project for only the missing/invalid blueprint blocks. Uses the
+     * existing ConstructionProject reservation and ProjectExecutor path and respects warehouse
+     * ownership/reservations. Returns an existing active repair project on duplicate requests.
+     */
+    public ConstructionProject planRepair(UUID siteId) throws SettlementDataException {
+        if (server == null) throw new SettlementDataException("server is unavailable for production repair");
+        ProductionSiteRecord site = siteId == null ? null : data.productionSite(siteId).orElse(null);
+        if (site == null) throw new SettlementDataException("unknown production site: " + siteId);
+        if (site.status() == Status.QUARANTINED || site.status() == Status.LEGACY_DISABLED) {
+            throw new SettlementDataException("cannot repair " + site.status() + " production site");
+        }
+        String prefix = REPAIR_MESSAGE_PREFIX + site.id() + ":";
+        for (ConstructionProject existing : data.projects()) {
+            if (existing.message().startsWith(prefix) && !existing.status().isTerminal()) {
+                return existing;
+            }
+        }
+        ServerLevel level = server.getLevel(ProductionStructureValidator.dimensionKey(site.dimension()));
+        ProductionStructureValidator.Inspection inspection = ProductionStructureValidator.inspect(data, level, site);
+        if (inspection.state() == ProductionStructureValidator.InspectionState.UNLOADED) {
+            throw new SettlementDataException("structure chunks are not loaded; repair deferred without force-loading");
+        }
+        if (inspection.ready()) {
+            if (site.status() == Status.DAMAGED) {
+                data.updateProductionSite(site.withStatus(Status.ACTIVE,
+                        "structure validated; production resumed", Math.max(0L, gameTime.getAsLong())));
+            }
+            return null;
+        }
+        SettlementRecord owner = site.ownerSettlementId() == null ? null
+                : data.get(site.ownerSettlementId()).orElse(null);
+        if (owner == null || !data.isSettlementActive(owner.id())) {
+            throw new SettlementDataException("owner settlement is unavailable; repair refused");
+        }
+        BuildingDefinition definition = BuildingRegistry.current().get(site.buildingId()).orElse(null);
+        if (definition == null) throw new SettlementDataException("building definition missing: " + site.buildingId());
+        BuildingInstance building = ProductionStructureValidator.completedBuilding(data, site)
+                .orElseThrow(() -> new SettlementDataException(
+                        "completed building instance is not recorded; repair requires completed facility"));
+        var warehouse = data.centralWarehouse(owner.id()).orElse(null);
+        if (warehouse == null || warehouse.containers().isEmpty()) {
+            throw new SettlementDataException("owner settlement has no central warehouse for repair materials");
+        }
+        List<AdaptationOperation> repairs = new ArrayList<>();
+        List<StructureBlueprint.BlockPlacement> mismatches = new ArrayList<>(inspection.mismatches());
+        mismatches.sort(Comparator.comparingInt(StructureBlueprint.BlockPlacement::y)
+                .thenComparingInt(StructureBlueprint.BlockPlacement::x)
+                .thenComparingInt(StructureBlueprint.BlockPlacement::z));
+        for (StructureBlueprint.BlockPlacement mismatch : mismatches) {
+            repairs.add(new AdaptationOperation(mismatch.x(), mismatch.y(), mismatch.z(), mismatch.blockState()));
+        }
+        Map<ItemResource, Integer> required = ProductionStructureValidator.materialRequirements(mismatches);
+        long tick = Math.max(0L, gameTime.getAsLong());
+        int attempt = (int) data.projects().stream().filter(project -> project.message().startsWith(prefix)).count();
+        UUID projectId = UUID.nameUUIDFromBytes(("newfrontiers:production-repair:" + site.id() + ":"
+                + site.siteRevision() + ":" + attempt + ":" + mismatches.size())
+                .getBytes(StandardCharsets.UTF_8));
+        while (data.project(projectId).isPresent()) {
+            attempt++;
+            projectId = UUID.nameUUIDFromBytes(("newfrontiers:production-repair:" + site.id() + ":"
+                    + site.siteRevision() + ":" + attempt + ":" + mismatches.size())
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+        ConstructionProject project = new ConstructionProject(projectId, owner.id(), site.buildingId(),
+                ProductionStructureValidator.dimensionKey(site.dimension()), site.position(),
+                warehouse.containers().getFirst(), com.newfrontiers.construction.ProjectStatus.PLANNED,
+                0, required, Map.of(), tick, tick,
+                REPAIR_MESSAGE_PREFIX + site.id() + ":" + mismatches.size() + " block(s)",
+                0, true, List.of(), building.rotation(), repairs);
+        ServerConstructionWorld world = new ServerConstructionWorld(server);
+        project = MaterialSupply.initialReservation(data, world, BuildingRegistry.current(), project, tick);
+        data.addProject(project);
+        LOGGER.info("Planned production repair project {} for site {} ({} missing block(s), {} material type(s), status {})",
+                project.id(), site.id(), mismatches.size(), required.size(), project.status());
+        return project;
+    }
+
+    /** Advances a planned repair immediately with bounded executor batches and validates recovery. */
+    public ConstructionProject repairSite(UUID siteId, int maxBlocks) throws SettlementDataException {
+        ConstructionProject project = planRepair(siteId);
+        if (project == null) return null;
+        ServerConstructionWorld world = new ServerConstructionWorld(server);
+        ProjectExecutor executor = new ProjectExecutor();
+        int budget = Math.max(1, Math.min(maxBlocks, 4096));
+        long tick = Math.max(0L, gameTime.getAsLong());
+        for (int batch = 0; batch < 64 && !project.status().isTerminal(); batch++) {
+            ProjectExecutor.StepResult result = executor.step(data, world, BuildingRegistry.current(),
+                    project, tick + batch, budget);
+            project = result.project();
+            if (result.completed() || result.blocked()) break;
+        }
+        if (project.status() == com.newfrontiers.construction.ProjectStatus.FAILED
+                || project.status() == com.newfrontiers.construction.ProjectStatus.CANCELLED) {
+            throw new SettlementDataException("production repair project ended " + project.status());
+        }
+        ProductionSiteRecord latest = data.productionSite(siteId).orElse(null);
+        if (latest != null && latest.status() == Status.DAMAGED) {
+            tryResumeRepairedSite(latest, tick);
+        }
+        return data.project(project.id()).orElse(project);
+    }
+
+    // --- Player-directed construction and organic expansion -----------------------------------
+
+    public Optional<ResourceLocation> organicProductionNeed(SettlementRecord owner) {
+        if (owner == null || !data.isSettlementActive(owner.id())) return Optional.empty();
+        if (data.centralWarehouse(owner.id()).isEmpty()) return Optional.empty();
+        int pop = Math.max(1, owner.population());
+        Map<String, Long> balances = new HashMap<>();
+        data.economy(owner.id()).ifPresent(economy -> economy.ledger().balances()
+                .forEach((resource, amount) -> balances.put(resource.itemId().toString(), amount)));
+        Set<String> presentTypes = new HashSet<>();
+        for (ProductionSiteRecord site : data.productionSites()) {
+            if (owner.id().equals(site.ownerSettlementId())
+                    && site.status() != Status.QUARANTINED && site.status() != Status.LEGACY_DISABLED) {
+                presentTypes.add(site.typeId().toString());
+            }
+        }
+        long coal = balances.getOrDefault("minecraft:coal", 0L);
+        if (coal < Math.max(4L, pop / 2L) && !presentTypes.contains("newfrontiers:coal_mine")) {
+            return Optional.of(ResourceLocation.parse("newfrontiers:coal_mine"));
+        }
+        if (coal < Math.max(4L, pop / 2L) && pop >= 8
+                && presentTypes.contains("newfrontiers:coal_mine")
+                && !presentTypes.contains("newfrontiers:lava_lake")) {
+            return Optional.of(ResourceLocation.parse("newfrontiers:lava_lake"));
+        }
+        long wheat = balances.getOrDefault("minecraft:wheat", 0L);
+        if (wheat < Math.max(6L, pop * 2L) && !presentTypes.contains("newfrontiers:wheat_farm")) {
+            return Optional.of(ResourceLocation.parse("newfrontiers:wheat_farm"));
+        }
+        long milk = balances.getOrDefault("minecraft:milk_bucket", 0L);
+        if (milk < Math.max(3L, pop) && !presentTypes.contains("newfrontiers:dairy_farm")) {
+            return Optional.of(ResourceLocation.parse("newfrontiers:dairy_farm"));
+        }
+        long meat = balances.getOrDefault("minecraft:beef", 0L)
+                + balances.getOrDefault("minecraft:porkchop", 0L)
+                + balances.getOrDefault("minecraft:chicken", 0L);
+        if (meat < Math.max(4L, pop) && !presentTypes.contains("newfrontiers:meat_ranch")) {
+            return Optional.of(ResourceLocation.parse("newfrontiers:meat_ranch"));
+        }
+        long logs = balances.getOrDefault("minecraft:oak_log", 0L)
+                + balances.getOrDefault("minecraft:oak_planks", 0L);
+        if (logs < Math.max(8L, pop * 2L) && !presentTypes.contains("newfrontiers:sawmill")) {
+            return Optional.of(ResourceLocation.parse("newfrontiers:sawmill"));
+        }
+        long iron = balances.getOrDefault("minecraft:raw_iron", 0L);
+        if (iron < Math.max(4L, pop / 2L) && !presentTypes.contains("newfrontiers:iron_mine")) {
+            return Optional.of(ResourceLocation.parse("newfrontiers:iron_mine"));
+        }
+        return Optional.empty();
+    }
+
+    private void organicExpansionStep(long nowTick) throws SettlementDataException {
+        if (server == null) return;
+        List<SettlementRecord> settlements = new ArrayList<>(data.settlements());
+        settlements.sort(Comparator.comparing(settlement -> settlement.id().toString()));
+        if (settlements.isEmpty()) return;
+        int index = Math.floorMod(organicCursor, settlements.size());
+        organicCursor = (index + 1) % settlements.size();
+        SettlementRecord owner = settlements.get(index);
+        Long cooldown = organicCooldownUntil.get(owner.id());
+        if (cooldown != null && nowTick < cooldown) return;
+        Optional<ResourceLocation> need = organicProductionNeed(owner);
+        if (need.isEmpty()) {
+            organicCooldownUntil.put(owner.id(), nowTick + 6000L);
+            return;
+        }
+        ProductionDefinition definition = registry.get(need.get()).orElse(null);
+        if (definition == null) return;
+        BuildingDefinition chosenBuilding = BuildingRegistry.current().get(chooseBuilding(definition,
+                ResourceLocation.tryParse(owner.cultureId()))).orElse(null);
+        if (chosenBuilding == null || !chosenBuilding.isAvailableAt(owner.stage())) {
+            organicCooldownUntil.put(owner.id(), nowTick + 6000L);
+            return;
+        }
+        int availableWorkers = 0;
+        Set<UUID> construction = new HashSet<>();
+        for (var assignment : data.workers()) construction.add(assignment.npcId());
+        for (NpcRecord npc : data.npcsForSettlement(owner.id())) {
+            if (!npc.isAlive() || !npc.isResident()) continue;
+            if (construction.contains(npc.id()) || isProductionWorker(data, npc.id())) continue;
+            availableWorkers++;
+        }
+        if (availableWorkers < 1) {
+            organicCooldownUntil.put(owner.id(), nowTick + 6000L);
+            return;
+        }
+        ServerLevel level = server.getLevel(owner.dimension());
+        if (level == null) return;
+        for (int radius : new int[]{24, 32, 40}) {
+            for (int step = 0; step < 8; step++) {
+                double angle = step * Math.PI / 4.0D;
+                int x = owner.center().getX() + (int) Math.round(Math.cos(angle) * radius);
+                int z = owner.center().getZ() + (int) Math.round(Math.sin(angle) * radius);
+                int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                BlockPos candidate = new BlockPos(x, y, z);
+                if (Math.abs(x - owner.center().getX()) < PlacementValidator.SETTLEMENT_CENTER_RADIUS
+                        || Math.abs(z - owner.center().getZ()) < PlacementValidator.SETTLEMENT_CENTER_RADIUS
+                        && x == owner.center().getX() && z == owner.center().getZ()) {
+                    continue;
+                }
+                if (!level.isLoaded(candidate)) continue;
+                try {
+                    ProductionSiteRecord created = createSite(owner.id(), definition.id(), candidate);
+                    organicCooldownUntil.put(owner.id(), nowTick + 24000L);
+                    LOGGER.info("Organic production proposal created {} for settlement {} at {}",
+                            definition.id(), owner.id(), candidate.toShortString());
+                    return;
+                } catch (SettlementDataException | RuntimeException ignored) {
+                    // Deterministic candidate rejected by territory/geography/overlap; try next bounded cell.
+                }
+            }
+        }
+        organicCooldownUntil.put(owner.id(), nowTick + 6000L);
+    }
+
+    /**
+     * Player-directed construction request: validates the settlement owner permission (when a
+     * player source is present) and routes through createSite -> real ConstructionProject planning.
+     */
+    public ProductionSiteRecord requestConstruction(CommandSourceStack source, UUID ownerSettlementId,
+            ResourceLocation typeId, BlockPos position) throws SettlementDataException {
+        if (source != null && source.getEntity() instanceof net.minecraft.world.entity.player.Player player) {
+            var lifecycle = data.lifecycle(ownerSettlementId).orElse(null);
+            UUID ownerPlayer = lifecycle == null ? null : lifecycle.ownerPlayerId();
+            if (ownerPlayer != null && !ownerPlayer.equals(player.getUUID()) && !source.hasPermission(4)) {
+                throw new SettlementDataException("player does not own settlement " + ownerSettlementId);
+            }
+        }
+        return createSite(ownerSettlementId, typeId, position);
     }
 
     /** True when the NPC is currently assigned to any production site workforce. */

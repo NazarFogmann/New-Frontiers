@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 class ProductionPlacementTest {
     private static final ResourceLocation SAWMILL = ResourceLocation.parse("newfrontiers:sawmill");
     private static final ResourceLocation COAL = ResourceLocation.parse("newfrontiers:coal_mine");
-    private static final ResourceLocation FUEL = ResourceLocation.parse("newfrontiers:fuel_site");
+    private static final ResourceLocation LAVA_LAKE = ResourceLocation.parse("newfrontiers:lava_lake");
     private static final ResourceLocation WHEAT = ResourceLocation.parse("newfrontiers:wheat_farm");
     private static final ResourceLocation DAIRY = ResourceLocation.parse("newfrontiers:dairy_farm");
     private static final ResourceLocation RIVER = ResourceLocation.parse("newfrontiers:river_fishery");
@@ -69,7 +69,7 @@ class ProductionPlacementTest {
     }
 
     @Test
-    void geographyValidationCoversForestMiningFuelAgricultureAndFisheries() {
+    void geographyValidationCoversForestMiningLavaLakeAgricultureAndFisheries() {
         ProductionRegistry registry = ProductionRegistry.loadClasspath();
         BlockPos pos = new BlockPos(100, 64, 100);
         FakeTerrainProbe probe = new FakeTerrainProbe();
@@ -81,10 +81,10 @@ class ProductionPlacementTest {
 
         probe.solid = true;
         assertTrue(PlacementValidator.validateGeography(registry.get(COAL).orElseThrow(), pos, probe).valid());
-        assertTrue(PlacementValidator.validateGeography(registry.get(FUEL).orElseThrow(), pos, probe).valid());
+        assertTrue(PlacementValidator.validateGeography(registry.get(LAVA_LAKE).orElseThrow(), pos, probe).valid());
         probe.solid = false;
         assertFalse(PlacementValidator.validateGeography(registry.get(COAL).orElseThrow(), pos, probe).valid());
-        assertFalse(PlacementValidator.validateGeography(registry.get(FUEL).orElseThrow(), pos, probe).valid());
+        assertFalse(PlacementValidator.validateGeography(registry.get(LAVA_LAKE).orElseThrow(), pos, probe).valid());
 
         probe.soil = true;
         assertTrue(PlacementValidator.validateGeography(registry.get(WHEAT).orElseThrow(), pos, probe).valid());

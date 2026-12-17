@@ -52,7 +52,7 @@ class ProductionPersistenceTest {
     }
 
     @Test
-    void schema18MigratesTo19PreservingDataAndAddingEmptyProductionStores() throws Exception {
+    void schema18MigratesTo20PreservingDataAndAddingEmptyProductionStores() throws Exception {
         NewFrontiersWorldData source = NewFrontiersWorldData.empty();
         SettlementRecord town = settlement("SchemaEighteen", "newfrontiers:new_world_union");
         source.add(town);
@@ -75,8 +75,8 @@ class ProductionPersistenceTest {
         assertTrue(loaded.isWritable());
         assertTrue(loaded.wasMigrated());
         assertEquals(18, loaded.migratedFromVersion());
-        assertEquals(19, loaded.schemaVersion());
-        assertEquals(19, NewFrontiersWorldData.CURRENT_SCHEMA_VERSION);
+        assertEquals(20, loaded.schemaVersion());
+        assertEquals(20, NewFrontiersWorldData.CURRENT_SCHEMA_VERSION);
         assertTrue(loaded.isDirty());
         assertEquals(town, loaded.get(town.id()).orElseThrow());
         assertEquals(resident, loaded.npc(resident.id()).orElseThrow());
@@ -87,18 +87,18 @@ class ProductionPersistenceTest {
         assertEquals(0, loaded.rejectedCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(19, saved.getInt("schemaVersion"));
+        assertEquals(20, saved.getInt("schemaVersion"));
         assertTrue(saved.contains("productionSites", Tag.TAG_LIST));
         assertTrue(saved.contains("productionOwnershipTransfers", Tag.TAG_LIST));
         NewFrontiersWorldData reloaded = NewFrontiersWorldData.load(saved, null);
         assertFalse(reloaded.wasMigrated());
-        assertEquals(19, reloaded.schemaVersion());
+        assertEquals(20, reloaded.schemaVersion());
         assertEquals(town, reloaded.get(town.id()).orElseThrow());
         assertEquals(15L, reloaded.economy(town.id()).orElseThrow().ledger().balance(WHEAT));
         assertEquals(0, reloaded.rejectedCount());
 
         CompoundTag future = saved.copy();
-        future.putInt("schemaVersion", 20);
+        future.putInt("schemaVersion", 21);
         NewFrontiersWorldData readOnly = NewFrontiersWorldData.load(future, null);
         assertFalse(readOnly.isWritable());
         assertTrue(readOnly.loadError().contains("future schema"));

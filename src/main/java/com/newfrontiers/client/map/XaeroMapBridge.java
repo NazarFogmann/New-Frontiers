@@ -213,9 +213,13 @@ public final class XaeroMapBridge {
                 if (!marker.dimensionId().equals(dimensionId)) continue;
                 int colorIndex = FactionVisuals.waypointColorIndex(marker.factionId());
                 String symbol = marker.symbol();
-                Object waypoint = ctor.newInstance(marker.x(), marker.y(), marker.z(), marker.name(), symbol, colorIndex);
+                String waypointName = MapMarker.CATEGORY_PRODUCTION.equals(marker.category())
+                        ? marker.tooltip() : marker.name();
+                Object waypoint = ctor.newInstance(marker.x(), marker.y(), marker.z(), waypointName, symbol, colorIndex);
                 setVisibility.invoke(waypoint, visibilityOrdinal);
-                add.invoke(group, "settlement:" + marker.settlementId(), waypoint);
+                String keyPrefix = MapMarker.CATEGORY_PRODUCTION.equals(marker.category())
+                        ? "production:" : "settlement:";
+                add.invoke(group, keyPrefix + marker.settlementId(), waypoint);
                 waypointSyncCount++;
             }
             return true;

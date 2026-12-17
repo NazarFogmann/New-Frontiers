@@ -89,7 +89,7 @@ public final class PlacementValidator {
         return switch (definition.geography()) {
             case FOREST -> probe.forestBlockCount(position, FOREST_SEARCH_RADIUS) >= MIN_FOREST_BLOCKS
                     ? Result.ok() : Result.fail("forest log/leaf density too low");
-            case MINING, FUEL_DEPOSIT -> probe.isSolidGround(position)
+            case MINING -> probe.isSolidGround(position)
                     ? Result.ok() : Result.fail("position is not solid non-water ground");
             case FARMLAND, PASTURE -> probe.isSoilGround(position)
                     ? Result.ok() : Result.fail("position is not solid non-water soil");

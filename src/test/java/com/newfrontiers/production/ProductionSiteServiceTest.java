@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.newfrontiers.cartography.FactionTerritory;
+import com.newfrontiers.construction.WorkerAssignment;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import com.newfrontiers.dailylife.BedReservationRecord;
 import com.newfrontiers.core.persistence.ProductionOwnershipTransferRecord;
 import com.newfrontiers.core.persistence.ProductionSiteRecord;
 import com.newfrontiers.core.persistence.ProductionSiteRecord.Status;
@@ -42,11 +44,10 @@ class ProductionSiteServiceTest {
     private static final ItemResource LAPIS = ItemResource.parse("minecraft:lapis_lazuli");
     private static final ItemResource GOLD = ItemResource.parse("minecraft:gold_ingot");
     private static final ItemResource DIAMOND = ItemResource.parse("minecraft:diamond");
-    private static final ItemResource LIQUID_FUEL = ItemResource.parse("newfrontiers:liquid_fuel");
     private static final ResourceLocation SAWMILL = ResourceLocation.parse("newfrontiers:sawmill");
     private static final ResourceLocation COAL_MINE = ResourceLocation.parse("newfrontiers:coal_mine");
+    private static final ResourceLocation LAVA_LAKE = ResourceLocation.parse("newfrontiers:lava_lake");
     private static final ResourceLocation IRON_MINE = ResourceLocation.parse("newfrontiers:iron_mine");
-    private static final ResourceLocation FUEL_SITE = ResourceLocation.parse("newfrontiers:fuel_site");
     private static final ResourceLocation WHEAT_FARM = ResourceLocation.parse("newfrontiers:wheat_farm");
     private static final ResourceLocation NORTH_AMERICAN = ResourceLocation.parse("newfrontiers:north_american");
     private static final String UNION = "newfrontiers:new_world_union";
@@ -104,8 +105,7 @@ class ProductionSiteServiceTest {
             long depositRemaining, long processedDay, long transferDay, int ownershipRevision) {
         SettlementRecord owner = ownerId == null ? null : data.get(ownerId).orElseThrow();
         ProductionDefinition definition = registry.get(typeId).orElseThrow();
-        long depositCapacity = definition.specialRule() == SpecialRule.FUEL_DEPOSIT
-                ? definition.fuelDepositCapacity() : 0L;
+        long depositCapacity = 0L;
         return new ProductionSiteRecord(id, typeId, Level.OVERWORLD.location().toString(), pos,
                 definition.allowedBuildingIds().getFirst(), 0,
                 owner == null ? UNION : owner.factionId(), ownerId,
@@ -407,34 +407,55 @@ class ProductionSiteServiceTest {
     }
 
     @Test
-    void fuelDepositRegeneratesBoundedAndDepletes() throws Exception {
-        ProductionDefinition fuel = new ProductionDefinition(FUEL_SITE, "Fuel", "fuel",
-                Geography.FUEL_DEPOSIT, ResourceLocation.parse("newfrontiers:fuel_extractor"),
-                List.of(new ProductionDefinition.Output(LIQUID_FUEL, 9L)), 1, 1, 512L,
-                List.of(ResourceLocation.parse("newfrontiers:fuel_site_nwu")), SpecialRule.FUEL_DEPOSIT,
-                0, 0, 0, 10L, 4L);
-        registry = ProductionRegistry.of(Map.of(FUEL_SITE, fuel));
-        UUID owner = addSettlement("Fuel");
+    void lavaLakeProducesExactlyOnePointFiveTimesRegularCoalMine() throws Exception {
+        UUID owner = addSettlement("Multiplier");
         addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
-        UUID worker = addNpc(owner, "newfrontiers:fuel_extractor", SITE_POS);
-        ProductionSiteRecord site = addSite(owner, FUEL_SITE, SITE_POS, List.of(worker), Map.of(),
-                0L, 10L, 0L, 0L);
-        ProductionSiteService service = new ProductionSiteService(data, registry, gameTime::get,
-                null, null, NO_CREATION).configureLimits(256, 30);
-
+        UUID coalWorker = addNpc(owner, "newfrontiers:miner", SITE_POS);
+        UUID lavaWorker = addNpc(owner, "newfrontiers:miner", new BlockPos(1002, 64, 1000));
         gameTime.set(24000L);
-        service.runPass();
-        assertEquals(9L, balance(owner, LIQUID_FUEL));
-        assertEquals(1L, data.productionSite(site.id()).orElseThrow().depositRemaining());
-        gameTime.set(2L * 24000L);
-        service.runPass();
-        assertEquals(14L, balance(owner, LIQUID_FUEL));
-        assertEquals(0L, data.productionSite(site.id()).orElseThrow().depositRemaining());
-        gameTime.set(3L * 24000L);
-        service.runPass();
-        assertEquals(18L, balance(owner, LIQUID_FUEL));
-        assertEquals(0L, data.productionSite(site.id()).orElseThrow().depositRemaining());
-        assertEquals(0L, data.productionSite(site.id()).orElseThrow().inventoryTotal());
+        ProductionSiteRecord coalSite = addSite(owner, COAL_MINE, SITE_POS, List.of(coalWorker),
+                Map.of(), 0L, 0L, 0L, 0L);
+        ProductionSiteRecord lavaSite = addSite(owner, LAVA_LAKE, new BlockPos(1002, 64, 1000),
+                List.of(lavaWorker), Map.of(), 0L, 0L, 0L, 0L);
+        new ProductionSiteService(data, registry, gameTime::get, null, null, NO_CREATION)
+                .configureLimits(256, 30).runPass();
+        long coal = balance(owner, COAL);
+        // coal mine: 4/worker; lava lake: floor((4*3 + 0)/2) = 6/worker.
+        assertEquals(10L, coal);
+        ProductionSiteRecord lavaAfter = data.productionSite(lavaSite.id()).orElseThrow();
+        assertEquals(0L, lavaAfter.productionRemainder());
+        assertEquals(1L, lavaAfter.lastTransferDay());
+        assertEquals(0L, data.productionSite(coalSite.id()).orElseThrow().productionRemainder());
+    }
+
+    @Test
+    void fractionalMultiplierRemainderAccumulatesAcrossDaysAndSurvivesRestart() throws Exception {
+        ResourceLocation oddSite = ResourceLocation.parse("newfrontiers:odd_test");
+        ProductionDefinition odd = new ProductionDefinition(oddSite, "Odd Test", "test",
+                Geography.MINING, ResourceLocation.parse("newfrontiers:miner"),
+                List.of(new ProductionDefinition.Output(COAL, 3L)), 1, 1, 512L,
+                List.of(ResourceLocation.parse("newfrontiers:coal_mine_nwu")),
+                SpecialRule.NONE, 0, 0, 0, 3L, 2L);
+        registry = ProductionRegistry.of(Map.of(oddSite, odd));
+        UUID owner = addSettlement("Fractional");
+        addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
+        UUID worker = addNpc(owner, "newfrontiers:miner", SITE_POS);
+        gameTime.set(24000L);
+        ProductionSiteRecord site = addSite(owner, oddSite, SITE_POS, List.of(worker), Map.of(),
+                0L, 0L, 0L, 0L);
+        new ProductionSiteService(data, registry, gameTime::get, null, null, NO_CREATION)
+                .configureLimits(256, 30).runPass();
+        assertEquals(4L, balance(owner, COAL));
+        ProductionSiteRecord afterDay1 = data.productionSite(site.id()).orElseThrow();
+        assertEquals(1L, afterDay1.productionRemainder());
+        NewFrontiersWorldData reloaded = reload(data);
+        AtomicLong time = new AtomicLong(2L * 24000L);
+        new ProductionSiteService(reloaded, registry, time::get, null, null, NO_CREATION)
+                .configureLimits(256, 30).runPass();
+        assertEquals(9L, reloaded.economy(owner).orElseThrow().ledger().balance(COAL));
+        ProductionSiteRecord afterDay2 = reloaded.productionSite(site.id()).orElseThrow();
+        assertEquals(0L, afterDay2.productionRemainder());
+        assertTrue(reloaded.isOperationApplied("production:" + site.id() + ":day:2:process"));
     }
 
     @Test
@@ -443,7 +464,7 @@ class ProductionSiteServiceTest {
                 Geography.FARMLAND, ResourceLocation.parse("newfrontiers:farmer"),
                 List.of(new ProductionDefinition.Output(WHEAT, 6L)), 4, 4, 10L,
                 List.of(ResourceLocation.parse("newfrontiers:wheat_farm_nwu")), SpecialRule.NONE,
-                0, 0, 0, 0L, 0L);
+                0, 0, 0, 1L, 1L);
         registry = ProductionRegistry.of(Map.of(WHEAT_FARM, capped));
         UUID owner = addSettlement("Capped");
         addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
@@ -716,5 +737,160 @@ class ProductionSiteServiceTest {
         assertEquals(1, service.cursor());
         assertEquals(1L, data.productionSite(ids.get(4)).orElseThrow().lastProcessedDay());
         assertTrue(service.metricsSummary().contains("work=6"));
+    }
+
+    // --- Generation 2.9.7 beds, retention, cursor ---------------------------------------------
+
+    @Test
+    void bedReservationsAreCanonicalUniqueAndPersistAcrossRestart() throws Exception {
+        UUID owner = addSettlement("Beds");
+        addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
+        for (int i = 0; i < 4; i++) {
+            addNpc(owner, "Resident " + i, NpcRecord.NO_PROFESSION, new BlockPos(i, 64, 0), NpcLifeState.ALIVE);
+        }
+        gameTime.set(24000L);
+        ProductionSiteRecord site = addSite(owner, WHEAT_FARM, SITE_POS, List.of(), Map.of(),
+                0L, 0L, 0L, 0L);
+        service(NO_CREATION).runPass();
+        ProductionSiteRecord after = data.productionSite(site.id()).orElseThrow();
+        assertEquals(4, after.workerNpcIds().size());
+        var beds = data.bedReservations().stream()
+                .filter(r -> r.active() && after.workerNpcIds().contains(r.npcId())).toList();
+        assertEquals(4, beds.size());
+        assertEquals(4, beds.stream().map(BedReservationRecord::bedPos).distinct().count());
+        assertTrue(beds.stream().allMatch(r -> r.settlementId().equals(owner)));
+        NewFrontiersWorldData reloaded = reload(data);
+        AtomicLong time = new AtomicLong(48000L);
+        new ProductionSiteService(reloaded, registry, time::get, null, null, NO_CREATION)
+                .configureLimits(256, 30).runPass();
+        ProductionSiteRecord persisted = reloaded.productionSite(site.id()).orElseThrow();
+        assertEquals(after.workerNpcIds(), persisted.workerNpcIds());
+        assertEquals(4, reloaded.bedReservations().size());
+        assertEquals(4, reloaded.bedReservations().stream().map(BedReservationRecord::bedPos).distinct().count());
+    }
+
+    @Test
+    void bedReservationReleasesOnDeathAndSkipsBedClaimedByResident() throws Exception {
+        UUID owner = addSettlement("BedLifecycle");
+        addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
+        UUID resident = addNpc(owner, "Ordinary Resident", NpcRecord.NO_PROFESSION, new BlockPos(0, 64, 0), NpcLifeState.ALIVE);
+        data.addWorker(new WorkerAssignment(UUID.randomUUID(), resident, UUID.randomUUID(), "builder",
+                WorkerAssignment.Status.ASSIGNED, 0L));
+        for (int i = 0; i < 5; i++) {
+            addNpc(owner, "Worker Candidate " + i, NpcRecord.NO_PROFESSION, new BlockPos(i, 64, 0), NpcLifeState.ALIVE);
+        }
+        // Ordinary resident holds the first synthetic production bed slot.
+        BlockPos claimed = SITE_POS;
+        data.putBedReservation(new BedReservationRecord(UUID.randomUUID(), resident, owner,
+                Level.OVERWORLD.location().toString(), claimed, 1, true, 1L));
+        gameTime.set(24000L);
+        ProductionSiteRecord site = addSite(owner, WHEAT_FARM, SITE_POS, List.of(), Map.of(),
+                0L, 0L, 0L, 0L);
+        service(NO_CREATION).runPass();
+        ProductionSiteRecord after = data.productionSite(site.id()).orElseThrow();
+        assertEquals(3, after.workerNpcIds().size(),
+                "one of four dormitory beds is claimed by an ordinary resident");
+        assertTrue(data.bedReservations().stream().noneMatch(r -> r.npcId().equals(resident)
+                && r.bedPos().equals(claimed) && !r.active()));
+        assertTrue(data.bedReservations().stream().anyMatch(r -> r.npcId().equals(resident)
+                && r.bedPos().equals(claimed) && r.active()), "resident reservation remains authoritative");
+        assertTrue(data.bedReservations().stream().filter(r -> after.workerNpcIds().contains(r.npcId()))
+                .noneMatch(r -> r.bedPos().equals(claimed)), "production workers must not steal claimed bed");
+
+        UUID victim = after.workerNpcIds().getFirst();
+        NpcRecord dead = data.npc(victim).orElseThrow();
+        NpcRecord deadRecord = new NpcRecord(dead.id(), dead.settlementId(), dead.name(), dead.cultureId(),
+                dead.factionId(), dead.professionId(), dead.dimension(), dead.homePosition(),
+                dead.workplacePosition(), dead.needs(), NpcLifeState.DEAD, dead.entityUuid(),
+                dead.createdTick());
+        data.updateNpc(deadRecord);
+        gameTime.set(48000L);
+        service(NO_CREATION).runPass();
+        ProductionSiteRecord replaced = data.productionSite(site.id()).orElseThrow();
+        assertFalse(replaced.workerNpcIds().contains(victim));
+        assertTrue(data.bedReservations().stream().noneMatch(r -> r.npcId().equals(victim) && r.active()));
+        assertEquals(3, replaced.workerNpcIds().size());
+    }
+
+    @Test
+    void bedReservationsTransferOnCaptureWithoutDuplication() throws Exception {
+        UUID oldOwner = addSettlement("Old Bed Town", UNION, NORTH_AMERICAN.toString(), new BlockPos(0, 64, 0));
+        UUID newOwner = addSettlement("New Bed Town", PACT, NORTH_AMERICAN.toString(), new BlockPos(500, 64, 0));
+        addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
+        UUID territoryId = data.factionTerritories().getFirst().id();
+        UUID worker = addNpc(oldOwner, "newfrontiers:farmer", SITE_POS);
+        gameTime.set(5L * 24000L);
+        ProductionSiteRecord site = addSite(oldOwner, WHEAT_FARM, SITE_POS, List.of(worker),
+                Map.of(), 0L, 0L, 5L, 5L);
+        // Establish a canonical bed reservation owned by old settlement.
+        data.putBedReservation(new BedReservationRecord(UUID.randomUUID(), worker, oldOwner,
+                Level.OVERWORLD.location().toString(), SITE_POS, 1, true, 1L));
+        setTerritoryOwner(territoryId, PACT);
+        service(NO_CREATION).runPass();
+        var beds = data.bedReservations().stream().filter(r -> r.active() && r.npcId().equals(worker)).toList();
+        assertEquals(1, beds.size(), "capture preserves exactly one bed reservation per worker");
+        assertEquals(newOwner, beds.getFirst().settlementId());
+        assertEquals(SITE_POS, beds.getFirst().bedPos());
+    }
+
+    @Test
+    void historicalReceiptsCompactAndCompactedDaysCannotReplay() throws Exception {
+        UUID owner = addSettlement("Retention");
+        addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
+        UUID worker = addNpc(owner, "newfrontiers:farmer", SITE_POS);
+        gameTime.set(3L * 24000L);
+        ProductionSiteRecord site = addSite(owner, WHEAT_FARM, SITE_POS, List.of(worker),
+                Map.of(), 0L, 0L, 0L, 0L);
+        service(NO_CREATION).runPass();
+        ProductionSiteRecord processed = data.productionSite(site.id()).orElseThrow();
+        assertEquals(3L, processed.lastProcessedDay());
+        assertEquals(3L, processed.receiptsCompactedThroughDay());
+        assertEquals(18L, balance(owner, WHEAT));
+        assertFalse(data.isOperationApplied("production:" + site.id() + ":day:1:process"));
+        assertFalse(data.isOperationApplied("production:" + site.id() + ":day:2:process"));
+        assertTrue(data.isOperationApplied("production:" + site.id() + ":day:3:process"));
+        assertTrue(data.isOperationApplied("production:" + site.id() + ":day:3:transfer:1"));
+        // Time rollback/replay attempt cannot re-run compacted historical days.
+        gameTime.set(24000L);
+        service(NO_CREATION).runPass();
+        assertEquals(18L, balance(owner, WHEAT));
+        assertEquals(3L, data.productionSite(site.id()).orElseThrow().lastProcessedDay());
+        // Next day still processes exactly once after restart.
+        NewFrontiersWorldData reloaded = reload(data);
+        AtomicLong time = new AtomicLong(4L * 24000L);
+        new ProductionSiteService(reloaded, registry, time::get, null, null, NO_CREATION)
+                .configureLimits(256, 30).runPass();
+        assertEquals(24L, reloaded.economy(owner).orElseThrow().ledger().balance(WHEAT));
+        assertEquals(4L, reloaded.productionSite(site.id()).orElseThrow().receiptsCompactedThroughDay());
+    }
+
+    @Test
+    void schedulerCursorPersistsAcrossRestartsAndCoversEverySiteFairly() throws Exception {
+        UUID owner = addSettlement("Fairness");
+        addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
+        List<UUID> ids = new ArrayList<>();
+        gameTime.set(24000L);
+        for (int i = 0; i < 5; i++) {
+            ProductionSiteRecord site = addSite(owner, WHEAT_FARM, new BlockPos(1000 + i, 64, 1000),
+                    List.of(), Map.of(), 0L, 0L, 0L, 0L);
+            ids.add(site.id());
+        }
+        ProductionSiteService first = service(NO_CREATION);
+        first.configureLimits(2, 30);
+        first.runPass();
+        assertEquals(2, first.cursor());
+        assertEquals(2, data.productionSchedulerCursor());
+        NewFrontiersWorldData current = reload(data);
+        for (int pass = 0; pass < 3; pass++) {
+            ProductionSiteService next = new ProductionSiteService(current, registry, gameTime::get,
+                    null, null, NO_CREATION).configureLimits(2, 30);
+            assertEquals((pass == 0 ? 2 : pass == 1 ? 4 : 1), next.cursor());
+            next.runPass();
+            current = reload(current);
+        }
+        for (UUID id : ids) {
+            assertEquals(1L, current.productionSite(id).orElseThrow().lastProcessedDay(),
+                    "every site must be processed across bounded restarted passes");
+        }
     }
 }

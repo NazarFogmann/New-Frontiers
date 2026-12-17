@@ -1,0 +1,20 @@
+{
+  "id": "newfrontiers:lava_lake",
+  "display_name": "Lava Lake",
+  "industry": "mining",
+  "geography": "MINING",
+  "profession_id": "newfrontiers:miner",
+  "outputs": [
+    {"item": "minecraft:coal", "per_worker_per_day": 4}
+  ],
+  "production_multiplier": {"numerator": 3, "denominator": 2},
+  "workplace_jobs": 4,
+  "dormitory_capacity": 4,
+  "storage_capacity": 512,
+  "allowed_building_ids": [
+    "newfrontiers:lava_lake_nwu",
+    "newfrontiers:lava_lake_european",
+    "newfrontiers:lava_lake_eastern"
+  ],
+  "special_rule": "NONE"
+}

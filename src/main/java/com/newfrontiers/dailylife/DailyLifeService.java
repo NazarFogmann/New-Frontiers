@@ -265,9 +265,8 @@ public final class DailyLifeService {
             return;
         }
         if (com.newfrontiers.production.ProductionSiteService.isProductionWorker(data, npc.id())) {
-            // External production-site workers live/work at their site dormitory/worksite; they do
-            // not consume city worksite or bed reservations.
-            releaseBedForNpc(npc.id(), tick, false);
+            // External production-site workers keep their canonical site bed reservations and do
+            // not consume city worksite or daily schedules.
             data.removeDailySchedule(npc.id());
             return;
         }
