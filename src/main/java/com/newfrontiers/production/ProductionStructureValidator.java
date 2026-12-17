@@ -163,7 +163,7 @@ public final class ProductionStructureValidator {
                     }
                 }
                 if (property == null) return false;
-                if (!String.valueOf(actual.getValue(property)).equals(value)) return false;
+                if (!serializedPropertyValue(property, actual).equals(value)) return false;
             }
             return true;
         } catch (CommandSyntaxException | RuntimeException e) {
@@ -187,5 +187,11 @@ public final class ProductionStructureValidator {
     public static ResourceKey<Level> dimensionKey(String dimensionId) {
         ResourceLocation id = ResourceLocation.tryParse(dimensionId);
         return id == null ? Level.OVERWORLD : ResourceKey.create(Registries.DIMENSION, id);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static String serializedPropertyValue(
+            net.minecraft.world.level.block.state.properties.Property property, BlockState state) {
+        return property.getName(state.getValue(property));
     }
 }

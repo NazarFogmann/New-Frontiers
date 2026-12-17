@@ -173,7 +173,7 @@ public final class ServerConstructionWorld implements ConstructionWorld {
                         break;
                     }
                 }
-                if (property == null || !String.valueOf(actual.getValue(property)).equals(value)) return false;
+                if (property == null || !serializedPropertyValue(property, actual).equals(value)) return false;
             }
             return true;
         } catch (CommandSyntaxException | RuntimeException e) {
@@ -268,6 +268,12 @@ public final class ServerConstructionWorld implements ConstructionWorld {
     public int maxBuildHeight(ResourceKey<Level> dimension) {
         ServerLevel level = level(dimension);
         return level == null ? 320 : level.getMaxBuildHeight();
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static String serializedPropertyValue(
+            net.minecraft.world.level.block.state.properties.Property property, BlockState state) {
+        return property.getName(state.getValue(property));
     }
 
     private static Optional<Block> parseBlock(ServerLevel level, String state) {
