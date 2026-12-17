@@ -3183,6 +3183,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         markDirty();
         protectionChanged();
+        bumpMapRevision();
     }
 
     public void updateRailwayStation(RailwayStation station) throws SettlementDataException {
@@ -3193,6 +3194,7 @@ public final class NewFrontiersWorldData extends SavedData {
         railwayStations.put(station.id(), station);
         markDirty();
         protectionChanged();
+        bumpMapRevision();
     }
 
     public Optional<RailwayStation> removeRailwayStation(UUID id) throws SettlementDataException {
@@ -3204,6 +3206,7 @@ public final class NewFrontiersWorldData extends SavedData {
         if (removed != null) {
             markDirty();
             protectionChanged();
+            bumpMapRevision();
         }
         return Optional.ofNullable(removed);
     }
