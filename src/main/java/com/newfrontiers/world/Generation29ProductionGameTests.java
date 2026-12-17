@@ -388,7 +388,13 @@ public final class Generation29ProductionGameTests {
             var repairedWrong = service.repairSite(siteId, 64);
             if (repairedWrong == null || repairedWrong.status() != ProjectStatus.COMPLETED
                     || !ProductionStructureValidator.matches(level, targetPos, target.blockState())) {
-                helper.fail("wrong-state repair failed");
+                helper.fail("wrong-state repair failed: project="
+                        + (repairedWrong == null ? "null" : repairedWrong.status() + " "
+                        + repairedWrong.message() + " consumed=" + repairedWrong.consumedMaterials())
+                        + " actual=" + level.getBlockState(targetPos) + " expected=" + target.blockState()
+                        + " siteStatus=" + data.productionSite(siteId).map(ProductionSiteRecord::status)
+                        + " siteMessage=" + data.productionSite(siteId).map(ProductionSiteRecord::message)
+                        + " chest=" + chest.getItem(0));
                 return;
             }
             helper.succeed();
