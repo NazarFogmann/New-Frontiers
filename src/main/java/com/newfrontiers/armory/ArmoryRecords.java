@@ -343,6 +343,28 @@ public final class ArmoryRecords {
                     "weapon delivered to faction warehouse");
         }
 
+        public DeathRecoveryRecord withPendingWeapon(ItemStack nextPending, long tick, String note) {
+            return new DeathRecoveryRecord(id, npcId, settlementId, originalFaction, controllingFaction,
+                    dimension, deathPos, stage,
+                    nextPending == null ? ItemStack.EMPTY : nextPending.copy(),
+                    warehouseSettlementId, warehousePos, ammoStacks, ammoReleased, moneyLootId,
+                    createdTick, tick, note == null ? message : note);
+        }
+
+        public DeathRecoveryRecord withWarehouseTarget(UUID settlement, BlockPos pos, long tick, String note) {
+            return new DeathRecoveryRecord(id, npcId, settlementId, originalFaction, controllingFaction,
+                    dimension, deathPos, Stage.WEAPON_RECOVERY_PREPARED, pendingWeapon,
+                    settlement, pos, ammoStacks, ammoReleased, moneyLootId, createdTick, tick, note);
+        }
+
+        public DeathRecoveryRecord withWeaponStoredAt(ItemStack nextPending, UUID settlement, BlockPos pos,
+                long tick, String note) {
+            return new DeathRecoveryRecord(id, npcId, settlementId, originalFaction, controllingFaction,
+                    dimension, deathPos, Stage.WEAPON_STORED_OR_ESCROWED,
+                    nextPending == null ? ItemStack.EMPTY : nextPending.copy(),
+                    settlement, pos, ammoStacks, ammoReleased, moneyLootId, createdTick, tick, note);
+        }
+
         public DeathRecoveryRecord withAmmoReleased(long tick) {
             return new DeathRecoveryRecord(id, npcId, settlementId, originalFaction, controllingFaction,
                     dimension, deathPos, Stage.AMMUNITION_RELEASED, pendingWeapon, warehouseSettlementId,

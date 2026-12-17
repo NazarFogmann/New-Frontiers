@@ -644,17 +644,17 @@ public final class NewFrontiersCommands {
         var service = lifecycleServiceOrFail(source);
         if (service == null) return 0;
         var data = settlements().worldData();
-        long total = service.totalCurrencySupply();
-        long treasuries = data.economies().stream().mapToLong(e -> e.currencyBalance()).sum();
-        long wallets = data.playerWallets().stream().mapToLong(w -> w.balance()).sum();
-        long estates = data.conquestEstates().stream().mapToLong(e -> e.balance()).sum();
-        long purses = data.npcPurses().stream().mapToLong(p -> p.balance()).sum();
-        long pendingLoot = data.moneyLoot().stream()
-                .filter(l -> l.status() == com.newfrontiers.armory.ArmoryRecords.MoneyLootRecord.Status.PENDING)
-                .mapToLong(l -> l.amount()).sum();
-        source.sendSuccess(() -> Component.literal(PREFIX + "Currency supply total=" + total
-                + " treasuries=" + treasuries + " wallets=" + wallets + " estates=" + estates
-                + " npcPurses=" + purses + " pendingMoneyLoot=" + pendingLoot
+        var report = com.newfrontiers.economy.MonetaryReport.from(data);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Currency supply total=" + report.totalSupply()
+                + " treasuries=" + report.treasuryTotal() + " reservedTariffs=" + report.reservedCurrency()
+                + " availableTreasury=" + report.availableTreasury() + " wallets=" + report.walletTotal()
+                + " estates=" + report.estateTotal() + " npcPurses=" + report.npcPurseTotal()
+                + " caravanEscrow=" + report.caravanEscrowTotal()
+                + " pendingMoneyLoot=" + report.pendingMoneyLootTotal()
+                + " pendingDebits=" + report.pendingDebits()
+                + " armoryPendingDebits=" + report.armoryPendingDebits()
+                + " marketPendingDebits=" + report.marketPendingDebits()
+                + " completedPurchaseSinks=" + report.completedPurchaseSinks()
                 + " estateAccounts=" + data.conquestEstates().size()), false);
         return 1;
     }
@@ -2974,8 +2974,15 @@ public final class NewFrontiersCommands {
         }
         var report = service.monetaryReport();
         source.sendSuccess(() -> Component.literal(PREFIX + "Monetary report: settlements=" + report.settlements()
-                + " treasuryTotal=" + report.treasuryTotal() + " walletTotal=" + report.walletTotal()
+                + " treasuryTotal=" + report.treasuryTotal() + " reserved=" + report.reservedCurrency()
+                + " availableTreasury=" + report.availableTreasury()
+                + " walletTotal=" + report.walletTotal() + " estateTotal=" + report.estateTotal()
+                + " npcPurses=" + report.npcPurseTotal()
+                + " caravanEscrow=" + report.caravanEscrowTotal()
+                + " pendingMoneyLoot=" + report.pendingMoneyLootTotal()
                 + " totalSupply=" + report.totalSupply() + " pendingDebits=" + report.pendingDebits()
+                + " armoryPendingDebits=" + report.armoryPendingDebits()
+                + " marketPendingDebits=" + report.marketPendingDebits()
                 + " completedPurchaseSinks=" + report.completedPurchaseSinks()
                 + " transactions=" + report.transactions() + " openOffers=" + report.openOffers()), false);
         return 1;
@@ -3750,8 +3757,11 @@ public final class NewFrontiersCommands {
                 sendDetail(source, rule.id(), rule.inputs() + " -> " + rule.outputs()
                         + " every " + rule.intervalTicks() + " ticks, enabled=" + rule.enabled());
             }
+            var worldData = settlements().worldData();
+            long reserved = worldData.reservedCurrency(settlementId);
+            long available = worldData.availableCurrency(settlementId);
             sendDetail(source, "currency", "balance=" + economy.currencyBalance()
-                    + " credits");
+                    + " reserved=" + reserved + " available=" + available + " credits");
             return 1;
         } catch (SettlementDataException e) {
             source.sendFailure(Component.literal(PREFIX + e.getMessage()));
@@ -3766,20 +3776,19 @@ public final class NewFrontiersCommands {
             return 0;
         }
         UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var worldData = settlements().worldData();
+        if (worldData.isEconomyQuarantined(settlementId)) {
+            source.sendFailure(Component.literal(PREFIX + "Currency settlement " + settlementId
+                    + " is quarantined: " + worldData.economyQuarantineReason(settlementId).orElse("unknown")));
+            return 0;
+        }
         try {
             SettlementEconomy economy = economyService.economy(settlementId);
-            long reserved = 0L;
-            long available = economy.currencyBalance();
-            RailwayService railway = RailwayService.current().orElse(null);
-            if (railway != null) {
-                reserved = economy.currencyBalance() - railway.tariffs().availableBalance(settlementId);
-                available = railway.tariffs().availableBalance(settlementId);
-            }
-            long reservedFinal = reserved;
-            long availableFinal = available;
+            long reserved = worldData.reservedCurrency(settlementId);
+            long available = worldData.availableCurrency(settlementId);
             source.sendSuccess(() -> Component.literal(PREFIX + "Currency settlement " + settlementId
-                    + ": balance=" + economy.currencyBalance() + " reserved=" + reservedFinal
-                    + " available=" + availableFinal + " credits"), false);
+                    + ": balance=" + economy.currencyBalance() + " reserved=" + reserved
+                    + " available=" + available + " credits"), false);
             return 1;
         } catch (SettlementDataException e) {
             source.sendFailure(Component.literal(PREFIX + e.getMessage()));

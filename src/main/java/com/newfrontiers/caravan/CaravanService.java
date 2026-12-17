@@ -23,6 +23,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Transactional virtual overland caravans between settlements.
@@ -36,6 +38,7 @@ import java.util.UUID;
 public final class CaravanService {
     /** Maximum ticks advanced in one pass; prevents catch-up bursts after a stall. */
     public static final long MAX_ADVANCE_TICKS = 200L;
+    private static final Logger LOGGER = LoggerFactory.getLogger(CaravanService.class);
 
     private final NewFrontiersWorldData data;
     private final SimulationEventService events;
@@ -114,10 +117,36 @@ public final class CaravanService {
                 ownerId == null ? originId : ownerId, checked, dispatchTx, distanceBlocks, 0L,
                 totalMilliblocks, speed, CaravanStatus.IN_TRANSIT, "", gameTime, gameTime, 0L,
                 "dispatched " + checked + " over " + distanceBlocks + " block(s)");
-        data.updateEconomy(originEconomy);
-        data.addCaravan(caravan);
+        try {
+            data.updateEconomy(originEconomy);
+            data.addCaravan(caravan);
+        } catch (SettlementDataException | RuntimeException e) {
+            try {
+                originEconomy.ledger().applyTransaction(txId(caravanId, "dispatch-rollback"),
+                        Map.of(), checked);
+                data.updateEconomy(originEconomy);
+            } catch (Exception rollback) {
+                e.addSuppressed(rollback);
+            }
+            throw e instanceof SettlementDataException sde ? sde
+                    : new SettlementDataException("caravan dispatch persistence failed: "
+                            + e.getMessage(), e);
+        }
+        data.recordOperationApplied(dispatchReceiptKey(caravanId), "caravan", Math.max(0L, gameTime));
         events.enqueue("caravan.dispatched", originId, caravanId.toString(), gameTime, false);
         return caravan;
+    }
+
+    private static String dispatchReceiptKey(UUID caravanId) {
+        return com.newfrontiers.economy.TreasuryOperations.boundedKey("caravan:" + caravanId + ":dispatch");
+    }
+
+    private static String arrivalReceiptKey(UUID caravanId) {
+        return com.newfrontiers.economy.TreasuryOperations.boundedKey("caravan:" + caravanId + ":arrival");
+    }
+
+    private static String refundReceiptKey(UUID caravanId) {
+        return com.newfrontiers.economy.TreasuryOperations.boundedKey("caravan:" + caravanId + ":refund");
     }
 
     private void requireTradeAllowed(SettlementRecord origin, SettlementRecord destination,
@@ -169,32 +198,37 @@ public final class CaravanService {
                 continue;
             }
             processed++;
-            if (caravan.status() == CaravanStatus.RECOVERY_REQUIRED) {
-                resolveRecovery(caravan, gameTime);
-                continue;
-            }
-            if (caravan.status() == CaravanStatus.IN_TRANSIT && routeNowHostile(caravan)) {
-                completeRefund(caravan, CaravanStatus.FAILED, gameTime,
-                        "route blocked by active diplomatic conflict");
-                continue;
-            }
-            long step;
             try {
-                step = Math.multiplyExact(delta, (long) caravan.speedMilliblocksPerTick());
-            } catch (ArithmeticException e) {
-                throw new SettlementDataException("caravan travel overflow", e);
-            }
-            long nextProgress;
-            try {
-                nextProgress = Math.addExact(caravan.progressMilliblocks(), step);
-            } catch (ArithmeticException e) {
-                nextProgress = caravan.totalMilliblocks();
-            }
-            totalAdvanceMilliblocks += step;
-            if (nextProgress >= caravan.totalMilliblocks()) {
-                completeArrival(caravan, gameTime);
-            } else {
-                data.updateCaravan(caravan.advanced(nextProgress, gameTime));
+                if (caravan.status() == CaravanStatus.RECOVERY_REQUIRED) {
+                    resolveRecovery(caravan, gameTime);
+                    continue;
+                }
+                if (caravan.status() == CaravanStatus.IN_TRANSIT && routeNowHostile(caravan)) {
+                    completeRefund(caravan, CaravanStatus.FAILED, gameTime,
+                            "route blocked by active diplomatic conflict");
+                    continue;
+                }
+                long step;
+                try {
+                    step = Math.multiplyExact(delta, (long) caravan.speedMilliblocksPerTick());
+                } catch (ArithmeticException e) {
+                    throw new SettlementDataException("caravan travel overflow", e);
+                }
+                long nextProgress;
+                try {
+                    nextProgress = Math.addExact(caravan.progressMilliblocks(), step);
+                } catch (ArithmeticException e) {
+                    nextProgress = caravan.totalMilliblocks();
+                }
+                totalAdvanceMilliblocks += step;
+                if (nextProgress >= caravan.totalMilliblocks()) {
+                    completeArrival(caravan, gameTime);
+                } else {
+                    data.updateCaravan(caravan.advanced(nextProgress, gameTime));
+                }
+            } catch (SettlementDataException e) {
+                // One unavailable settlement must not abort the whole advance pass for other caravans.
+                LOGGER.warn("Virtual caravan {} advance deferred: {}", caravan.id(), e.getMessage());
             }
         }
         return processed;
@@ -212,20 +246,24 @@ public final class CaravanService {
     private void completeArrival(VirtualCaravan caravan, long gameTime)
             throws SettlementDataException {
         try {
-            SettlementEconomy destination = data.ensureEconomy(caravan.destinationSettlementId());
-            StockLedger.TransactionResult result = destination.ledger().applyTransaction(
-                    txId(caravan.id(), "arrival"), Map.of(), caravan.cargo());
-            if (result == StockLedger.TransactionResult.INSUFFICIENT_STOCK) {
-                throw new SettlementDataException("destination rejected caravan cargo");
+            String receiptKey = arrivalReceiptKey(caravan.id());
+            if (!data.isOperationApplied(receiptKey)) {
+                SettlementEconomy destination = data.ensureEconomy(caravan.destinationSettlementId());
+                StockLedger.TransactionResult result = destination.ledger().applyTransaction(
+                        txId(caravan.id(), "arrival"), Map.of(), caravan.cargo());
+                if (result == StockLedger.TransactionResult.INSUFFICIENT_STOCK) {
+                    throw new SettlementDataException("destination rejected caravan cargo");
+                }
+                data.updateEconomy(destination);
+                data.recordOperationApplied(receiptKey, "caravan", Math.max(0L, gameTime));
             }
-            data.updateEconomy(destination);
             VirtualCaravan arrived = caravan.advanced(caravan.totalMilliblocks(), gameTime)
                     .withStatus(CaravanStatus.ARRIVED, gameTime,
                             "arrived at destination; cargo credited once");
             data.updateCaravan(arrived);
             events.enqueue("caravan.arrived", caravan.destinationSettlementId(),
                     caravan.id().toString(), gameTime, false);
-        } catch (EconomyDataException | RuntimeException e) {
+        } catch (EconomyDataException | SettlementDataException | RuntimeException e) {
             VirtualCaravan recovery = caravan.recovery("ARRIVED", gameTime,
                     "arrival credit pending: " + e.getMessage());
             data.updateCaravan(recovery);
@@ -237,19 +275,23 @@ public final class CaravanService {
     private void completeRefund(VirtualCaravan caravan, CaravanStatus target, long gameTime,
             String reason) throws SettlementDataException {
         try {
-            SettlementEconomy origin = data.ensureEconomy(caravan.originSettlementId());
-            StockLedger.TransactionResult result = origin.ledger().applyTransaction(
-                    txId(caravan.id(), "refund"), Map.of(), caravan.cargo());
-            if (result == StockLedger.TransactionResult.INSUFFICIENT_STOCK) {
-                throw new SettlementDataException("origin rejected refunded cargo");
+            String receiptKey = refundReceiptKey(caravan.id());
+            if (!data.isOperationApplied(receiptKey)) {
+                SettlementEconomy origin = data.ensureEconomy(caravan.originSettlementId());
+                StockLedger.TransactionResult result = origin.ledger().applyTransaction(
+                        txId(caravan.id(), "refund"), Map.of(), caravan.cargo());
+                if (result == StockLedger.TransactionResult.INSUFFICIENT_STOCK) {
+                    throw new SettlementDataException("origin rejected refunded cargo");
+                }
+                data.updateEconomy(origin);
+                data.recordOperationApplied(receiptKey, "caravan", Math.max(0L, gameTime));
             }
-            data.updateEconomy(origin);
             VirtualCaravan finished = caravan.withStatus(target, gameTime,
                     reason + "; cargo refunded to origin");
             data.updateCaravan(finished);
             events.enqueue(target == CaravanStatus.CANCELLED ? "caravan.cancelled" : "caravan.failed",
                     caravan.originSettlementId(), caravan.id().toString(), gameTime, false);
-        } catch (EconomyDataException | RuntimeException e) {
+        } catch (EconomyDataException | SettlementDataException | RuntimeException e) {
             VirtualCaravan recovery = caravan.recovery(target.name(), gameTime,
                     "refund pending: " + e.getMessage());
             data.updateCaravan(recovery);

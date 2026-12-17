@@ -4,7 +4,6 @@
 package com.newfrontiers.economy;
 
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
-import com.newfrontiers.railway.RailwayTariffReservation;
 import com.newfrontiers.settlement.SettlementDataException;
 import java.util.List;
 import java.util.Objects;
@@ -15,10 +14,11 @@ import java.util.UUID;
  *
  * <p>Player wallets and settlement treasuries are separate accounts. Every transfer carries a caller
  * supplied reference; each side is journaled with {@code transfer:<reference>:wallet} or
- * {@code transfer:<reference>:treasury}. A repeated reference is a no-op, so a retry or replay after
- * a restart cannot move credits twice. Both accounts are validated first and written together; if
- * the second write fails the first is rolled back. Treasury withdrawals require an explicit
- * authorization boundary (the command layer only passes {@code true} for privileged callers).</p>
+ * {@code transfer:<reference>:treasury} and additionally guarded by a durable operation receipt, so
+ * a retry or replay after journal eviction or restart cannot move credits twice. Both accounts are
+ * validated first and written together; if the second write fails the first is rolled back.
+ * Treasury withdrawals require an explicit authorization boundary and respect open tariff
+ * reservations through {@link NewFrontiersWorldData#availableCurrency(UUID)}.</p>
  */
 public final class WalletService {
     private final NewFrontiersWorldData data;
@@ -57,26 +57,15 @@ public final class WalletService {
         String toRef = "transfer:" + ref + ":payee";
         PlayerWallet from = ensureWallet(fromPlayer);
         PlayerWallet to = ensureWallet(toPlayer);
-        if (from.hasReference(fromRef)) {
+        if (TreasuryOperations.isWalletApplied(data, from, fromPlayer, fromRef)
+                || TreasuryOperations.isWalletApplied(data, to, toPlayer, toRef)) {
             return from;
         }
-        long fromNext;
-        long toNext;
-        try {
-            fromNext = Math.subtractExact(from.balance(), amount);
-            toNext = Math.addExact(to.balance(), amount);
-        } catch (ArithmeticException e) {
-            throw new SettlementDataException("wallet balance overflow", e);
-        }
-        if (fromNext < 0L) {
-            throw new SettlementDataException("insufficient wallet funds: balance " + from.balance()
-                    + ", required " + amount);
-        }
-        PlayerWallet nextFrom = from.withTransaction(new WalletTransaction(UUID.randomUUID(),
-                fromPlayer, -amount, "wallet transfer to " + toPlayer, fromRef, tick, fromNext));
-        PlayerWallet nextTo = to.withTransaction(new WalletTransaction(UUID.randomUUID(), toPlayer,
-                amount, "wallet transfer from " + fromPlayer, toRef, tick, toNext));
-        persistBothWallets(nextFrom, from, nextTo, to);
+        PlayerWallet nextFrom = TreasuryOperations.prepareWallet(from, fromPlayer, -amount,
+                "wallet transfer to " + toPlayer, fromRef, tick);
+        PlayerWallet nextTo = TreasuryOperations.prepareWallet(to, toPlayer, amount,
+                "wallet transfer from " + fromPlayer, toRef, tick);
+        persistBothWallets(nextFrom, from, nextTo, to, tick);
         return nextFrom;
     }
 
@@ -90,27 +79,16 @@ public final class WalletService {
         String treasuryRef = "transfer:" + ref + ":treasury";
         PlayerWallet wallet = ensureWallet(playerId);
         SettlementEconomy economy = data.ensureEconomy(settlementId);
-        if (wallet.hasReference(walletRef) || hasCurrencyReference(economy, treasuryRef)) {
+        if (TreasuryOperations.isWalletApplied(data, wallet, playerId, walletRef)
+                || TreasuryOperations.isCurrencyApplied(data, economy, settlementId, treasuryRef)) {
             return wallet;
         }
-        long walletNext;
-        long treasuryNext;
-        try {
-            walletNext = Math.subtractExact(wallet.balance(), amount);
-            treasuryNext = Math.addExact(economy.currencyBalance(), amount);
-        } catch (ArithmeticException e) {
-            throw new SettlementDataException("currency overflow", e);
-        }
-        if (walletNext < 0L) {
-            throw new SettlementDataException("insufficient wallet funds: balance " + wallet.balance()
-                    + ", required " + amount);
-        }
-        PlayerWallet nextWallet = wallet.withTransaction(new WalletTransaction(UUID.randomUUID(),
-                playerId, -amount, "deposit to settlement " + settlementId, walletRef, tick, walletNext));
-        SettlementEconomy nextEconomy = economy.withCurrency(new CurrencyTransaction(
-                UUID.randomUUID(), settlementId, amount, "player deposit from " + playerId,
-                treasuryRef, tick, treasuryNext));
-        persistWalletAndEconomy(nextWallet, wallet, nextEconomy, economy);
+        PlayerWallet nextWallet = TreasuryOperations.prepareWallet(wallet, playerId, -amount,
+                "deposit to settlement " + settlementId, walletRef, tick);
+        SettlementEconomy nextEconomy = TreasuryOperations.prepareCurrency(data, economy, settlementId,
+                amount, treasuryRef, "player deposit from " + playerId, tick, false);
+        persistWalletAndEconomy(nextWallet, wallet, nextEconomy, economy,
+                playerId, walletRef, settlementId, treasuryRef, tick);
         return nextWallet;
     }
 
@@ -132,73 +110,63 @@ public final class WalletService {
         String walletRef = "transfer:" + ref + ":wallet";
         SettlementEconomy economy = data.ensureEconomy(settlementId);
         PlayerWallet wallet = ensureWallet(playerId);
-        if (hasCurrencyReference(economy, treasuryRef) || wallet.hasReference(walletRef)) {
+        if (TreasuryOperations.isCurrencyApplied(data, economy, settlementId, treasuryRef)
+                || TreasuryOperations.isWalletApplied(data, wallet, playerId, walletRef)) {
             return wallet;
         }
-        long reserved = 0L;
-        for (RailwayTariffReservation reservation : data.railwayTariffReservations()) {
-            if (reservation.status().isOpen() && settlementId.equals(reservation.payerSettlementId())) {
-                try {
-                    reserved = Math.addExact(reserved, reservation.reservedAmount());
-                } catch (ArithmeticException e) {
-                    throw new SettlementDataException("treasury reservation overflow", e);
-                }
-            }
-        }
-        long available = economy.currencyBalance() - reserved;
-        if (available < amount) {
-            throw new SettlementDataException("insufficient treasury funds: available " + available
-                    + " credits, required " + amount + " (reserved " + reserved + ")");
-        }
-        long treasuryNext;
-        long walletNext;
-        try {
-            treasuryNext = Math.subtractExact(economy.currencyBalance(), amount);
-            walletNext = Math.addExact(wallet.balance(), amount);
-        } catch (ArithmeticException e) {
-            throw new SettlementDataException("currency overflow", e);
-        }
-        SettlementEconomy nextEconomy = economy.withCurrency(new CurrencyTransaction(
-                UUID.randomUUID(), settlementId, -amount, "treasury withdrawal to player " + playerId,
-                treasuryRef, tick, treasuryNext));
-        PlayerWallet nextWallet = wallet.withTransaction(new WalletTransaction(UUID.randomUUID(),
-                playerId, amount, "withdrawal from settlement " + settlementId, walletRef, tick,
-                walletNext));
-        persistWalletAndEconomy(nextWallet, wallet, nextEconomy, economy);
+        SettlementEconomy nextEconomy = TreasuryOperations.prepareCurrency(data, economy, settlementId,
+                -amount, treasuryRef, "treasury withdrawal to player " + playerId, tick, true);
+        PlayerWallet nextWallet = TreasuryOperations.prepareWallet(wallet, playerId, amount,
+                "withdrawal from settlement " + settlementId, walletRef, tick);
+        persistWalletAndEconomy(nextWallet, wallet, nextEconomy, economy,
+                playerId, walletRef, settlementId, treasuryRef, tick);
         return nextWallet;
     }
 
     private void persistBothWallets(PlayerWallet nextA, PlayerWallet previousA, PlayerWallet nextB,
-            PlayerWallet previousB) throws SettlementDataException {
+            PlayerWallet previousB, long tick) throws SettlementDataException {
         data.updatePlayerWallet(nextA);
         try {
             data.updatePlayerWallet(nextB);
         } catch (SettlementDataException | RuntimeException e) {
             data.updatePlayerWallet(previousA);
-            throw e;
+            throw TreasuryOperations.asSettlementException(e, "wallet transfer failed");
+        }
+        try {
+            TreasuryOperations.recordReceipt(data,
+                    TreasuryOperations.walletKey(nextA.playerId(),
+                            nextA.transactions().getLast().reference()), "wallet", tick);
+            TreasuryOperations.recordReceipt(data,
+                    TreasuryOperations.walletKey(nextB.playerId(),
+                            nextB.transactions().getLast().reference()), "wallet", tick);
+        } catch (SettlementDataException | RuntimeException e) {
+            data.updatePlayerWallet(previousA);
+            data.updatePlayerWallet(previousB);
+            throw TreasuryOperations.asSettlementException(e, "wallet receipt failed");
         }
     }
 
     private void persistWalletAndEconomy(PlayerWallet nextWallet, PlayerWallet previousWallet,
-            SettlementEconomy nextEconomy, SettlementEconomy previousEconomy)
+            SettlementEconomy nextEconomy, SettlementEconomy previousEconomy,
+            UUID playerId, String walletRef, UUID settlementId, String treasuryRef, long tick)
             throws SettlementDataException {
-        data.updatePlayerWallet(nextWallet);
+        data.updateEconomy(nextEconomy);
         try {
-            data.updateEconomy(nextEconomy);
+            data.updatePlayerWallet(nextWallet);
+        } catch (SettlementDataException | RuntimeException e) {
+            data.updateEconomy(previousEconomy);
+            throw TreasuryOperations.asSettlementException(e, "wallet/treasury transfer failed");
+        }
+        try {
+            TreasuryOperations.recordReceipt(data,
+                    TreasuryOperations.currencyKey(settlementId, treasuryRef), "currency", tick);
+            TreasuryOperations.recordReceipt(data,
+                    TreasuryOperations.walletKey(playerId, walletRef), "wallet", tick);
         } catch (SettlementDataException | RuntimeException e) {
             data.updatePlayerWallet(previousWallet);
             data.updateEconomy(previousEconomy);
-            throw e;
+            throw TreasuryOperations.asSettlementException(e, "wallet/treasury receipt failed");
         }
-    }
-
-    private static boolean hasCurrencyReference(SettlementEconomy economy, String reference) {
-        for (CurrencyTransaction transaction : economy.currencyTransactions()) {
-            if (transaction.reference().equals(reference)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void requireIdentity(UUID value, String label) throws SettlementDataException {
