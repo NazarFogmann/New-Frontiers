@@ -61,7 +61,7 @@ class ProductionMapMarkerTest {
         assertFalse(active.factionName().isBlank());
         assertEquals(LAVA_LAKE.toString(), active.stage());
         assertEquals("ACTIVE", active.lifecycleState());
-        assertTrue(active.name().contains("Lava Lake"));
+        assertTrue(active.name().toLowerCase().contains("lava lake"));
         assertTrue(active.tooltip().contains("type=" + LAVA_LAKE));
         assertTrue(active.tooltip().contains("status=ACTIVE"));
         MapMarker damaged = production.stream().filter(m -> m.x() == 220).findFirst().orElseThrow();

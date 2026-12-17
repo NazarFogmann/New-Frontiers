@@ -132,7 +132,7 @@ public final class ProjectExecutor {
                 continue;
             }
             BlockKind kind = world.kindAt(project.dimension(), position);
-            boolean repairProject = project.message().startsWith("production-repair:");
+            boolean repairProject = isProductionRepairProject(data, project);
             if (operation.adaptation()) {
                 String adaptationProblem = repairProject ? (kind == BlockKind.UNLOADED
                         ? "required chunk unloaded at " + position.toShortString() + "; waiting" : null)
@@ -202,7 +202,7 @@ public final class ProjectExecutor {
         if (index >= totalOperations) {
             int mismatches = countMismatches(world, project, blocks, definition);
             if (mismatches == 0) {
-                boolean repairProject = project.message().startsWith("production-repair:");
+                boolean repairProject = isProductionRepairProject(data, project);
                 if (!repairProject && definition.countsTowardSettlementBuildingCap()
                         && SettlementBuildingCap.usage(data, registry, project.settlementId()).used()
                                 > SettlementBuildingCap.limitFor(data, project.settlementId())) {
@@ -320,7 +320,7 @@ public final class ProjectExecutor {
                 continue;
             }
             BlockKind kind = world.kindAt(project.dimension(), position);
-            boolean repairProject = project.message().startsWith("production-repair:");
+            boolean repairProject = isProductionRepairProject(data, project);
             if (operation.adaptation()) {
                 String adaptationProblem = repairProject ? (kind == BlockKind.UNLOADED
                         ? "required chunk unloaded at " + position.toShortString() + "; waiting" : null)
@@ -425,7 +425,7 @@ public final class ProjectExecutor {
         if (index >= totalOperations) {
             int mismatches = countMismatches(world, project, blocks, definition);
             if (mismatches == 0) {
-                boolean repairProject = project.message().startsWith("production-repair:");
+                boolean repairProject = isProductionRepairProject(data, project);
                 if (!repairProject && definition.countsTowardSettlementBuildingCap()
                         && SettlementBuildingCap.usage(data, registry, project.settlementId()).used()
                                 > SettlementBuildingCap.limitFor(data, project.settlementId())) {
@@ -592,6 +592,17 @@ public final class ProjectExecutor {
         return new ResolvedOperation(structureIndex,
                 project.origin().offset(placement.x(), placement.y(), placement.z()),
                 placement.blockState(), false, false);
+    }
+
+    /** A project targeting an already-completed production building repairs only required offsets. */
+    private static boolean isProductionRepairProject(NewFrontiersWorldData data, ConstructionProject project) {
+        if (data == null || project == null) return false;
+        boolean completedProductionBuilding = data.productionSites().stream().anyMatch(site ->
+                site.position().equals(project.origin()) && site.buildingId().equals(project.buildingId()))
+                && data.buildings().stream().anyMatch(building ->
+                building.origin().equals(project.origin()) && building.buildingId().equals(project.buildingId())
+                        && building.settlementId().equals(project.settlementId()));
+        return completedProductionBuilding && project.adaptationOperations().size() <= 4096;
     }
 
     private static String adaptationProblem(
