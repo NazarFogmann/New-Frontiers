@@ -98,6 +98,7 @@ public final class RailwayDispatchService {
         if (data.isEconomyQuarantined(payerId)) {
             throw new SettlementDataException("dispatch requester settlement economy is quarantined");
         }
+        requireInfrastructureSafe(request, source, destination);
         UUID assignmentId = UUID.randomUUID();
         RailwayTariffReservation tariff = tariffs.reserve(requestId, assignmentId,
                 payerId, destination.settlementId(), distanceBlocks,
@@ -127,6 +128,22 @@ public final class RailwayDispatchService {
         return data.railwayAssignments().stream()
                 .filter(assignment -> assignment.requestId().equals(requestId))
                 .anyMatch(assignment -> !assignment.status().isTerminal());
+    }
+
+    /**
+     * Fails closed when monitored source/destination stations or the matching persisted operational
+     * route segments are confirmed damaged/unavailable, have an open incident or active maintenance.
+     * UNKNOWN/unloaded monitoring never blocks dispatch.
+     */
+    private void requireInfrastructureSafe(LogisticsRequest request, RailwayStation source,
+            RailwayStation destination) throws SettlementDataException {
+        Optional<String> restriction = RailwayInfrastructureService.dispatchRestriction(data,
+                source == null ? null : source.id(), destination == null ? null : destination.id(),
+                request == null ? null : request.sourceWaypoint(),
+                request == null ? null : request.destinationWaypoint());
+        if (restriction.isPresent()) {
+            throw new SettlementDataException("railway infrastructure restriction: " + restriction.get());
+        }
     }
 
     private UUID payerSettlementId(LogisticsRequest request) throws SettlementDataException {
@@ -168,6 +185,7 @@ public final class RailwayDispatchService {
         if (originalRequest.isTerminal()) {
             throw new SettlementDataException("logistics request is already " + originalRequest.status());
         }
+        requireInfrastructureSafe(originalRequest, source, destination);
         LogisticsRequest preparedRequest = prepareRequest(originalRequest, originalManifest, tick);
 
         boolean manifestTouched = false;

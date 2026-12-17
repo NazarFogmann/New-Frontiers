@@ -36,7 +36,8 @@ public enum RailwayCargoState {
             case IN_TRANSIT -> EnumSet.of(UNLOADING, RECOVERY_REQUIRED, FAILED);
             case UNLOADING -> EnumSet.of(DELIVERED, PARTIALLY_DELIVERED, RECOVERY_REQUIRED, FAILED);
             case PARTIALLY_DELIVERED -> EnumSet.of(DELIVERED, FAILED);
-            case RECOVERY_REQUIRED -> EnumSet.of(FAILED, CANCELLED);
+            case RECOVERY_REQUIRED -> EnumSet.of(LOADING, LOADED, IN_TRANSIT, UNLOADING, DELIVERED,
+                    PARTIALLY_DELIVERED, FAILED, CANCELLED);
             case DELIVERED, FAILED, CANCELLED -> EnumSet.noneOf(RailwayCargoState.class);
         };
     }

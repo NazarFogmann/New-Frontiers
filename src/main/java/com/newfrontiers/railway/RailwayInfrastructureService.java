@@ -632,8 +632,12 @@ public final class RailwayInfrastructureService {
 
     /** True when the infrastructure has confirmed damage/unavailability or an active blocker. */
     public Optional<String> blockingReason(UUID infrastructureId) {
-        RailwayInfrastructureRecord record = infrastructureId == null ? null
-                : data.railwayInfrastructure(infrastructureId).orElse(null);
+        return blockingReason(data, infrastructureId);
+    }
+
+    public static Optional<String> blockingReason(NewFrontiersWorldData data, UUID infrastructureId) {
+        if (data == null || infrastructureId == null) return Optional.empty();
+        RailwayInfrastructureRecord record = data.railwayInfrastructure(infrastructureId).orElse(null);
         if (record == null) return Optional.empty();
         if (record.status() == RailwayInfrastructureStatus.DAMAGED
                 || record.status() == RailwayInfrastructureStatus.UNAVAILABLE) {
@@ -662,13 +666,17 @@ public final class RailwayInfrastructureService {
      */
     public Optional<String> dispatchRestriction(UUID sourceStationAssociationId,
             UUID destinationStationAssociationId, UUID sourceWaypointId, UUID destinationWaypointId) {
+        return dispatchRestriction(data, sourceStationAssociationId, destinationStationAssociationId,
+                sourceWaypointId, destinationWaypointId);
+    }
+
+    public static Optional<String> dispatchRestriction(NewFrontiersWorldData data,
+            UUID sourceStationAssociationId, UUID destinationStationAssociationId,
+            UUID sourceWaypointId, UUID destinationWaypointId) {
+        if (data == null) return Optional.empty();
         List<UUID> infraIds = new ArrayList<>();
-        if (sourceStationAssociationId != null) {
-            forSource(sourceStationAssociationId).ifPresent(record -> infraIds.add(record.id()));
-        }
-        if (destinationStationAssociationId != null) {
-            forSource(destinationStationAssociationId).ifPresent(record -> infraIds.add(record.id()));
-        }
+        addInfraForSource(data, sourceStationAssociationId, infraIds);
+        addInfraForSource(data, destinationStationAssociationId, infraIds);
         if (sourceWaypointId != null && destinationWaypointId != null) {
             for (RailwaySegment segment : data.railwaySegments()) {
                 boolean direct = segment.sourceWaypointId().equals(sourceWaypointId)
@@ -676,15 +684,25 @@ public final class RailwayInfrastructureService {
                 boolean reverse = segment.sourceWaypointId().equals(destinationWaypointId)
                         && segment.destinationWaypointId().equals(sourceWaypointId);
                 if (!direct && !reverse) continue;
-                forSource(segment.id()).ifPresent(record -> infraIds.add(record.id()));
+                addInfraForSource(data, segment.id(), infraIds);
             }
         }
         Set<UUID> unique = new HashSet<>(infraIds);
         for (UUID infraId : unique) {
-            Optional<String> reason = blockingReason(infraId);
+            Optional<String> reason = blockingReason(data, infraId);
             if (reason.isPresent()) return reason;
         }
         return Optional.empty();
+    }
+
+    private static void addInfraForSource(NewFrontiersWorldData data, UUID sourceId, List<UUID> target) {
+        if (data == null || sourceId == null) return;
+        for (RailwayInfrastructureRecord record : data.railwayInfrastructures()) {
+            if (sourceId.equals(record.sourceId())) {
+                target.add(record.id());
+                return;
+            }
+        }
     }
 
     public Optional<RailwayInfrastructureRecord> forSource(UUID sourceId) {
