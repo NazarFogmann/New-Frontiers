@@ -64,6 +64,46 @@
       "id": "superbwarfare:potion_mortar_shell",
       "category": "TECHNICAL_NON_TRADEABLE",
       "reason": "hidden Superb Warfare mortar shell component item, not a tradeable commodity"
+    },
+    {
+      "id": "create:creative_crate",
+      "category": "TECHNICAL_NON_TRADEABLE",
+      "reason": "creative-only infinite-supply block, not a tradeable commodity"
+    },
+    {
+      "id": "create:creative_fluid_tank",
+      "category": "TECHNICAL_NON_TRADEABLE",
+      "reason": "creative-only infinite-fluid block, not a tradeable commodity"
+    },
+    {
+      "id": "create:creative_motor",
+      "category": "TECHNICAL_NON_TRADEABLE",
+      "reason": "creative-only infinite kinetic source, not a tradeable commodity"
+    },
+    {
+      "id": "create:creative_blaze_cake",
+      "category": "TECHNICAL_NON_TRADEABLE",
+      "reason": "creative-only permanent heat source, not a tradeable commodity"
+    },
+    {
+      "id": "superbwarfare:creative_ammo_box",
+      "category": "TECHNICAL_NON_TRADEABLE",
+      "reason": "creative-only infinite ammunition item, not a tradeable commodity"
+    },
+    {
+      "id": "superbwarfare:creative_vehicle_key",
+      "category": "TECHNICAL_NON_TRADEABLE",
+      "reason": "creative-only vehicle key, not a tradeable commodity"
+    },
+    {
+      "id": "superbwarfare:creative_charging_station",
+      "category": "TECHNICAL_NON_TRADEABLE",
+      "reason": "creative-only infinite charging block, not a tradeable commodity"
+    },
+    {
+      "id": "superbwarfare:creative_superb_item_interface",
+      "category": "TECHNICAL_NON_TRADEABLE",
+      "reason": "creative-only item interface block, not a tradeable commodity"
     }
   ],
   "overrides": [

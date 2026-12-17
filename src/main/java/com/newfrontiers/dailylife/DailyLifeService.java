@@ -264,6 +264,13 @@ public final class DailyLifeService {
             data.removeDailySchedule(npc.id());
             return;
         }
+        if (com.newfrontiers.production.ProductionSiteService.isProductionWorker(data, npc.id())) {
+            // External production-site workers live/work at their site dormitory/worksite; they do
+            // not consume city worksite or bed reservations.
+            releaseBedForNpc(npc.id(), tick, false);
+            data.removeDailySchedule(npc.id());
+            return;
+        }
         SettlementRecord settlement = data.get(npc.settlementId()).orElse(null);
         if (settlement == null) {
             releaseBedForNpc(npc.id(), tick, false);

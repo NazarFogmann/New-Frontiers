@@ -933,7 +933,8 @@ public final class UrbanService {
                 .filter(b -> registry.get(b.buildingId()).map(d -> d.category() == BuildingCategory.HOUSING)
                         .orElse(false)).toList();
         List<NpcRecord> npcs = data.npcsForSettlement(settlement.id()).stream()
-                .filter(NpcRecord::isAlive)
+                .filter(npc -> npc.isAlive() && npc.isResident()
+                        && !com.newfrontiers.production.ProductionSiteService.isProductionWorker(data, npc.id()))
                 .sorted(Comparator.comparing(NpcRecord::createdTick).thenComparing(n -> n.id().toString()))
                 .toList();
         Map<UUID, Integer> homeLoad = new LinkedHashMap<>();
@@ -973,7 +974,9 @@ public final class UrbanService {
             jobLoad.put(workplace.id(), 0);
         }
         for (NpcRecord npc : data.npcsForSettlement(settlement.id()).stream()
-                .filter(NpcRecord::isAlive).toList()) {
+                .filter(npc -> npc.isAlive() && npc.isResident()
+                        && !com.newfrontiers.production.ProductionSiteService.isProductionWorker(data, npc.id()))
+                .toList()) {
             Optional<BuildingInstance> currentJob = workplaces.stream()
                     .filter(w -> npc.workplacePosition() != null && contains(w,
                             registry.get(w.buildingId()).orElse(null), npc.workplacePosition()))

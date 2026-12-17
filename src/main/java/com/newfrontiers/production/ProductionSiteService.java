@@ -938,7 +938,40 @@ public final class ProductionSiteService {
                 definition.workplaceJobs(), definition.storageCapacity(), Map.of(), 0L,
                 depositCapacity, depositCapacity, day, day, -1L, now, now, "created");
         data.addProductionSite(site);
+        // Physical external facility: plan the real building project through the existing
+        // construction pipeline at the validated territory site (outside city plots).
+        com.newfrontiers.construction.ConstructionService construction =
+                com.newfrontiers.construction.ConstructionService.current().orElse(null);
+        if (server != null && construction != null) {
+            var warehouse = data.centralWarehouse(owner.id()).orElse(null);
+            if (warehouse == null || warehouse.containers().isEmpty()) {
+                data.removeProductionSite(site.id());
+                throw new SettlementDataException("owner settlement has no central warehouse to supply "
+                        + "external production structure construction");
+            }
+            try {
+                construction.planAtRotated(owner.id(), buildingId, position,
+                        warehouse.containers().getFirst(), 0);
+            } catch (SettlementDataException | RuntimeException e) {
+                data.removeProductionSite(site.id());
+                throw new SettlementDataException("external production site structure could not be planned: "
+                        + e.getMessage(), e);
+            }
+        }
         return site;
+    }
+
+    /** True when the NPC is currently assigned to any production site workforce. */
+    public static boolean isProductionWorker(NewFrontiersWorldData data, UUID npcId) {
+        if (data == null || npcId == null) return false;
+        for (ProductionSiteRecord site : data.productionSites()) {
+            if (site.workerNpcIds().contains(npcId)) return true;
+        }
+        return false;
+    }
+
+    public boolean isWorker(UUID npcId) {
+        return isProductionWorker(data, npcId);
     }
 
     private ResourceLocation chooseBuilding(ProductionDefinition definition, ResourceLocation cultureId) {
