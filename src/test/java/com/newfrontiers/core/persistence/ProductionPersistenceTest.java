@@ -75,8 +75,8 @@ class ProductionPersistenceTest {
         assertTrue(loaded.isWritable());
         assertTrue(loaded.wasMigrated());
         assertEquals(18, loaded.migratedFromVersion());
-        assertEquals(20, loaded.schemaVersion());
-        assertEquals(20, NewFrontiersWorldData.CURRENT_SCHEMA_VERSION);
+        assertEquals(21, loaded.schemaVersion());
+        assertEquals(21, NewFrontiersWorldData.CURRENT_SCHEMA_VERSION);
         assertTrue(loaded.isDirty());
         assertEquals(town, loaded.get(town.id()).orElseThrow());
         assertEquals(resident, loaded.npc(resident.id()).orElseThrow());
@@ -87,18 +87,18 @@ class ProductionPersistenceTest {
         assertEquals(0, loaded.rejectedCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(20, saved.getInt("schemaVersion"));
+        assertEquals(21, saved.getInt("schemaVersion"));
         assertTrue(saved.contains("productionSites", Tag.TAG_LIST));
         assertTrue(saved.contains("productionOwnershipTransfers", Tag.TAG_LIST));
         NewFrontiersWorldData reloaded = NewFrontiersWorldData.load(saved, null);
         assertFalse(reloaded.wasMigrated());
-        assertEquals(20, reloaded.schemaVersion());
+        assertEquals(21, reloaded.schemaVersion());
         assertEquals(town, reloaded.get(town.id()).orElseThrow());
         assertEquals(15L, reloaded.economy(town.id()).orElseThrow().ledger().balance(WHEAT));
         assertEquals(0, reloaded.rejectedCount());
 
         CompoundTag future = saved.copy();
-        future.putInt("schemaVersion", 21);
+        future.putInt("schemaVersion", NewFrontiersWorldData.CURRENT_SCHEMA_VERSION + 1);
         NewFrontiersWorldData readOnly = NewFrontiersWorldData.load(future, null);
         assertFalse(readOnly.isWritable());
         assertTrue(readOnly.loadError().contains("future schema"));
