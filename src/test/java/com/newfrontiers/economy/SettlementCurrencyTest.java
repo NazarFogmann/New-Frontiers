@@ -84,6 +84,34 @@ class SettlementCurrencyTest {
     }
 
     @Test
+    void aPresentMistypedCurrencyBalanceIsCorruptAndNeverDefaults() throws EconomyDataException {
+        net.minecraft.nbt.CompoundTag tag = economy().toTag();
+        tag.putString("currencyBalance", "10000");
+        assertThrows(EconomyDataException.class, () -> SettlementEconomy.fromTag(tag, settlement));
+
+        net.minecraft.nbt.CompoundTag intBalance = economy().toTag();
+        intBalance.putInt("currencyBalance", 10000);
+        assertThrows(EconomyDataException.class, () -> SettlementEconomy.fromTag(intBalance, settlement));
+    }
+
+    @Test
+    void mistypedRulesOrJournalAreRejected() throws EconomyDataException {
+        net.minecraft.nbt.CompoundTag rulesTag = economy().toTag();
+        rulesTag.putString("rules", "broken");
+        assertThrows(EconomyDataException.class, () -> SettlementEconomy.fromTag(rulesTag, settlement));
+
+        net.minecraft.nbt.CompoundTag journalTag = economy().toTag();
+        journalTag.putString("currencyTransactions", "broken");
+        assertThrows(EconomyDataException.class, () -> SettlementEconomy.fromTag(journalTag, settlement));
+
+        net.minecraft.nbt.CompoundTag elementTag = economy().toTag();
+        net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+        list.add(net.minecraft.nbt.StringTag.valueOf("not a compound"));
+        elementTag.put("currencyTransactions", list);
+        assertThrows(EconomyDataException.class, () -> SettlementEconomy.fromTag(elementTag, settlement));
+    }
+
+    @Test
     void theJournalIsBounded() {
         SettlementEconomy current = economy();
         for (int i = 0; i < SettlementEconomy.MAX_TRANSACTIONS + 10; i++) {

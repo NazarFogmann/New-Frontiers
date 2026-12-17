@@ -169,6 +169,9 @@ public final class SettlementService {
                 INITIAL_POPULATION,
                 foundedTick);
         data.add(record);
+        // Explicitly persist the initial treasury for genuinely new settlements; later loads must
+        // never mint a default for a corrupt or quarantined account.
+        data.ensureEconomy(id);
         // Durable founder identity makes persisted population authoritative from creation onward.
         com.newfrontiers.npc.NpcRecord founder = new com.newfrontiers.npc.NpcRecord(
                 UUID.nameUUIDFromBytes(("newfrontiers:founder:" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8)),

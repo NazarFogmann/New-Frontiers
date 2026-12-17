@@ -19,8 +19,10 @@ import com.newfrontiers.diplomacy.DiplomaticAgreement;
 import com.newfrontiers.diplomacy.DiplomaticConflict;
 import com.newfrontiers.diplomacy.DiplomaticEvent;
 import com.newfrontiers.diplomacy.ReputationKey;
+import com.newfrontiers.economy.CurrencyTransaction;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.footpath.FootpathRoute;
+import java.nio.charset.StandardCharsets;
 import com.newfrontiers.lifecycle.AttackContribution;
 import com.newfrontiers.lifecycle.ConquestEstateAccount;
 import com.newfrontiers.lifecycle.DestructionTransaction;
@@ -97,7 +99,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 17;
+    public static final int CURRENT_SCHEMA_VERSION = 18;
     public static final int MAX_ATTACK_CONTRIBUTIONS = 512;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
@@ -170,6 +172,9 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_TRADE_SHIPMENTS = "tradeShipments";
     private static final String TAG_TRADE_CARAVAN_PURSES = "tradeCaravanPurses";
     private static final String TAG_TRADE_INCIDENTS = "tradeIncidents";
+    private static final String TAG_OPERATION_RECEIPTS = "operationReceipts";
+    private static final String TAG_ECONOMY_QUARANTINES = "economyQuarantines";
+    private static final String TAG_SETTLEMENT_DELETION_AUDITS = "settlementDeletionAudits";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -194,7 +199,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(13, NewFrontiersWorldData::migrateV13ToV14),
             Map.entry(14, NewFrontiersWorldData::migrateV14ToV15),
             Map.entry(15, NewFrontiersWorldData::migrateV15ToV16),
-            Map.entry(16, NewFrontiersWorldData::migrateV16ToV17));
+            Map.entry(16, NewFrontiersWorldData::migrateV16ToV17),
+            Map.entry(17, NewFrontiersWorldData::migrateV17ToV18));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -225,6 +231,9 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord> tradeShipments = new LinkedHashMap<>();
     private final Map<UUID, com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeCaravanPurseRecord> tradeCaravanPurses = new LinkedHashMap<>();
     private final Map<UUID, com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeIncidentRecord> tradeIncidents = new LinkedHashMap<>();
+    private final Map<String, OperationReceipt> operationReceipts = new LinkedHashMap<>();
+    private final Map<UUID, EconomyQuarantine> economyQuarantines = new LinkedHashMap<>();
+    private final List<SettlementDeletionAudit> settlementDeletionAudits = new ArrayList<>();
     private final Map<UUID, Boolean> protectionBypasses = new LinkedHashMap<>();
     private final List<AttackContribution> attackContributions = new ArrayList<>();
     private long protectionRevision;
@@ -350,7 +359,8 @@ public final class NewFrontiersWorldData extends SavedData {
         }
 
         readNpcs(tag);
-        readEconomies(tag);
+        readEconomyQuarantines(tag);
+        boolean quarantinesChanged = readEconomies(tag);
         readDiplomacy(tag);
         readProjects(tag);
         readBuildings(tag);
@@ -396,8 +406,12 @@ public final class NewFrontiersWorldData extends SavedData {
         readArmoryStores(tag);
         readDailyLifeStores(tag);
         readTradeCaravanStores(tag);
-        boolean repaired = repairMissingEconomies();
+        readOperationReceipts(tag);
+        boolean trimmedAudits = readSettlementDeletionAudits(tag);
+        boolean repaired = quarantinesChanged;
+        repaired |= repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
+        repaired |= trimmedAudits;
         readRejected(tag.get(TAG_REJECTED));
 
         this.schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -411,8 +425,8 @@ public final class NewFrontiersWorldData extends SavedData {
                         + "{} infrastructure record(s), {} railway station(s), {} railway train(s), "
                         + "{} assignment(s), {} manifest(s), {} route decision(s), {} segment(s), "
                         + "{} construction project(s), {} funding reservation(s), {} crew(s), "
-                        + "{} station survey(s), "
-                        + "{} quarantined record(s){}",
+                        + "{} station survey(s), {} operation receipt(s), {} economy quarantine(s), "
+                        + "{} settlement deletion audit(s), {} quarantined record(s){}",
                 schemaVersion,
                 settlements.size(),
                 npcs.size(),
@@ -432,6 +446,9 @@ public final class NewFrontiersWorldData extends SavedData {
                 railwayFundingReservations.size(),
                 railwayCrews.size(),
                 railwayStationSurveys.size(),
+                operationReceipts.size(),
+                economyQuarantines.size(),
+                settlementDeletionAudits.size(),
                 rejected.size(),
                 migrated ? " (migrated from schema " + migratedFromVersion + ")" : "");
     }
@@ -470,19 +487,64 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
-    private void readEconomies(CompoundTag tag) throws SettlementDataException {
-        if (!(tag.get(TAG_ECONOMIES) instanceof ListTag economyList)) {
-            throw new SettlementDataException("economies list is missing or has the wrong type");
+    private void readEconomyQuarantines(CompoundTag tag) {
+        Tag tagValue = tag.get(TAG_ECONOMY_QUARANTINES);
+        if (!(tagValue instanceof ListTag list)) {
+            return;
         }
-        for (int index = 0; index < economyList.size(); index++) {
-            if (!(economyList.get(index) instanceof CompoundTag economyTag)) {
-                rejected.add(new RejectedRecord(new CompoundTag(), "economies[" + index + "] is not a compound"));
+        for (int index = 0; index < list.size(); index++) {
+            if (!(list.get(index) instanceof CompoundTag raw)) {
+                rejected.add(new RejectedRecord(new CompoundTag(),
+                        "economyQuarantines[" + index + "] is not a compound"));
                 continue;
             }
             try {
-                UUID expected = economyTag.contains("settlementId", Tag.TAG_INT_ARRAY)
-                        ? economyTag.getUUID("settlementId")
-                        : null;
+                EconomyQuarantine record = EconomyQuarantine.fromTag(raw);
+                if (!settlements.containsKey(record.settlementId())) {
+                    rejected.add(new RejectedRecord(raw,
+                            "economy quarantine references unknown settlement " + record.settlementId()));
+                } else if (economyQuarantines.putIfAbsent(record.settlementId(), record) != null) {
+                    rejected.add(new RejectedRecord(raw,
+                            "duplicate economy quarantine for settlement " + record.settlementId()));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed economy quarantine: " + e.getMessage()));
+            }
+        }
+    }
+
+    /**
+     * Reads settlement economies. A rejected economy never becomes a default treasury: if it is
+     * attributable to a loaded settlement that settlement is quarantined instead, and an
+     * unattributed corrupt record conservatively quarantines every settlement left without a valid
+     * economy. Returns true when new quarantine markers were persisted.
+     */
+    private boolean readEconomies(CompoundTag tag) throws SettlementDataException {
+        if (!(tag.get(TAG_ECONOMIES) instanceof ListTag economyList)) {
+            throw new SettlementDataException("economies list is missing or has the wrong type");
+        }
+        boolean changed = false;
+        boolean unattributedCorrupt = false;
+        String unattributedReason = null;
+        for (int index = 0; index < economyList.size(); index++) {
+            if (!(economyList.get(index) instanceof CompoundTag economyTag)) {
+                String reason = "economies[" + index + "] is not a compound";
+                rejected.add(new RejectedRecord(new CompoundTag(), reason));
+                unattributedCorrupt = true;
+                if (unattributedReason == null) {
+                    unattributedReason = reason;
+                }
+                continue;
+            }
+            UUID expected = null;
+            if (economyTag.contains("settlementId", Tag.TAG_INT_ARRAY)) {
+                try {
+                    expected = economyTag.getUUID("settlementId");
+                } catch (RuntimeException ignored) {
+                    expected = null;
+                }
+            }
+            try {
                 SettlementEconomy economy = SettlementEconomy.fromTag(economyTag, expected);
                 if (!settlements.containsKey(economy.settlementId())) {
                     rejected.add(new RejectedRecord(economyTag,
@@ -494,9 +556,46 @@ public final class NewFrontiersWorldData extends SavedData {
                             "duplicate economy for settlement " + economy.settlementId()));
                 }
             } catch (EconomyDataException | RuntimeException e) {
-                rejected.add(new RejectedRecord(economyTag, e.getMessage()));
+                String message = e.getMessage() == null || e.getMessage().isBlank()
+                        ? "corrupt economy record" : e.getMessage();
+                rejected.add(new RejectedRecord(economyTag, message));
+                if (expected == null) {
+                    unattributedCorrupt = true;
+                    if (unattributedReason == null) {
+                        unattributedReason = message;
+                    }
+                } else if (settlements.containsKey(expected)) {
+                    changed |= quarantineEconomy(expected, "corrupt economy record: " + message);
+                }
             }
         }
+        if (unattributedCorrupt) {
+            for (UUID settlementId : settlements.keySet()) {
+                if (economies.containsKey(settlementId) || economyQuarantines.containsKey(settlementId)) {
+                    continue;
+                }
+                changed |= quarantineEconomy(settlementId,
+                        "unattributed corrupt economy record: " + (unattributedReason == null
+                                ? "unknown failure" : unattributedReason));
+            }
+        }
+        return changed;
+    }
+
+    private boolean quarantineEconomy(UUID settlementId, String reason) {
+        if (settlementId == null || economyQuarantines.containsKey(settlementId)) {
+            return false;
+        }
+        String bounded = boundedText(reason == null || reason.isBlank() ? "corrupt economy record" : reason,
+                EconomyQuarantine.MAX_REASON_LENGTH);
+        economyQuarantines.put(settlementId, new EconomyQuarantine(settlementId, bounded, 0L));
+        LOGGER.error("Quarantined settlement economy for {}: {}", settlementId, bounded);
+        return true;
+    }
+
+    private static String boundedText(String text, int max) {
+        String value = text == null ? "" : text.trim();
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     private void readDiplomacy(CompoundTag tag) throws SettlementDataException {
@@ -1267,15 +1366,74 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
-    private boolean repairMissingEconomies() {        boolean repaired = false;
+    private boolean repairMissingEconomies() {
+        boolean repaired = false;
         for (UUID settlementId : settlements.keySet()) {
-            if (!economies.containsKey(settlementId)) {
-                economies.put(settlementId, SettlementEconomy.createDefault(settlementId));
-                repaired = true;
-                LOGGER.warn("Created missing default economy for settlement {}", settlementId);
+            if (economies.containsKey(settlementId) || economyQuarantines.containsKey(settlementId)) {
+                continue;
             }
+            economies.put(settlementId, SettlementEconomy.createDefault(settlementId));
+            repaired = true;
+            LOGGER.warn("Created missing default economy for settlement {} (no quarantine marker)", settlementId);
         }
         return repaired;
+    }
+
+    private void readOperationReceipts(CompoundTag tag) {
+        Tag tagValue = tag.get(TAG_OPERATION_RECEIPTS);
+        if (!(tagValue instanceof ListTag list)) {
+            return;
+        }
+        for (int index = 0; index < list.size(); index++) {
+            if (!(list.get(index) instanceof CompoundTag raw)) {
+                rejected.add(new RejectedRecord(new CompoundTag(),
+                        "operationReceipts[" + index + "] is not a compound"));
+                continue;
+            }
+            try {
+                OperationReceipt receipt = OperationReceipt.fromTag(raw);
+                if (operationReceipts.putIfAbsent(receipt.operationKey(), receipt) != null) {
+                    rejected.add(new RejectedRecord(raw,
+                            "duplicate operation receipt key " + receipt.operationKey()));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed operation receipt: " + e.getMessage()));
+            }
+        }
+    }
+
+    private boolean readSettlementDeletionAudits(CompoundTag tag) {
+        Tag tagValue = tag.get(TAG_SETTLEMENT_DELETION_AUDITS);
+        if (!(tagValue instanceof ListTag list)) {
+            return false;
+        }
+        List<UUID> seen = new ArrayList<>();
+        for (int index = 0; index < list.size(); index++) {
+            if (!(list.get(index) instanceof CompoundTag raw)) {
+                rejected.add(new RejectedRecord(new CompoundTag(),
+                        "settlementDeletionAudits[" + index + "] is not a compound"));
+                continue;
+            }
+            try {
+                SettlementDeletionAudit audit = SettlementDeletionAudit.fromTag(raw);
+                if (seen.contains(audit.auditId())) {
+                    rejected.add(new RejectedRecord(raw,
+                            "duplicate settlement deletion audit id " + audit.auditId()));
+                } else {
+                    seen.add(audit.auditId());
+                    settlementDeletionAudits.add(audit);
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw,
+                        "malformed settlement deletion audit: " + e.getMessage()));
+            }
+        }
+        int excess = settlementDeletionAudits.size() - SettlementDeletionAudit.MAX_LIST_SIZE;
+        if (excess > 0) {
+            settlementDeletionAudits.subList(0, excess).clear();
+            return true;
+        }
+        return false;
     }
 
     private static CompoundTag migrate(CompoundTag tag, int fromVersion) throws SettlementDataException {
@@ -1561,6 +1719,20 @@ public final class NewFrontiersWorldData extends SavedData {
         putEmptyListIfAbsent(migrated, TAG_TRADE_CARAVAN_PURSES);
         putEmptyListIfAbsent(migrated, TAG_TRADE_INCIDENTS);
         migrated.putInt(TAG_SCHEMA_VERSION, 17);
+        return migrated;
+    }
+
+    /**
+     * Real 17->18 migration: preserve all state and add empty durable operation receipt, economy
+     * quarantine and settlement deletion audit stores. No receipts, quarantines or audits are
+     * fabricated from legacy data.
+     */
+    private static CompoundTag migrateV17ToV18(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_OPERATION_RECEIPTS);
+        putEmptyListIfAbsent(migrated, TAG_ECONOMY_QUARANTINES);
+        putEmptyListIfAbsent(migrated, TAG_SETTLEMENT_DELETION_AUDITS);
+        migrated.putInt(TAG_SCHEMA_VERSION, 18);
         return migrated;
     }
 
@@ -2024,6 +2196,7 @@ public final class NewFrontiersWorldData extends SavedData {
 
         savePhase11(root);
         saveSettlementInfrastructure(root);
+        saveHardeningStores(root);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -3445,126 +3618,392 @@ public final class NewFrontiersWorldData extends SavedData {
 
     public Optional<SettlementRecord> remove(UUID id) throws SettlementDataException {
         ensureWritable();
-        if (id == null) {
+        if (id == null || !settlements.containsKey(id)) {
             return Optional.empty();
         }
-        SettlementRecord removed = settlements.remove(id);
-        if (removed != null) {
-            npcs.values().removeIf(npc -> npc.settlementId().equals(id));
-            economies.remove(id);
-            java.util.Set<UUID> removedProjects = new java.util.LinkedHashSet<>();
-            projects.values().removeIf(project -> {
-                if (project.settlementId().equals(id)) {
-                    removedProjects.add(project.id());
-                    return true;
-                }
-                return false;
-            });
-            buildings.values().removeIf(building -> building.settlementId().equals(id));
-            centralWarehouses.remove(id);
-        settlementLifecycles.remove(id);
-        destructionTransactions.values().removeIf(tx -> tx.settlementId().equals(id));
-        territoryPlans.remove(id);
-        settlementBlueprints.remove(id);
-        footpaths.values().removeIf(route -> route.settlementA().equals(id) || route.settlementB().equals(id));
-            perimeterSegments.values().removeIf(segment -> segment.settlementId().equals(id));
-            farms.values().removeIf(farm -> farm.settlementId().equals(id));
-            java.util.Set<UUID> removedInfrastructureProjects = new java.util.LinkedHashSet<>();
-            infrastructureProjects.values().removeIf(project -> {
-                if (project.settlementId().equals(id)) {
-                    removedInfrastructureProjects.add(project.id());
-                    return true;
-                }
-                return false;
-            });
-            infrastructureRecords.values().removeIf(record -> record.settlementId().equals(id));
-            java.util.Set<UUID> removedRailwayStations = new java.util.LinkedHashSet<>();
-            railwayStations.values().removeIf(station -> {
-                if (station.settlementId().equals(id)) {
-                    removedRailwayStations.add(station.id());
-                    return true;
-                }
-                return false;
-            });
-            railwayAssignments.values().removeIf(assignment ->
-                    removedRailwayStations.contains(assignment.sourceStationId())
-                            || removedRailwayStations.contains(assignment.destinationStationId()));
-            cargoManifests.values().removeIf(manifest ->
-                    removedRailwayStations.contains(manifest.sourceStationId())
-                            || removedRailwayStations.contains(manifest.destinationStationId()));
-            workers.values().removeIf(worker -> removedProjects.contains(worker.projectId())
-                    || removedInfrastructureProjects.contains(worker.projectId())
-                    || !npcs.containsKey(worker.npcId()));
-            java.util.Set<UUID> removedWaypoints = new java.util.LinkedHashSet<>();
-            waypoints.values().removeIf(waypoint -> {
-                if (waypoint.settlementId() != null && waypoint.settlementId().equals(id)) {
-                    removedWaypoints.add(waypoint.id());
-                    return true;
-                }
-                return false;
-            });
-            connections.values().removeIf(connection -> removedWaypoints.contains(connection.source())
-                    || removedWaypoints.contains(connection.destination()));
-            logisticsRequests.values().removeIf(request ->
-                    removedWaypoints.contains(request.sourceWaypoint())
-                            || removedWaypoints.contains(request.destinationWaypoint()));
-            java.util.Set<UUID> removedConstructionProjects = new java.util.LinkedHashSet<>();
-            railwayConstructionProjects.values().removeIf(project -> {
-                if (project.settlementId().equals(id)) {
-                    removedConstructionProjects.add(project.id());
-                    return true;
-                }
-                return false;
-            });
-            railwayFundingReservations.values().removeIf(reservation ->
-                    removedConstructionProjects.contains(reservation.projectId()));
-            railwayCrews.values().removeIf(crew ->
-                    crew.settlementId().equals(id)
-                            || (crew.projectId() != null
-                                    && removedConstructionProjects.contains(crew.projectId())));
-            java.util.Set<UUID> removedRouteDecisions = new java.util.LinkedHashSet<>();
-            railwayRouteDecisions.values().removeIf(decision -> {
-                if (removedWaypoints.contains(decision.originWaypointId())
-                        || removedWaypoints.contains(decision.destinationWaypointId())) {
-                    removedRouteDecisions.add(decision.id());
-                    return true;
-                }
-                return false;
-            });
-            java.util.Set<UUID> removedSegments = new java.util.LinkedHashSet<>();
-            railwaySegments.values().removeIf(segment -> {
-                if (removedRouteDecisions.contains(segment.routeDecisionId())
-                        || removedWaypoints.contains(segment.sourceWaypointId())
-                        || removedWaypoints.contains(segment.destinationWaypointId())) {
-                    removedSegments.add(segment.id());
-                    return true;
-                }
-                return false;
-            });
-            railwayStationSurveys.values().removeIf(survey ->
-                    survey.settlementId().equals(id)
-                            || removedWaypoints.contains(survey.waypointId())
-                            || removedSegments.contains(survey.segmentId()));
-            java.util.Set<UUID> removedTradeShipments = new java.util.LinkedHashSet<>();
-            tradeShipments.values().removeIf(shipment -> {
-                if (shipment.sourceSettlementId().equals(id)
-                        || shipment.destinationSettlementId().equals(id)) {
-                    removedTradeShipments.add(shipment.id());
-                    return true;
-                }
-                return false;
-            });
-            tradeCaravanPurses.values().removeIf(purse ->
-                    removedTradeShipments.contains(purse.shipmentId())
-                            || purse.sourceSettlementId().equals(id)
-                            || purse.destinationSettlementId().equals(id));
-            tradeIncidents.values().removeIf(incident ->
-                    removedTradeShipments.contains(incident.shipmentId()));
-            markDirty();
-            protectionChanged();
-            bumpMapRevision();
+        SettlementRecord removed = settlements.get(id);
+        DeletionSummary summary = resolveDeletionObligations(id);
+        cleanupSettlementDependents(id, summary);
+        String stages = boundedText(String.join(",", summary.terminalStages),
+                SettlementDeletionAudit.MAX_TEXT_LENGTH);
+        UUID auditId = UUID.nameUUIDFromBytes(
+                ("newfrontiers:settlement-deletion:" + id).getBytes(StandardCharsets.UTF_8));
+        SettlementDeletionAudit audit = new SettlementDeletionAudit(
+                auditId, id, removed.name(), summary.tick, summary.resolvedShipments, stages,
+                summary.currencyTransferred, summary.currencyRefunded, summary.currencyForfeited,
+                summary.cargoStacks, summary.cargoItems, summary.releasedTariffReservations,
+                summary.removedStaleRecords, "administrative settlement deletion");
+        boolean alreadyAudited = false;
+        for (SettlementDeletionAudit existing : settlementDeletionAudits) {
+            if (existing.auditId().equals(auditId)) {
+                alreadyAudited = true;
+                break;
+            }
         }
-        return Optional.ofNullable(removed);
+        if (!alreadyAudited) {
+            settlementDeletionAudits.add(audit);
+            trimList(settlementDeletionAudits, SettlementDeletionAudit.MAX_LIST_SIZE);
+        }
+        recordOperationApplied("settlement-delete:" + id + ":audit", "settlement-deletion-audit",
+                summary.tick);
+        markDirty();
+        protectionChanged();
+        bumpMapRevision();
+        return Optional.of(removed);
+    }
+
+    private static final class DeletionSummary {
+        int resolvedShipments;
+        final List<String> terminalStages = new ArrayList<>();
+        long currencyTransferred;
+        long currencyRefunded;
+        long currencyForfeited;
+        int cargoStacks;
+        long cargoItems;
+        int releasedTariffReservations;
+        int removedStaleRecords;
+        long tick;
+    }
+
+    /**
+     * Resolves active trade, tariff and caravan obligations against a settlement that is about to
+     * be removed, before its own records and economy disappear. Currency credits never touch the
+     * deleted settlement and never abort deletion.
+     */
+    private DeletionSummary resolveDeletionObligations(UUID id) throws SettlementDataException {
+        DeletionSummary summary = new DeletionSummary();
+        List<UUID> affectedShipments = new ArrayList<>();
+        for (var shipment : new ArrayList<>(tradeShipments.values())) {
+            if (!shipment.sourceSettlementId().equals(id)
+                    && !shipment.destinationSettlementId().equals(id)) {
+                continue;
+            }
+            affectedShipments.add(shipment.id());
+            if (shipment.stage().terminal()) {
+                tradeShipments.remove(shipment.id());
+                summary.removedStaleRecords++;
+                continue;
+            }
+            boolean sourceDeleted = shipment.sourceSettlementId().equals(id);
+            UUID otherId = sourceDeleted
+                    ? shipment.destinationSettlementId() : shipment.sourceSettlementId();
+            var purse = tradeCaravanPurses.get(shipment.id());
+            long remaining = purse != null
+                    ? Math.min(Math.max(0L, purse.remaining()), shipment.remainingPayment())
+                    : shipment.remainingPayment();
+            long tick = Math.max(Math.max(0L, shipment.updatedTick()),
+                    purse == null ? 0L : Math.max(0L, purse.updatedTick()));
+            summary.tick = Math.max(summary.tick, tick);
+            String terminalStage = sourceDeleted ? "LOST" : "CANCELLED";
+            summary.terminalStages.add(terminalStage);
+            var remainingCargo = shipment.remainingManifestCargo();
+            if (remainingCargo.isEmpty() && shipment.stolenCargo().isEmpty()
+                    && shipment.droppedCargo().isEmpty() && shipment.deliveredCargo().isEmpty()) {
+                remainingCargo = shipment.manifestCargo();
+            }
+            int shipmentCargoStacks = 0;
+            long shipmentCargoItems = 0L;
+            for (var stack : remainingCargo) {
+                if (stack == null || stack.isEmpty()) continue;
+                shipmentCargoStacks++;
+                shipmentCargoItems += stack.getCount();
+            }
+            summary.cargoStacks += shipmentCargoStacks;
+            summary.cargoItems += shipmentCargoItems;
+            if (shipmentCargoStacks > 0) {
+                LOGGER.warn("Settlement deletion {} forfeits {} cargo stack(s) / {} item(s) from "
+                        + "shipment {} as {}", id, shipmentCargoStacks, shipmentCargoItems,
+                        shipment.id(), terminalStage);
+            }
+            String receiptKey = "settlement-delete:" + id + ":" + shipment.id();
+            if (!isOperationApplied(receiptKey) && remaining > 0L) {
+                boolean survivorActive = otherId != null && !otherId.equals(id)
+                        && isSettlementActive(otherId);
+                String reference = sourceDeleted
+                        ? "tradecaravan:" + shipment.id() + ":settlement-deletion:" + id
+                        : "tradecaravan:" + shipment.id() + ":settlement-deletion-refund:" + id;
+                String reason = sourceDeleted
+                        ? "escrow transfer on source settlement deletion"
+                        : "escrow refund on destination settlement deletion";
+                boolean credited = survivorActive
+                        && creditSurvivingEconomy(otherId, remaining, reference, reason, tick);
+                if (credited) {
+                    if (sourceDeleted) {
+                        summary.currencyTransferred = Math.addExact(summary.currencyTransferred, remaining);
+                    } else {
+                        summary.currencyRefunded = Math.addExact(summary.currencyRefunded, remaining);
+                    }
+                } else {
+                    summary.currencyForfeited = Math.addExact(summary.currencyForfeited, remaining);
+                    LOGGER.warn("Settlement deletion {} forfeited {} escrow credit(s) for shipment {} "
+                            + "(counterpart {} unavailable or economy invalid)", id, remaining,
+                            shipment.id(), otherId);
+                }
+            }
+            recordOperationApplied(receiptKey, "settlement-deletion-trade", tick);
+            tradeShipments.remove(shipment.id());
+            summary.resolvedShipments++;
+            LOGGER.info("Resolved active trade shipment {} as {} during deletion of settlement {}",
+                    shipment.id(), terminalStage, id);
+        }
+        java.util.Set<UUID> affected = new java.util.HashSet<>(affectedShipments);
+        int before = tradeCaravanPurses.size();
+        tradeCaravanPurses.values().removeIf(purse -> affected.contains(purse.shipmentId())
+                || purse.sourceSettlementId().equals(id)
+                || purse.destinationSettlementId().equals(id));
+        summary.removedStaleRecords += before - tradeCaravanPurses.size();
+        before = tradeIncidents.size();
+        tradeIncidents.values().removeIf(incident -> affected.contains(incident.shipmentId()));
+        summary.removedStaleRecords += before - tradeIncidents.size();
+
+        for (RailwayTariffReservation reservation : new ArrayList<>(railwayTariffReservations.values())) {
+            if (!id.equals(reservation.payerSettlementId()) && !id.equals(reservation.payeeSettlementId())) {
+                continue;
+            }
+            railwayTariffReservations.remove(reservation.id());
+            summary.tick = Math.max(summary.tick, Math.max(0L, reservation.updatedTick()));
+            if (reservation.status().isOpen()) {
+                summary.releasedTariffReservations++;
+            } else {
+                summary.removedStaleRecords++;
+            }
+        }
+        before = caravans.size();
+        caravans.values().removeIf(caravan -> caravan.originSettlementId().equals(id)
+                || caravan.destinationSettlementId().equals(id)
+                || caravan.ownerSettlementId().equals(id));
+        int removedCaravans = before - caravans.size();
+        if (removedCaravans > 0) {
+            summary.removedStaleRecords += removedCaravans;
+            LOGGER.warn("Removed {} dangling virtual caravan record(s) during deletion of settlement {}",
+                    removedCaravans, id);
+        }
+        return summary;
+    }
+
+    private boolean creditSurvivingEconomy(UUID survivorId, long amount, String reference,
+            String reason, long tick) {
+        if (survivorId == null || amount <= 0L || !settlements.containsKey(survivorId)) {
+            return false;
+        }
+        if (economyQuarantines.containsKey(survivorId)) {
+            return false;
+        }
+        SettlementEconomy economy = economies.get(survivorId);
+        if (economy == null) {
+            return false;
+        }
+        for (CurrencyTransaction existing : economy.currencyTransactions()) {
+            if (reference.equals(existing.reference())) {
+                return true; // already applied by an earlier attempt; never double-credit
+            }
+        }
+        try {
+            long balanceAfter = Math.addExact(economy.currencyBalance(), amount);
+            CurrencyTransaction transaction = new CurrencyTransaction(
+                    UUID.nameUUIDFromBytes(reference.getBytes(StandardCharsets.UTF_8)),
+                    survivorId, amount, reason, reference, tick, balanceAfter);
+            economies.put(survivorId, economy.withCurrency(transaction));
+            return true;
+        } catch (RuntimeException e) {
+            LOGGER.error("Could not credit surviving settlement {} while deleting settlement: {}",
+                    survivorId, e.getMessage());
+            return false;
+        }
+    }
+
+    private void cleanupSettlementDependents(UUID id, DeletionSummary summary) {
+        java.util.Set<UUID> removedNpcs = new java.util.HashSet<>();
+        for (NpcRecord npc : npcs.values()) {
+            if (npc.settlementId().equals(id)) removedNpcs.add(npc.id());
+        }
+        settlements.remove(id);
+        npcs.values().removeIf(npc -> removedNpcs.contains(npc.id()));
+        economies.remove(id);
+        if (economyQuarantines.remove(id) != null) {
+            summary.removedStaleRecords++;
+        }
+        int removed = 0;
+
+        removed += removeMatchingValues(npcLoadouts,
+                r -> removedNpcs.contains(r.npcId()) || id.equals(r.settlementId()));
+        removed += removeMatchingValues(npcPurses, r -> removedNpcs.contains(r.npcId()));
+        removed += removeMatchingValues(moneyLoot, r -> removedNpcs.contains(r.npcId()));
+        removed += removeMatchingValues(deathRecoveries, r -> removedNpcs.contains(r.npcId())
+                || id.equals(r.settlementId()) || id.equals(r.warehouseSettlementId()));
+        removed += removeMatchingValues(npcSchedules,
+                r -> removedNpcs.contains(r.npcId()) || id.equals(r.settlementId()));
+        removed += removeMatchingValues(bedReservations,
+                r -> removedNpcs.contains(r.npcId()) || id.equals(r.settlementId()));
+        removed += removeMatchingValues(armoryProcurements, r -> id.equals(r.settlementId()));
+        removed += removeMatchingList(attackContributions,
+                c -> id.equals(c.settlementId()) || removedNpcs.contains(c.npcId()));
+
+        java.util.Set<UUID> removedProjects = new java.util.HashSet<>();
+        projects.values().removeIf(project -> {
+            if (project.settlementId().equals(id)) {
+                removedProjects.add(project.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedProjects.size();
+        java.util.Set<UUID> removedInfrastructureProjects = new java.util.HashSet<>();
+        infrastructureProjects.values().removeIf(project -> {
+            if (project.settlementId().equals(id)) {
+                removedInfrastructureProjects.add(project.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedInfrastructureProjects.size();
+        removed += removeMatchingValues(workers, worker -> removedProjects.contains(worker.projectId())
+                || removedInfrastructureProjects.contains(worker.projectId())
+                || !npcs.containsKey(worker.npcId()));
+        removed += removeMatchingValues(buildings, building -> id.equals(building.settlementId()));
+        removed += removeMatchingValues(farms, farm -> id.equals(farm.settlementId()));
+        removed += removeMatchingValues(infrastructureRecords, record -> id.equals(record.settlementId()));
+        removed += removeMatchingValues(perimeterSegments, segment -> id.equals(segment.settlementId()));
+        removed += removeMatchingValues(footpaths,
+                route -> id.equals(route.settlementA()) || id.equals(route.settlementB()));
+        removed += removeMatchingValues(destructionTransactions, tx -> id.equals(tx.settlementId()));
+        if (centralWarehouses.remove(id) != null) removed++;
+        if (settlementLifecycles.remove(id) != null) removed++;
+        if (territoryPlans.remove(id) != null) removed++;
+        if (settlementBlueprints.remove(id) != null) removed++;
+
+        java.util.Set<UUID> removedWaypoints = new java.util.HashSet<>();
+        waypoints.values().removeIf(waypoint -> {
+            if (id.equals(waypoint.settlementId())) {
+                removedWaypoints.add(waypoint.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedWaypoints.size();
+        removed += removeMatchingValues(connections, connection ->
+                removedWaypoints.contains(connection.source())
+                        || removedWaypoints.contains(connection.destination()));
+        java.util.Set<UUID> removedRequests = new java.util.HashSet<>();
+        logisticsRequests.values().removeIf(request -> {
+            if (removedWaypoints.contains(request.sourceWaypoint())
+                    || removedWaypoints.contains(request.destinationWaypoint())) {
+                removedRequests.add(request.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedRequests.size();
+
+        java.util.Set<UUID> removedStations = new java.util.HashSet<>();
+        railwayStations.values().removeIf(station -> {
+            if (id.equals(station.settlementId()) || removedWaypoints.contains(station.waypointId())) {
+                removedStations.add(station.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedStations.size();
+        java.util.Set<UUID> removedManifests = new java.util.HashSet<>();
+        cargoManifests.values().removeIf(manifest -> {
+            if (removedStations.contains(manifest.sourceStationId())
+                    || removedStations.contains(manifest.destinationStationId())
+                    || removedRequests.contains(manifest.requestId())) {
+                removedManifests.add(manifest.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedManifests.size();
+        removed += removeMatchingValues(railwayAssignments, assignment ->
+                removedStations.contains(assignment.sourceStationId())
+                        || removedStations.contains(assignment.destinationStationId())
+                        || removedRequests.contains(assignment.requestId())
+                        || removedManifests.contains(assignment.manifestId()));
+        java.util.Set<UUID> removedRouteDecisions = new java.util.HashSet<>();
+        railwayRouteDecisions.values().removeIf(decision -> {
+            if (removedWaypoints.contains(decision.originWaypointId())
+                    || removedWaypoints.contains(decision.destinationWaypointId())) {
+                removedRouteDecisions.add(decision.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedRouteDecisions.size();
+        java.util.Set<UUID> removedSegments = new java.util.HashSet<>();
+        railwaySegments.values().removeIf(segment -> {
+            if (removedRouteDecisions.contains(segment.routeDecisionId())
+                    || removedWaypoints.contains(segment.sourceWaypointId())
+                    || removedWaypoints.contains(segment.destinationWaypointId())) {
+                removedSegments.add(segment.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedSegments.size();
+        java.util.Set<UUID> removedConstructionProjects = new java.util.HashSet<>();
+        railwayConstructionProjects.values().removeIf(project -> {
+            if (id.equals(project.settlementId())
+                    || removedSegments.contains(project.segmentId())
+                    || removedRouteDecisions.contains(project.routeDecisionId())) {
+                removedConstructionProjects.add(project.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedConstructionProjects.size();
+        removed += removeMatchingValues(railwayFundingReservations, reservation ->
+                id.equals(reservation.settlementId())
+                        || removedConstructionProjects.contains(reservation.projectId()));
+        removed += removeMatchingValues(railwayCrews, crew -> id.equals(crew.settlementId())
+                || (crew.projectId() != null
+                        && removedConstructionProjects.contains(crew.projectId())));
+        removed += removeMatchingValues(railwayStationSurveys, survey -> id.equals(survey.settlementId())
+                || removedWaypoints.contains(survey.waypointId())
+                || removedSegments.contains(survey.segmentId()));
+        removed += removeMatchingList(railwayStationVisits, visit ->
+                removedStations.contains(visit.stationId()));
+        removed += removeMatchingValues(backgroundStates, state -> id.equals(state.settlementId()));
+        removed += removeMatchingValues(simulationEvents, event -> id.equals(event.settlementId()));
+        removed += removeMatchingValues(militaryOrganizations, org -> id.equals(org.settlementId()));
+        removed += removeMatchingValues(militaryAssets, asset -> id.equals(asset.settlementId()));
+        removed += removeMatchingValues(militaryMissions, mission -> id.equals(mission.settlementId())
+                || id.equals(mission.targetSettlementId()));
+        removed += removeMatchingList(militaryEngagements, engagement -> id.equals(engagement.settlementId()));
+        removed += removeMatchingValues(urbanPlans, plan -> id.equals(plan.settlementId()));
+        removed += removeMatchingValues(settlementProfiles, profile -> id.equals(profile.settlementId()));
+        java.util.Set<UUID> removedOffers = new java.util.HashSet<>();
+        marketOffers.values().removeIf(offer -> {
+            if (id.equals(offer.settlementId())) {
+                removedOffers.add(offer.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedOffers.size();
+        removed += removeMatchingValues(marketTransactions, txn -> id.equals(txn.settlementId())
+                || removedOffers.contains(txn.offerId()));
+        removed += removeMatchingValues(finishedPurchases, purchase -> id.equals(purchase.settlementId()));
+        removed += removeMatchingValues(migrations, migration -> id.equals(migration.originSettlementId())
+                || id.equals(migration.destinationSettlementId()));
+        removed += removeMatchingList(regionalEvents, event -> id.equals(event.settlementId()));
+        removed += removeMatchingValues(foundings, founding -> id.equals(founding.sourceSettlementId()));
+
+        summary.removedStaleRecords += removed;
+    }
+
+    private static <K, V> int removeMatchingValues(Map<K, V> map,
+            java.util.function.Predicate<V> predicate) {
+        int before = map.size();
+        map.values().removeIf(predicate);
+        return before - map.size();
+    }
+
+    private static <T> int removeMatchingList(List<T> list,
+            java.util.function.Predicate<T> predicate) {
+        int before = list.size();
+        list.removeIf(predicate);
+        return before - list.size();
     }
 
     public void addNpc(NpcRecord record) throws SettlementDataException {
@@ -3640,6 +4079,11 @@ public final class NewFrontiersWorldData extends SavedData {
         if (!settlements.containsKey(settlementId)) {
             throw new SettlementDataException("unknown settlement: " + settlementId);
         }
+        EconomyQuarantine quarantine = economyQuarantines.get(settlementId);
+        if (quarantine != null) {
+            throw new SettlementDataException("settlement economy is quarantined for " + settlementId
+                    + ": " + quarantine.reason());
+        }
         SettlementEconomy existing = economies.get(settlementId);
         if (existing != null) {
             return existing;
@@ -3655,12 +4099,132 @@ public final class NewFrontiersWorldData extends SavedData {
         if (economy == null || !settlements.containsKey(economy.settlementId())) {
             throw new SettlementDataException("economy references unknown settlement");
         }
+        if (economyQuarantines.containsKey(economy.settlementId())) {
+            throw new SettlementDataException("settlement economy is quarantined for "
+                    + economy.settlementId());
+        }
         economies.put(economy.settlementId(), economy);
         markDirty();
     }
 
     public List<SettlementEconomy> economies() {
         return List.copyOf(economies.values());
+    }
+
+    public boolean isEconomyQuarantined(UUID settlementId) {
+        return settlementId != null && economyQuarantines.containsKey(settlementId);
+    }
+
+    public Optional<String> economyQuarantineReason(UUID settlementId) {
+        if (settlementId == null) return Optional.empty();
+        EconomyQuarantine quarantine = economyQuarantines.get(settlementId);
+        return quarantine == null ? Optional.empty() : Optional.of(quarantine.reason());
+    }
+
+    public List<EconomyQuarantine> economyQuarantines() {
+        return List.copyOf(economyQuarantines.values());
+    }
+
+    // --- Durable operation receipts and accounting primitives (schema 18) --------------------
+
+    /**
+     * Returns whether a critical operation key was already applied. Receipts are stored outside the
+     * bounded diagnostic journals and are not evicted by journal pruning.
+     */
+    public boolean isOperationApplied(String operationKey) {
+        String key = operationKey == null ? "" : operationKey.trim();
+        if (key.isEmpty() || key.length() > OperationReceipt.MAX_OPERATION_KEY_LENGTH) {
+            return false;
+        }
+        return operationReceipts.containsKey(key);
+    }
+
+    public void recordOperationApplied(String operationKey, String kind, long tick)
+            throws SettlementDataException {
+        ensureWritable();
+        OperationReceipt receipt;
+        try {
+            receipt = new OperationReceipt(operationKey, kind, tick);
+        } catch (IllegalArgumentException e) {
+            throw new SettlementDataException(e.getMessage(), e);
+        }
+        if (operationReceipts.putIfAbsent(receipt.operationKey(), receipt) != null) {
+            return;
+        }
+        markDirty();
+    }
+
+    public int operationReceiptCount() {
+        return operationReceipts.size();
+    }
+
+    public List<OperationReceipt> operationReceipts() {
+        return List.copyOf(operationReceipts.values());
+    }
+
+    /** Exact sum of reserved amounts of open tariff reservations paid by the settlement. */
+    public long reservedCurrency(UUID settlementId) throws SettlementDataException {
+        if (settlementId == null || !settlements.containsKey(settlementId)) {
+            throw new SettlementDataException("unknown settlement: " + settlementId);
+        }
+        long reserved = 0L;
+        for (RailwayTariffReservation reservation : railwayTariffReservations.values()) {
+            if (!reservation.status().isOpen() || !settlementId.equals(reservation.payerSettlementId())) {
+                continue;
+            }
+            try {
+                reserved = Math.addExact(reserved, reservation.reservedAmount());
+            } catch (ArithmeticException e) {
+                throw new SettlementDataException("reserved currency overflow for settlement "
+                        + settlementId, e);
+            }
+        }
+        return reserved;
+    }
+
+    /** Currency balance minus open tariff reservations; never clamps or mints a missing economy. */
+    public long availableCurrency(UUID settlementId) throws SettlementDataException {
+        if (settlementId == null || !settlements.containsKey(settlementId)) {
+            throw new SettlementDataException("unknown settlement: " + settlementId);
+        }
+        EconomyQuarantine quarantine = economyQuarantines.get(settlementId);
+        if (quarantine != null) {
+            throw new SettlementDataException("settlement economy is quarantined for " + settlementId
+                    + ": " + quarantine.reason());
+        }
+        SettlementEconomy economy = economies.get(settlementId);
+        if (economy == null) {
+            throw new SettlementDataException("settlement economy is missing for " + settlementId);
+        }
+        long reserved = reservedCurrency(settlementId);
+        long available;
+        try {
+            available = Math.subtractExact(economy.currencyBalance(), reserved);
+        } catch (ArithmeticException e) {
+            throw new SettlementDataException("available currency overflow for settlement "
+                    + settlementId, e);
+        }
+        if (available < 0L) {
+            throw new SettlementDataException("available currency is negative for settlement "
+                    + settlementId + ": balance " + economy.currencyBalance() + ", reserved " + reserved);
+        }
+        return available;
+    }
+
+    public List<SettlementDeletionAudit> settlementDeletionAudits() {
+        return List.copyOf(settlementDeletionAudits);
+    }
+
+    /** Latest deletion audit recorded for a deleted settlement id, if any. */
+    public Optional<SettlementDeletionAudit> settlementDeletionAudit(UUID deletedSettlementId) {
+        if (deletedSettlementId == null) return Optional.empty();
+        for (int index = settlementDeletionAudits.size() - 1; index >= 0; index--) {
+            SettlementDeletionAudit audit = settlementDeletionAudits.get(index);
+            if (deletedSettlementId.equals(audit.deletedSettlementId())) {
+                return Optional.of(audit);
+            }
+        }
+        return Optional.empty();
     }
 
     // --- Phase 11 urban, market, regional and warfare stores (additive schema 10) ------------
@@ -3838,6 +4402,18 @@ public final class NewFrontiersWorldData extends SavedData {
         ListTag beds = new ListTag();
         for (BedReservationRecord record : bedReservations.values()) beds.add(record.toTag());
         root.put(TAG_BED_RESERVATIONS, beds);
+    }
+
+    private void saveHardeningStores(CompoundTag root) {
+        ListTag receiptList = new ListTag();
+        for (OperationReceipt receipt : operationReceipts.values()) receiptList.add(receipt.toTag());
+        root.put(TAG_OPERATION_RECEIPTS, receiptList);
+        ListTag quarantineList = new ListTag();
+        for (EconomyQuarantine quarantine : economyQuarantines.values()) quarantineList.add(quarantine.toTag());
+        root.put(TAG_ECONOMY_QUARANTINES, quarantineList);
+        ListTag auditList = new ListTag();
+        for (SettlementDeletionAudit audit : settlementDeletionAudits) auditList.add(audit.toTag());
+        root.put(TAG_SETTLEMENT_DELETION_AUDITS, auditList);
     }
 
     private void saveTradeCaravanStores(CompoundTag root) {

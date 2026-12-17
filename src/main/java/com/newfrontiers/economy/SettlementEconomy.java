@@ -20,11 +20,13 @@ import net.minecraft.nbt.Tag;
  * Persistent economic account for one settlement: abstract stock, production rules and a currency
  * balance with a bounded audit journal.
  *
- * <p>The currency is a settlement-level treasury measured in whole credits ({@code long}). Existing
- * saves that predate the currency receive {@link #DEFAULT_CURRENCY_BALANCE} deterministically on
- * load; no money is generated per dispatch or per tick. The journal keeps the most recent
- * {@link #MAX_TRANSACTIONS} entries and every entry records the resulting balance and a business
- * reference, so settlement and refund can be made idempotent.</p>
+ * <p>The currency is a settlement-level treasury measured in whole credits ({@code long}). Legacy
+ * saves whose {@code currencyBalance} key is entirely absent receive
+ * {@link #DEFAULT_CURRENCY_BALANCE} deterministically once on load; a present but mistyped or
+ * invalid balance is rejected as corrupt rather than defaulted, and no money is generated per
+ * dispatch or per tick. The journal keeps the most recent {@link #MAX_TRANSACTIONS} entries and
+ * every entry records the resulting balance and a business reference, so settlement and refund can
+ * be made idempotent.</p>
  */
 public final class SettlementEconomy {
     /** Deterministic starting treasury for a settlement that has no stored balance. */
@@ -165,7 +167,12 @@ public final class SettlementEconomy {
         if (!tag.contains("settlementId", Tag.TAG_INT_ARRAY)) {
             throw new EconomyDataException("settlement economy settlement id is missing");
         }
-        UUID settlementId = tag.getUUID("settlementId");
+        UUID settlementId;
+        try {
+            settlementId = tag.getUUID("settlementId");
+        } catch (RuntimeException e) {
+            throw new EconomyDataException("settlement economy settlement id is malformed", e);
+        }
         if (expectedSettlementId != null && !expectedSettlementId.equals(settlementId)) {
             throw new EconomyDataException("settlement economy id mismatch");
         }
@@ -174,21 +181,41 @@ public final class SettlementEconomy {
         }
         StockLedger ledger = StockLedger.fromTag(tag.getCompound("stock"));
         List<ProductionRule> rules = new ArrayList<>();
-        if (tag.contains("rules", Tag.TAG_LIST)) {
-            ListTag list = tag.getList("rules", Tag.TAG_COMPOUND);
+        if (tag.contains("rules")) {
+            if (!(tag.get("rules") instanceof ListTag list)) {
+                throw new EconomyDataException("settlement economy rules have the wrong type");
+            }
             for (int index = 0; index < list.size(); index++) {
-                rules.add(ProductionRule.fromTag(list.getCompound(index)));
+                if (!(list.get(index) instanceof CompoundTag ruleTag)) {
+                    throw new EconomyDataException("settlement economy rule is not a compound");
+                }
+                rules.add(ProductionRule.fromTag(ruleTag));
             }
         }
         long balance = DEFAULT_CURRENCY_BALANCE;
-        if (tag.contains("currencyBalance", Tag.TAG_LONG)) {
+        if (tag.contains("currencyBalance")) {
+            // Legacy saves without any currency tag receive the deterministic starting treasury
+            // once; a present but mistyped balance is corrupt and must never be defaulted.
+            if (!tag.contains("currencyBalance", Tag.TAG_LONG)) {
+                throw new EconomyDataException("settlement economy currency balance has the wrong type");
+            }
             balance = tag.getLong("currencyBalance");
         }
         List<CurrencyTransaction> transactions = new ArrayList<>();
-        if (tag.contains("currencyTransactions", Tag.TAG_LIST)) {
-            ListTag list = tag.getList("currencyTransactions", Tag.TAG_COMPOUND);
+        if (tag.contains("currencyTransactions")) {
+            if (!(tag.get("currencyTransactions") instanceof ListTag list)) {
+                throw new EconomyDataException("settlement economy currency transactions have the wrong type");
+            }
             for (int index = 0; index < list.size(); index++) {
-                transactions.add(CurrencyTransaction.fromTag(list.getCompound(index)));
+                if (!(list.get(index) instanceof CompoundTag transactionTag)) {
+                    throw new EconomyDataException("settlement economy currency transaction is not a compound");
+                }
+                try {
+                    transactions.add(CurrencyTransaction.fromTag(transactionTag));
+                } catch (RuntimeException e) {
+                    throw new EconomyDataException("malformed settlement economy currency transaction: "
+                            + e.getMessage(), e);
+                }
             }
         }
         if (balance < 0L) {

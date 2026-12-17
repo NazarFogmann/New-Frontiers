@@ -133,7 +133,7 @@ class TradeCaravanTest {
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
         assertTrue(loaded.wasMigrated());
         assertEquals(16, loaded.migratedFromVersion());
-        assertEquals(17, loaded.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
         assertEquals(town, loaded.get(town.id()).orElseThrow());
         assertTrue(loaded.tradeShipments().isEmpty());
         assertTrue(loaded.tradeCaravanPurses().isEmpty());
@@ -148,13 +148,13 @@ class TradeCaravanTest {
         data.add(town);
         data.ensureEconomy(town.id());
         CompoundTag saved = data.save(new CompoundTag(), null);
-        assertEquals(17, saved.getInt("schemaVersion"));
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, saved.getInt("schemaVersion"));
         assertTrue(saved.contains("tradeShipments"));
         assertTrue(saved.contains("tradeCaravanPurses"));
         assertTrue(saved.contains("tradeIncidents"));
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(saved, null);
         assertFalse(loaded.wasMigrated());
-        assertEquals(17, loaded.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
         assertTrue(loaded.tradeShipments().isEmpty());
         assertTrue(loaded.tradeCaravanPurses().isEmpty());
         assertTrue(loaded.tradeIncidents().isEmpty());

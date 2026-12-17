@@ -311,3 +311,70 @@ bridge structures are ordinary blocks placed through the existing `ConstructionS
 project and material reservation/execution pipeline; no new bridge metadata store or force-loading
 was added. Restart verification in `run/asset_pipeline/bridge_hardening/reports/restart_persistence.txt`
 confirmed COMPLETED route/project and physical bridge blocks persisted unchanged.
+
+## Settlement Generation 2.8.1 persistence note
+
+Schema advances additively to **18** with a real `migrateV17ToV18`: every existing tag and record is
+preserved and empty `operationReceipts`, `economyQuarantines` and `settlementDeletionAudits` lists
+are added when absent. No receipts, quarantines, APIs or audits are fabricated during migration.
+
+* **Durable operation receipts.** `operationReceipts` stores `OperationReceipt(operationKey, kind,
+  tick)` outside the bounded diagnostic journals (`MAX_TRANSACTIONS`, attack/diplomatic history,
+  etc.). Keys are trimmed, non-blank and at most 192 chars; kinds are trimmed, non-blank and at most
+  48 chars; ticks must be non-negative. `recordOperationApplied` is an idempotent no-op for an
+  existing key and is rejected on read-only data. Receipts are **never evicted automatically** and
+  have no built-in size cap, so the store grows with the number of critical financial/item
+  operations; they are intended to be retained for world lifetime and only removed by an explicit
+  operator repair/compaction tool. Malformed or duplicate-key records are quarantined in `rejected`.
+  The existing bounded journals keep their previous sizes as diagnostic history only.
+* **Economy quarantines.** `economyQuarantines` stores `EconomyQuarantine(settlementId, reason,
+  tick)` (reason non-blank, at most 256 chars). A rejected serialized economy with a parseable
+  settlement id matching a loaded settlement persists a quarantine marker instead of minting a
+  default; an unattributed corrupt economy record conservatively quarantines every settlement that
+  lacks a valid economy. `SettlementEconomy.fromTag` still defaults legacy saves whose
+  `currencyBalance` key is entirely absent to 10,000, but a present key with the wrong type,
+  negative balance, mistyped journal or non-chaining journal is corrupt and thrown.
+  `repairMissingEconomies` only creates the legacy deterministic default for settlements with
+  neither an economy nor a quarantine marker; `ensureEconomy` throws
+  `SettlementDataException` for quarantined settlements and never mints. `SettlementService.create`
+  explicitly calls `ensureEconomy(id)` for each genuinely new settlement so initial state is
+  explicit and persisted. Repeated restarts keep the same rejected records/quarantine markers with
+  no duplicate entries and no default treasury.
+* **Reservation-aware treasury primitives.** `NewFrontiersWorldData.reservedCurrency(id)` sums
+  exact open (`RESERVED`) tariff reservation amounts paid by the settlement (overflow rejected);
+  `availableCurrency(id)` subtracts open reservations from the stored balance and throws
+  `SettlementDataException` for unknown settlement, quarantined or missing economy, or a negative
+  result instead of clamping. `RailwayTariffService` is intentionally unchanged in this milestone;
+  consumers can wire these primitives later.
+* **Administrative settlement deletion.** `NewFrontiersWorldData.remove(id)` is idempotent (absent
+  settlement returns empty without a new audit). Before removal it resolves every non-terminal
+  `tradeShipments` record touching the settlement: remaining escrow (`purse.remaining`, capped at
+  `shipment.remainingPayment()`) is transferred to a surviving active destination (reference
+  `tradecaravan:<shipment>:settlement-deletion:<deleted>`), refunded to a surviving active source
+  (reference `tradecaravan:<shipment>:settlement-deletion-refund:<deleted>`), or counted as
+  `currencyForfeited` when the counterpart is absent/inactive/quarantined/missing an economy or the
+  credit fails; deterministic transaction UUIDs, tick = max shipment/purse/tariff updated tick, and
+  operation receipts `settlement-delete:<deleted>:<shipment>` guard against duplicates. Zero escrow
+  never creates a zero-amount transaction. Physical cargo is explicitly forfeited and recorded in
+  the audit (remaining manifest stacks/items; fallback manifest totals) with terminal stage `LOST`
+  when the source is deleted and `CANCELLED` when the destination is deleted; no cargo is claimed
+  delivered or returned. Open tariff reservations where payer or payee is deleted are removed and
+  counted in `releasedTariffReservations` (terminal ones removed as stale); dangling virtual
+  caravans are removed and logged; every settlement/NPC-owned store that would quarantine on reload
+  (armory loadouts/purses/loot/recoveries/procurements, schedules/beds, trade purses/incidents,
+  market/urban/regional/migration/founding/military/background/simulation records, railway
+  assignments/manifests/construction/funding/crews/surveys/visits/tariffs, waypoints/logistics,
+  projects/buildings/farms/workers, etc.) is cleaned and counted in `removedStaleRecords`.
+  Destruction history remains an intentional archive. Each successful deletion appends one
+  deterministic `SettlementDeletionAudit` (id = `nameUUIDFromBytes("newfrontiers:settlement-deletion:"
+  + id)`, bounded to the most recent 512) and records the `settlement-delete:<id>:audit` receipt.
+  Reloading after deletion produces no new quarantines attributable to the removed settlement.
+
+Unit verification covers schema 17->18 fixture preservation/idempotent reload/future-schema
+read-only, malformed/duplicate new records, economy quarantine persistence/no-mint/determinism
+including unattributed corruption and legacy absent-currency default, receipt validation and
+restart durability, reserved/available currency, and source/destination deletion across
+`IN_TRANSIT`, `ARRIVED`, `RETURNING` and `RECOVERY_REQUIRED`, zero escrow, quarantined counterpart
+forfeiture, idempotent repeated delete, audit persistence, tariff/caravan/NPC record cleanup with
+zero reload quarantines. Runtime world restart evidence for 2.8.1 is not claimed by this
+persistence worktree.
