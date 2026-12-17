@@ -517,7 +517,7 @@ public final class RailwayInfrastructureService {
         } else {
             type = RailwayIncidentType.INFRASTRUCTURE_DAMAGE;
         }
-        String description = missing ? (actual.isAir() ? "air" : actualId) : actualId;
+        String description = missing ? (actual.isAir() ? "air" : actualId) : actual.toString();
         return new ScanMismatch(target.position(), target.expectedState(), type, description);
     }
 
