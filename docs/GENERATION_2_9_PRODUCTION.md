@@ -135,10 +135,15 @@ reconciliation/creation bounds/dead replacement/no duplicate assignments, and fa
 scheduling. `Generation29ProductionGameTests` drives a live GameTest server through worker
 creation, production, delivery and replay.
 
-## Known limitations
+## Known limitations (updated at Phase 2.9.7)
 
-- Models use bounded abstract stock/terrain checks and do not place physical building structures or
-  livestock entities (Phase 2.9.6 building assets/generation separately).
+- `createSite` plans the real external building project through `ConstructionService` (when the
+  server/construction service is available) and production/workforce wait for linked project
+  completion; live structure damage detection/`DAMAGED` repair UX is not implemented. Models use
+  bounded abstract stock/terrain checks and do not spawn livestock entities.
 - Fuel is the abstract `newfrontiers:liquid_fuel` commodity, not a registered fluid.
-- Existing daily-life/urban assignment exclusions for production workers remain a follow-up
-  integration per the architecture document.
+- Production workers are excluded from city daily-life worksite/bed assignment and urban occupancy;
+  workers are bounded by site dormitory/job capacity and pinned to the site home/workplace.
+  Per-worker physical bed reservation validation and use of separate `worker_dormitory_*` assets are
+  not yet wired; production building assets themselves include beds matching residential capacity.
+- See `docs/GENERATION_2_9_QA.md` for residual P2/P3 items, QA closure and verification counts.
