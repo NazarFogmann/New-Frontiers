@@ -206,6 +206,9 @@ public final class TradeCaravanGameTests {
             if (robber.entityUuid() != null && level.getEntity(robber.entityUuid()) instanceof NpcEntity robberEntity) {
                 robberEntity.setNoAi(true);
             }
+            if (level.getEntity(fixture.carrierId) instanceof TradeCaravanEntity caravan) {
+                caravan.setInvulnerable(true);
+            }
         }
         fixture.totalSupplyBefore = SettlementLifecycleService.current().orElseThrow().totalCurrencySupply();
         TradeCaravanRecords.TradeShipmentRecord shipment = service.dispatch(source.id(), destination.id(),
@@ -403,9 +406,23 @@ public final class TradeCaravanGameTests {
             var ammoItem = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(HANDGUN_AMMO_ID);
             Container sourceChest = (Container) level.getBlockEntity(fixture.sourceChest);
             Container destinationChest = (Container) level.getBlockEntity(fixture.destinationChest);
-            if (count(sourceChest, glock) + count(destinationChest, glock) != 1
-                    || count(sourceChest, ammoItem) + count(destinationChest, ammoItem) != 17) {
-                fail(helper, fixture, "dismissed escort weapon/ammunition was not conserved back to warehouses");
+            int glocks = count(sourceChest, glock) + count(destinationChest, glock);
+            int looseAmmo = count(sourceChest, ammoItem) + count(destinationChest, ammoItem);
+            int loadedAmmo = 0;
+            for (Container container : List.of(sourceChest, destinationChest)) {
+                for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                    ItemStack stack = container.getItem(slot);
+                    if (stack.isEmpty() || !stack.is(glock)) continue;
+                    Object gunData = com.newfrontiers.armory.SuperbWarfareGunBridge.data(stack);
+                    if (gunData != null) {
+                        int loaded = com.newfrontiers.armory.SuperbWarfareGunBridge.loadedAmmo(gunData);
+                        if (loaded > 0) loadedAmmo += loaded;
+                    }
+                }
+            }
+            if (glocks != 1 || looseAmmo + loadedAmmo != 17) {
+                fail(helper, fixture, "dismissed escort weapon/ammunition was not conserved back to warehouses: glocks="
+                        + glocks + " looseAmmo=" + looseAmmo + " loadedAmmo=" + loadedAmmo);
                 return;
             }
             // Replaying reconciliation must not duplicate cargo or payment.
