@@ -150,7 +150,20 @@ public final class RailwayFundingService {
         RailwayFundingReservation reservation = new RailwayFundingReservation(UUID.randomUUID(), projectId,
                 settlementId, cost, Map.of(), RailwayFundingStatus.RESERVED, tick, tick,
                 "reserved " + cost.size() + " resource(s)");
-        data.addRailwayFundingReservation(reservation);
+        try {
+            data.addRailwayFundingReservation(reservation);
+        } catch (SettlementDataException | RuntimeException e) {
+            for (ItemResource resource : reserved) {
+                try {
+                    ledger.release(resource, cost.get(resource));
+                } catch (EconomyDataException rollback) {
+                    e.addSuppressed(rollback);
+                }
+            }
+            data.markDirty();
+            throw e instanceof SettlementDataException sde ? sde
+                    : new SettlementDataException("railway funding record failed: " + e.getMessage(), e);
+        }
         return reservation;
     }
 
@@ -177,27 +190,40 @@ public final class RailwayFundingService {
             }
         }
         List<ItemResource> consumed = new ArrayList<>();
+        RailwayFundingReservation updated = reservation.withConsumed(tick, "consumed for construction");
         try {
             for (Map.Entry<ItemResource, Long> entry : reservation.reserved().entrySet()) {
                 ledger.consumeReserved(entry.getKey(), entry.getValue());
                 consumed.add(entry.getKey());
             }
-        } catch (EconomyDataException e) {
+            data.updateRailwayFundingReservation(updated);
+            return updated;
+        } catch (EconomyDataException | SettlementDataException | RuntimeException e) {
             for (ItemResource resource : consumed) {
                 long amount = reservation.reserved().get(resource);
                 try {
                     ledger.add(resource, amount);
                     ledger.reserve(resource, amount);
-                } catch (EconomyDataException ignored) {
-                    // Preserve the original failure; the reservation remains visible for recovery.
+                } catch (EconomyDataException rollback) {
+                    e.addSuppressed(rollback);
                 }
             }
             data.markDirty();
-            throw e;
+            if (e instanceof EconomyDataException ede) {
+                throw ede;
+            }
+            throw TreasuryExceptionAdapter.asSettlement(e, "railway funding consume failed");
         }
-        RailwayFundingReservation updated = reservation.withConsumed(tick, "consumed for construction");
-        data.updateRailwayFundingReservation(updated);
-        return updated;
+    }
+
+    /** Converts unexpected runtime failures into checked settlement errors. */
+    private static final class TreasuryExceptionAdapter {
+        static SettlementDataException asSettlement(Throwable error, String context) {
+            if (error instanceof SettlementDataException sde) {
+                return sde;
+            }
+            return new SettlementDataException(context + ": " + error.getMessage(), error);
+        }
     }
 
     /** Releases an open reservation. A consumed reservation cannot be released. */
@@ -205,6 +231,9 @@ public final class RailwayFundingService {
             throws SettlementDataException, EconomyDataException {
         RailwayFundingReservation reservation = data.railwayFundingReservation(reservationId)
                 .orElseThrow(() -> new SettlementDataException("unknown railway funding reservation"));
+        if (reservation.status() == RailwayFundingStatus.RELEASED) {
+            return reservation;
+        }
         if (reservation.status() != RailwayFundingStatus.RESERVED) {
             throw new SettlementDataException("railway funding reservation is not open: "
                     + reservation.status());
@@ -212,13 +241,30 @@ public final class RailwayFundingService {
         SettlementEconomy economy = data.economy(reservation.settlementId())
                 .orElseThrow(() -> new SettlementDataException("unknown settlement economy"));
         StockLedger ledger = economy.ledger();
-        for (Map.Entry<ItemResource, Long> entry : reservation.reserved().entrySet()) {
-            ledger.release(entry.getKey(), entry.getValue());
-        }
+        List<ItemResource> released = new ArrayList<>();
         RailwayFundingReservation updated = reservation.withStatus(RailwayFundingStatus.RELEASED,
                 tick, "released without payment");
-        data.updateRailwayFundingReservation(updated);
-        return updated;
+        try {
+            for (Map.Entry<ItemResource, Long> entry : reservation.reserved().entrySet()) {
+                ledger.release(entry.getKey(), entry.getValue());
+                released.add(entry.getKey());
+            }
+            data.updateRailwayFundingReservation(updated);
+            return updated;
+        } catch (EconomyDataException | SettlementDataException | RuntimeException e) {
+            for (ItemResource resource : released) {
+                try {
+                    ledger.reserve(resource, reservation.reserved().get(resource));
+                } catch (EconomyDataException rollback) {
+                    e.addSuppressed(rollback);
+                }
+            }
+            data.markDirty();
+            if (e instanceof EconomyDataException ede) {
+                throw ede;
+            }
+            throw TreasuryExceptionAdapter.asSettlement(e, "railway funding release failed");
+        }
     }
 
     /** Adds a real production rule to the settlement economy. Duplicate ids are rejected. */

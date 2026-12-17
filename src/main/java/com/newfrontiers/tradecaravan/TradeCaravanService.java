@@ -7,15 +7,16 @@ import com.newfrontiers.armory.ArmoryRecords;
 import com.newfrontiers.armory.ArmoryService;
 import com.newfrontiers.armory.NpcRole;
 import com.newfrontiers.construction.CentralWarehouse;
+import com.newfrontiers.construction.WarehouseReservations;
 import com.newfrontiers.core.config.NewFrontiersConfig;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.core.simulation.SimulationScheduler;
 import com.newfrontiers.diplomacy.AgreementStatus;
 import com.newfrontiers.diplomacy.AgreementType;
 import com.newfrontiers.diplomacy.DiplomaticAgreement;
-import com.newfrontiers.economy.CurrencyTransaction;
 import com.newfrontiers.economy.ItemResource;
 import com.newfrontiers.economy.SettlementEconomy;
+import com.newfrontiers.economy.TreasuryOperations;
 import com.newfrontiers.footpath.FootpathRoute;
 import com.newfrontiers.npc.NpcEntity;
 import com.newfrontiers.npc.NpcRecord;
@@ -29,6 +30,7 @@ import com.newfrontiers.warfare.FactionDiplomacy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +50,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
-import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -74,6 +76,8 @@ public final class TradeCaravanService {
     private long deliveredCount;
     private long robberyCount;
     private long recoveryCount;
+    private final Map<UUID, UUID> escortShipmentIndex = new HashMap<>();
+    private boolean escortIndexBuilt;
 
     private TradeCaravanService(SettlementService settlements, MinecraftServer server,
                                 SimulationScheduler scheduler) {
@@ -87,6 +91,7 @@ public final class TradeCaravanService {
                                             SimulationScheduler scheduler) {
         TradeCaravanService service = new TradeCaravanService(settlements, server, scheduler);
         current = service;
+        service.rebuildEscortIndex();
         if (scheduler != null) service.schedule();
         LOGGER.info("Physical trade caravan service ready: shipments={}, purses={}, incidents={}",
                 service.data.tradeShipments().size(), service.data.tradeCaravanPurses().size(),
@@ -171,14 +176,71 @@ public final class TradeCaravanService {
                 LOGGER.warn("Trade caravan shipment {} reconcile failed: {}", shipment.id(), e.getMessage());
             }
         }
+        try {
+            cleanupTerminalShipments(tick);
+        } catch (Exception e) {
+            LOGGER.warn("Trade caravan terminal cleanup failed: {}", e.getMessage());
+        }
         return work;
     }
+
+    private void cleanupTerminalShipments(long tick) {
+        int processed = 0;
+        List<TradeCaravanRecords.TradeShipmentRecord> terminal = data.tradeShipments().stream()
+                .filter(record -> record.stage().terminal())
+                .sorted(Comparator.comparing(record -> record.id().toString()))
+                .toList();
+        for (TradeCaravanRecords.TradeShipmentRecord shipment : terminal) {
+            if (processed >= 4) break;
+            boolean needsEscortDismiss = false;
+            for (UUID escortId : shipment.escortNpcIds()) {
+                String key = TreasuryOperations.boundedKey(
+                        "tradecaravan:" + shipment.id() + ":escort-dismiss:" + escortId);
+                if (!data.isOperationApplied(key)) {
+                    needsEscortDismiss = true;
+                    break;
+                }
+            }
+            boolean purseMismatch = shipment.paymentAmount() > 0L
+                    && data.tradeCaravanPurse(shipment.id())
+                    .map(purse -> purse.initialAmount() != shipment.paymentAmount()
+                            || purse.remaining() != shipment.remainingPayment()
+                            || purse.delivered() != shipment.paymentDelivered()
+                            || purse.refunded() != shipment.paymentRefunded()
+                            || purse.stolen() != shipment.paymentStolen())
+                    .orElse(true);
+            if (!needsEscortDismiss && !purseMismatch) continue;
+            processed++;
+            if (needsEscortDismiss) dismissEscorts(shipment, tick);
+            if (purseMismatch) {
+                try {
+                    data.putTradeCaravanPurse(canonicalPurse(shipment, tick));
+                } catch (SettlementDataException e) {
+                    LOGGER.warn("Could not reconcile terminal purse for {}: {}", shipment.id(), e.getMessage());
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- dispatch
 
     public synchronized TradeCaravanRecords.TradeShipmentRecord dispatch(
             UUID sourceId, UUID destinationId, ResourceLocation itemId, int quantity, long payment,
             int requestedEscorts) throws SettlementDataException {
+        return dispatch(sourceId, destinationId, itemId, quantity, payment, requestedEscorts,
+                UUID.randomUUID().toString());
+    }
+
+    /** Idempotent keyed dispatch: identical replay returns the existing shipment, differing params conflict. */
+    public synchronized TradeCaravanRecords.TradeShipmentRecord dispatch(
+            UUID sourceId, UUID destinationId, ResourceLocation itemId, int quantity, long payment,
+            int requestedEscorts, String idempotencyKey) throws SettlementDataException {
         if (sourceId == null || destinationId == null || itemId == null) {
             throw new SettlementDataException("caravan source, destination and item are required");
+        }
+        String key = idempotencyKey == null ? "" : idempotencyKey.trim();
+        if (key.isEmpty()) {
+            throw new SettlementDataException("caravan dispatch idempotency key is required");
         }
         if (sourceId.equals(destinationId)) {
             throw new SettlementDataException("caravan source and destination must differ");
@@ -187,6 +249,23 @@ public final class TradeCaravanService {
             throw new SettlementDataException("invalid caravan shipment quantity: " + quantity);
         }
         if (payment < 0L) throw new SettlementDataException("caravan payment must not be negative");
+        int escorts = requestedEscorts < 0
+                ? NewFrontiersConfig.TRADE_CARAVAN_ESCORTS_PER_CARAVAN.get() : requestedEscorts;
+        if (escorts > 6) throw new SettlementDataException("escort count exceeds bounded maximum 6");
+        UUID shipmentId = UUID.nameUUIDFromBytes(
+                ("newfrontiers:tradecaravan:dispatch:" + key).getBytes(StandardCharsets.UTF_8));
+        String dispatchReceipt = TreasuryOperations.boundedKey("tradecaravan:dispatch:" + key);
+        TradeCaravanRecords.TradeShipmentRecord existing = data.tradeShipment(shipmentId).orElse(null);
+        if (existing != null) {
+            if (!dispatchMatches(existing, sourceId, destinationId, itemId, quantity, payment, escorts)) {
+                throw new SettlementDataException("caravan dispatch idempotency key conflict for " + key);
+            }
+            return existing;
+        }
+        if (data.isOperationApplied(dispatchReceipt)) {
+            throw new SettlementDataException("caravan dispatch already applied but shipment record is missing: "
+                    + key);
+        }
         SettlementRecord source = data.get(sourceId)
                 .orElseThrow(() -> new SettlementDataException("unknown source settlement: " + sourceId));
         SettlementRecord destination = data.get(destinationId)
@@ -210,8 +289,6 @@ public final class TradeCaravanService {
             throw new SettlementDataException("unknown caravan cargo item: " + itemId);
         }
         requireTradeAllowed(source, destination, itemId);
-        int escorts = requestedEscorts < 0 ? NewFrontiersConfig.TRADE_CARAVAN_ESCORTS_PER_CARAVAN.get() : requestedEscorts;
-        if (escorts > 6) throw new SettlementDataException("escort count exceeds bounded maximum 6");
         ServerLevel level = server.getLevel(source.dimension());
         if (level == null) throw new SettlementDataException("source caravan dimension is not loaded");
         List<BlockPos> route = resolveRoute(level, source, destination);
@@ -236,28 +313,28 @@ public final class TradeCaravanService {
         if (!canInsertAll(destinationContainers, plannedCargo)) {
             throw new SettlementDataException("destination warehouse cannot receive the full shipment");
         }
-        SettlementEconomy sourceEconomy = data.ensureEconomy(sourceId);
-        if (payment > sourceEconomy.currencyBalance()) {
+        data.ensureEconomy(sourceId);
+        long available = data.availableCurrency(sourceId);
+        if (payment > available) {
             throw new SettlementDataException("source settlement treasury cannot fund payment " + payment
-                    + " (balance " + sourceEconomy.currencyBalance() + ")");
+                    + " (available " + available + ")");
         }
         long tick = now();
-        UUID shipmentId = UUID.randomUUID();
         UUID entityId = UUID.nameUUIDFromBytes(("newfrontiers:tradecaravan:" + shipmentId)
                 .getBytes(StandardCharsets.UTF_8));
         TradeCaravanEntity entity = null;
         List<UUID> createdEscorts = new ArrayList<>();
+        List<ItemStack> extractedActual = new ArrayList<>();
         TradeCaravanRecords.TradeShipmentRecord shipment = null;
-        TradeCaravanRecords.TradeCaravanPurseRecord purse = null;
-        boolean cargoWithdrawn = false;
         boolean paymentDebited = false;
         boolean shipmentStored = false;
         boolean purseStored = false;
+        boolean cargoWithdrawn = false;
         try {
-            List<ItemStack> extracted = extractStacks(sourceContainers, item, quantity);
+            extractStacks(sourceContainers, item, quantity, extractedActual);
             cargoWithdrawn = true;
             if (payment > 0L) {
-                debit(sourceId, payment, "tradecaravan:" + shipmentId + ":escrow",
+                TreasuryOperations.debit(data, sourceId, payment, "tradecaravan:" + shipmentId + ":escrow",
                         "trade caravan escrow payment", tick);
                 paymentDebited = true;
             }
@@ -273,16 +350,18 @@ public final class TradeCaravanService {
             }
             entity.setHealth((float) maxHealth);
             entity.configure(shipmentId, source.factionId(), source.name(), destination.name(), route, 0);
-            entity.setCargoStacks(extracted);
+            entity.setCargoStacks(extractedActual);
             entity.moveTo(start.getX() + 0.5D, start.getY(), start.getZ() + 0.5D, 0.0F, 0.0F);
             if (!level.addFreshEntity(entity)) throw new SettlementDataException("level rejected physical caravan entity");
             shipment = new TradeCaravanRecords.TradeShipmentRecord(shipmentId, sourceId, destinationId,
                     source.factionId(), destination.factionId(), source.dimension().location().toString(),
-                    extracted, List.of(), List.of(), List.of(), payment, 0L, 0L, 0L, route, 0,
+                    extractedActual, List.of(), List.of(), List.of(), payment, 0L, 0L, 0L, route, 0,
                     entityId, List.of(), TradeCaravanRecords.ShipmentStage.IN_TRANSIT,
-                    "dispatched with physical cargo and escorts", 0, 0L, tick, tick);
-            purse = TradeCaravanRecords.TradeCaravanPurseRecord.escrow(shipmentId, sourceId, destinationId,
-                    payment, entityId, tick);
+                    "dispatched with physical cargo and escorts", 0, 0L, tick, tick,
+                    start, null, null);
+            TradeCaravanRecords.TradeCaravanPurseRecord purse =
+                    TradeCaravanRecords.TradeCaravanPurseRecord.escrow(shipmentId, sourceId, destinationId,
+                            payment, entityId, tick);
             data.addTradeShipment(shipment);
             shipmentStored = true;
             data.putTradeCaravanPurse(purse);
@@ -293,35 +372,125 @@ public final class TradeCaravanService {
                 data.updateTradeShipment(shipment);
             }
             syncEntity(entity, shipment, purse, level);
+            data.recordOperationApplied(dispatchReceipt, "trade-caravan-dispatch", Math.max(0L, tick));
+            indexShipment(shipment);
             return shipment;
         } catch (SettlementDataException | RuntimeException e) {
-            if (shipmentStored) data.removeTradeShipment(shipmentId);
-            if (purseStored) data.removeTradeCaravanPurse(shipmentId);
+            if (shipmentStored) {
+                try {
+                    data.removeTradeShipment(shipmentId);
+                } catch (RuntimeException rollback) {
+                    LOGGER.error("Caravan dispatch rollback could not remove shipment {}: {}",
+                            shipmentId, rollback.getMessage());
+                    e.addSuppressed(rollback);
+                }
+            }
+            if (purseStored) {
+                try {
+                    data.removeTradeCaravanPurse(shipmentId);
+                } catch (RuntimeException rollback) {
+                    LOGGER.error("Caravan dispatch rollback could not remove purse {}: {}",
+                            shipmentId, rollback.getMessage());
+                    e.addSuppressed(rollback);
+                }
+            }
             if (paymentDebited) {
                 try {
-                    credit(sourceId, payment, "tradecaravan:" + shipmentId + ":dispatch-rollback",
+                    TreasuryOperations.credit(data, sourceId, payment,
+                            "tradecaravan:" + shipmentId + ":dispatch-rollback",
                             "caravan dispatch rollback", now());
-                } catch (Exception ignored) {
+                } catch (Exception rollback) {
+                    LOGGER.error("CARAVAN DISPATCH ROLLBACK REFUND FAILED shipment={} source={} amount={}: {}",
+                            shipmentId, sourceId, payment, rollback.getMessage(), rollback);
+                    e.addSuppressed(rollback);
                 }
             }
             if (cargoWithdrawn) {
-                try {
-                    insertStacks(sourceContainers, plannedCargo);
-                } catch (Exception ignored) {
-                }
+                rollbackExtractedCargo(sourceContainers, extractedActual, level, start, shipmentId);
             }
-            for (UUID escortId : createdEscorts) {
-                NpcService npcService = NpcService.current().orElse(null);
-                if (npcService != null) {
-                    try {
-                        npcService.delete(escortId, server);
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
+            cleanupCreatedEscorts(createdEscorts, level, start, shipmentId);
+            if (shipment != null) unindexShipment(shipment);
             if (entity != null && entity.isAlive()) entity.discard();
             throw e instanceof SettlementDataException sde ? sde
                     : new SettlementDataException("caravan dispatch failed: " + e.getMessage(), e);
+        }
+    }
+
+    private static boolean dispatchMatches(TradeCaravanRecords.TradeShipmentRecord existing,
+            UUID sourceId, UUID destinationId, ResourceLocation itemId, int quantity, long payment,
+            int escorts) {
+        if (!existing.sourceSettlementId().equals(sourceId)
+                || !existing.destinationSettlementId().equals(destinationId)
+                || existing.paymentAmount() != payment) {
+            return false;
+        }
+        long total = 0L;
+        for (ItemStack stack : existing.manifestCargo()) {
+            ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (!itemId.equals(id)) return false;
+            total += stack.getCount();
+        }
+        if (total != quantity) return false;
+        return escorts <= 0 || existing.escortNpcIds().size() == escorts;
+    }
+
+    private void rollbackExtractedCargo(List<ContainerRef> containers, List<ItemStack> extracted,
+            ServerLevel level, BlockPos start, UUID shipmentId) {
+        if (extracted.isEmpty()) return;
+        try {
+            List<ItemStack> remainder = insertStacksExact(containers, extracted);
+            if (!remainder.isEmpty()) {
+                int count = remainder.stream().mapToInt(ItemStack::getCount).sum();
+                LOGGER.error("CARAVAN DISPATCH ROLLBACK could not reinsert {} item(s) for shipment {}; "
+                        + "dropping remainder physically at {}", count, shipmentId, start.toShortString());
+                if (level.isLoaded(start)) {
+                    dropStacks(level, start, remainder,
+                            UUID.nameUUIDFromBytes((shipmentId + ":dispatch-rollback").getBytes(
+                                    StandardCharsets.UTF_8)), "rollback-remainder");
+                } else {
+                    LOGGER.error("CARAVAN DISPATCH ROLLBACK remainder at unloaded start {} for shipment {} "
+                            + "could not be dropped", start.toShortString(), shipmentId);
+                }
+            }
+        } catch (Exception rollback) {
+            LOGGER.error("CARAVAN DISPATCH ROLLBACK cargo restore failed for shipment {}: {}",
+                    shipmentId, rollback.getMessage(), rollback);
+        }
+    }
+
+    private void cleanupCreatedEscorts(List<UUID> escortIds, ServerLevel level, BlockPos start,
+            UUID shipmentId) {
+        if (escortIds.isEmpty()) return;
+        NpcService npcService = NpcService.current().orElse(null);
+        ArmoryService armory = ArmoryService.current().orElse(null);
+        for (UUID escortId : escortIds) {
+            if (armory != null) {
+                try {
+                    List<ItemStack> remainder = armory.reclaimIssuedLoadout(escortId);
+                    if (!remainder.isEmpty()) {
+                        if (level.isLoaded(start)) {
+                            dropStacks(level, start, remainder,
+                                    UUID.nameUUIDFromBytes((shipmentId + ":escort-rollback:" + escortId)
+                                            .getBytes(StandardCharsets.UTF_8)), "escort-remainder");
+                        } else {
+                            LOGGER.error("Escort rollback remainder for {} at unloaded {} not dropped",
+                                    escortId, start.toShortString());
+                        }
+                    }
+                } catch (Exception rollback) {
+                    LOGGER.error("Could not reclaim loadout of rollback escort {}: {}",
+                            escortId, rollback.getMessage());
+                }
+            }
+            if (npcService != null) {
+                try {
+                    npcService.delete(escortId, server);
+                } catch (Exception rollback) {
+                    LOGGER.error("Could not delete rollback escort {}: {}", escortId, rollback.getMessage());
+                }
+            } else {
+                LOGGER.error("Could not delete rollback escort {}: NpcService unavailable", escortId);
+            }
         }
     }
 
@@ -332,7 +501,7 @@ public final class TradeCaravanService {
         for (int i = 0; i < count; i++) {
             NpcRecord record;
             try {
-                record = npcService.create(source.id(), "Caravan Escort " + (i + 1), level, start, tick);
+                record = npcService.createEscort(source.id(), "Caravan Escort " + (i + 1), level, start, tick);
             } catch (com.newfrontiers.npc.NpcDataException e) {
                 throw new SettlementDataException("escort creation failed: " + e.getMessage(), e);
             }
@@ -488,41 +657,71 @@ public final class TradeCaravanService {
         }
     }
 
-    private static List<ItemStack> simulateExtract(List<ContainerRef> containers, Item item, int quantity) {
+    private long reservedAt(BlockPos pos, ResourceLocation itemId) {
+        return WarehouseReservations.reservedForItem(data, pos, itemId);
+    }
+
+    private List<ItemStack> simulateExtract(List<ContainerRef> containers, Item item, int quantity) {
+        ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(item);
         List<ItemStack> cargo = new ArrayList<>();
         int remaining = quantity;
         for (ContainerRef ref : containers) {
-            for (int slot = 0; slot < ref.container().getContainerSize() && remaining > 0; slot++) {
+            if (remaining <= 0) break;
+            int physical = 0;
+            for (int slot = 0; slot < ref.container().getContainerSize(); slot++) {
+                ItemStack stack = ref.container().getItem(slot);
+                if (!stack.isEmpty() && stack.is(item)) physical += stack.getCount();
+            }
+            long reserved = reservedAt(ref.pos(), itemId);
+            int allowed = (int) Math.min(remaining, WarehouseReservations.available(physical, reserved));
+            int taken = 0;
+            for (int slot = 0; slot < ref.container().getContainerSize() && taken < allowed; slot++) {
                 ItemStack stack = ref.container().getItem(slot);
                 if (stack.isEmpty() || !stack.is(item)) continue;
-                int take = Math.min(remaining, stack.getCount());
+                int take = Math.min(allowed - taken, stack.getCount());
                 cargo.add(stack.copyWithCount(take));
+                taken += take;
                 remaining -= take;
             }
         }
         return remaining == 0 ? List.copyOf(cargo) : List.of();
     }
 
-    private static List<ItemStack> extractStacks(List<ContainerRef> containers, Item item, int quantity)
-            throws SettlementDataException {
-        List<ItemStack> cargo = new ArrayList<>();
+    private void extractStacks(List<ContainerRef> containers, Item item, int quantity,
+            List<ItemStack> out) throws SettlementDataException {
+        ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(item);
         int remaining = quantity;
         for (ContainerRef ref : containers) {
-            for (int slot = 0; slot < ref.container().getContainerSize() && remaining > 0; slot++) {
+            if (remaining <= 0) break;
+            int physical = 0;
+            for (int slot = 0; slot < ref.container().getContainerSize(); slot++) {
+                ItemStack stack = ref.container().getItem(slot);
+                if (!stack.isEmpty() && stack.is(item)) physical += stack.getCount();
+            }
+            long reserved = reservedAt(ref.pos(), itemId);
+            int allowed = (int) Math.min(remaining, WarehouseReservations.available(physical, reserved));
+            int taken = 0;
+            boolean changed = false;
+            for (int slot = 0; slot < ref.container().getContainerSize() && taken < allowed; slot++) {
                 ItemStack stack = ref.container().getItem(slot);
                 if (stack.isEmpty() || !stack.is(item)) continue;
-                int take = Math.min(remaining, stack.getCount());
-                cargo.add(stack.copyWithCount(take));
-                remaining -= take;
+                int take = Math.min(allowed - taken, stack.getCount());
+                ItemStack moved = stack.copyWithCount(take);
                 if (take == stack.getCount()) {
                     ref.container().setItem(slot, ItemStack.EMPTY);
                 } else {
                     ref.container().setItem(slot, stack.copyWithCount(stack.getCount() - take));
                 }
+                out.add(moved);
+                taken += take;
+                remaining -= take;
+                changed = true;
             }
+            if (changed) ref.container().setChanged();
         }
-        if (remaining > 0) throw new SettlementDataException("source warehouse stock changed during extraction");
-        return cargo;
+        if (remaining > 0) {
+            throw new SettlementDataException("source warehouse stock changed during extraction (unreserved stock missing)");
+        }
     }
 
     private static boolean canInsertAll(List<ContainerRef> containers, List<ItemStack> stacks) {
@@ -592,127 +791,398 @@ public final class TradeCaravanService {
                     remaining -= move;
                     inserted += move;
                 }
+                container.setChanged();
             }
         }
         return inserted;
     }
 
-    private static boolean hasCurrencyRef(SettlementEconomy economy, String reference) {
-        for (CurrencyTransaction tx : economy.currencyTransactions()) {
-            if (tx.reference().equals(reference)) return true;
+    /** Inserts each stack exactly across containers and returns any uninserted remainder stacks. */
+    private static List<ItemStack> insertStacksExact(List<ContainerRef> containers, List<ItemStack> stacks) {
+        List<ItemStack> remainder = new ArrayList<>();
+        for (ItemStack incoming : stacks) {
+            if (incoming == null || incoming.isEmpty()) continue;
+            int remaining = incoming.getCount();
+            for (ContainerRef ref : containers) {
+                if (remaining <= 0) break;
+                Container container = ref.container();
+                boolean changed = false;
+                for (int slot = 0; slot < container.getContainerSize() && remaining > 0; slot++) {
+                    ItemStack existing = container.getItem(slot);
+                    if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, incoming)) {
+                        int space = Math.max(0, existing.getMaxStackSize() - existing.getCount());
+                        int move = Math.min(space, remaining);
+                        if (move > 0) {
+                            ItemStack merged = existing.copyWithCount(existing.getCount() + move);
+                            if (!container.canPlaceItem(slot, merged)) continue;
+                            container.setItem(slot, merged);
+                            remaining -= move;
+                            changed = true;
+                        }
+                    }
+                }
+                for (int slot = 0; slot < container.getContainerSize() && remaining > 0; slot++) {
+                    if (!container.getItem(slot).isEmpty()) continue;
+                    if (!container.canPlaceItem(slot, incoming.copyWithCount(1))) continue;
+                    int move = Math.min(incoming.getMaxStackSize(), remaining);
+                    container.setItem(slot, incoming.copyWithCount(move));
+                    remaining -= move;
+                    changed = true;
+                }
+                if (changed) container.setChanged();
+            }
+            if (remaining > 0) remainder.add(incoming.copyWithCount(remaining));
         }
-        return false;
+        return List.copyOf(remainder);
     }
 
-    private void debit(UUID settlementId, long amount, String reference, String reason, long tick)
-            throws SettlementDataException {
-        if (amount <= 0L) return;
-        SettlementEconomy economy = data.ensureEconomy(settlementId);
-        if (hasCurrencyRef(economy, reference)) return;
-        if (economy.currencyBalance() < amount) {
-            throw new SettlementDataException("insufficient settlement treasury balance");
+    // ---------------------------------------------------------------- pending transfers (P0.6)
+
+    private static final class SimSlot {
+        final ContainerRef ref;
+        final int slot;
+        final ItemStack pre;
+        ItemStack post;
+
+        SimSlot(ContainerRef ref, int slot, ItemStack pre) {
+            this.ref = ref;
+            this.slot = slot;
+            this.pre = pre;
+            this.post = pre.copy();
         }
-        long after;
-        try {
-            after = Math.subtractExact(economy.currencyBalance(), amount);
-        } catch (ArithmeticException e) {
-            throw new SettlementDataException("treasury debit overflow", e);
-        }
-        UUID txId = UUID.nameUUIDFromBytes(reference.getBytes(StandardCharsets.UTF_8));
-        CurrencyTransaction tx = new CurrencyTransaction(txId, settlementId, -amount, reason, reference, tick, after);
-        data.updateEconomy(economy.withCurrency(tx));
     }
 
-    private void credit(UUID settlementId, long amount, String reference, String reason, long tick)
-            throws SettlementDataException {
-        if (amount <= 0L) return;
-        SettlementEconomy economy = data.ensureEconomy(settlementId);
-        if (hasCurrencyRef(economy, reference)) return;
-        long after;
-        try {
-            after = Math.addExact(economy.currencyBalance(), amount);
-        } catch (ArithmeticException e) {
-            throw new SettlementDataException("treasury credit overflow", e);
+    private List<TradeCaravanRecords.SlotSnapshot> planInsertion(List<ContainerRef> containers,
+            List<ItemStack> cargo) {
+        List<SimSlot> slots = new ArrayList<>();
+        for (ContainerRef ref : containers) {
+            for (int slot = 0; slot < ref.container().getContainerSize(); slot++) {
+                ItemStack existing = ref.container().getItem(slot).copy();
+                slots.add(new SimSlot(ref, slot, existing));
+            }
         }
-        UUID txId = UUID.nameUUIDFromBytes(reference.getBytes(StandardCharsets.UTF_8));
-        CurrencyTransaction tx = new CurrencyTransaction(txId, settlementId, amount, reason, reference, tick, after);
-        data.updateEconomy(economy.withCurrency(tx));
+        for (ItemStack incoming : cargo) {
+            if (incoming == null || incoming.isEmpty()) continue;
+            int remaining = incoming.getCount();
+            for (SimSlot slot : slots) {
+                if (remaining <= 0) break;
+                if (!slot.post.isEmpty() && ItemStack.isSameItemSameComponents(slot.post, incoming)) {
+                    int space = Math.max(0, slot.post.getMaxStackSize() - slot.post.getCount());
+                    int move = Math.min(space, remaining);
+                    if (move > 0) {
+                        slot.post = slot.post.copyWithCount(slot.post.getCount() + move);
+                        remaining -= move;
+                    }
+                }
+            }
+            for (SimSlot slot : slots) {
+                if (remaining <= 0) break;
+                if (!slot.post.isEmpty()) continue;
+                if (!slot.ref.container().canPlaceItem(slot.slot, incoming.copyWithCount(1))) continue;
+                int move = Math.min(incoming.getMaxStackSize(), remaining);
+                slot.post = incoming.copyWithCount(move);
+                remaining -= move;
+            }
+            if (remaining > 0) return null;
+        }
+        List<TradeCaravanRecords.SlotSnapshot> snapshots = new ArrayList<>();
+        for (SimSlot slot : slots) {
+            if (!sameStack(slot.pre, slot.post)) {
+                snapshots.add(new TradeCaravanRecords.SlotSnapshot(slot.ref.pos(), slot.slot,
+                        slot.pre.copy(), slot.post.copy()));
+            }
+        }
+        return List.copyOf(snapshots);
     }
+
+    private static boolean sameStack(ItemStack a, ItemStack b) {
+        boolean emptyA = a == null || a.isEmpty();
+        boolean emptyB = b == null || b.isEmpty();
+        if (emptyA || emptyB) return emptyA && emptyB;
+        return ItemStack.isSameItemSameComponents(a, b) && a.getCount() == b.getCount();
+    }
+
+    private Map<BlockPos, Container> resolvePendingContainers(ServerLevel level,
+            TradeCaravanRecords.PendingTransfer pending) {
+        Map<BlockPos, Container> containers = new LinkedHashMap<>();
+        for (TradeCaravanRecords.SlotSnapshot snapshot : pending.slots()) {
+            BlockPos pos = snapshot.pos();
+            Container container = containers.get(pos);
+            if (container == null) {
+                if (!level.isLoaded(pos)) return null;
+                BlockEntity be = level.getBlockEntity(pos);
+                if (!(be instanceof Container found)) return null;
+                containers.put(pos, found);
+                container = found;
+            }
+            if (snapshot.slot() >= container.getContainerSize()) return null;
+        }
+        return containers;
+    }
+
+    private boolean pendingAllMatch(ServerLevel level, TradeCaravanRecords.PendingTransfer pending,
+            boolean post) {
+        Map<BlockPos, Container> containers = resolvePendingContainers(level, pending);
+        if (containers == null) return false;
+        for (TradeCaravanRecords.SlotSnapshot snapshot : pending.slots()) {
+            Container container = containers.get(snapshot.pos());
+            ItemStack live = container.getItem(snapshot.slot());
+            ItemStack expected = post ? snapshot.post() : snapshot.pre();
+            if (!sameStack(live, expected)) return false;
+        }
+        return true;
+    }
+
+    private boolean applyPendingSlots(ServerLevel level, TradeCaravanRecords.PendingTransfer pending,
+            boolean post) {
+        Map<BlockPos, Container> containers = resolvePendingContainers(level, pending);
+        if (containers == null) return false;
+        Map<Container, Boolean> changed = new LinkedHashMap<>();
+        for (TradeCaravanRecords.SlotSnapshot snapshot : pending.slots()) {
+            Container container = containers.get(snapshot.pos());
+            ItemStack target = post ? snapshot.post() : snapshot.pre();
+            container.setItem(snapshot.slot(), target.copy());
+            changed.put(container, true);
+        }
+        for (Container container : changed.keySet()) container.setChanged();
+        return true;
+    }
+
+    private void resumePendingTransfer(TradeCaravanRecords.TradeShipmentRecord shipment, long tick) {
+        TradeCaravanRecords.PendingTransfer pending = shipment.pendingTransfer();
+        if (pending == null) return;
+        ServerLevel level = server.getLevel(shipment.dimensionKey());
+        if (level == null) return;
+        if (resolvePendingContainers(level, pending) == null) return; // wait without force-loading
+        boolean allPost = pendingAllMatch(level, pending, true);
+        boolean allPre = pendingAllMatch(level, pending, false);
+        try {
+            if (allPost) {
+                finalizePendingTransfer(shipment, pending, level, tick);
+                return;
+            }
+            if (allPre) {
+                if (!applyPendingSlots(level, pending, true)) {
+                    LOGGER.warn("Pending transfer for {} could not be applied", shipment.id());
+                    return;
+                }
+                finalizePendingTransfer(shipment, pending, level, tick);
+                return;
+            }
+            String key = "tradecaravan:" + shipment.id() + ":pending-mismatch";
+            if (!data.isOperationApplied(TreasuryOperations.boundedKey(key))) {
+                recordIncidentOnce(shipment, TradeCaravanRecords.IncidentType.RECOVERY, null, null,
+                        List.of(), 0L, "pending container transfer slots mismatch; recovery required",
+                        tick, key, null);
+            }
+            TradeCaravanRecords.TradeShipmentRecord flagged = shipment.withLifecycle(
+                    TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+                    "pending transfer slot mismatch; operator recovery required", tick);
+            data.updateTradeShipment(flagged);
+            LOGGER.error("Pending transfer for shipment {} does not match pre or post slot state; "
+                    + "marked RECOVERY_REQUIRED without duplicating items", shipment.id());
+        } catch (SettlementDataException | RuntimeException e) {
+            LOGGER.error("Pending transfer resume failed for {}: {}", shipment.id(), e.getMessage());
+        }
+    }
+
+    private void finalizePendingTransfer(TradeCaravanRecords.TradeShipmentRecord shipment,
+            TradeCaravanRecords.PendingTransfer pending, ServerLevel level, long tick)
+            throws SettlementDataException {
+        boolean deliver = TradeCaravanRecords.PendingTransfer.KIND_DELIVER.equals(pending.kind());
+        UUID settlementId = deliver ? shipment.destinationSettlementId() : shipment.sourceSettlementId();
+        long due = Math.min(pending.moneyAmount(), shipment.remainingPayment());
+        String reference = deliver
+                ? "tradecaravan:" + shipment.id() + ":payment-delivery"
+                : "tradecaravan:" + shipment.id() + ":payment-refund";
+        if (due > 0L) {
+            TreasuryOperations.credit(data, settlementId, due, reference,
+                    deliver ? "trade caravan delivered payment"
+                            : "trade caravan returned/cancelled; escrow refunded", tick);
+        }
+        TradeCaravanRecords.TradeShipmentRecord finalized;
+        if (deliver) {
+            finalized = shipment.withDelivery(pending.cargo(), due,
+                            "delivered cargo and settled payment exactly once", tick)
+                    .withPendingTransfer(null, TradeCaravanRecords.ShipmentStage.DELIVERED,
+                            "delivered cargo and settled payment exactly once", tick)
+                    .withResume(null, tick);
+        } else {
+            finalized = shipment.withLoss(List.of(), List.of(), 0L, 0L, due, shipment.nextRobberyTick(),
+                            "caravan returned to source; remaining escrow refunded", tick)
+                    .withPendingTransfer(null, TradeCaravanRecords.ShipmentStage.CANCELLED,
+                            "caravan returned to source; remaining escrow refunded", tick)
+                    .withResume(null, tick);
+        }
+        data.updateTradeShipment(finalized);
+        if (finalized.paymentAmount() > 0L) {
+            data.putTradeCaravanPurse(canonicalPurse(finalized, tick));
+        }
+        TradeCaravanEntity entity = shipment.caravanEntityId() == null ? null
+                : (level.getEntity(shipment.caravanEntityId()) instanceof TradeCaravanEntity c ? c : null);
+        if (entity != null) {
+            entity.setCargoStacks(List.of());
+            removeCaravanEntity(entity);
+        }
+        if (deliver) deliveredCount++;
+        indexShipment(finalized);
+        dismissEscorts(finalized, tick);
+    }
+
+    private void tryStartPendingTransfer(TradeCaravanRecords.TradeShipmentRecord shipment,
+            TradeCaravanEntity entity, ServerLevel level, long tick, boolean deliver,
+            List<ContainerRef> containers, List<ItemStack> cargo,
+            TradeCaravanRecords.TradeCaravanPurseRecord purse, String originalStageNote)
+            throws SettlementDataException {
+        List<TradeCaravanRecords.SlotSnapshot> plan = planInsertion(containers, cargo);
+        if (plan == null) {
+            throw new SettlementDataException("destination insertion plan exceeded capacity");
+        }
+        long money = purse == null ? 0L : purse.remaining();
+        String kind = deliver ? TradeCaravanRecords.PendingTransfer.KIND_DELIVER
+                : TradeCaravanRecords.PendingTransfer.KIND_RETURN;
+        TradeCaravanRecords.PendingTransfer pending = new TradeCaravanRecords.PendingTransfer(
+                kind, plan, cargo, money, tick);
+        TradeCaravanRecords.ShipmentStage finalizingStage = deliver
+                ? TradeCaravanRecords.ShipmentStage.DELIVERING
+                : TradeCaravanRecords.ShipmentStage.RETURNING_FINALIZE;
+        TradeCaravanRecords.TradeShipmentRecord original = shipment;
+        TradeCaravanRecords.TradeShipmentRecord withPending = shipment.withPendingTransfer(pending,
+                finalizingStage, deliver ? "delivery finalization in progress"
+                        : "return finalization in progress", tick);
+        boolean persisted = false;
+        try {
+            data.updateTradeShipment(withPending);
+            persisted = true;
+            if (!applyPendingSlots(level, pending, true)) {
+                throw new SettlementDataException("physical container unavailable during finalization");
+            }
+            if (!pendingAllMatch(level, pending, true)) {
+                throw new SettlementDataException("container slot post-verification mismatch");
+            }
+            finalizePendingTransfer(withPending, pending, level, tick);
+        } catch (SettlementDataException | RuntimeException e) {
+            TradeCaravanRecords.TradeShipmentRecord latest = data.tradeShipment(shipment.id()).orElse(null);
+            boolean finalized = latest != null && latest.stage().terminal();
+            if (finalized) throw e instanceof SettlementDataException sde ? sde
+                    : new SettlementDataException("finalization failed: " + e.getMessage(), e);
+            if (persisted) {
+                boolean rolledBack = applyPendingSlots(level, pending, false);
+                if (!rolledBack) {
+                    LOGGER.error("CARAVAN FINALIZATION ROLLBACK SLOTS FAILED shipment={} pending kept for recovery",
+                            shipment.id());
+                    throw e instanceof SettlementDataException sde ? sde
+                            : new SettlementDataException("finalization failed: " + e.getMessage(), e);
+                }
+                try {
+                    data.updateTradeShipment(original);
+                } catch (SettlementDataException | RuntimeException rollback) {
+                    LOGGER.error("CARAVAN FINALIZATION ROLLBACK SHIPMENT FAILED shipment={}: {}",
+                            shipment.id(), rollback.getMessage());
+                    e.addSuppressed(rollback);
+                }
+            }
+            throw e instanceof SettlementDataException sde ? sde
+                    : new SettlementDataException("finalization failed: " + e.getMessage(), e);
+        }
+    }
+
+    // ---------------------------------------------------------------- reconciliation
 
     private void reconcileShipment(TradeCaravanRecords.TradeShipmentRecord shipment, long tick)
             throws SettlementDataException {
         if (shipment.stage().terminal()) return;
+        if (shipment.pendingTransfer() != null) {
+            resumePendingTransfer(shipment, tick);
+            return;
+        }
         ServerLevel level = server.getLevel(shipment.dimensionKey());
         if (level == null) return;
         SettlementRecord destination = data.get(shipment.destinationSettlementId()).orElse(null);
         SettlementRecord source = data.get(shipment.sourceSettlementId()).orElse(null);
         boolean destinationActive = destination != null && data.isSettlementActive(destination.id());
         boolean sourceActive = source != null && data.isSettlementActive(source.id());
-        if (!destinationActive && shipment.stage() == TradeCaravanRecords.ShipmentStage.IN_TRANSIT
-                && shipment.stage() != TradeCaravanRecords.ShipmentStage.RETURNING) {
-            recordIncident(shipment, TradeCaravanRecords.IncidentType.SETTLEMENT_UNAVAILABLE, null, null,
-                    List.of(), 0L, "destination settlement unavailable; returning caravan", tick);
-            initiateReturn(shipment, null, level, tick, "destination unavailable; returning to source");
-            return;
-        }
         TradeCaravanEntity entity = shipment.caravanEntityId() == null ? null
                 : (level.getEntity(shipment.caravanEntityId()) instanceof TradeCaravanEntity c && c.isAlive() ? c : null);
         if (entity == null) {
             if (shipment.caravanEntityId() != null) {
-                BlockPos pos = shipment.waypointIndex() < shipment.route().size()
-                        ? shipment.route().get(shipment.waypointIndex())
-                        : (shipment.route().isEmpty() ? null : shipment.route().getLast());
-                if (pos != null && level.isLoaded(pos)) {
+                BlockPos anchor = shipment.lastCarrierPos();
+                if (anchor == null) {
+                    anchor = shipment.waypointIndex() < shipment.route().size()
+                            ? shipment.route().get(shipment.waypointIndex())
+                            : (shipment.route().isEmpty() ? null : shipment.route().getLast());
+                }
+                boolean loaded = anchor == null || level.isLoaded(anchor);
+                if (anchor == null || loaded) {
                     if (!shipment.stage().equals(TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED)) {
-                        recordIncident(shipment, TradeCaravanRecords.IncidentType.RECOVERY, null, null,
-                                List.of(), 0L, "physical carrier missing in loaded chunk; recovery required", tick);
-                        data.updateTradeShipment(shipment.withLifecycle(
-                                TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+                        recordIncidentOnce(shipment, TradeCaravanRecords.IncidentType.RECOVERY, null, null,
+                                List.of(), 0L, "physical carrier missing in loaded chunk; recovery required",
+                                tick, "tradecaravan:" + shipment.id() + ":incident:carrier-missing", null);
+                        TradeCaravanRecords.ShipmentStage resume = shipment.stage().active()
+                                ? shipment.stage() : TradeCaravanRecords.ShipmentStage.IN_TRANSIT;
+                        data.updateTradeShipment(shipment.withLifecycleAndResume(
+                                TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED, resume,
                                 "physical carrier missing; use caravan recover after inspecting", tick));
                     }
                 }
+                // unloaded lastCarrierPos: defer without false recovery/incident
             }
             return;
         }
+        if (!destinationActive && shipment.stage() == TradeCaravanRecords.ShipmentStage.IN_TRANSIT) {
+            recordIncidentOnce(shipment, TradeCaravanRecords.IncidentType.SETTLEMENT_UNAVAILABLE, null, null,
+                    List.of(), 0L, "destination settlement unavailable; returning caravan", tick,
+                    "tradecaravan:" + shipment.id() + ":incident:destination-unavailable", null);
+            initiateReturn(shipment, entity, level, tick, "destination unavailable; returning to source");
+            return;
+        }
         TradeCaravanRecords.TradeCaravanPurseRecord purse = data.tradeCaravanPurse(shipment.id()).orElse(null);
+        BlockPos carrierPos = entity.blockPosition();
+        if (!carrierPos.equals(shipment.lastCarrierPos())) {
+            shipment = shipment.withCarrierPos(carrierPos, tick);
+            data.updateTradeShipment(shipment);
+        }
         if (shipment.waypointIndex() != entity.waypointIndex()) {
             shipment = shipment.withProgress(entity.waypointIndex(), tick);
             data.updateTradeShipment(shipment);
         }
         syncEntity(entity, shipment, purse, level);
-        final UUID currentShipmentId = shipment.id();
-        if (!sourceActive && data.tradeIncidents().stream().noneMatch(i -> i.shipmentId().equals(currentShipmentId)
-                && i.type() == TradeCaravanRecords.IncidentType.SETTLEMENT_UNAVAILABLE)) {
-            recordIncident(shipment, TradeCaravanRecords.IncidentType.SETTLEMENT_UNAVAILABLE, null, null,
-                    List.of(), 0L, "source settlement became unavailable during shipment", tick);
+        if (!sourceActive && !data.isOperationApplied(
+                TreasuryOperations.boundedKey("tradecaravan:" + shipment.id() + ":incident:source-unavailable"))) {
+            recordIncidentOnce(shipment, TradeCaravanRecords.IncidentType.SETTLEMENT_UNAVAILABLE, null, null,
+                    List.of(), 0L, "source settlement became unavailable during shipment", tick,
+                    "tradecaravan:" + shipment.id() + ":incident:source-unavailable", null);
             shipment = shipment.withLifecycle(shipment.stage(),
                     shipment.message() + "; source settlement unavailable during shipment", tick);
             data.updateTradeShipment(shipment);
         }
         if (entity.isStuck()) {
-            boolean returning = shipment.stage() == TradeCaravanRecords.ShipmentStage.RETURNING;
+            boolean returning = shipment.stage() == TradeCaravanRecords.ShipmentStage.RETURNING
+                    || shipment.resumeStage() == TradeCaravanRecords.ShipmentStage.RETURNING;
             List<BlockPos> newRoute = reroute(shipment, entity, level, returning ? source : destination);
             if (!newRoute.isEmpty()) {
                 entity.setRoute(newRoute, 0);
-                shipment = shipment.withRoute(newRoute, 0, tick).withLifecycle(
+                shipment = shipment.withRoute(newRoute, 0, tick).withLifecycleAndResume(
                         returning ? TradeCaravanRecords.ShipmentStage.RETURNING
                                 : TradeCaravanRecords.ShipmentStage.IN_TRANSIT,
-                        "rerouted after path failure", tick);
+                        null, "rerouted after path failure", tick);
                 data.updateTradeShipment(shipment);
                 recordIncident(shipment, TradeCaravanRecords.IncidentType.ROUTE_BLOCKED, entity, null,
                         List.of(), 0L, "caravan rerouted after path failure", tick);
                 return;
             }
-            recordIncident(shipment, TradeCaravanRecords.IncidentType.ROUTE_BLOCKED, entity, null,
-                    List.of(), 0L, "route unavailable/stuck; recovery required", tick);
+            recordIncidentOnce(shipment, TradeCaravanRecords.IncidentType.ROUTE_BLOCKED, entity, null,
+                    List.of(), 0L, "route unavailable/stuck; recovery required", tick,
+                    "tradecaravan:" + shipment.id() + ":incident:stuck:" + shipment.updatedTick(), null);
             entity.getNavigation().stop();
-            data.updateTradeShipment(shipment.withLifecycle(
-                    TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
-                    "route unavailable/stuck during " + (returning ? "return" : "delivery") + "; recovery required",
-                    tick));
+            shipment = shipment.withLifecycleAndResume(TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+                    returning ? TradeCaravanRecords.ShipmentStage.RETURNING
+                            : TradeCaravanRecords.ShipmentStage.IN_TRANSIT,
+                    "route unavailable/stuck during " + (returning ? "return" : "delivery")
+                            + "; recovery required", tick);
+            data.updateTradeShipment(shipment);
             return;
         }
-        // Hostile physical robbery check (only while caravan still active).
         if (processRobbery(shipment, entity, level, tick)) {
             TradeCaravanRecords.TradeShipmentRecord latest = data.tradeShipment(shipment.id()).orElse(shipment);
             if (latest.stage().terminal()) return;
@@ -727,13 +1197,19 @@ public final class TradeCaravanService {
             data.updateTradeShipment(shipment);
             syncEntity(entity, shipment, purse, level);
         }
+        TradeCaravanRecords.ShipmentStage resume = shipment.resumeStage();
+        boolean legacyDestFull = shipment.stage() == TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED
+                && resume == null && shipment.message().contains("destination warehouse full");
+        boolean legacySourceFull = shipment.stage() == TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED
+                && resume == null && shipment.message().contains("source warehouse full");
         if (shipment.stage() == TradeCaravanRecords.ShipmentStage.ARRIVED
                 || (shipment.stage() == TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED
-                && shipment.message().contains("destination warehouse full"))) {
+                && (resume == TradeCaravanRecords.ShipmentStage.ARRIVED || legacyDestFull))) {
             attemptDeliver(shipment, entity, level, tick);
-        } else if (entity.isRouteComplete() && (shipment.stage() == TradeCaravanRecords.ShipmentStage.RETURNING
+        } else if (entity.isRouteComplete()
+                && (shipment.stage() == TradeCaravanRecords.ShipmentStage.RETURNING
                 || (shipment.stage() == TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED
-                && shipment.message().contains("source warehouse full")))) {
+                && (resume == TradeCaravanRecords.ShipmentStage.RETURNING || legacySourceFull)))) {
             attemptReturn(shipment, entity, level, tick);
         }
     }
@@ -753,13 +1229,21 @@ public final class TradeCaravanService {
 
     private void initiateReturn(TradeCaravanRecords.TradeShipmentRecord shipment, TradeCaravanEntity entity,
                                 ServerLevel level, long tick, String message) throws SettlementDataException {
+        if (shipment.stage() == TradeCaravanRecords.ShipmentStage.RETURNING) return;
+        try {
+            if (shipment.paymentAmount() > 0L) ensurePurse(shipment, tick);
+        } catch (SettlementDataException e) {
+            LOGGER.warn("Could not ensure purse for returning shipment {}: {}", shipment.id(), e.getMessage());
+        }
         SettlementRecord source = data.get(shipment.sourceSettlementId()).orElse(null);
         if (source == null || entity == null) {
-            data.updateTradeShipment(shipment.withLifecycle(TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+            data.updateTradeShipment(shipment.withLifecycleAndResume(
+                    TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+                    TradeCaravanRecords.ShipmentStage.RETURNING,
                     "return requested without loaded carrier/source; recovery required", tick));
             return;
         }
-        List<BlockPos> returnRoute = List.of();
+        List<BlockPos> returnRoute;
         if (shipment.route().isEmpty()) {
             returnRoute = planRouteToBlock(level, entity.blockPosition(), source.center());
         } else {
@@ -769,16 +1253,20 @@ public final class TradeCaravanService {
             returnRoute = List.copyOf(back);
         }
         if (returnRoute.isEmpty()) {
-            data.updateTradeShipment(shipment.withLifecycle(TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+            data.updateTradeShipment(shipment.withLifecycleAndResume(
+                    TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+                    TradeCaravanRecords.ShipmentStage.RETURNING,
                     "no return route available; recovery required", tick));
             return;
         }
         entity.setRoute(returnRoute, 0);
-        TradeCaravanRecords.TradeShipmentRecord returning = shipment.withRoute(returnRoute, 0, tick).withLifecycle(
-                TradeCaravanRecords.ShipmentStage.RETURNING, message, tick);
+        TradeCaravanRecords.TradeShipmentRecord returning = shipment.withRoute(returnRoute, 0, tick)
+                .withLifecycleAndResume(TradeCaravanRecords.ShipmentStage.RETURNING, null, message, tick);
         data.updateTradeShipment(returning);
         syncEntity(entity, returning, data.tradeCaravanPurse(shipment.id()).orElse(null), level);
     }
+
+    // ---------------------------------------------------------------- robbery
 
     private boolean processRobbery(TradeCaravanRecords.TradeShipmentRecord shipment, TradeCaravanEntity entity,
                                    ServerLevel level, long tick) throws SettlementDataException {
@@ -800,10 +1288,16 @@ public final class TradeCaravanService {
             }
         }
         if (robber == null) return false;
-        final NpcEntity robberNpc = robber;
+        int sequence = shipment.robberyCount() + 1;
+        String receiptKey = "tradecaravan:" + shipment.id() + ":robbery:" + sequence;
+        if (data.isOperationApplied(TreasuryOperations.boundedKey(receiptKey))) {
+            return false;
+        }
         final UUID robberNpcId = robber.getNpcId();
         int percent = Math.max(1, Math.min(100, NewFrontiersConfig.TRADE_CARAVAN_ROBBERY_PERCENT.get()));
+        List<ItemStack> cargoSnapshot = entity.cargoStacks();
         List<ItemStack> stolen = new ArrayList<>();
+        int totalCargoBefore = cargoSnapshot.stream().mapToInt(ItemStack::getCount).sum();
         for (int i = 0; i < entity.usableSlots(); i++) {
             ItemStack stack = entity.cargoInventory().getItem(i);
             if (stack.isEmpty()) continue;
@@ -814,7 +1308,9 @@ public final class TradeCaravanService {
             if (take >= stack.getCount()) entity.cargoInventory().setItem(i, ItemStack.EMPTY);
             else entity.cargoInventory().setItem(i, stack.copyWithCount(stack.getCount() - take));
         }
-        TradeCaravanRecords.TradeCaravanPurseRecord purse = data.tradeCaravanPurse(shipment.id()).orElse(null);
+        TradeCaravanRecords.TradeCaravanPurseRecord previousPurse = data.tradeCaravanPurse(shipment.id()).orElse(null);
+        TradeCaravanRecords.TradeCaravanPurseRecord purse = shipment.paymentAmount() > 0L
+                ? ensurePurse(shipment, tick) : previousPurse;
         long stolenMoney = 0L;
         long remaining = purse == null ? 0L : purse.remaining();
         if (remaining > 0L) {
@@ -822,57 +1318,111 @@ public final class TradeCaravanService {
                     : Math.min(remaining, Math.max(1L, (long) Math.floor(remaining * percent / 100.0D)));
         }
         long cooldown = NewFrontiersConfig.TRADE_CARAVAN_ROBBERY_COOLDOWN_TICKS.get();
+        UUID incidentId = UUID.nameUUIDFromBytes(
+                (shipment.id() + ":robbery:" + sequence).getBytes(StandardCharsets.UTF_8));
+        String robberFaction = data.npc(robberNpcId).map(NpcRecord::blocId).orElse("");
         TradeCaravanRecords.TradeIncidentRecord incident = new TradeCaravanRecords.TradeIncidentRecord(
-                UUID.randomUUID(), shipment.id(), TradeCaravanRecords.IncidentType.ROBBERY,
-                robber.getUUID(), robber.getNpcId(), data.npc(robber.getNpcId()).map(NpcRecord::blocId).orElse(""),
-                stolen, stolenMoney, "hostile NPC robbery", tick);
-        // Apply monetary theft to canonical NPC purse (supply-conserving), then persist caravan purse.
-        if (stolenMoney > 0L) {
-            ArmoryRecords.PurseRecord npcPurse = data.npcPurse(robberNpcId)
-                    .orElseGet(() -> ArmoryRecords.PurseRecord.empty(robberNpcId));
-            data.putNpcPurse(npcPurse.withTxn(stolenMoney, "tradecaravan-robbery:" + incident.id(), tick));
-            purse = purse.steal(stolenMoney, tick);
-            data.putTradeCaravanPurse(purse);
-        } else if (purse != null && !stolen.isEmpty()) {
-            data.putTradeCaravanPurse(purse);
-        }
-        deliverStolenCargo(robber, stolen, level, incident.id());
-        recordIncidentObject(incident);
-        robberyCount++;
-        shipment = shipment.withLoss(stolen, List.of(), stolenMoney, 0L, 0L, tick + cooldown,
-                "robbed by hostile NPC for " + stolen.size() + " stack(s) and " + stolenMoney + " credit(s)", tick)
+                incidentId, shipment.id(), TradeCaravanRecords.IncidentType.ROBBERY,
+                robber.getUUID(), robberNpcId, robberFaction, stolen, stolenMoney,
+                "hostile NPC robbery", tick);
+        ArmoryRecords.PurseRecord previousRobberPurse = data.npcPurse(robberNpcId).orElse(null);
+        ArmoryRecords.LoadoutRecord previousLoadout = data.loadout(robberNpcId).orElse(null);
+        TradeCaravanRecords.TradeShipmentRecord updated = shipment
+                .withLoss(stolen, List.of(), stolenMoney, 0L, 0L, tick + cooldown,
+                        "robbed by hostile NPC for " + stolen.size() + " stack(s) and " + stolenMoney
+                                + " credit(s)", tick)
                 .withRobbery(1, entity.waypointIndex(), tick);
-        data.updateTradeShipment(shipment);
-        boolean noCargo = entity.cargoStacks().isEmpty();
-        long remainingPayment = purse == null ? 0L : purse.remaining();
-        if (noCargo) {
-            if (remainingPayment > 0L) {
-                SettlementEconomy sourceEconomy = data.economy(shipment.sourceSettlementId()).orElse(null);
-                if (sourceEconomy != null) {
-                    credit(shipment.sourceSettlementId(), remainingPayment,
+        boolean emptyCargo = totalCargoBefore - stolen.stream().mapToInt(ItemStack::getCount).sum() <= 0;
+        TradeCaravanRecords.TradeIncidentRecord forfeitureIncident = null;
+        if (emptyCargo) {
+            long remainingPayment = purse == null ? 0L : purse.remaining();
+            TradeCaravanRecords.TradeCaravanPurseRecord afterSteal = purse == null ? null
+                    : purse.steal(stolenMoney, tick);
+            long stillRemaining = afterSteal == null ? 0L : afterSteal.remaining();
+            if (stillRemaining > 0L) {
+                try {
+                    TreasuryOperations.credit(data, shipment.sourceSettlementId(), stillRemaining,
                             "tradecaravan:" + shipment.id() + ":payment-refund",
                             "caravan robbed; remaining payment returned", tick);
-                    data.putTradeCaravanPurse(purse.refund(remainingPayment, tick));
-                    shipment = shipment.withLoss(List.of(), List.of(), 0L, 0L, remainingPayment,
+                    updated = updated.withLoss(List.of(), List.of(), 0L, 0L, stillRemaining,
                             tick + cooldown, "all cargo stolen; remaining payment refunded to source", tick);
+                } catch (SettlementDataException refundError) {
+                    LOGGER.error("Robbed-empty caravan {} could not refund {} to source {} ({}); "
+                                    + "recording explicit forfeiture", shipment.id(), stillRemaining,
+                            shipment.sourceSettlementId(), refundError.getMessage());
+                    updated = updated.withLoss(List.of(), List.of(), stillRemaining, 0L, 0L, tick + cooldown,
+                            "all cargo stolen; escrow forfeited: " + refundError.getMessage(), tick);
+                    forfeitureIncident = new TradeCaravanRecords.TradeIncidentRecord(
+                            UUID.nameUUIDFromBytes((shipment.id() + ":robbery-forfeit:" + sequence)
+                                    .getBytes(StandardCharsets.UTF_8)),
+                            shipment.id(), TradeCaravanRecords.IncidentType.SETTLEMENT_UNAVAILABLE,
+                            null, null, "", List.of(), stillRemaining,
+                            "escrow forfeited; source economy unavailable", tick);
                 }
             }
-            shipment = shipment.withLifecycle(TradeCaravanRecords.ShipmentStage.ROBBED,
-                    "robbery emptied caravan cargo", tick);
-            data.updateTradeShipment(shipment);
-            removeCaravanEntity(entity);
-        } else {
-            syncEntity(entity, shipment, purse, level);
+            updated = updated.withPendingTransfer(null, TradeCaravanRecords.ShipmentStage.ROBBED,
+                    emptyCargoMessage(updated), tick).withResume(null, tick);
         }
-        return true;
+        try {
+            if (stolenMoney > 0L) {
+                ArmoryRecords.PurseRecord npcPurse = previousRobberPurse != null ? previousRobberPurse
+                        : ArmoryRecords.PurseRecord.empty(robberNpcId);
+                data.putNpcPurse(npcPurse.withTxn(stolenMoney,
+                        "tradecaravan-robbery:" + incidentId, tick));
+            }
+            data.addTradeIncident(incident);
+            if (forfeitureIncident != null) data.addTradeIncident(forfeitureIncident);
+            data.updateTradeShipment(updated);
+            if (updated.paymentAmount() > 0L) {
+                data.putTradeCaravanPurse(canonicalPurse(updated, tick));
+            }
+            deliverStolenCargo(robber, stolen, level, incidentId);
+            if (emptyCargo) {
+                removeCaravanEntity(entity);
+                indexShipment(updated);
+                dismissEscorts(updated, tick);
+            } else {
+                syncEntity(entity, updated, data.tradeCaravanPurse(shipment.id()).orElse(null), level);
+            }
+            data.recordOperationApplied(TreasuryOperations.boundedKey(receiptKey), "trade-caravan-robbery",
+                    Math.max(0L, tick));
+            robberyCount++;
+            return true;
+        } catch (SettlementDataException | RuntimeException e) {
+            entity.setCargoStacks(cargoSnapshot);
+            if (previousRobberPurse != null) {
+                try { data.putNpcPurse(previousRobberPurse); } catch (Exception rollback) { e.addSuppressed(rollback); }
+            } else {
+                data.removeNpcPurse(robberNpcId);
+            }
+            if (previousPurse != null) {
+                try { data.putTradeCaravanPurse(previousPurse); } catch (Exception rollback) { e.addSuppressed(rollback); }
+            } else {
+                data.removeTradeCaravanPurse(shipment.id());
+            }
+            if (previousLoadout != null) {
+                try { data.putLoadout(previousLoadout); } catch (Exception rollback) { e.addSuppressed(rollback); }
+            } else {
+                data.removeLoadout(robberNpcId);
+            }
+            data.removeTradeIncident(incidentId);
+            if (forfeitureIncident != null) data.removeTradeIncident(forfeitureIncident.id());
+            try { data.updateTradeShipment(shipment); } catch (Exception rollback) { e.addSuppressed(rollback); }
+            LOGGER.error("Caravan robbery persistence failed for shipment {}: {}", shipment.id(), e.getMessage());
+            throw TreasuryOperations.asSettlementException(e, "caravan robbery failed");
+        }
+    }
+
+    private String emptyCargoMessage(TradeCaravanRecords.TradeShipmentRecord shipment) {
+        return shipment.message().contains("forfeited")
+                ? "robbery emptied caravan cargo; escrow forfeited"
+                : "robbery emptied caravan cargo";
     }
 
     private void deliverStolenCargo(NpcEntity robber, List<ItemStack> stolen, ServerLevel level, UUID incidentId) {
         if (stolen.isEmpty()) return;
         List<ItemStack> remaining = new ArrayList<>();
         ArmoryRecords.LoadoutRecord loadout = data.loadout(robber.getNpcId()).orElse(null);
-        // Only put stolen cargo into an already-armed loadout; an unarmed loadout is re-evaluated by the
-        // armory tick and would overwrite carried stacks. Otherwise stolen cargo drops physically.
         boolean canCarry = loadout != null && !loadout.weapon().isEmpty()
                 && ArmoryRecords.LoadoutRecord.STATUS_ISSUED.equals(loadout.status());
         if (canCarry) {
@@ -885,8 +1435,8 @@ public final class TradeCaravanService {
                         int space = Math.max(0, existing.getMaxStackSize() - existing.getCount());
                         int move = Math.min(space, left);
                         if (move > 0) {
-                            existing.setCount(existing.getCount() + move);
-                            robber.armoryInventory().setItem(slot, existing);
+                            robber.armoryInventory().setItem(slot,
+                                    existing.copyWithCount(existing.getCount() + move));
                             left -= move;
                         }
                     }
@@ -920,10 +1470,12 @@ public final class TradeCaravanService {
         dropStacks(level, robber.blockPosition(), remaining, incidentId, "stolen");
     }
 
-    private void dropStacks(ServerLevel level, BlockPos pos, List<ItemStack> stacks, UUID idSeed, String phase) {
-        if (stacks == null || stacks.isEmpty()) return;
-        if (!level.isLoaded(pos)) return;
+    private boolean dropStacks(ServerLevel level, BlockPos pos, List<ItemStack> stacks, UUID idSeed,
+            String phase) {
+        if (stacks == null || stacks.isEmpty()) return true;
+        if (level == null || pos == null || !level.isLoaded(pos)) return false;
         int index = 0;
+        boolean allPresent = true;
         for (ItemStack stack : stacks) {
             if (stack == null || stack.isEmpty()) continue;
             UUID dropId = UUID.nameUUIDFromBytes((idSeed + ":" + phase + ":drop:" + index++)
@@ -933,8 +1485,39 @@ public final class TradeCaravanService {
                     pos.getZ() + 0.5D, stack.copy());
             item.setUUID(dropId);
             item.setPickUpDelay(0);
-            level.addFreshEntity(item);
+            if (!level.addFreshEntity(item) && level.getEntity(dropId) == null) allPresent = false;
         }
+        return allPresent;
+    }
+
+    // ---------------------------------------------------------------- delivery / return
+
+    private TradeCaravanRecords.TradeCaravanPurseRecord ensurePurse(
+            TradeCaravanRecords.TradeShipmentRecord shipment, long tick) throws SettlementDataException {
+        TradeCaravanRecords.TradeCaravanPurseRecord existing = data.tradeCaravanPurse(shipment.id()).orElse(null);
+        if (existing != null) return existing;
+        long remaining = shipment.remainingPayment();
+        TradeCaravanRecords.TradeCaravanPurseRecord reconstructed = new TradeCaravanRecords.TradeCaravanPurseRecord(
+                shipment.id(), shipment.sourceSettlementId(), shipment.destinationSettlementId(),
+                shipment.paymentAmount(), remaining, shipment.paymentDelivered(), shipment.paymentRefunded(),
+                shipment.paymentStolen(),
+                TradeCaravanRecords.TradeCaravanPurseRecord.statusFor(remaining, shipment.paymentDelivered(),
+                        shipment.paymentRefunded(), shipment.paymentStolen()),
+                shipment.caravanEntityId(), 1, tick);
+        data.putTradeCaravanPurse(reconstructed);
+        return reconstructed;
+    }
+
+    private TradeCaravanRecords.TradeCaravanPurseRecord canonicalPurse(
+            TradeCaravanRecords.TradeShipmentRecord shipment, long tick) {
+        long remaining = shipment.remainingPayment();
+        int revision = data.tradeCaravanPurse(shipment.id()).map(p -> p.revision() + 1).orElse(1);
+        return new TradeCaravanRecords.TradeCaravanPurseRecord(shipment.id(),
+                shipment.sourceSettlementId(), shipment.destinationSettlementId(), shipment.paymentAmount(),
+                remaining, shipment.paymentDelivered(), shipment.paymentRefunded(), shipment.paymentStolen(),
+                TradeCaravanRecords.TradeCaravanPurseRecord.statusFor(remaining, shipment.paymentDelivered(),
+                        shipment.paymentRefunded(), shipment.paymentStolen()),
+                shipment.caravanEntityId(), revision, tick);
     }
 
     private void attemptDeliver(TradeCaravanRecords.TradeShipmentRecord shipment, TradeCaravanEntity entity,
@@ -952,43 +1535,25 @@ public final class TradeCaravanService {
         if (containers == null) return; // unloaded/missing warehouse: wait without force-loading/loss
         if (!canInsertAll(containers, cargo)) {
             if (!shipment.stage().equals(TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED)) {
-                data.updateTradeShipment(shipment.withLifecycle(
+                data.updateTradeShipment(shipment.withLifecycleAndResume(
                         TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+                        TradeCaravanRecords.ShipmentStage.ARRIVED,
                         "destination warehouse full; cargo remains on physical caravan", tick));
             }
             return;
         }
-        int expected = cargo.stream().mapToInt(ItemStack::getCount).sum();
-        int inserted = insertStacks(containers, cargo);
-        if (inserted != expected) {
-            throw new SettlementDataException("destination insertion count mismatch inserted=" + inserted
-                    + " expected=" + expected);
-        }
-        entity.setCargoStacks(List.of());
-        TradeCaravanRecords.TradeCaravanPurseRecord purse = data.tradeCaravanPurse(shipment.id()).orElse(null);
-        long deliveredMoney = 0L;
-        if (purse != null && purse.remaining() > 0L) {
-            deliveredMoney = purse.remaining();
-            credit(destination.id(), deliveredMoney, "tradecaravan:" + shipment.id() + ":payment-delivery",
-                    "trade caravan delivered payment", tick);
-            purse = purse.deliver(deliveredMoney, tick);
-            data.putTradeCaravanPurse(purse);
-        }
-        TradeCaravanRecords.TradeShipmentRecord delivered = shipment.withDelivery(cargo, deliveredMoney,
-                "delivered cargo and settled payment exactly once", tick).withLifecycle(
-                TradeCaravanRecords.ShipmentStage.DELIVERED,
-                "delivered cargo and settled payment exactly once", tick);
-        data.updateTradeShipment(delivered);
-        syncEntity(entity, delivered, purse, level);
-        deliveredCount++;
-        removeCaravanEntity(entity);
+        TradeCaravanRecords.TradeCaravanPurseRecord purse = shipment.paymentAmount() > 0L
+                ? ensurePurse(shipment, tick) : data.tradeCaravanPurse(shipment.id()).orElse(null);
+        tryStartPendingTransfer(shipment, entity, level, tick, true, containers, cargo, purse, "arrived");
     }
 
     private void attemptReturn(TradeCaravanRecords.TradeShipmentRecord shipment, TradeCaravanEntity entity,
                                ServerLevel level, long tick) throws SettlementDataException {
         SettlementRecord source = data.get(shipment.sourceSettlementId()).orElse(null);
         if (source == null || !data.isSettlementActive(source.id())) {
-            data.updateTradeShipment(shipment.withLifecycle(TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+            data.updateTradeShipment(shipment.withLifecycleAndResume(
+                    TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+                    TradeCaravanRecords.ShipmentStage.RETURNING,
                     "source settlement unavailable for return; recovery required", tick));
             return;
         }
@@ -999,29 +1564,15 @@ public final class TradeCaravanService {
         List<ContainerRef> containers = tryWarehouseContainers(source);
         if (containers == null) return;
         if (!canInsertAll(containers, cargo)) {
-            data.updateTradeShipment(shipment.withLifecycle(TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+            data.updateTradeShipment(shipment.withLifecycleAndResume(
+                    TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+                    TradeCaravanRecords.ShipmentStage.RETURNING,
                     "source warehouse full for return; cargo remains on physical caravan", tick));
             return;
         }
-        int expected = cargo.stream().mapToInt(ItemStack::getCount).sum();
-        int inserted = insertStacks(containers, cargo);
-        if (inserted != expected) throw new SettlementDataException("source return insertion mismatch");
-        entity.setCargoStacks(List.of());
-        TradeCaravanRecords.TradeCaravanPurseRecord purse = data.tradeCaravanPurse(shipment.id()).orElse(null);
-        long refunded = 0L;
-        if (purse != null && purse.remaining() > 0L) {
-            refunded = purse.remaining();
-            credit(source.id(), refunded, "tradecaravan:" + shipment.id() + ":payment-refund",
-                    "trade caravan cancelled; escrow refunded", tick);
-            purse = purse.refund(refunded, tick);
-            data.putTradeCaravanPurse(purse);
-        }
-        TradeCaravanRecords.TradeShipmentRecord updated = shipment.withLoss(List.of(), List.of(), 0L, 0L,
-                refunded, shipment.nextRobberyTick(), "caravan returned to source; remaining escrow refunded", tick)
-                .withLifecycle(TradeCaravanRecords.ShipmentStage.CANCELLED,
-                        "caravan returned to source; remaining escrow refunded", tick);
-        data.updateTradeShipment(updated);
-        removeCaravanEntity(entity);
+        TradeCaravanRecords.TradeCaravanPurseRecord purse = shipment.paymentAmount() > 0L
+                ? ensurePurse(shipment, tick) : data.tradeCaravanPurse(shipment.id()).orElse(null);
+        tryStartPendingTransfer(shipment, entity, level, tick, false, containers, cargo, purse, "returning");
     }
 
     private void syncEntity(TradeCaravanEntity entity, TradeCaravanRecords.TradeShipmentRecord shipment,
@@ -1039,17 +1590,29 @@ public final class TradeCaravanService {
                 aliveEscorts, entity.cargoItemCount());
     }
 
+    // ---------------------------------------------------------------- cancel / recover
+
     public void cancel(UUID shipmentId) throws SettlementDataException {
         TradeCaravanRecords.TradeShipmentRecord shipment = data.tradeShipment(shipmentId)
                 .orElseThrow(() -> new SettlementDataException("unknown physical trade shipment: " + shipmentId));
-        if (shipment.stage().terminal()) throw new SettlementDataException("shipment is already terminal: " + shipment.stage());
+        if (shipment.stage().terminal()) {
+            throw new SettlementDataException("shipment is already terminal: " + shipment.stage());
+        }
+        if (shipment.stage() == TradeCaravanRecords.ShipmentStage.RETURNING
+                || shipment.stage() == TradeCaravanRecords.ShipmentStage.RETURNING_FINALIZE
+                || shipment.stage() == TradeCaravanRecords.ShipmentStage.DELIVERING) {
+            return; // repeated cancel while returning/finalizing is a safe no-op
+        }
         ServerLevel level = server.getLevel(shipment.dimensionKey());
         if (level == null) throw new SettlementDataException("shipment dimension not loaded");
         long tick = now();
+        if (shipment.paymentAmount() > 0L) ensurePurse(shipment, tick);
         TradeCaravanEntity entity = shipment.caravanEntityId() == null ? null
                 : (level.getEntity(shipment.caravanEntityId()) instanceof TradeCaravanEntity c ? c : null);
         if (entity == null) {
-            data.updateTradeShipment(shipment.withLifecycle(TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+            data.updateTradeShipment(shipment.withLifecycleAndResume(
+                    TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED,
+                    TradeCaravanRecords.ShipmentStage.RETURNING,
                     "carrier not loaded; cancel requested recovery required", tick));
             return;
         }
@@ -1074,75 +1637,152 @@ public final class TradeCaravanService {
         ServerLevel level = server.getLevel(shipment.dimensionKey());
         if (level == null) throw new SettlementDataException("shipment dimension not loaded");
         long tick = now();
+        if (shipment.pendingTransfer() != null) {
+            resumePendingTransfer(shipment, tick);
+            return;
+        }
+        if (shipment.paymentAmount() > 0L) ensurePurse(shipment, tick);
         TradeCaravanEntity entity = shipment.caravanEntityId() == null ? null
                 : (level.getEntity(shipment.caravanEntityId()) instanceof TradeCaravanEntity c && c.isAlive() ? c : null);
         if (entity == null) {
-            if (shipment.route().isEmpty()) {
-                throw new SettlementDataException("shipment has no route for recovery");
+            BlockPos anchor = shipment.lastCarrierPos();
+            if (anchor == null) {
+                if (shipment.route().isEmpty()) {
+                    throw new SettlementDataException("shipment has no route for recovery");
+                }
+                anchor = shipment.route().get(Math.min(shipment.waypointIndex(), shipment.route().size() - 1));
             }
-            BlockPos anchor = shipment.route().get(Math.min(shipment.waypointIndex(), shipment.route().size() - 1));
             if (!level.isLoaded(anchor)) {
                 throw new SettlementDataException("carrier chunk unloaded; wait for normal loading (no force-loading)");
             }
             // Only reconstruct in a fully loaded local chunk neighborhood so an unloaded original cannot duplicate.
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    if (!level.isLoaded(new BlockPos(anchor.getX() + dx * 16, anchor.getY(), anchor.getZ() + dz * 16))) {
+                    if (!level.isLoaded(new BlockPos(anchor.getX() + dx * 16, anchor.getY(),
+                            anchor.getZ() + dz * 16))) {
                         throw new SettlementDataException("adjacent carrier chunk unloaded; wait for normal loading");
                     }
                 }
             }
             List<ItemStack> remaining = shipment.remainingManifestCargo();
             if (remaining.isEmpty()) {
-                data.updateTradeShipment(shipment.withLifecycle(TradeCaravanRecords.ShipmentStage.LOST,
-                        "no recoverable cargo remains", tick));
+                recoverEmptyManifest(shipment, level, tick);
                 return;
             }
-            UUID newEntityId = UUID.nameUUIDFromBytes(("newfrontiers:tradecaravan:recovery:" + shipment.id()
-                    + ":" + shipment.updatedTick()).getBytes(StandardCharsets.UTF_8));
-            TradeCaravanEntity replacement = TradeCaravanRegistry.CARAVAN.get().create(level);
-            if (replacement == null) throw new SettlementDataException("could not create recovery caravan entity");
-            replacement.setUUID(newEntityId);
-            double maxHealth = NewFrontiersConfig.TRADE_CARAVAN_MAX_HEALTH.get();
-            if (replacement.getAttribute(Attributes.MAX_HEALTH) != null) {
-                replacement.getAttribute(Attributes.MAX_HEALTH).setBaseValue(maxHealth);
+            UUID newEntityId = UUID.nameUUIDFromBytes(("newfrontiers:tradecaravan:recovery:" + shipment.id())
+                    .getBytes(StandardCharsets.UTF_8));
+            TradeCaravanEntity replacement;
+            Entity existing = level.getEntity(newEntityId);
+            if (existing != null) {
+                if (!(existing instanceof TradeCaravanEntity caravan) || !caravan.isAlive()) {
+                    throw new SettlementDataException("recovery carrier UUID collision: " + newEntityId);
+                }
+                replacement = caravan;
+            } else {
+                replacement = TradeCaravanRegistry.CARAVAN.get().create(level);
+                if (replacement == null) {
+                    throw new SettlementDataException("could not create recovery caravan entity");
+                }
+                replacement.setUUID(newEntityId);
+                double maxHealth = NewFrontiersConfig.TRADE_CARAVAN_MAX_HEALTH.get();
+                if (replacement.getAttribute(Attributes.MAX_HEALTH) != null) {
+                    replacement.getAttribute(Attributes.MAX_HEALTH).setBaseValue(maxHealth);
+                }
+                replacement.setHealth((float) maxHealth);
+                replacement.configure(shipment.id(), shipment.sourceFaction(), "recovered", "destination",
+                        shipment.route(), shipment.waypointIndex());
+                replacement.setCargoStacks(remaining);
+                replacement.moveTo(anchor.getX() + 0.5D, anchor.getY(), anchor.getZ() + 0.5D, 0.0F, 0.0F);
+                if (!level.addFreshEntity(replacement)) {
+                    throw new SettlementDataException("level rejected recovery caravan");
+                }
             }
-            replacement.setHealth((float) maxHealth);
-            replacement.configure(shipment.id(), shipment.sourceFaction(), "recovered", "destination",
-                    shipment.route(), shipment.waypointIndex());
-            replacement.setCargoStacks(remaining);
-            replacement.moveTo(anchor.getX() + 0.5D, anchor.getY(), anchor.getZ() + 0.5D, 0.0F, 0.0F);
-            if (!level.addFreshEntity(replacement)) throw new SettlementDataException("level rejected recovery caravan");
-            TradeCaravanRecords.TradeCaravanPurseRecord purse = data.tradeCaravanPurse(shipment.id())
-                    .map(p -> p.withCaravan(newEntityId, tick)).orElse(null);
+            TradeCaravanRecords.TradeCaravanPurseRecord purse = shipment.paymentAmount() > 0L
+                    ? ensurePurse(shipment, tick).withCaravan(newEntityId, tick) : null;
             if (purse != null) data.putTradeCaravanPurse(purse);
-            TradeCaravanRecords.ShipmentStage nextStage = shipment.stage() == TradeCaravanRecords.ShipmentStage.RETURNING
+            TradeCaravanRecords.ShipmentStage desired = shipment.stage() == TradeCaravanRecords.ShipmentStage.RETURNING
+                    || shipment.stage() == TradeCaravanRecords.ShipmentStage.RETURNING_FINALIZE
+                    || shipment.resumeStage() == TradeCaravanRecords.ShipmentStage.RETURNING
                     ? TradeCaravanRecords.ShipmentStage.RETURNING : TradeCaravanRecords.ShipmentStage.IN_TRANSIT;
             shipment = shipment.withCaravan(newEntityId, shipment.escortNpcIds(), tick)
-                    .withLifecycle(nextStage, "physical caravan recovered from persistent escrow", tick);
+                    .withLifecycleAndResume(desired, null, "physical caravan recovered from persistent escrow", tick);
             data.updateTradeShipment(shipment);
-            recordIncident(shipment, TradeCaravanRecords.IncidentType.RECOVERY, null, null, remaining, 0L,
-                    "physical caravan recovered", tick);
+            recordIncidentOnce(shipment, TradeCaravanRecords.IncidentType.RECOVERY, null, null, remaining, 0L,
+                    "physical caravan recovered", tick,
+                    "tradecaravan:" + shipment.id() + ":recovery:replacement", null);
             recoveryCount++;
+            indexShipment(shipment);
             syncEntity(replacement, shipment, purse, level);
             return;
         }
         entity.clearStuck();
         if (shipment.stage() == TradeCaravanRecords.ShipmentStage.RECOVERY_REQUIRED) {
-            recordIncident(shipment, TradeCaravanRecords.IncidentType.RECOVERY, entity, null, List.of(), 0L,
-                    "existing physical carrier recovered/resumed by operator", tick);
-            TradeCaravanRecords.ShipmentStage resumed = shipment.message().contains("return")
-                    || shipment.message().contains("source warehouse") ? TradeCaravanRecords.ShipmentStage.RETURNING
-                    : (entity.isRouteComplete() ? TradeCaravanRecords.ShipmentStage.ARRIVED
-                    : TradeCaravanRecords.ShipmentStage.IN_TRANSIT);
-            shipment = shipment.withLifecycle(resumed, "recovery requested; resuming route", tick);
+            String key = "tradecaravan:" + shipment.id() + ":recovery:existing";
+            if (!data.isOperationApplied(TreasuryOperations.boundedKey(key))) {
+                recordIncidentOnce(shipment, TradeCaravanRecords.IncidentType.RECOVERY, entity, null,
+                        List.of(), 0L, "existing physical carrier recovered/resumed by operator", tick,
+                        key, null);
+            }
+            TradeCaravanRecords.ShipmentStage resumed;
+            if (shipment.resumeStage() != null) {
+                resumed = shipment.resumeStage();
+            } else {
+                resumed = shipment.message().contains("return") || shipment.message().contains("source warehouse")
+                        ? TradeCaravanRecords.ShipmentStage.RETURNING
+                        : (entity.isRouteComplete() ? TradeCaravanRecords.ShipmentStage.ARRIVED
+                        : TradeCaravanRecords.ShipmentStage.IN_TRANSIT);
+            }
+            shipment = shipment.withLifecycleAndResume(resumed, null, "recovery requested; resuming route", tick);
             data.updateTradeShipment(shipment);
             recoveryCount++;
         }
         reconcileShipment(shipment, tick);
     }
 
-    /** Physical hostile targeting guard used by NPC caravan target goal. */
+    private void recoverEmptyManifest(TradeCaravanRecords.TradeShipmentRecord shipment, ServerLevel level,
+            long tick) throws SettlementDataException {
+        TradeCaravanRecords.TradeCaravanPurseRecord purse = shipment.paymentAmount() > 0L
+                ? ensurePurse(shipment, tick) : data.tradeCaravanPurse(shipment.id()).orElse(null);
+        long remaining = shipment.remainingPayment();
+        long refunded = 0L;
+        long forfeited = 0L;
+        String note;
+        if (remaining > 0L) {
+            try {
+                TreasuryOperations.credit(data, shipment.sourceSettlementId(), remaining,
+                        "tradecaravan:" + shipment.id() + ":payment-refund",
+                        "caravan recovery: no recoverable cargo; escrow refunded", tick);
+                refunded = remaining;
+                note = "no recoverable cargo remains; remaining escrow refunded";
+            } catch (SettlementDataException refundError) {
+                LOGGER.error("Empty-manifest recovery for {} could not refund {} to source {}: {}",
+                        shipment.id(), remaining, shipment.sourceSettlementId(), refundError.getMessage());
+                forfeited = remaining;
+                note = "no recoverable cargo remains; escrow forfeited (source unavailable): "
+                        + refundError.getMessage();
+            }
+        } else {
+            note = "no recoverable cargo remains";
+        }
+        TradeCaravanRecords.TradeShipmentRecord updated = shipment
+                .withLoss(List.of(), List.of(), forfeited, 0L, refunded, shipment.nextRobberyTick(), note, tick)
+                .withPendingTransfer(null, TradeCaravanRecords.ShipmentStage.LOST, note, tick)
+                .withResume(null, tick);
+        data.updateTradeShipment(updated);
+        if (updated.paymentAmount() > 0L) data.putTradeCaravanPurse(canonicalPurse(updated, tick));
+        recordIncidentOnce(updated, TradeCaravanRecords.IncidentType.RECOVERY, null, null, List.of(),
+                refunded + forfeited,
+                forfeited > 0L ? "no recoverable cargo remains; escrow forfeited; source unavailable"
+                        : "no recoverable cargo remains; escrow settled", tick,
+                "tradecaravan:" + shipment.id() + ":recovery:empty",
+                UUID.nameUUIDFromBytes((shipment.id() + ":recovery-empty").getBytes(StandardCharsets.UTF_8)));
+        TradeCaravanEntity entity = shipment.caravanEntityId() == null ? null
+                : (level.getEntity(shipment.caravanEntityId()) instanceof TradeCaravanEntity c ? c : null);
+        if (entity != null) removeCaravanEntity(entity);
+        indexShipment(updated);
+        dismissEscorts(updated, tick);
+    }
+
     public boolean isHostileToCaravan(NpcEntity attacker, TradeCaravanEntity caravan) {
         if (attacker == null || caravan == null || attacker.getNpcId() == null || caravan.shipmentId() == null) {
             return false;
@@ -1153,6 +1793,8 @@ public final class TradeCaravanService {
         if (record == null || record.blocId() == null || record.blocId().isBlank()) return false;
         return FactionDiplomacy.isHostile(data, record.blocId(), shipment.sourceFaction());
     }
+
+    // ---------------------------------------------------------------- incidents / escorts / death
 
     private void recordIncident(TradeCaravanRecords.TradeShipmentRecord shipment,
                                 TradeCaravanRecords.IncidentType type, LivingEntity attackerEntity,
@@ -1169,12 +1811,88 @@ public final class TradeCaravanService {
                 type, entityId, npcId, attackerFaction, cargo, money, message, tick));
     }
 
+    private void recordIncidentOnce(TradeCaravanRecords.TradeShipmentRecord shipment,
+                                    TradeCaravanRecords.IncidentType type, LivingEntity attackerEntity,
+                                    UUID attackerNpcId, List<ItemStack> cargo, long money,
+                                    String message, long tick, String receiptKey, UUID fixedIncidentId) {
+        String key = TreasuryOperations.boundedKey(receiptKey);
+        if (data.isOperationApplied(key)) return;
+        UUID entityId = attackerEntity == null ? null : attackerEntity.getUUID();
+        UUID npcId = attackerNpcId;
+        String attackerFaction = "";
+        if (attackerEntity instanceof NpcEntity npc && npc.getNpcId() != null) {
+            npcId = npc.getNpcId();
+            attackerFaction = data.npc(npcId).map(NpcRecord::blocId).orElse("");
+        }
+        UUID incidentId = fixedIncidentId != null ? fixedIncidentId
+                : UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+        try {
+            data.addTradeIncident(new TradeCaravanRecords.TradeIncidentRecord(incidentId, shipment.id(),
+                    type, entityId, npcId, attackerFaction, cargo, money, message, tick));
+            TreasuryOperations.recordReceipt(data, key, "trade-incident", tick);
+        } catch (SettlementDataException e) {
+            LOGGER.warn("Could not persist trade incident for {}: {}", shipment.id(), e.getMessage());
+        }
+    }
+
     private void recordIncidentObject(TradeCaravanRecords.TradeIncidentRecord incident) {
         try {
             data.addTradeIncident(incident);
         } catch (SettlementDataException e) {
             LOGGER.warn("Could not persist trade incident for {}: {}", incident.shipmentId(), e.getMessage());
         }
+    }
+
+    private void dismissEscorts(TradeCaravanRecords.TradeShipmentRecord shipment, long tick) {
+        if (shipment.escortNpcIds().isEmpty()) return;
+        NpcService npcService = NpcService.current().orElse(null);
+        if (npcService == null) {
+            return; // skip without marking receipts so a later startup retries dismissal
+        }
+        for (UUID escortId : shipment.escortNpcIds()) {
+            String key = TreasuryOperations.boundedKey(
+                    "tradecaravan:" + shipment.id() + ":escort-dismiss:" + escortId);
+            if (data.isOperationApplied(key)) {
+                escortShipmentIndex.remove(escortId);
+                continue;
+            }
+            try {
+                ArmoryService armory = ArmoryService.current().orElse(null);
+                if (armory != null) {
+                    List<ItemStack> remainder = armory.reclaimIssuedLoadout(escortId);
+                    if (!remainder.isEmpty()) {
+                        ServerLevel level = server == null ? null
+                                : server.getLevel(shipment.dimensionKey());
+                        BlockPos pos = dismissalDropPos(shipment, level);
+                        boolean dropped = dropStacks(level, pos, remainder,
+                                UUID.nameUUIDFromBytes((shipment.id() + ":escort-dismiss:" + escortId)
+                                        .getBytes(StandardCharsets.UTF_8)), "escort-dismiss");
+                        if (!dropped) {
+                            LOGGER.error("Escort dismissal remainder for {} shipment {} not dropped at loaded pos",
+                                    escortId, shipment.id());
+                        }
+                    }
+                }
+                npcService.delete(escortId, server);
+                data.recordOperationApplied(key, "trade-caravan-escort-dismiss", Math.max(0L, tick));
+                escortShipmentIndex.remove(escortId);
+            } catch (SettlementDataException | RuntimeException e) {
+                LOGGER.error("Could not dismiss escort {} for shipment {}: {}",
+                        escortId, shipment.id(), e.getMessage());
+            }
+        }
+        if (!shipment.stage().active()) rebuildEscortIndex();
+    }
+
+    private BlockPos dismissalDropPos(TradeCaravanRecords.TradeShipmentRecord shipment, ServerLevel level) {
+        if (level == null) return null;
+        BlockPos anchor = shipment.lastCarrierPos();
+        if (anchor != null && level.isLoaded(anchor)) return anchor;
+        if (!shipment.route().isEmpty()) {
+            BlockPos start = shipment.route().getFirst();
+            if (level.isLoaded(start)) return start;
+        }
+        return null;
     }
 
     private void removeCaravanEntity(TradeCaravanEntity entity) {
@@ -1202,39 +1920,43 @@ public final class TradeCaravanService {
             entity.setCargoStacks(List.of()); // stale non-authoritative carrier; authoritative carrier owns cargo
             return;
         }
+        String receiptKey = TreasuryOperations.boundedKey("tradecaravan:" + shipment.id() + ":destruction");
+        if (data.isOperationApplied(receiptKey)) {
+            entity.setCargoStacks(List.of());
+            return;
+        }
         long tick = now();
         ServerLevel level = entity.level() instanceof ServerLevel sl ? sl : null;
         List<ItemStack> remaining = entity.cargoStacks();
-        entity.setCargoStacks(List.of());
-        UUID incidentId = UUID.randomUUID();
-        if (level != null) dropStacks(level, entity.blockPosition(), remaining, incidentId, "destroyed");
-        TradeCaravanRecords.TradeCaravanPurseRecord purse = data.tradeCaravanPurse(shipment.id()).orElse(null);
+        BlockPos deathPos = entity.blockPosition();
+        UUID incidentId = UUID.nameUUIDFromBytes((shipment.id() + ":destruction")
+                .getBytes(StandardCharsets.UTF_8));
+        long remainingEscrow = shipment.remainingPayment();
         long refunded = 0L;
-        if (purse != null && purse.remaining() > 0L) {
-            SettlementEconomy sourceEconomy = data.economy(shipment.sourceSettlementId()).orElse(null);
-            if (sourceEconomy != null) {
-                try {
-                    credit(shipment.sourceSettlementId(), purse.remaining(),
-                            "tradecaravan:" + shipment.id() + ":payment-refund",
-                            "caravan destroyed; remaining escrow refunded", tick);
-                    refunded = purse.remaining();
-                    purse = purse.refund(refunded, tick);
-                    data.putTradeCaravanPurse(purse);
-                } catch (SettlementDataException e) {
-                    LOGGER.warn("Could not refund destroyed caravan {}: {}", shipment.id(), e.getMessage());
-                }
+        long forfeited = 0L;
+        String note;
+        if (remainingEscrow > 0L) {
+            try {
+                TreasuryOperations.credit(data, shipment.sourceSettlementId(), remainingEscrow,
+                        "tradecaravan:" + shipment.id() + ":payment-refund",
+                        "caravan destroyed; remaining escrow refunded", tick);
+                refunded = remainingEscrow;
+                note = "physical caravan destroyed; remaining cargo dropped and escrow refunded";
+            } catch (SettlementDataException refundError) {
+                LOGGER.error("Destroyed caravan {} could not refund {} to source {} ({}); "
+                                + "recording explicit forfeiture", shipment.id(), remainingEscrow,
+                        shipment.sourceSettlementId(), refundError.getMessage());
+                forfeited = remainingEscrow;
+                note = "physical caravan destroyed; remaining cargo dropped; escrow forfeited: "
+                        + refundError.getMessage();
             }
+        } else {
+            note = "physical caravan destroyed; remaining cargo dropped";
         }
         TradeCaravanRecords.TradeShipmentRecord updated = shipment
-                .withLoss(List.of(), remaining, 0L, 0L, refunded, shipment.nextRobberyTick(),
-                        "physical caravan destroyed; remaining cargo dropped and escrow refunded", tick)
-                .withLifecycle(TradeCaravanRecords.ShipmentStage.LOST,
-                        "physical caravan destroyed; remaining cargo dropped and escrow refunded", tick);
-        try {
-            data.updateTradeShipment(updated);
-        } catch (SettlementDataException e) {
-            LOGGER.error("Could not persist destroyed caravan shipment {}: {}", shipment.id(), e.getMessage());
-        }
+                .withLoss(List.of(), remaining, forfeited, 0L, refunded, shipment.nextRobberyTick(), note, tick)
+                .withPendingTransfer(null, TradeCaravanRecords.ShipmentStage.LOST, note, tick)
+                .withResume(null, tick);
         String attackerFaction = "";
         UUID attackerNpc = null;
         Entity attackerEntity = source == null ? null : source.getEntity();
@@ -1242,11 +1964,43 @@ public final class TradeCaravanService {
             attackerNpc = npc.getNpcId();
             attackerFaction = data.npc(attackerNpc).map(NpcRecord::blocId).orElse("");
         }
-        recordIncidentObject(new TradeCaravanRecords.TradeIncidentRecord(incidentId, shipment.id(),
-                TradeCaravanRecords.IncidentType.DESTRUCTION,
+        TradeCaravanRecords.TradeIncidentRecord incident = new TradeCaravanRecords.TradeIncidentRecord(incidentId,
+                shipment.id(), TradeCaravanRecords.IncidentType.DESTRUCTION,
                 attackerEntity == null ? null : attackerEntity.getUUID(), attackerNpc, attackerFaction,
-                remaining, refunded, "caravan destroyed; physical cargo dropped at "
-                + entity.blockPosition().toShortString(), tick));
+                remaining, refunded + forfeited, "caravan destroyed; physical cargo dropped at "
+                + deathPos.toShortString(), tick);
+        try {
+            data.addTradeIncident(incident);
+            data.updateTradeShipment(updated);
+            if (updated.paymentAmount() > 0L) data.putTradeCaravanPurse(canonicalPurse(updated, tick));
+            TreasuryOperations.recordReceipt(data, receiptKey, "trade-caravan-destruction", tick);
+        } catch (SettlementDataException | RuntimeException persistError) {
+            LOGGER.error("Could not persist destroyed caravan shipment {}: {}",
+                    shipment.id(), persistError.getMessage(), persistError);
+            try {
+                data.removeTradeIncident(incidentId);
+            } catch (RuntimeException rollback) {
+                persistError.addSuppressed(rollback);
+            }
+            try {
+                data.updateTradeShipment(shipment);
+            } catch (SettlementDataException | RuntimeException rollback) {
+                persistError.addSuppressed(rollback);
+            }
+        }
+        if (level != null) {
+            boolean dropped = dropStacks(level, deathPos, remaining, incidentId, "destroyed");
+            if (!dropped) {
+                LOGGER.error("Destroyed caravan {} could not drop all physical cargo at {}; cargo retained "
+                        + "on removed entity record", shipment.id(), deathPos.toShortString());
+            }
+        } else {
+            LOGGER.error("Destroyed caravan {} had no server level; cargo {} could not be dropped",
+                    shipment.id(), remaining.size());
+        }
+        entity.setCargoStacks(List.of());
+        indexShipment(updated);
+        dismissEscorts(updated, tick);
     }
 
     public static void onCaravanEntityDeath(TradeCaravanEntity entity,
@@ -1267,20 +2021,69 @@ public final class TradeCaravanService {
             entity.setCargoStacks(List.of());
             entity.getNavigation().stop();
             entity.discard();
+            return;
+        }
+        BlockPos pos = entity.blockPosition();
+        if (!pos.equals(shipment.lastCarrierPos())) {
+            try {
+                service.data.updateTradeShipment(shipment.withCarrierPos(pos, service.now()));
+            } catch (SettlementDataException e) {
+                LOGGER.warn("Could not persist carrier position for {}: {}", shipment.id(), e.getMessage());
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- escort index
+
+    private void rebuildEscortIndex() {
+        escortShipmentIndex.clear();
+        for (TradeCaravanRecords.TradeShipmentRecord shipment : data.tradeShipments()) {
+            if (!shipment.stage().active()) continue;
+            for (UUID escortId : shipment.escortNpcIds()) {
+                escortShipmentIndex.put(escortId, shipment.id());
+            }
+        }
+        escortIndexBuilt = true;
+    }
+
+    private void indexShipment(TradeCaravanRecords.TradeShipmentRecord shipment) {
+        for (UUID escortId : shipment.escortNpcIds()) {
+            if (shipment.stage().active()) escortShipmentIndex.put(escortId, shipment.id());
+            else if (shipment.id().equals(escortShipmentIndex.get(escortId))) escortShipmentIndex.remove(escortId);
+        }
+    }
+
+    private void unindexShipment(TradeCaravanRecords.TradeShipmentRecord shipment) {
+        for (UUID escortId : shipment.escortNpcIds()) {
+            if (shipment.id().equals(escortShipmentIndex.get(escortId))) escortShipmentIndex.remove(escortId);
         }
     }
 
     /** Loaded caravan entity for an active escort NPC, used by TradeCaravanEscortGoal. */
     public TradeCaravanEntity escortCaravan(UUID npcId) {
         if (npcId == null || server == null) return null;
-        for (TradeCaravanRecords.TradeShipmentRecord shipment : data.tradeShipments()) {
-            if (!shipment.stage().active() || !shipment.escortNpcIds().contains(npcId)) continue;
-            if (shipment.caravanEntityId() == null) continue;
-            ServerLevel level = server.getLevel(shipment.dimensionKey());
-            if (level == null) continue;
-            Entity entity = level.getEntity(shipment.caravanEntityId());
-            if (entity instanceof TradeCaravanEntity caravan && caravan.isAlive()) return caravan;
+        if (!escortIndexBuilt) rebuildEscortIndex();
+        UUID shipmentId = escortShipmentIndex.get(npcId);
+        TradeCaravanRecords.TradeShipmentRecord shipment = shipmentId == null ? null
+                : data.tradeShipment(shipmentId).orElse(null);
+        if (shipment == null || !shipment.stage().active() || !shipment.escortNpcIds().contains(npcId)
+                || shipment.caravanEntityId() == null) {
+            escortShipmentIndex.remove(npcId);
+            shipment = null;
+            for (TradeCaravanRecords.TradeShipmentRecord candidate : data.tradeShipments()) {
+                if (candidate.stage().active() && candidate.escortNpcIds().contains(npcId)
+                        && candidate.caravanEntityId() != null) {
+                    shipment = candidate;
+                    escortShipmentIndex.put(npcId, candidate.id());
+                    break;
+                }
+            }
+            if (shipment == null) return null;
         }
+        ServerLevel level = server.getLevel(shipment.dimensionKey());
+        if (level == null) return null;
+        Entity entity = level.getEntity(shipment.caravanEntityId());
+        if (entity instanceof TradeCaravanEntity caravan && caravan.isAlive()) return caravan;
         return null;
     }
 

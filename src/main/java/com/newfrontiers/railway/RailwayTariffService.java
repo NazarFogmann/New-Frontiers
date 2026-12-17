@@ -4,8 +4,8 @@
 package com.newfrontiers.railway;
 
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
-import com.newfrontiers.economy.CurrencyTransaction;
 import com.newfrontiers.economy.SettlementEconomy;
+import com.newfrontiers.economy.TreasuryOperations;
 import com.newfrontiers.settlement.SettlementDataException;
 import java.util.List;
 import java.util.Objects;
@@ -18,9 +18,11 @@ import java.util.UUID;
  * <p>Lifecycle: a dispatch reserves the full quoted amount before any schedule is installed; verified
  * delivery settles the amount justified by the delivered quantity and releases the remainder; a
  * cancelled or failed dispatch releases the whole reservation without a debit. Every balance change
- * carries a {@code tariff:<reservation-id>} reference, so replaying settlement or refund after a
- * crash cannot charge or refund twice. Open reservations reduce the payer's available funds but not
- * the stored balance, which makes concurrent dispatches unable to spend the same credits.</p>
+ * carries a {@code tariff:<reservation-id>} reference and a durable operation receipt, so replaying
+ * settlement or refund after a crash or journal eviction cannot charge or refund twice. Open
+ * reservations reduce the payer's available funds through
+ * {@link NewFrontiersWorldData#availableCurrency(UUID)} but not the stored balance, which makes
+ * concurrent dispatches unable to spend the same credits.</p>
  */
 public final class RailwayTariffService {
     private final NewFrontiersWorldData data;
@@ -30,18 +32,8 @@ public final class RailwayTariffService {
     }
 
     public long availableBalance(UUID settlementId) throws SettlementDataException {
-        SettlementEconomy economy = data.ensureEconomy(settlementId);
-        long reserved = 0L;
-        for (RailwayTariffReservation reservation : data.railwayTariffReservations()) {
-            if (reservation.status().isOpen() && settlementId.equals(reservation.payerSettlementId())) {
-                try {
-                    reserved = Math.addExact(reserved, reservation.reservedAmount());
-                } catch (ArithmeticException e) {
-                    throw new SettlementDataException("railway reservation total overflow", e);
-                }
-            }
-        }
-        return Math.subtractExact(economy.currencyBalance(), reserved);
+        data.ensureEconomy(settlementId);
+        return data.availableCurrency(settlementId);
     }
 
     public Optional<RailwayTariffReservation> openForRequest(UUID requestId) {
@@ -65,7 +57,8 @@ public final class RailwayTariffService {
 
     /**
      * Reserves the quoted amount atomically with dispatch. Fails before any cargo or schedule change
-     * when the payer lacks available funds or already has an open reservation for the request.
+     * when the payer lacks available funds or already has a different open reservation for the
+     * request. An identical replay returns the existing open reservation.
      */
     public RailwayTariffReservation reserve(UUID requestId, UUID assignmentId, UUID payerSettlementId,
             UUID payeeSettlementId, int distanceBlocks, int quantity, long tick)
@@ -73,17 +66,22 @@ public final class RailwayTariffService {
         if (requestId == null || assignmentId == null || payerSettlementId == null) {
             throw new SettlementDataException("tariff reservation identities are required");
         }
-        if (openForRequest(requestId).isPresent()) {
-            throw new SettlementDataException("dispatch already has an open tariff reservation");
-        }
         data.ensureEconomy(payerSettlementId);
         long amount = RailwayOperatingCost.calculate(distanceBlocks, quantity);
-        long available;
-        try {
-            available = availableBalance(payerSettlementId);
-        } catch (ArithmeticException e) {
-            throw new SettlementDataException("available balance overflow", e);
+        Optional<RailwayTariffReservation> existing = openForRequest(requestId);
+        if (existing.isPresent()) {
+            RailwayTariffReservation reservation = existing.get();
+            if (reservation.assignmentId().equals(assignmentId)
+                    && reservation.payerSettlementId().equals(payerSettlementId)
+                    && Objects.equals(reservation.payeeSettlementId(), payeeSettlementId)
+                    && reservation.distanceBlocks() == distanceBlocks
+                    && reservation.quantity() == quantity
+                    && reservation.reservedAmount() == amount) {
+                return reservation;
+            }
+            throw new SettlementDataException("dispatch already has an open tariff reservation");
         }
+        long available = availableBalance(payerSettlementId);
         if (available < amount) {
             throw new SettlementDataException("insufficient settlement funds: available " + available
                     + " credits, required " + amount + " credits");
@@ -99,7 +97,9 @@ public final class RailwayTariffService {
 
     /**
      * Settles a reservation from the verified delivered quantity. Idempotent: a terminal reservation
-     * is returned unchanged, and each balance movement is guarded by its own journal reference.
+     * is returned unchanged, and each balance movement is guarded by its own durable receipt and
+     * journal reference. Both movements and the reservation update are validated before any write
+     * and rolled back in memory if any write fails, so a partial settlement can be retried safely.
      */
     public RailwayTariffReservation settle(UUID reservationId, int deliveredQuantity, long tick)
             throws SettlementDataException {
@@ -111,20 +111,83 @@ public final class RailwayTariffService {
         int delivered = Math.max(0, Math.min(deliveredQuantity, reservation.quantity()));
         long charged = delivered == 0 ? 0L
                 : RailwayOperatingCost.delivered(reservation.distanceBlocks(), delivered);
+        UUID payerId = reservation.payerSettlementId();
+        UUID payeeId = reservation.payeeSettlementId();
+        boolean hasPayee = payeeId != null && !payeeId.equals(payerId);
+        String payerRef = "tariff:" + reservation.id() + ":payer";
+        String payeeRef = "tariff:" + reservation.id() + ":payee";
+        SettlementEconomy payerPrev = null;
+        SettlementEconomy payerNext = null;
+        SettlementEconomy payeePrev = null;
+        SettlementEconomy payeeNext = null;
         if (charged > 0L) {
-            apply(reservation.payerSettlementId(), -charged, "railway operating cost",
-                    "tariff:" + reservation.id() + ":payer", tick);
-            if (reservation.payeeSettlementId() != null
-                    && !reservation.payeeSettlementId().equals(reservation.payerSettlementId())) {
-                apply(reservation.payeeSettlementId(), charged, "railway operating revenue",
-                        "tariff:" + reservation.id() + ":payee", tick);
+            payerPrev = data.ensureEconomy(payerId);
+            if (!TreasuryOperations.isCurrencyApplied(data, payerPrev, payerId, payerRef)) {
+                payerNext = TreasuryOperations.prepareCurrency(data, payerPrev, payerId, -charged,
+                        payerRef, "railway operating cost", tick, false);
+            }
+            if (hasPayee) {
+                payeePrev = data.ensureEconomy(payeeId);
+                if (!TreasuryOperations.isCurrencyApplied(data, payeePrev, payeeId, payeeRef)) {
+                    payeeNext = TreasuryOperations.prepareCurrency(data, payeePrev, payeeId, charged,
+                            payeeRef, "railway operating revenue", tick, false);
+                }
             }
         }
         RailwayTariffReservation settled = reservation.settled(charged, tick,
                 "settled " + charged + " of " + reservation.reservedAmount() + " credits for "
                         + delivered + "/" + reservation.quantity() + " delivered item(s)");
-        data.updateRailwayTariffReservation(settled);
-        return settled;
+        boolean wrotePayer = false;
+        boolean wrotePayee = false;
+        boolean wroteReservation = false;
+        try {
+            if (payerNext != null) {
+                data.updateEconomy(payerNext);
+                wrotePayer = true;
+            }
+            if (payeeNext != null) {
+                data.updateEconomy(payeeNext);
+                wrotePayee = true;
+            }
+            data.updateRailwayTariffReservation(settled);
+            wroteReservation = true;
+            if (charged > 0L) {
+                TreasuryOperations.recordReceipt(data, TreasuryOperations.currencyKey(payerId, payerRef),
+                        "currency", tick);
+                if (hasPayee) {
+                    TreasuryOperations.recordReceipt(data,
+                            TreasuryOperations.currencyKey(payeeId, payeeRef), "currency", tick);
+                }
+            }
+            return settled;
+        } catch (SettlementDataException | RuntimeException e) {
+            rollbackReservation(reservation, wroteReservation, e);
+            rollbackEconomy(payeePrev, wrotePayee, e);
+            rollbackEconomy(payerPrev, wrotePayer, e);
+            throw TreasuryOperations.asSettlementException(e, "railway tariff settlement failed");
+        }
+    }
+
+    private void rollbackEconomy(SettlementEconomy previous, boolean wrote, Throwable error) {
+        if (!wrote || previous == null) {
+            return;
+        }
+        try {
+            data.updateEconomy(previous);
+        } catch (SettlementDataException | RuntimeException rollback) {
+            error.addSuppressed(rollback);
+        }
+    }
+
+    private void rollbackReservation(RailwayTariffReservation previous, boolean wrote, Throwable error) {
+        if (!wrote || previous == null) {
+            return;
+        }
+        try {
+            data.updateRailwayTariffReservation(previous);
+        } catch (SettlementDataException | RuntimeException rollback) {
+            error.addSuppressed(rollback);
+        }
     }
 
     /** Releases a reservation without any debit. Idempotent. */
@@ -139,35 +202,6 @@ public final class RailwayTariffService {
                 reason == null ? "released" : reason);
         data.updateRailwayTariffReservation(released);
         return released;
-    }
-
-    /**
-     * Applies one currency movement unless the journal already contains the reference. The balance
-     * arithmetic is exact; an overflow or a negative result aborts before the economy is written.
-     */
-    private void apply(UUID settlementId, long amount, String reason, String reference, long tick)
-            throws SettlementDataException {
-        if (amount == 0L) {
-            return;
-        }
-        SettlementEconomy economy = data.ensureEconomy(settlementId);
-        for (CurrencyTransaction existing : economy.currencyTransactions()) {
-            if (reference.equals(existing.reference())) {
-                return;
-            }
-        }
-        long next;
-        try {
-            next = Math.addExact(economy.currencyBalance(), amount);
-        } catch (ArithmeticException e) {
-            throw new SettlementDataException("currency balance overflow", e);
-        }
-        if (next < 0L) {
-            throw new SettlementDataException("currency balance would become negative");
-        }
-        CurrencyTransaction transaction = new CurrencyTransaction(UUID.randomUUID(), settlementId,
-                amount, reason, reference, tick, next);
-        data.updateEconomy(economy.withCurrency(transaction));
     }
 
     /**

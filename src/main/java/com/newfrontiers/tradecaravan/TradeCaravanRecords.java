@@ -28,6 +28,7 @@ public final class TradeCaravanRecords {
     public static final int MAX_ROUTE_POINTS = 4096;
     public static final int MAX_ESCORTS = 16;
     public static final int MAX_INCIDENTS = 256;
+    public static final int MAX_PENDING_SLOTS = 2048;
 
     private TradeCaravanRecords() {
     }
@@ -37,6 +38,8 @@ public final class TradeCaravanRecords {
         ARRIVED,
         RETURNING,
         RECOVERY_REQUIRED,
+        DELIVERING,
+        RETURNING_FINALIZE,
         DELIVERED,
         CANCELLED,
         ROBBED,
@@ -108,6 +111,92 @@ public final class TradeCaravanRecords {
         return result;
     }
 
+    /** One touched physical container slot captured before a delivery/return transfer. */
+    public record SlotSnapshot(BlockPos pos, int slot, ItemStack pre, ItemStack post) {
+        public SlotSnapshot {
+            Objects.requireNonNull(pos, "slot pos");
+            if (slot < 0) throw new IllegalArgumentException("slot index must not be negative");
+            pre = pre == null ? ItemStack.EMPTY : pre.copy();
+            post = post == null ? ItemStack.EMPTY : post.copy();
+        }
+
+        public CompoundTag toTag() {
+            CompoundTag tag = new CompoundTag();
+            tag.putLong("pos", pos.asLong());
+            tag.putInt("slot", slot);
+            ArmoryRecords.putStack(tag, "pre", pre);
+            ArmoryRecords.putStack(tag, "post", post);
+            return tag;
+        }
+
+        public static SlotSnapshot fromTag(CompoundTag tag) throws SettlementDataException {
+            if (tag == null || !tag.contains("pos", Tag.TAG_LONG) || !tag.contains("slot", Tag.TAG_INT)) {
+                throw new SettlementDataException("malformed pending transfer slot");
+            }
+            return new SlotSnapshot(BlockPos.of(tag.getLong("pos")), tag.getInt("slot"),
+                    ArmoryRecords.getStack(tag, "pre"), ArmoryRecords.getStack(tag, "post"));
+        }
+    }
+
+    /**
+     * Persisted intent written before touching destination/source containers, capturing exact
+     * touched-slot pre/post stacks, cargo and money so a restart can verify or roll back without
+     * duplicating or losing items/credits.
+     */
+    public record PendingTransfer(String kind, List<SlotSnapshot> slots, List<ItemStack> cargo,
+                                  long moneyAmount, long tick) {
+        public static final String KIND_DELIVER = "DELIVER";
+        public static final String KIND_RETURN = "RETURN";
+
+        public PendingTransfer {
+            kind = kind == null ? "" : kind;
+            if (!KIND_DELIVER.equals(kind) && !KIND_RETURN.equals(kind)) {
+                throw new IllegalArgumentException("pending transfer kind must be DELIVER or RETURN");
+            }
+            slots = slots == null ? List.of() : List.copyOf(slots);
+            if (slots.size() > MAX_PENDING_SLOTS) {
+                throw new IllegalArgumentException("pending transfer exceeds bounded slot count");
+            }
+            cargo = copyStacks(cargo, "pendingTransferCargo");
+            if (moneyAmount < 0L) throw new IllegalArgumentException("pending money must not be negative");
+            tick = Math.max(0L, tick);
+        }
+
+        public CompoundTag toTag() {
+            CompoundTag tag = new CompoundTag();
+            tag.putString("kind", kind);
+            ListTag slotList = new ListTag();
+            for (SlotSnapshot snapshot : slots) slotList.add(snapshot.toTag());
+            tag.put("slots", slotList);
+            tag.put("cargo", stacksTag(cargo));
+            tag.putLong("moneyAmount", moneyAmount);
+            tag.putLong("tick", tick);
+            return tag;
+        }
+
+        public static PendingTransfer fromTag(CompoundTag tag) throws SettlementDataException {
+            if (tag == null) throw new SettlementDataException("pending transfer is missing");
+            try {
+                List<SlotSnapshot> slots = new ArrayList<>();
+                if (tag.get("slots") instanceof ListTag list) {
+                    if (list.size() > MAX_PENDING_SLOTS) {
+                        throw new SettlementDataException("pending transfer exceeds bounded slot count");
+                    }
+                    for (int i = 0; i < list.size(); i++) {
+                        slots.add(SlotSnapshot.fromTag(list.getCompound(i)));
+                    }
+                }
+                return new PendingTransfer(tag.getString("kind"), slots,
+                        ArmoryRecords.stacksFromTag(tag.get("cargo")), tag.getLong("moneyAmount"),
+                        tag.getLong("tick"));
+            } catch (SettlementDataException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                throw new SettlementDataException("malformed pending transfer: " + e.getMessage(), e);
+            }
+        }
+    }
+
     public record TradeShipmentRecord(
             UUID id,
             UUID sourceSettlementId,
@@ -132,7 +221,25 @@ public final class TradeCaravanRecords {
             int robberyCount,
             long nextRobberyTick,
             long createdTick,
-            long updatedTick) {
+            long updatedTick,
+            BlockPos lastCarrierPos,
+            ShipmentStage resumeStage,
+            PendingTransfer pendingTransfer) {
+
+        /** Backwards-compatible 24-argument constructor from before carrier/resume/pending fields. */
+        public TradeShipmentRecord(UUID id, UUID sourceSettlementId, UUID destinationSettlementId,
+                String sourceFaction, String destinationFaction, String dimension,
+                List<ItemStack> manifestCargo, List<ItemStack> stolenCargo, List<ItemStack> deliveredCargo,
+                List<ItemStack> droppedCargo, long paymentAmount, long paymentDelivered,
+                long paymentRefunded, long paymentStolen, List<BlockPos> route, int waypointIndex,
+                UUID caravanEntityId, List<UUID> escortNpcIds, ShipmentStage stage, String message,
+                int robberyCount, long nextRobberyTick, long createdTick, long updatedTick) {
+            this(id, sourceSettlementId, destinationSettlementId, sourceFaction, destinationFaction,
+                    dimension, manifestCargo, stolenCargo, deliveredCargo, droppedCargo, paymentAmount,
+                    paymentDelivered, paymentRefunded, paymentStolen, route, waypointIndex,
+                    caravanEntityId, escortNpcIds, stage, message, robberyCount, nextRobberyTick,
+                    createdTick, updatedTick, null, null, null);
+        }
 
         public TradeShipmentRecord {
             Objects.requireNonNull(id, "shipment id");
@@ -181,6 +288,7 @@ public final class TradeCaravanRecords {
             nextRobberyTick = Math.max(0L, nextRobberyTick);
             createdTick = Math.max(0L, createdTick);
             updatedTick = Math.max(createdTick, updatedTick);
+            lastCarrierPos = lastCarrierPos == null ? null : lastCarrierPos.immutable();
         }
 
         private static long routineTotal(List<ItemStack> stacks) {
@@ -197,36 +305,71 @@ public final class TradeCaravanRecords {
             return Math.max(0L, paymentAmount - paymentDelivered - paymentRefunded - paymentStolen);
         }
 
-        public TradeShipmentRecord withLifecycle(ShipmentStage nextStage, String note, long tick) {
+        private TradeShipmentRecord next(ShipmentStage nextStage, String note, long tick,
+                List<ItemStack> nextManifest, List<ItemStack> nextStolen, List<ItemStack> nextDelivered,
+                List<ItemStack> nextDropped, long deliveredMoney, long refundedMoney, long stolenMoney,
+                List<BlockPos> nextRoute, int nextWaypoint, UUID nextEntity, List<UUID> nextEscorts,
+                int nextRobberyCount, long nextRobberyTick, BlockPos carrierPos, ShipmentStage nextResume,
+                PendingTransfer nextPending) {
             return new TradeShipmentRecord(id, sourceSettlementId, destinationSettlementId, sourceFaction,
-                    destinationFaction, dimension, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
-                    paymentAmount, paymentDelivered, paymentRefunded, paymentStolen, route, waypointIndex,
-                    caravanEntityId, escortNpcIds, nextStage, note, robberyCount, nextRobberyTick,
-                    createdTick, tick);
+                    destinationFaction, dimension, nextManifest, nextStolen, nextDelivered, nextDropped,
+                    paymentAmount, Math.addExact(paymentDelivered, deliveredMoney),
+                    Math.addExact(paymentRefunded, refundedMoney),
+                    Math.addExact(paymentStolen, stolenMoney), nextRoute, nextWaypoint, nextEntity,
+                    nextEscorts, nextStage, note, nextRobberyCount, nextRobberyTick, createdTick, tick,
+                    carrierPos, nextResume, nextPending);
+        }
+
+        public TradeShipmentRecord withLifecycle(ShipmentStage nextStage, String note, long tick) {
+            return next(nextStage, note, tick, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
+                    0L, 0L, 0L, route, waypointIndex, caravanEntityId, escortNpcIds, robberyCount,
+                    nextRobberyTick, lastCarrierPos, resumeStage, pendingTransfer);
+        }
+
+        public TradeShipmentRecord withLifecycleAndResume(ShipmentStage nextStage,
+                ShipmentStage nextResume, String note, long tick) {
+            return next(nextStage, note, tick, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
+                    0L, 0L, 0L, route, waypointIndex, caravanEntityId, escortNpcIds, robberyCount,
+                    nextRobberyTick, lastCarrierPos, nextResume, pendingTransfer);
+        }
+
+        public TradeShipmentRecord withResume(ShipmentStage nextResume, long tick) {
+            return next(stage, message, tick, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
+                    0L, 0L, 0L, route, waypointIndex, caravanEntityId, escortNpcIds, robberyCount,
+                    nextRobberyTick, lastCarrierPos, nextResume, pendingTransfer);
+        }
+
+        public TradeShipmentRecord withCarrierPos(BlockPos pos, long tick) {
+            if (pos == null || pos.equals(lastCarrierPos)) return this;
+            return next(stage, message, tick, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
+                    0L, 0L, 0L, route, waypointIndex, caravanEntityId, escortNpcIds, robberyCount,
+                    nextRobberyTick, pos.immutable(), resumeStage, pendingTransfer);
+        }
+
+        public TradeShipmentRecord withPendingTransfer(PendingTransfer pending, ShipmentStage nextStage,
+                String note, long tick) {
+            return next(nextStage, note, tick, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
+                    0L, 0L, 0L, route, waypointIndex, caravanEntityId, escortNpcIds, robberyCount,
+                    nextRobberyTick, lastCarrierPos, resumeStage, pending);
         }
 
         public TradeShipmentRecord withCaravan(UUID entityId, List<UUID> escorts, long tick) {
-            return new TradeShipmentRecord(id, sourceSettlementId, destinationSettlementId, sourceFaction,
-                    destinationFaction, dimension, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
-                    paymentAmount, paymentDelivered, paymentRefunded, paymentStolen, route, waypointIndex,
-                    entityId, escorts, stage, message, robberyCount, nextRobberyTick, createdTick, tick);
+            return next(stage, message, tick, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
+                    0L, 0L, 0L, route, waypointIndex, entityId, escorts, robberyCount, nextRobberyTick,
+                    lastCarrierPos, resumeStage, pendingTransfer);
         }
 
         public TradeShipmentRecord withRoute(List<BlockPos> nextRoute, int nextIndex, long tick) {
-            return new TradeShipmentRecord(id, sourceSettlementId, destinationSettlementId, sourceFaction,
-                    destinationFaction, dimension, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
-                    paymentAmount, paymentDelivered, paymentRefunded, paymentStolen, nextRoute, nextIndex,
-                    caravanEntityId, escortNpcIds, stage, message, robberyCount, nextRobberyTick,
-                    createdTick, tick);
+            return next(stage, message, tick, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
+                    0L, 0L, 0L, nextRoute, nextIndex, caravanEntityId, escortNpcIds, robberyCount,
+                    nextRobberyTick, lastCarrierPos, resumeStage, pendingTransfer);
         }
 
         public TradeShipmentRecord withProgress(int nextWaypointIndex, long tick) {
             if (nextWaypointIndex == waypointIndex) return this;
-            return new TradeShipmentRecord(id, sourceSettlementId, destinationSettlementId, sourceFaction,
-                    destinationFaction, dimension, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
-                    paymentAmount, paymentDelivered, paymentRefunded, paymentStolen, route, nextWaypointIndex,
-                    caravanEntityId, escortNpcIds, stage, message, robberyCount, nextRobberyTick,
-                    createdTick, tick);
+            return next(stage, message, tick, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
+                    0L, 0L, 0L, route, nextWaypointIndex, caravanEntityId, escortNpcIds, robberyCount,
+                    nextRobberyTick, lastCarrierPos, resumeStage, pendingTransfer);
         }
 
         public TradeShipmentRecord withLoss(List<ItemStack> newlyStolen, List<ItemStack> newlyDropped,
@@ -236,32 +379,25 @@ public final class TradeCaravanRecords {
             if (newlyStolen != null) stolen.addAll(newlyStolen);
             List<ItemStack> dropped = new ArrayList<>(droppedCargo);
             if (newlyDropped != null) dropped.addAll(newlyDropped);
-            return new TradeShipmentRecord(id, sourceSettlementId, destinationSettlementId, sourceFaction,
-                    destinationFaction, dimension, manifestCargo, stolen, deliveredCargo, dropped,
-                    paymentAmount, Math.addExact(paymentDelivered, deliveredMoney),
-                    Math.addExact(paymentRefunded, refundedMoney),
-                    Math.addExact(paymentStolen, stolenMoney),
-                    route, waypointIndex, caravanEntityId, escortNpcIds,
-                    stage, note, robberyCount, nextRobberyTick, createdTick, tick);
+            return next(stage, note, tick, manifestCargo, stolen, deliveredCargo, dropped, deliveredMoney,
+                    refundedMoney, stolenMoney, route, waypointIndex, caravanEntityId, escortNpcIds,
+                    robberyCount, nextRobberyTick, lastCarrierPos, resumeStage, pendingTransfer);
         }
 
         public TradeShipmentRecord withRobbery(int countIncrement, int nextWaypoint, long tick) {
-            return new TradeShipmentRecord(id, sourceSettlementId, destinationSettlementId, sourceFaction,
-                    destinationFaction, dimension, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
-                    paymentAmount, paymentDelivered, paymentRefunded, paymentStolen, route, nextWaypoint,
-                    caravanEntityId, escortNpcIds, stage, message, robberyCount + Math.max(0, countIncrement),
-                    nextRobberyTick, createdTick, tick);
+            return next(stage, message, tick, manifestCargo, stolenCargo, deliveredCargo, droppedCargo,
+                    0L, 0L, 0L, route, nextWaypoint, caravanEntityId, escortNpcIds,
+                    robberyCount + Math.max(0, countIncrement), nextRobberyTick, lastCarrierPos,
+                    resumeStage, pendingTransfer);
         }
 
         public TradeShipmentRecord withDelivery(List<ItemStack> deliveredStacks, long deliveredMoney,
                                                 String note, long tick) {
             List<ItemStack> delivered = new ArrayList<>(deliveredCargo);
             if (deliveredStacks != null) delivered.addAll(deliveredStacks);
-            return new TradeShipmentRecord(id, sourceSettlementId, destinationSettlementId, sourceFaction,
-                    destinationFaction, dimension, manifestCargo, stolenCargo, delivered, droppedCargo,
-                    paymentAmount, Math.addExact(paymentDelivered, deliveredMoney), paymentRefunded, paymentStolen,
-                    route, waypointIndex, caravanEntityId, escortNpcIds, stage, note, robberyCount,
-                    nextRobberyTick, createdTick, tick);
+            return next(stage, note, tick, manifestCargo, stolenCargo, delivered, droppedCargo,
+                    deliveredMoney, 0L, 0L, route, waypointIndex, caravanEntityId, escortNpcIds,
+                    robberyCount, nextRobberyTick, lastCarrierPos, resumeStage, pendingTransfer);
         }
 
         public List<ItemStack> remainingManifestCargo() {
@@ -313,6 +449,9 @@ public final class TradeCaravanRecords {
             tag.putLong("nextRobberyTick", nextRobberyTick);
             tag.putLong("createdTick", createdTick);
             tag.putLong("updatedTick", updatedTick);
+            if (lastCarrierPos != null) tag.putLong("lastCarrierPos", lastCarrierPos.asLong());
+            if (resumeStage != null) tag.putString("resumeStage", resumeStage.name());
+            if (pendingTransfer != null) tag.put("pendingTransfer", pendingTransfer.toTag());
             return tag;
         }
 
@@ -327,6 +466,13 @@ public final class TradeCaravanRecords {
                         escorts.add(entry.getUUID("npcId"));
                     }
                 }
+                BlockPos lastCarrierPos = tag.contains("lastCarrierPos", Tag.TAG_LONG)
+                        ? BlockPos.of(tag.getLong("lastCarrierPos")) : null;
+                ShipmentStage resumeStage = tag.contains("resumeStage", Tag.TAG_STRING)
+                        && !tag.getString("resumeStage").isEmpty()
+                        ? ShipmentStage.valueOf(tag.getString("resumeStage")) : null;
+                PendingTransfer pendingTransfer = tag.contains("pendingTransfer", Tag.TAG_COMPOUND)
+                        ? PendingTransfer.fromTag(tag.getCompound("pendingTransfer")) : null;
                 return new TradeShipmentRecord(
                         requireUuid(tag, "id"),
                         requireUuid(tag, "sourceSettlementId"),
@@ -351,7 +497,8 @@ public final class TradeCaravanRecords {
                         tag.getInt("robberyCount"),
                         tag.getLong("nextRobberyTick"),
                         tag.getLong("createdTick"),
-                        tag.getLong("updatedTick"));
+                        tag.getLong("updatedTick"),
+                        lastCarrierPos, resumeStage, pendingTransfer);
             } catch (SettlementDataException e) {
                 throw e;
             } catch (RuntimeException e) {
@@ -431,7 +578,7 @@ public final class TradeCaravanRecords {
                     revision + 1, tick);
         }
 
-        private static PurseStatus statusFor(long remaining, long delivered, long refunded, long stolen) {
+        public static PurseStatus statusFor(long remaining, long delivered, long refunded, long stolen) {
             if (remaining > 0) return PurseStatus.HELD;
             if (delivered > 0) return PurseStatus.SETTLED;
             if (refunded > 0) return PurseStatus.REFUNDED;

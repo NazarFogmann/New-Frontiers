@@ -6,12 +6,13 @@ package com.newfrontiers.armory;
 import com.newfrontiers.cartography.FactionTerritory;
 import com.newfrontiers.cartography.TerritoryBoundary;
 import com.newfrontiers.construction.CentralWarehouse;
+import com.newfrontiers.construction.WarehouseReservations;
 import com.newfrontiers.core.config.NewFrontiersConfig;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.core.simulation.SimulationScheduler;
-import com.newfrontiers.economy.CurrencyTransaction;
 import com.newfrontiers.economy.PlayerWallet;
 import com.newfrontiers.economy.SettlementEconomy;
+import com.newfrontiers.economy.TreasuryOperations;
 import com.newfrontiers.economy.WalletTransaction;
 import com.newfrontiers.lifecycle.SettlementLifecycleState;
 import com.newfrontiers.market.MinecraftContainerAccess;
@@ -65,6 +66,10 @@ public final class ArmoryService {
     private boolean active = true;
     private long lastPassNanos;
     private int lastPassWork;
+    private int procurementCursor;
+    private int moneyLootCursor;
+    private int deathCursor;
+    private int npcCursor;
 
     private ArmoryService(SettlementService settlements, MinecraftServer server, SimulationScheduler scheduler) {
         this.settlements = settlements;
@@ -183,12 +188,16 @@ public final class ArmoryService {
     public int countStock(String factionId, ResourceKey<Level> preferredDimension, ResourceLocation itemId) {
         Item item = BuiltInRegistries.ITEM.get(itemId);
         if (item == null || item == Items.AIR) return 0;
+        Map<WarehouseReservations.Key, Long> reservations = WarehouseReservations.snapshot(data);
         int total = 0;
         for (Warehouse warehouse : warehouses(factionId, preferredDimension)) {
+            int physical = 0;
             for (int slot = 0; slot < warehouse.container().getContainerSize(); slot++) {
                 ItemStack stack = warehouse.container().getItem(slot);
-                if (!stack.isEmpty() && stack.is(item)) total += stack.getCount();
+                if (!stack.isEmpty() && stack.is(item)) physical += stack.getCount();
             }
+            long reserved = WarehouseReservations.reservedForItem(reservations, warehouse.pos(), itemId);
+            total += (int) WarehouseReservations.available(physical, reserved);
         }
         return total;
     }
@@ -197,19 +206,30 @@ public final class ArmoryService {
                                           ResourceLocation itemId, int requested) {
         Item item = BuiltInRegistries.ITEM.get(itemId);
         if (item == null || item == Items.AIR || requested <= 0) return List.of();
+        Map<WarehouseReservations.Key, Long> reservations = WarehouseReservations.snapshot(data);
         List<ItemStack> extracted = new ArrayList<>();
         int remaining = requested;
         for (Warehouse warehouse : warehouses(factionId, preferredDimension)) {
             if (remaining <= 0) break;
             Container container = warehouse.container();
-            for (int slot = 0; slot < container.getContainerSize() && remaining > 0; slot++) {
+            int physical = 0;
+            for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                ItemStack stack = container.getItem(slot);
+                if (!stack.isEmpty() && stack.is(item)) physical += stack.getCount();
+            }
+            long reserved = WarehouseReservations.reservedForItem(reservations, warehouse.pos(), itemId);
+            int allowed = (int) Math.min(remaining, WarehouseReservations.available(physical, reserved));
+            if (allowed <= 0) continue;
+            int takenHere = 0;
+            for (int slot = 0; slot < container.getContainerSize() && takenHere < allowed; slot++) {
                 ItemStack stack = container.getItem(slot);
                 if (stack.isEmpty() || !stack.is(item)) continue;
-                int take = Math.min(remaining, stack.getCount());
+                int take = Math.min(allowed - takenHere, stack.getCount());
                 ItemStack moved = stack.copyWithCount(take);
                 if (take >= stack.getCount()) container.setItem(slot, ItemStack.EMPTY);
-                else stack.shrink(take);
+                else container.setItem(slot, stack.copyWithCount(stack.getCount() - take));
                 extracted.add(moved);
+                takenHere += take;
                 remaining -= take;
             }
             container.setChanged();
@@ -217,17 +237,22 @@ public final class ArmoryService {
         return extracted;
     }
 
-    private boolean insertStack(Warehouse warehouse, ItemStack original) {
-        if (warehouse == null || original == null || original.isEmpty()) return false;
+    private int insertStackCount(Warehouse warehouse, ItemStack original) {
+        if (warehouse == null || original == null || original.isEmpty()) return 0;
         Container container = warehouse.container();
         int remaining = original.getCount();
+        int inserted = 0;
         for (int slot = 0; slot < container.getContainerSize() && remaining > 0; slot++) {
             ItemStack existing = container.getItem(slot);
             if (!existing.isEmpty() && ItemStack.isSameItemSameComponents(existing, original)
                     && existing.getCount() < existing.getMaxStackSize()) {
                 int move = Math.min(remaining, existing.getMaxStackSize() - existing.getCount());
-                existing.grow(move);
+                if (move <= 0) continue;
+                ItemStack merged = existing.copyWithCount(existing.getCount() + move);
+                if (!container.canPlaceItem(slot, merged)) continue;
+                container.setItem(slot, merged);
                 remaining -= move;
+                inserted += move;
             }
         }
         int emptySlot = 0;
@@ -246,9 +271,44 @@ public final class ArmoryService {
             ItemStack placed = original.copyWithCount(Math.min(remaining, original.getMaxStackSize()));
             container.setItem(slot, placed);
             remaining -= placed.getCount();
+            inserted += placed.getCount();
         }
-        container.setChanged();
-        return remaining == 0;
+        if (inserted > 0) container.setChanged();
+        return inserted;
+    }
+
+    private boolean insertStack(Warehouse warehouse, ItemStack original) {
+        if (warehouse == null || original == null || original.isEmpty()) return false;
+        return insertStackCount(warehouse, original) == original.getCount();
+    }
+
+    /** Inserts as much as possible across faction warehouses and returns the uninserted remainder. */
+    private ItemStack insertIntoWarehouses(String factionId, ResourceKey<Level> dimension, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return ItemStack.EMPTY;
+        int remaining = stack.getCount();
+        for (Warehouse warehouse : warehouses(factionId, dimension)) {
+            if (remaining <= 0) break;
+            int inserted = insertStackCount(warehouse, stack.copyWithCount(remaining));
+            remaining -= inserted;
+        }
+        return remaining <= 0 ? ItemStack.EMPTY : stack.copyWithCount(remaining);
+    }
+
+    /** Inserts each stack exactly; returns the list of uninserted remainder stacks and logs loss risk. */
+    private List<ItemStack> reinsertBestEffort(String factionId, ResourceKey<Level> dimension,
+            List<ItemStack> stacks) {
+        List<ItemStack> remainder = new ArrayList<>();
+        if (stacks == null) return remainder;
+        for (ItemStack stack : stacks) {
+            if (stack == null || stack.isEmpty()) continue;
+            ItemStack left = insertIntoWarehouses(factionId, dimension, stack);
+            if (!left.isEmpty()) {
+                LOGGER.error("Armory rollback could not reinsert {} x{}; remainder preserved for caller",
+                        left.getItem(), left.getCount());
+                remainder.add(left);
+            }
+        }
+        return remainder;
     }
 
     private boolean canInsertStack(Warehouse warehouse, ItemStack original) {
@@ -315,21 +375,47 @@ public final class ArmoryService {
             hydrateIfLoaded(npcId, record);
             return record;
         } catch (RuntimeException | SettlementDataException e) {
-            // Best-effort rollback preserves real items if issue persistence fails.
-            if (weapon != null) reinsertBestEffort(factionId, dimension, weapon);
-            for (ItemStack stack : carried) reinsertBestEffort(factionId, dimension, stack);
+            // Exact rollback preserves real items if issue persistence fails.
+            List<ItemStack> toReturn = new ArrayList<>();
+            if (weapon != null && !weapon.isEmpty()) toReturn.add(weapon);
+            for (ItemStack stack : carried) if (stack != null && !stack.isEmpty()) toReturn.add(stack);
+            List<ItemStack> remainder = reinsertBestEffort(factionId, dimension, toReturn);
+            if (!remainder.isEmpty()) {
+                try {
+                    ArmoryRecords.LoadoutRecord pending = new ArmoryRecords.LoadoutRecord(npcId,
+                            settlement.id(), factionId, role.name(), ItemStack.EMPTY, remainder, issueTx,
+                            ArmoryRecords.LoadoutRecord.STATUS_PENDING_DISCREPANCY, now(),
+                            "loadout rollback remainder retained for recovery");
+                    data.putLoadout(pending);
+                } catch (SettlementDataException | RuntimeException persistError) {
+                    LOGGER.error("Could not persist armory rollback discrepancy for {}: {}", npcId,
+                            persistError.getMessage());
+                    e.addSuppressed(persistError);
+                }
+            }
             throw e instanceof SettlementDataException sde ? sde
                     : new SettlementDataException("loadout issue failed: " + e.getMessage(), e);
         }
     }
 
-    private void reinsertBestEffort(String factionId, ResourceKey<Level> dimension, ItemStack stack) {
-        for (Warehouse warehouse : warehouses(factionId, dimension)) {
-            if (insertStack(warehouse, stack)) return;
+    /**
+     * Removes a loadout record after returning its weapon and carried stacks to faction warehouses.
+     * Returns any unreturned remainder stacks so the caller can drop/persist them deterministically.
+     */
+    public synchronized List<ItemStack> reclaimIssuedLoadout(UUID npcId) {
+        if (npcId == null) return List.of();
+        ArmoryRecords.LoadoutRecord loadout = data.loadout(npcId).orElse(null);
+        if (loadout == null) return List.of();
+        NpcRecord npc = data.npc(npcId).orElse(null);
+        ResourceKey<Level> dimension = npc == null ? null : npc.dimension();
+        List<ItemStack> stacks = new ArrayList<>();
+        if (!loadout.weapon().isEmpty()) stacks.add(loadout.weapon().copy());
+        for (ItemStack stack : loadout.carried()) {
+            if (stack != null && !stack.isEmpty()) stacks.add(stack.copy());
         }
-        // No accessible storage: retain in durable pending discrepancy record via loadout? caller failed before record.
-        LOGGER.error("Armory rollback could not reinsert {} x{}; item remains tracked in pending recovery only",
-                stack.getItem(), stack.getCount());
+        List<ItemStack> remainder = reinsertBestEffort(loadout.factionId(), dimension, stacks);
+        data.removeLoadout(npcId);
+        return List.copyOf(remainder);
     }
 
     private void hydrateIfLoaded(UUID npcId, ArmoryRecords.LoadoutRecord record) {
@@ -436,14 +522,15 @@ public final class ArmoryService {
                 npc.setArmoryLastTarget(target.getUUID(), "eligible:" + target.getType().toShortString());
             } else {
                 LivingEntity current = npc.getTarget();
-                if (!(current instanceof LivingEntity living) || !isValidThreat(npc, living, role, range)) {
+                if (!(current instanceof LivingEntity living) || !isValidThreat(npc, living, role)) {
                     npc.setTarget(null);
                     npc.setArmoryLastTarget(null, "no eligible threat");
                 }
             }
         }
         LivingEntity target = npc.getTarget();
-        if (!(target instanceof LivingEntity living) || !living.isAlive() || !isValidThreat(npc, living, role, range)) {
+        if (!(target instanceof LivingEntity living) || !living.isAlive()
+                || !isValidThreat(npc, living, role)) {
             if (target != null) npc.setTarget(null);
             return;
         }
@@ -499,7 +586,11 @@ public final class ArmoryService {
             }
         }
         LivingEntity target = npc.getTarget();
-        if (!(target instanceof LivingEntity living) || !living.isAlive()) return;
+        if (!(target instanceof LivingEntity living) || !living.isAlive()
+                || !isValidThreat(npc, living, role)) {
+            if (target != null) npc.setTarget(null);
+            return;
+        }
         ItemStack weapon = npc.getMainHandItem();
         boolean crossbow = weapon.is(Items.CROSSBOW);
         if (npc.distanceToSqr(living) > (crossbow ? 256.0 : 12.0) || !npc.hasLineOfSight(living)) {
@@ -549,42 +640,42 @@ public final class ArmoryService {
 
     private LivingEntity selectTarget(NpcEntity npc, NpcRole role, double range) {
         LivingEntity existing = npc.getTarget();
-        if (existing != null && existing.isAlive() && isValidThreat(npc, existing, role, range)) return existing;
+        if (existing != null && existing.isAlive() && isValidThreat(npc, existing, role)) return existing;
         if (role == NpcRole.ANTI_ARMOR || role == NpcRole.SNIPER) {
-            // Specialists only engage hostile mobs; native faction-NPC hostility is already handled by existing goals.
             List<LivingEntity> candidates = npc.level().getEntitiesOfClass(LivingEntity.class,
                     npc.getBoundingBox().inflate(range, 8.0, range),
-                    candidate -> candidate != npc && isValidThreat(npc, candidate, role, range));
+                    candidate -> candidate != npc && isValidThreat(npc, candidate, role));
             candidates.sort(Comparator.comparingDouble(npc::distanceToSqr));
             return candidates.isEmpty() ? null : candidates.getFirst();
         }
         List<LivingEntity> candidates = npc.level().getEntitiesOfClass(LivingEntity.class,
                 npc.getBoundingBox().inflate(Math.min(range, 28.0), 8.0, Math.min(range, 28.0)),
-                candidate -> candidate != npc && isValidThreat(npc, candidate, role, range));
+                candidate -> candidate != npc && isValidThreat(npc, candidate, role));
         candidates.sort(Comparator.comparingDouble(npc::distanceToSqr));
         return candidates.isEmpty() ? null : candidates.getFirst();
     }
 
-    private boolean isValidThreat(NpcEntity npc, LivingEntity target, NpcRole role, double range) {
+    /** Threat validity only; engagement range is checked separately so far targets are kept and pursued. */
+    private boolean isValidThreat(NpcEntity npc, LivingEntity target, NpcRole role) {
         if (target == null || target == npc || !target.isAlive() || target.isRemoved()) return false;
         if (target instanceof Player) {
-            return npc.getLastHurtByMob() == target && npc.distanceToSqr(target) <= range * range;
+            return npc.getLastHurtByMob() == target;
         }
         if (target instanceof NpcEntity otherNpc) {
             return com.newfrontiers.warfare.FactionCombatRuntime.isValidNpcTarget(npc, otherNpc);
+        }
+        if (target instanceof com.newfrontiers.tradecaravan.TradeCaravanEntity caravan) {
+            if (role == NpcRole.CIVILIAN) return false;
+            return com.newfrontiers.tradecaravan.TradeCaravanService.current()
+                    .map(service -> service.isHostileToCaravan(npc, caravan)).orElse(false);
         }
         boolean hostileMob = target instanceof Enemy || npc.getLastHurtByMob() == target
                 || (target instanceof Mob mob && mob.getTarget() == npc);
         if (!hostileMob) return false;
         if (role == NpcRole.CIVILIAN || role == NpcRole.GUARD) {
-            if (role == NpcRole.CIVILIAN && (npc.distanceToSqr(target) > 64.0
-                    || !(target instanceof Mob mob && mob.getTarget() == npc))
-                    && npc.getLastHurtByMob() != target) {
-                return false;
-            }
             return npc.distanceToSqr(target) <= 64.0 || npc.getLastHurtByMob() == target;
         }
-        return npc.distanceToSqr(target) <= range * range;
+        return true;
     }
 
     private static double roleRange(NpcRole role) {
@@ -651,70 +742,106 @@ public final class ArmoryService {
                                                                  Warehouse destination, long tick) {
         ArmoryRecords.ProcurementRecord record = data.armoryProcurement(input.id()).orElse(input);
         if (record.status() != ArmoryRecords.ProcurementRecord.Status.PENDING) return record;
-        try {
-            SettlementEconomy economy = data.ensureEconomy(record.settlementId());
-            if (!record.debited()) {
-                if (economy.currencyBalance() < record.totalCost()) {
-                    ArmoryRecords.ProcurementRecord failed = record.withState(false,
-                            ArmoryRecords.ProcurementRecord.Status.FAILED, tick,
-                            "insufficient treasury funds: balance " + economy.currencyBalance()
-                                    + ", required " + record.totalCost());
-                    data.putArmoryProcurement(failed);
-                    return failed;
-                }
-                Item item = BuiltInRegistries.ITEM.get(record.itemId());
-                if (item == null || item == Items.AIR
-                        || !new MinecraftContainerAccess(destination.container()).canInsert(record.itemId(), record.quantity())) {
-                    ArmoryRecords.ProcurementRecord failed = record.withState(false,
-                            ArmoryRecords.ProcurementRecord.Status.FAILED, tick,
-                            "destination warehouse has insufficient capacity");
-                    data.putArmoryProcurement(failed);
-                    return failed;
-                }
-                String debitRef = "armory-procurement:" + record.id() + ":debit";
-                if (!hasCurrencyReference(economy, debitRef)) {
-                    SettlementEconomy debited = economy.withCurrency(new CurrencyTransaction(UUID.randomUUID(),
-                            record.settlementId(), -record.totalCost(), "armory procurement " + record.itemId()
-                            + " x" + record.quantity(), debitRef, tick, economy.currencyBalance() - record.totalCost()));
-                    data.updateEconomy(debited);
-                }
-                record = record.withState(true, ArmoryRecords.ProcurementRecord.Status.PENDING, tick,
-                        "treasury debited; awaiting physical delivery");
-                data.putArmoryProcurement(record);
-            }
-            MinecraftContainerAccess access = new MinecraftContainerAccess(destination.container());
-            if (access.valid() && access.canInsert(record.itemId(), record.quantity())) {
-                int inserted = access.insert(record.itemId(), record.quantity());
-                if (inserted == record.quantity()) {
-                    ArmoryRecords.ProcurementRecord completed = record.withState(true,
-                            ArmoryRecords.ProcurementRecord.Status.COMPLETED, tick,
-                            "physical delivery verified: " + (record.debited() ? "paid " + record.totalCost() + ", " : "")
-                                    + record.quantity() + " x " + record.itemId());
+        String deliveredReceipt = "armory-procurement:" + record.id() + ":delivered";
+        String debitRef = "armory-procurement:" + record.id() + ":debit";
+        String refundRef = "armory-procurement-refund:" + record.id();
+        if (record.debited()) {
+            if (data.isOperationApplied(deliveredReceipt)) {
+                ArmoryRecords.ProcurementRecord completed = record.withState(true,
+                        ArmoryRecords.ProcurementRecord.Status.COMPLETED, tick,
+                        "delivery receipt verified; completed without reinserting items");
+                try {
                     data.putArmoryProcurement(completed);
-                    return completed;
+                } catch (SettlementDataException | RuntimeException e) {
+                    LOGGER.error("Procurement {} delivered with receipt but completion persist failed: {}",
+                            record.id(), e.getMessage());
+                    return record;
                 }
-                if (inserted > 0) access.extract(record.itemId(), inserted);
+                return completed;
             }
-            // Refund idempotently if paid but delivery cannot complete.
-            if (record.debited()) {
-                SettlementEconomy currentEconomy = data.ensureEconomy(record.settlementId());
-                String refundRef = "armory-procurement-refund:" + record.id();
-                if (!hasCurrencyReference(currentEconomy, refundRef)) {
-                    SettlementEconomy refunded = currentEconomy.withCurrency(new CurrencyTransaction(UUID.randomUUID(),
-                            record.settlementId(), record.totalCost(), "refund armory procurement " + record.id(),
-                            refundRef, tick, currentEconomy.currencyBalance() + record.totalCost()));
-                    data.updateEconomy(refunded);
-                }
+            LOGGER.warn("Armory procurement {} was debited without delivery receipt; refunding idempotently",
+                    record.id());
+            return refundProcurement(record, tick,
+                    "legacy debited pending without delivery receipt; treasury refunded idempotently", refundRef);
+        }
+        if (destination == null) return record;
+        try {
+            data.ensureEconomy(record.settlementId());
+            long available = data.availableCurrency(record.settlementId());
+            if (available < record.totalCost()) {
                 ArmoryRecords.ProcurementRecord failed = record.withState(false,
-                        ArmoryRecords.ProcurementRecord.Status.REFUNDED, tick,
-                        "physical delivery failed; treasury refunded");
+                        ArmoryRecords.ProcurementRecord.Status.FAILED, tick,
+                        "insufficient treasury funds: available " + available + ", required "
+                                + record.totalCost());
                 data.putArmoryProcurement(failed);
                 return failed;
             }
-            return record;
-        } catch (SettlementDataException | RuntimeException e) {
+            Item item = BuiltInRegistries.ITEM.get(record.itemId());
+            MinecraftContainerAccess access = new MinecraftContainerAccess(destination.container());
+            if (item == null || item == Items.AIR || !access.valid()
+                    || !access.canInsert(record.itemId(), record.quantity())) {
+                ArmoryRecords.ProcurementRecord failed = record.withState(false,
+                        ArmoryRecords.ProcurementRecord.Status.FAILED, tick,
+                        "destination warehouse has insufficient capacity");
+                data.putArmoryProcurement(failed);
+                return failed;
+            }
+            TreasuryOperations.debit(data, record.settlementId(), record.totalCost(), debitRef,
+                    "armory procurement " + record.itemId() + " x" + record.quantity(), tick);
+            ArmoryRecords.ProcurementRecord debited = record.withState(true,
+                    ArmoryRecords.ProcurementRecord.Status.PENDING, tick,
+                    "treasury debited; awaiting physical delivery");
+            data.putArmoryProcurement(debited);
+            int inserted = 0;
             try {
-                ArmoryRecords.ProcurementRecord failed = record.withState(record.debited(),
+                inserted = access.insert(record.itemId(), record.quantity());
+                if (inserted == record.quantity()) {
+                    data.recordOperationApplied(deliveredReceipt, "armory-procurement", Math.max(0L, tick));
+                    ArmoryRecords.ProcurementRecord completed = debited.withState(true,
+                            ArmoryRecords.ProcurementRecord.Status.COMPLETED, tick,
+                            "physical delivery verified: paid " + record.totalCost() + ", "
+                                    + record.quantity() + " x " + record.itemId());
+                    try {
+                        data.putArmoryProcurement(completed);
+                    } catch (SettlementDataException | RuntimeException persistError) {
+                        LOGGER.error("Procurement {} delivered with receipt but completion persist failed: {}",
+                                record.id(), persistError.getMessage());
+                        return debited;
+                    }
+                    return completed;
+                }
+                if (inserted > 0) {
+                    access.extract(record.itemId(), inserted);
+                    inserted = 0;
+                }
+            } catch (SettlementDataException | RuntimeException deliveryError) {
+                if (data.isOperationApplied(deliveredReceipt)) {
+                    LOGGER.error("Procurement {} delivered with receipt but persistence failed: {}",
+                            record.id(), deliveryError.getMessage());
+                    return debited;
+                }
+                if (inserted > 0) {
+                    try {
+                        access.extract(record.itemId(), inserted);
+                    } catch (RuntimeException rollback) {
+                        deliveryError.addSuppressed(rollback);
+                    }
+                }
+                LOGGER.warn("Procurement {} physical delivery failed after debit: {}",
+                        record.id(), deliveryError.getMessage());
+            }
+            return refundProcurement(debited, tick, "physical delivery failed; treasury refunded", refundRef);
+        } catch (SettlementDataException | RuntimeException e) {
+            SettlementEconomy economy = data.economy(record.settlementId()).orElse(null);
+            boolean debitedNow = economy != null
+                    && TreasuryOperations.isCurrencyApplied(data, economy, record.settlementId(), debitRef);
+            if (debitedNow) {
+                return refundProcurement(record.withState(true, ArmoryRecords.ProcurementRecord.Status.PENDING,
+                        tick, "recovering failed procurement"), tick,
+                        "procurement failed; treasury refunded: " + e.getMessage(), refundRef);
+            }
+            try {
+                ArmoryRecords.ProcurementRecord failed = record.withState(false,
                         ArmoryRecords.ProcurementRecord.Status.FAILED, tick,
                         "procurement failed: " + e.getMessage());
                 data.putArmoryProcurement(failed);
@@ -725,17 +852,57 @@ public final class ArmoryService {
         }
     }
 
+    private ArmoryRecords.ProcurementRecord refundProcurement(ArmoryRecords.ProcurementRecord record, long tick,
+            String note, String refundRef) {
+        try {
+            TreasuryOperations.credit(data, record.settlementId(), record.totalCost(), refundRef,
+                    "refund armory procurement " + record.id(), tick);
+            ArmoryRecords.ProcurementRecord refunded = record.withState(false,
+                    ArmoryRecords.ProcurementRecord.Status.REFUNDED, tick, note);
+            data.putArmoryProcurement(refunded);
+            return refunded;
+        } catch (SettlementDataException | RuntimeException e) {
+            LOGGER.error("Could not refund armory procurement {}: {}", record.id(), e.getMessage());
+            try {
+                ArmoryRecords.ProcurementRecord waiting = record.withState(record.debited(),
+                        ArmoryRecords.ProcurementRecord.Status.PENDING, tick,
+                        "refund pending: " + e.getMessage());
+                data.putArmoryProcurement(waiting);
+                return waiting;
+            } catch (SettlementDataException ignored) {
+                return record;
+            }
+        }
+    }
+
     private int reconcileProcurements() {
-        int work = 0;
-        int limit = 16;
-        for (ArmoryRecords.ProcurementRecord record : data.armoryProcurements()) {
-            if (work >= limit) break;
-            if (record.status() != ArmoryRecords.ProcurementRecord.Status.PENDING) continue;
-            work++;
+        List<ArmoryRecords.ProcurementRecord> pending = data.armoryProcurements().stream()
+                .filter(record -> record.status() == ArmoryRecords.ProcurementRecord.Status.PENDING)
+                .sorted(Comparator.comparing(record -> record.id().toString()))
+                .toList();
+        List<ArmoryRecords.ProcurementRecord> window = roundRobinWindow(pending, procurementCursor, 16);
+        procurementCursor = advanceCursor(procurementCursor, window.size(), pending.size());
+        for (ArmoryRecords.ProcurementRecord record : window) {
             Warehouse destination = warehousesForFactionById(record.settlementId(), record);
             if (destination != null) completeProcurement(record, destination, now());
         }
-        return work;
+        return window.size();
+    }
+
+    /** Pure bounded round-robin window over a deterministically sorted list. */
+    static <T> List<T> roundRobinWindow(List<T> sorted, int cursor, int limit) {
+        if (sorted == null || sorted.isEmpty() || limit <= 0) return List.of();
+        int total = sorted.size();
+        int start = Math.floorMod(cursor, total);
+        int count = Math.min(limit, total);
+        List<T> window = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) window.add(sorted.get((start + i) % total));
+        return List.copyOf(window);
+    }
+
+    static int advanceCursor(int cursor, int windowSize, int total) {
+        if (total <= 0) return 0;
+        return Math.floorMod(cursor + Math.max(0, windowSize), total);
     }
 
     private Warehouse warehousesForFactionById(UUID settlementId, ArmoryRecords.ProcurementRecord record) {
@@ -761,27 +928,52 @@ public final class ArmoryService {
         ArmoryRecords.PurseRecord purse = data.npcPurse(npcId).orElseGet(() -> ArmoryRecords.PurseRecord.empty(npcId));
         String treasuryRef = "armory-purse:" + ref + ":treasury";
         String purseRef = "armory-purse:" + ref + ":purse";
-        if (hasCurrencyReference(economy, treasuryRef) || purse.hasReference(purseRef)) return purse;
-        if (economy.currencyBalance() < amount) {
-            throw new SettlementDataException("insufficient settlement treasury funds: balance "
-                    + economy.currencyBalance() + ", required " + amount);
+        String currencyReceipt = TreasuryOperations.currencyKey(settlementId, treasuryRef);
+        String purseReceipt = TreasuryOperations.boundedKey("armory-purse:" + npcId + ":" + purseRef);
+        if (data.isOperationApplied(currencyReceipt)
+                || TreasuryOperations.hasCurrencyReference(economy, treasuryRef)
+                || data.isOperationApplied(purseReceipt) || purse.hasReference(purseRef)) {
+            return purse;
         }
-        ArmoryRecords.PurseRecord nextPurse = purse.withTxn(amount, purseRef, tick);
-        SettlementEconomy nextEconomy = economy.withCurrency(new CurrencyTransaction(UUID.randomUUID(),
-                settlementId, -amount, "NPC purse funding " + npcId + " ref " + ref, treasuryRef, tick,
-                economy.currencyBalance() - amount));
+        SettlementEconomy nextEconomy = TreasuryOperations.prepareCurrency(data, economy, settlementId,
+                -amount, treasuryRef, "NPC purse funding " + npcId + " ref " + ref, tick, true);
+        ArmoryRecords.PurseRecord nextPurse;
+        try {
+            nextPurse = purse.withTxn(amount, purseRef, tick);
+        } catch (IllegalArgumentException e) {
+            throw new SettlementDataException(e.getMessage(), e);
+        }
         data.putNpcPurse(nextPurse);
         try {
             data.updateEconomy(nextEconomy);
         } catch (SettlementDataException | RuntimeException e) {
-            data.putNpcPurse(purse);
-            throw e;
+            try {
+                data.putNpcPurse(purse);
+            } catch (SettlementDataException | RuntimeException rollback) {
+                e.addSuppressed(rollback);
+            }
+            throw TreasuryOperations.asSettlementException(e, "purse funding failed");
+        }
+        try {
+            TreasuryOperations.recordReceipt(data, currencyReceipt, "currency", tick);
+            TreasuryOperations.recordReceipt(data, purseReceipt, "armory-purse", tick);
+        } catch (SettlementDataException | RuntimeException e) {
+            try {
+                data.updateEconomy(economy);
+                data.putNpcPurse(purse);
+            } catch (SettlementDataException | RuntimeException rollback) {
+                e.addSuppressed(rollback);
+            }
+            throw TreasuryOperations.asSettlementException(e, "purse funding receipt failed");
         }
         return nextPurse;
     }
 
     public synchronized ArmoryRecords.MoneyLootRecord pickupLoot(UUID lootId, UUID playerId, long tick)
             throws SettlementDataException {
+        if (lootId == null || playerId == null) {
+            throw new SettlementDataException("loot id and player id are required");
+        }
         ArmoryRecords.MoneyLootRecord loot = data.moneyLoot(lootId)
                 .orElseThrow(() -> new SettlementDataException("unknown money loot: " + lootId));
         if (loot.status() == ArmoryRecords.MoneyLootRecord.Status.PICKED_UP) return loot;
@@ -790,36 +982,75 @@ public final class ArmoryService {
             data.putMoneyLoot(picked);
             return picked;
         }
-        PlayerWallet wallet = data.ensurePlayerWallet(playerId);
         String ref = "npc-loot:" + loot.id();
-        if (!wallet.hasReference(ref)) {
-            PlayerWallet next = wallet.withTransaction(new WalletTransaction(UUID.randomUUID(), playerId,
-                    loot.amount(), "NPC personal purse loot " + loot.npcId(), ref, tick,
-                    Math.addExact(wallet.balance(), loot.amount())));
-            data.updatePlayerWallet(next);
-        }
+        String receiptKey = "armory-loot:" + loot.id() + ":pickup";
         ArmoryRecords.MoneyLootRecord picked = loot.pickedUp(playerId, tick);
-        data.putMoneyLoot(picked);
+        PlayerWallet previous = data.playerWallet(playerId).orElse(null);
+        PlayerWallet wallet = previous == null ? PlayerWallet.empty(playerId) : previous;
+        if (data.isOperationApplied(receiptKey)
+                || data.isOperationApplied(TreasuryOperations.walletKey(playerId, ref))
+                || wallet.hasReference(ref)) {
+            data.putMoneyLoot(picked);
+            if (!data.isOperationApplied(receiptKey)) {
+                TreasuryOperations.recordReceipt(data, receiptKey, "armory-loot", tick);
+            }
+            return picked;
+        }
+        PlayerWallet nextWallet = TreasuryOperations.prepareWallet(wallet, playerId, loot.amount(),
+                "NPC personal purse loot " + loot.npcId(), ref, tick);
+        data.updatePlayerWallet(nextWallet);
+        try {
+            data.putMoneyLoot(picked);
+        } catch (SettlementDataException | RuntimeException e) {
+            try {
+                data.updatePlayerWallet(previous == null ? PlayerWallet.empty(playerId) : previous);
+            } catch (SettlementDataException | RuntimeException rollback) {
+                e.addSuppressed(rollback);
+            }
+            throw TreasuryOperations.asSettlementException(e, "loot pickup persistence failed");
+        }
+        try {
+            TreasuryOperations.recordReceipt(data, receiptKey, "armory-loot", tick);
+            TreasuryOperations.recordReceipt(data, TreasuryOperations.walletKey(playerId, ref), "wallet", tick);
+        } catch (SettlementDataException | RuntimeException e) {
+            try {
+                data.updatePlayerWallet(previous == null ? PlayerWallet.empty(playerId) : previous);
+                data.putMoneyLoot(loot);
+            } catch (SettlementDataException | RuntimeException rollback) {
+                e.addSuppressed(rollback);
+            }
+            throw TreasuryOperations.asSettlementException(e, "loot pickup receipt failed");
+        }
         return picked;
     }
 
     private int reconcileMoneyLoot() {
-        int work = 0;
-        for (ArmoryRecords.MoneyLootRecord loot : data.moneyLoot()) {
-            if (work >= 16) break;
-            if (loot.status() != ArmoryRecords.MoneyLootRecord.Status.PENDING) continue;
-            work++;
+        List<ArmoryRecords.MoneyLootRecord> pending = data.moneyLoot().stream()
+                .filter(loot -> loot.status() == ArmoryRecords.MoneyLootRecord.Status.PENDING)
+                .sorted(Comparator.comparing(loot -> loot.id().toString()))
+                .toList();
+        List<ArmoryRecords.MoneyLootRecord> window = roundRobinWindow(pending, moneyLootCursor, 16);
+        moneyLootCursor = advanceCursor(moneyLootCursor, window.size(), pending.size());
+        for (ArmoryRecords.MoneyLootRecord loot : window) {
+            String ref = "npc-loot:" + loot.id();
+            String receiptKey = "armory-loot:" + loot.id() + ":pickup";
             for (PlayerWallet wallet : data.playerWallets()) {
-                if (wallet.hasReference("npc-loot:" + loot.id())) {
+                boolean applied = data.isOperationApplied(receiptKey)
+                        || data.isOperationApplied(TreasuryOperations.walletKey(wallet.playerId(), ref))
+                        || wallet.hasReference(ref);
+                if (applied) {
                     try {
                         data.putMoneyLoot(loot.pickedUp(wallet.playerId(), now()));
-                    } catch (SettlementDataException ignored) {
+                        if (!data.isOperationApplied(receiptKey)) {
+                            TreasuryOperations.recordReceipt(data, receiptKey, "armory-loot", now());
+                        }
+                    } catch (SettlementDataException | RuntimeException ignored) {
                     }
                     break;
                 }
             }
         }
-        return work;
+        return window.size();
     }
 
     // ---------------------------------------------------------------- death and recovery
@@ -834,20 +1065,40 @@ public final class ArmoryService {
         UUID npcId = entity.getNpcId();
         UUID txId = UUID.nameUUIDFromBytes(("newfrontiers:npc-death:" + npcId).getBytes(
                 java.nio.charset.StandardCharsets.UTF_8));
-        if (data.deathRecovery(txId).isPresent()) return;
+        ArmoryRecords.DeathRecoveryRecord existing = data.deathRecovery(txId).orElse(null);
+        if (existing != null) {
+            if (existing.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED) return;
+            if (existing.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.DEATH_DETECTED) {
+                ArmoryRecords.LoadoutRecord loadout = data.loadout(npcId).orElse(null);
+                try {
+                    ArmoryRecords.DeathRecoveryRecord captured = captureDeathStacks(entity, loadout, existing, tick);
+                    data.putDeathRecovery(captured);
+                    claimEntityAndLoadout(entity, npcId, tick, loadout);
+                    releaseRecovery(captured, tick);
+                } catch (SettlementDataException e) {
+                    LOGGER.error("Could not resume captured NPC death transaction for {}", npcId, e);
+                }
+                return;
+            }
+            // LOOT_CAPTURED or later: only resume release without recapturing from cleared entity.
+            if (existing.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.LOOT_CAPTURED) {
+                try {
+                    claimEntityAndLoadout(entity, npcId, tick, data.loadout(npcId).orElse(null));
+                } catch (SettlementDataException e) {
+                    LOGGER.warn("Could not clear live copies during death recovery resume for {}: {}",
+                            npcId, e.getMessage());
+                }
+            }
+            try {
+                releaseRecovery(existing, tick);
+            } catch (SettlementDataException e) {
+                LOGGER.error("Could not resume NPC death recovery for {}: {}", npcId, e);
+            }
+            return;
+        }
         NpcRecord npc = data.npc(npcId).orElse(null);
         if (npc == null) return;
         ArmoryRecords.LoadoutRecord loadout = data.loadout(npcId).orElse(null);
-        ItemStack weapon = entity.getMainHandItem().isEmpty() ? (loadout == null ? ItemStack.EMPTY : loadout.weapon().copy())
-                : entity.getMainHandItem().copy();
-        List<ItemStack> carried = new ArrayList<>();
-        for (int i = 0; i < entity.armoryInventory().getContainerSize(); i++) {
-            ItemStack stack = entity.armoryInventory().getItem(i);
-            if (!stack.isEmpty()) carried.add(stack.copy());
-        }
-        if (carried.isEmpty() && loadout != null) {
-            for (ItemStack stack : loadout.carried()) if (!stack.isEmpty()) carried.add(stack.copy());
-        }
         ResourceKey<Level> dimension = npc.dimension();
         BlockPos deathPos = entity.blockPosition();
         String controlling = controllingFactionAt(dimension, deathPos);
@@ -858,23 +1109,47 @@ public final class ArmoryService {
                     ArmoryRecords.DeathRecoveryRecord.Stage.DEATH_DETECTED, ItemStack.EMPTY, null, null,
                     List.of(), false, null, tick, tick, "death detected");
             data.putDeathRecovery(tx);
-            tx = new ArmoryRecords.DeathRecoveryRecord(txId, npcId, npc.settlementId(), original, controlling,
-                    dimension, deathPos, ArmoryRecords.DeathRecoveryRecord.Stage.LOOT_CAPTURED,
-                    weapon, null, null, carried, false, null, tick, tick,
-                    "captured actual weapon/ammunition stacks");
-            data.putDeathRecovery(tx);
-            // Claim ownership: remove live entity copies and mark old loadout recovered.
-            entity.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-            for (int i = 0; i < entity.armoryInventory().getContainerSize(); i++) {
-                entity.armoryInventory().setItem(i, ItemStack.EMPTY);
-            }
-            if (loadout != null) {
-                data.putLoadout(loadout.withStacks(ItemStack.EMPTY, List.of(), tick, "recovered by death transaction")
-                        .withStatus(ArmoryRecords.LoadoutRecord.STATUS_RECOVERED, tick, "recovered by death transaction"));
-            }
-            releaseRecovery(tx, tick);
+            ArmoryRecords.DeathRecoveryRecord captured = captureDeathStacks(entity, loadout, tx, tick);
+            data.putDeathRecovery(captured);
+            claimEntityAndLoadout(entity, npcId, tick, loadout);
+            releaseRecovery(captured, tick);
         } catch (SettlementDataException e) {
             LOGGER.error("Could not persist NPC death recovery transaction for {}", npcId, e);
+        }
+    }
+
+    private ArmoryRecords.DeathRecoveryRecord captureDeathStacks(NpcEntity entity,
+            ArmoryRecords.LoadoutRecord loadout, ArmoryRecords.DeathRecoveryRecord base, long tick) {
+        ItemStack weapon = entity != null && !entity.getMainHandItem().isEmpty()
+                ? entity.getMainHandItem().copy()
+                : (loadout == null ? ItemStack.EMPTY : loadout.weapon().copy());
+        List<ItemStack> carried = new ArrayList<>();
+        if (entity != null) {
+            for (int i = 0; i < entity.armoryInventory().getContainerSize(); i++) {
+                ItemStack stack = entity.armoryInventory().getItem(i);
+                if (!stack.isEmpty()) carried.add(stack.copy());
+            }
+        }
+        if (carried.isEmpty() && loadout != null) {
+            for (ItemStack stack : loadout.carried()) if (!stack.isEmpty()) carried.add(stack.copy());
+        }
+        return new ArmoryRecords.DeathRecoveryRecord(base.id(), base.npcId(), base.settlementId(),
+                base.originalFaction(), base.controllingFaction(), base.dimension(), base.deathPos(),
+                ArmoryRecords.DeathRecoveryRecord.Stage.LOOT_CAPTURED, weapon, null, null, carried,
+                false, null, base.createdTick(), tick, "captured actual weapon/ammunition stacks");
+    }
+
+    private void claimEntityAndLoadout(NpcEntity entity, UUID npcId, long tick,
+            ArmoryRecords.LoadoutRecord loadout) throws SettlementDataException {
+        if (loadout != null && !ArmoryRecords.LoadoutRecord.STATUS_RECOVERED.equals(loadout.status())) {
+            data.putLoadout(loadout.withStacks(ItemStack.EMPTY, List.of(), tick,
+                            "recovered by death transaction")
+                    .withStatus(ArmoryRecords.LoadoutRecord.STATUS_RECOVERED, tick,
+                            "recovered by death transaction"));
+        }
+        entity.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        for (int i = 0; i < entity.armoryInventory().getContainerSize(); i++) {
+            entity.armoryInventory().setItem(i, ItemStack.EMPTY);
         }
     }
 
@@ -891,63 +1166,142 @@ public final class ArmoryService {
     private void releaseRecovery(ArmoryRecords.DeathRecoveryRecord tx, long tick) throws SettlementDataException {
         ArmoryRecords.DeathRecoveryRecord record = tx;
         if (!record.pendingWeapon().isEmpty()) {
-            record = record.withStage(ArmoryRecords.DeathRecoveryRecord.Stage.WEAPON_RECOVERY_PREPARED, tick,
-                    "weapon recovery prepared");
-            data.putDeathRecovery(record);
-            String controlling = record.controllingFaction();
-            if (!controlling.isBlank()) {
-                Warehouse destination = null;
-                for (Warehouse warehouse : warehouses(controlling, record.dimension())) {
-                    if (canInsertStack(warehouse, record.pendingWeapon())) {
-                        destination = warehouse;
-                        break;
-                    }
-                }
-                if (destination != null && insertStack(destination, record.pendingWeapon())) {
-                    record = record.withWeaponStored(destination.settlement().id(), destination.pos(), tick);
+            String receiptKey = "armory-recovery:" + record.id() + ":weapon-stored";
+            if (data.isOperationApplied(receiptKey)) {
+                record = record.withWeaponStoredAt(ItemStack.EMPTY, record.warehouseSettlementId(),
+                        record.warehousePos(), tick, "weapon delivery confirmed by durable receipt");
+                data.putDeathRecovery(record);
+            } else {
+                if (record.stage() != ArmoryRecords.DeathRecoveryRecord.Stage.WEAPON_RECOVERY_PREPARED) {
+                    record = record.withStage(ArmoryRecords.DeathRecoveryRecord.Stage.WEAPON_RECOVERY_PREPARED,
+                            tick, "weapon recovery prepared");
                     data.putDeathRecovery(record);
                 }
-            }
-            if (!record.pendingWeapon().isEmpty() && record.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.WEAPON_RECOVERY_PREPARED) {
-                // Durable escrow retains the actual full ItemStack/NBT; never delete because storage is unavailable.
-                LOGGER.warn("Armory recovery {} holding weapon in durable escrow (controllingFaction='{}', pos={})",
-                        record.id(), controlling, record.deathPos().toShortString());
+                String controlling = record.controllingFaction();
+                if (!controlling.isBlank()) {
+                    Warehouse destination = null;
+                    for (Warehouse warehouse : warehouses(controlling, record.dimension())) {
+                        if (canInsertStack(warehouse, record.pendingWeapon())) {
+                            destination = warehouse;
+                            break;
+                        }
+                    }
+                    if (destination != null) {
+                        if (record.warehouseSettlementId() == null || record.warehousePos() == null
+                                || !destination.pos().equals(record.warehousePos())
+                                || !destination.settlement().id().equals(record.warehouseSettlementId())) {
+                            record = record.withWarehouseTarget(destination.settlement().id(), destination.pos(),
+                                    tick, "weapon recovery target recorded before insert");
+                            data.putDeathRecovery(record);
+                        }
+                        int expected = record.pendingWeapon().getCount();
+                        int inserted = insertStackCount(destination, record.pendingWeapon());
+                        if (inserted == expected) {
+                            TreasuryOperations.recordReceipt(data, receiptKey, "armory-recovery", tick);
+                            record = record.withWeaponStoredAt(ItemStack.EMPTY, destination.settlement().id(),
+                                    destination.pos(), tick, "weapon delivered to faction warehouse");
+                            data.putDeathRecovery(record);
+                        } else if (inserted > 0) {
+                            ItemStack remainder = record.pendingWeapon().copyWithCount(expected - inserted);
+                            record = record.withPendingWeapon(remainder, tick,
+                                    "partial weapon insertion; remainder held in durable escrow");
+                            data.putDeathRecovery(record);
+                            LOGGER.warn("Armory recovery {} partially inserted weapon; remainder {} retained",
+                                    record.id(), remainder.getCount());
+                        }
+                    }
+                }
+                if (!record.pendingWeapon().isEmpty()
+                        && record.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.WEAPON_RECOVERY_PREPARED) {
+                    // Durable escrow retains the actual full ItemStack/NBT; never delete because storage is unavailable.
+                    LOGGER.warn("Armory recovery {} holding weapon in durable escrow (controllingFaction='{}', pos={})",
+                            record.id(), controlling, record.deathPos().toShortString());
+                }
             }
         }
-        if (!record.ammoReleased() && !record.ammoStacks().isEmpty()) {
-            spawnAmmoDrops(record);
-            record = record.withAmmoReleased(tick);
-            data.putDeathRecovery(record);
-        } else if (!record.ammoReleased()) {
-            record = record.withAmmoReleased(tick);
-            data.putDeathRecovery(record);
+        if (!record.ammoReleased()) {
+            String ammoKey = "armory-recovery:" + record.id() + ":ammo";
+            if (record.ammoStacks().isEmpty()) {
+                record = record.withAmmoReleased(tick);
+                data.putDeathRecovery(record);
+                TreasuryOperations.recordReceipt(data, ammoKey, "armory-recovery", tick);
+            } else if (data.isOperationApplied(ammoKey) || spawnAmmoDrops(record)) {
+                record = record.withAmmoReleased(tick);
+                data.putDeathRecovery(record);
+                TreasuryOperations.recordReceipt(data, ammoKey, "armory-recovery", tick);
+            } else {
+                LOGGER.warn("Armory recovery {} ammunition drops deferred until death chunk is loaded",
+                        record.id());
+            }
         }
         if (record.moneyLootId() == null) {
-            long balance = 0L;
-            ArmoryRecords.PurseRecord purse = data.npcPurse(record.npcId()).orElse(null);
-            if (purse != null && purse.balance() > 0L) {
-                balance = purse.balance();
+            String moneyKey = "armory-death:" + record.id() + ":money";
+            UUID lootId = UUID.nameUUIDFromBytes(
+                    (record.id() + ":money-loot").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (data.isOperationApplied(moneyKey)) {
+                if (data.moneyLoot(lootId).isPresent()) {
+                    record = record.withMoneyLoot(lootId, tick);
+                    data.putDeathRecovery(record);
+                } else {
+                    LOGGER.error("Armory recovery {} has money receipt but loot {} is missing; refusing to debit again",
+                            record.id(), lootId);
+                }
+            } else {
+                ArmoryRecords.MoneyLootRecord existingLoot = data.moneyLoot(lootId).orElse(null);
+                if (existingLoot != null) {
+                    TreasuryOperations.recordReceipt(data, moneyKey, "armory-death", tick);
+                    record = record.withMoneyLoot(lootId, tick);
+                    data.putDeathRecovery(record);
+                } else {
+                    ArmoryRecords.PurseRecord previousPurse = data.npcPurse(record.npcId()).orElse(null);
+                    ArmoryRecords.MoneyLootRecord previousLoot = data.moneyLoot(lootId).orElse(null);
+                    ArmoryRecords.DeathRecoveryRecord previousRecord = record;
+                    long balance = previousPurse != null && previousPurse.balance() > 0L
+                            ? previousPurse.balance() : 0L;
+                    long seed = record.id().getMostSignificantBits() ^ record.id().getLeastSignificantBits()
+                            ^ record.npcId().getMostSignificantBits()
+                            ^ record.npcId().getLeastSignificantBits();
+                    long amount = deterministicLootAmount(balance, seed);
+                    try {
+                        if (amount > 0L && previousPurse != null) {
+                            data.putNpcPurse(previousPurse.withTxn(-amount,
+                                    "npc-death-loot:" + record.id() + ":purse", tick));
+                        }
+                        data.putMoneyLoot(new ArmoryRecords.MoneyLootRecord(lootId, record.npcId(),
+                                record.dimension(), record.deathPos(), amount, seed,
+                                ArmoryRecords.MoneyLootRecord.Status.PENDING, null, tick, tick));
+                        record = record.withMoneyLoot(lootId, tick);
+                        data.putDeathRecovery(record);
+                        TreasuryOperations.recordReceipt(data, moneyKey, "armory-death", tick);
+                    } catch (SettlementDataException | RuntimeException e) {
+                        try {
+                            if (previousPurse != null) data.putNpcPurse(previousPurse);
+                            else data.removeNpcPurse(record.npcId());
+                        } catch (SettlementDataException | RuntimeException rollback) {
+                            e.addSuppressed(rollback);
+                        }
+                        try {
+                            if (previousLoot != null) data.putMoneyLoot(previousLoot);
+                            else data.removeMoneyLoot(lootId);
+                        } catch (SettlementDataException | RuntimeException rollback) {
+                            e.addSuppressed(rollback);
+                        }
+                        try {
+                            data.putDeathRecovery(previousRecord);
+                        } catch (SettlementDataException | RuntimeException rollback) {
+                            e.addSuppressed(rollback);
+                        }
+                        throw TreasuryOperations.asSettlementException(e, "death money loot failed");
+                    }
+                }
             }
-            long seed = record.id().getMostSignificantBits() ^ record.id().getLeastSignificantBits()
-                    ^ record.npcId().getMostSignificantBits() ^ record.npcId().getLeastSignificantBits();
-            long amount = deterministicLootAmount(balance, seed);
-            UUID lootId = UUID.nameUUIDFromBytes((record.id() + ":money-loot").getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            ArmoryRecords.PurseRecord updatedPurse = null;
-            if (amount > 0L && purse != null) {
-                updatedPurse = purse.withTxn(-amount, "npc-death-loot:" + record.id() + ":purse", tick);
-                data.putNpcPurse(updatedPurse);
-            }
-            ArmoryRecords.MoneyLootRecord loot = new ArmoryRecords.MoneyLootRecord(lootId, record.npcId(),
-                    record.dimension(), record.deathPos(), amount, seed,
-                    ArmoryRecords.MoneyLootRecord.Status.PENDING, null, tick, tick);
-            data.putMoneyLoot(loot);
-            record = record.withMoneyLoot(lootId, tick);
+        }
+        if (record.ammoReleased() && record.stage() != ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED) {
+            record = record.withStage(ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED, tick,
+                    record.pendingWeapon().isEmpty() ? "completed; weapon stored"
+                            : "completed; weapon retained in durable pending recovery");
             data.putDeathRecovery(record);
         }
-        record = record.withStage(ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED, tick,
-                record.pendingWeapon().isEmpty() ? "completed; weapon stored"
-                        : "completed; weapon retained in durable pending recovery");
-        data.putDeathRecovery(record);
     }
 
     /** Deterministic bounded death drop: 25%..100% of the purse, never fabricated and stable per death id. */
@@ -964,44 +1318,54 @@ public final class ArmoryService {
         return Math.min(balance, amount);
     }
 
-    private void spawnAmmoDrops(ArmoryRecords.DeathRecoveryRecord tx) {
-        if (server == null) return;
+    private boolean spawnAmmoDrops(ArmoryRecords.DeathRecoveryRecord tx) {
+        if (server == null) return false;
         ServerLevel level = server.getLevel(tx.dimension());
-        if (level == null || !level.isLoaded(tx.deathPos())) return;
+        if (level == null || !level.isLoaded(tx.deathPos())) return false;
         int index = 0;
         for (ItemStack stack : tx.ammoStacks()) {
-            UUID dropId = UUID.nameUUIDFromBytes((tx.id() + ":ammo:" + index++).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            UUID dropId = UUID.nameUUIDFromBytes((tx.id() + ":ammo:" + index++).getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8));
             if (level.getEntity(dropId) != null) continue;
-            ItemEntity item = new ItemEntity(level, tx.deathPos().getX() + 0.5D, tx.deathPos().getY() + 0.25D,
-                    tx.deathPos().getZ() + 0.5D, stack.copy());
+            ItemEntity item = new ItemEntity(level, tx.deathPos().getX() + 0.5D,
+                    tx.deathPos().getY() + 0.25D, tx.deathPos().getZ() + 0.5D, stack.copy());
             item.setUUID(dropId);
             item.setPickUpDelay(0);
-            level.addFreshEntity(item);
+            if (!level.addFreshEntity(item) && level.getEntity(dropId) == null) {
+                return false;
+            }
         }
+        return true;
     }
 
     private int reconcileDeaths() {
-        int work = 0;
-        for (ArmoryRecords.DeathRecoveryRecord record : data.deathRecoveries()) {
-            if (work >= 16) break;
-            if (record.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED) continue;
-            work++;
+        List<ArmoryRecords.DeathRecoveryRecord> pending = data.deathRecoveries().stream()
+                .filter(record -> record.stage() != ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED)
+                .sorted(Comparator.comparing(record -> record.id().toString()))
+                .toList();
+        List<ArmoryRecords.DeathRecoveryRecord> window = roundRobinWindow(pending, deathCursor, 16);
+        deathCursor = advanceCursor(deathCursor, window.size(), pending.size());
+        for (ArmoryRecords.DeathRecoveryRecord record : window) {
             try {
                 releaseRecovery(record, now());
             } catch (SettlementDataException e) {
                 LOGGER.warn("Armory death reconcile failed for {}: {}", record.id(), e.getMessage());
             }
         }
-        return work;
+        return window.size();
     }
 
     private int reconcileLoadedNpcs() {
         if (server == null) return 0;
-        int work = 0;
         int limit = Math.max(1, NewFrontiersConfig.ARMORY_MAX_LOADOUTS_PER_PASS.get());
-        for (NpcRecord npc : data.npcs()) {
-            if (work >= limit) break;
-            if (!npc.isAlive() || npc.entityUuid() == null) continue;
+        List<NpcRecord> candidates = data.npcs().stream()
+                .filter(npc -> npc.isAlive() && npc.entityUuid() != null)
+                .sorted(Comparator.comparing(npc -> npc.id().toString()))
+                .toList();
+        List<NpcRecord> window = roundRobinWindow(candidates, npcCursor, limit);
+        npcCursor = advanceCursor(npcCursor, window.size(), candidates.size());
+        int work = 0;
+        for (NpcRecord npc : window) {
             ServerLevel level = server.getLevel(npc.dimension());
             if (level == null) continue;
             Entity entity = level.getEntity(npc.entityUuid());
@@ -1025,13 +1389,30 @@ public final class ArmoryService {
         ArmoryRecords.DeathRecoveryRecord record = data.deathRecovery(recoveryId)
                 .orElseThrow(() -> new SettlementDataException("unknown recovery: " + recoveryId));
         if (record.pendingWeapon().isEmpty()) return false;
+        String receiptKey = "armory-recovery:" + record.id() + ":weapon-stored";
+        if (data.isOperationApplied(receiptKey)) {
+            ArmoryRecords.DeathRecoveryRecord cleared = record.withWeaponStoredAt(ItemStack.EMPTY,
+                    record.warehouseSettlementId(), record.warehousePos(), tick,
+                    "weapon delivery confirmed by durable receipt");
+            if (cleared.ammoReleased() && cleared.moneyLootId() != null) {
+                cleared = cleared.withStage(ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED, tick,
+                        "completed; weapon delivered from durable receipt");
+            }
+            data.putDeathRecovery(cleared);
+            return true;
+        }
         if (record.controllingFaction().isBlank()) {
             throw new SettlementDataException("no controlling faction at death location; weapon remains an escrow drop");
         }
         for (Warehouse warehouse : warehouses(record.controllingFaction(), record.dimension())) {
-            if (insertStack(warehouse, record.pendingWeapon())) {
-                ArmoryRecords.DeathRecoveryRecord stored = record.withWeaponStored(
-                        warehouse.settlement().id(), warehouse.pos(), tick);
+            if (!canInsertStack(warehouse, record.pendingWeapon())) continue;
+            int expected = record.pendingWeapon().getCount();
+            int inserted = insertStackCount(warehouse, record.pendingWeapon());
+            if (inserted == expected) {
+                TreasuryOperations.recordReceipt(data, receiptKey, "armory-recovery", tick);
+                ArmoryRecords.DeathRecoveryRecord stored = record.withWeaponStoredAt(ItemStack.EMPTY,
+                        warehouse.settlement().id(), warehouse.pos(), tick,
+                        "weapon delivered from durable escrow");
                 if (stored.ammoReleased() && stored.moneyLootId() != null) {
                     stored = stored.withStage(ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED, tick,
                             "completed; weapon delivered from durable escrow");
@@ -1039,13 +1420,12 @@ public final class ArmoryService {
                 data.putDeathRecovery(stored);
                 return true;
             }
-        }
-        return false;
-    }
-
-    private static boolean hasCurrencyReference(SettlementEconomy economy, String reference) {
-        for (CurrencyTransaction txn : economy.currencyTransactions()) {
-            if (txn.reference().equals(reference)) return true;
+            if (inserted > 0) {
+                ItemStack remainder = record.pendingWeapon().copyWithCount(expected - inserted);
+                data.putDeathRecovery(record.withPendingWeapon(remainder, tick,
+                        "partial weapon delivery; remainder pending"));
+                return false;
+            }
         }
         return false;
     }

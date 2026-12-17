@@ -3,13 +3,14 @@
 
 package com.newfrontiers.market;
 
+import com.newfrontiers.construction.WarehouseReservations;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.core.simulation.SimulationScheduler;
-import com.newfrontiers.economy.CurrencyTransaction;
 import com.newfrontiers.economy.ItemResource;
+import com.newfrontiers.economy.MonetaryReport;
 import com.newfrontiers.economy.SettlementEconomy;
+import com.newfrontiers.economy.TreasuryOperations;
 import com.newfrontiers.economy.WalletService;
-import com.newfrontiers.railway.RailwayTariffReservation;
 import com.newfrontiers.regional.Specialization;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
@@ -167,9 +168,13 @@ public final class MarketService {
             if (container == null || !container.valid()) {
                 continue;
             }
-            SettlementEconomy economy = data.economy(settlement.id()).orElseGet(
-                    () -> SettlementEconomy.createDefault(settlement.id()));
-            long treasury = economy.currencyBalance();
+            long treasury;
+            try {
+                data.ensureEconomy(settlement.id());
+                treasury = data.availableCurrency(settlement.id());
+            } catch (SettlementDataException unavailable) {
+                continue; // quarantined or unavailable economy cannot back new offers
+            }
             Specialization specialization = data.settlementProfile(settlement.id())
                     .map(p -> p.specialization()).orElse(Specialization.MIXED);
             List<ResourceLocation> rawItems = new ArrayList<>();
@@ -391,72 +396,106 @@ public final class MarketService {
         Optional<FinishedPurchase> existing = data.finishedPurchase(input.id());
         FinishedPurchase purchase = existing.orElse(input);
         if (purchase.status() == FinishedPurchase.PurchaseStatus.COMPLETED
-                || purchase.status() == FinishedPurchase.PurchaseStatus.REFUNDED) {
+                || purchase.status() == FinishedPurchase.PurchaseStatus.REFUNDED
+                || purchase.status() == FinishedPurchase.PurchaseStatus.FAILED) {
             return purchase;
         }
         FinishedItemCatalog.Entry entry = catalog.require(purchase.itemId());
         if (entry.basePrice() != purchase.unitPrice()) {
             throw new SettlementDataException("catalogue price changed for pending purchase " + purchase.id());
         }
-        if (!purchase.debited()) {
-            SettlementEconomy economy = data.ensureEconomy(purchase.settlementId());
-            long available = availableTreasury(purchase.settlementId(), economy);
-            if (available < purchase.totalCost()) {
-                FinishedPurchase failed = purchase.withState(false, FinishedPurchase.PurchaseStatus.FAILED,
-                        tick, "insufficient treasury funds: available " + available + ", required "
-                                + purchase.totalCost());
-                data.putFinishedPurchase(failed);
-                throw new SettlementDataException(failed.message());
+        String deliveredReceipt = "market-purchase:" + purchase.id() + ":delivered";
+        if (purchase.debited()) {
+            if (data.isOperationApplied(deliveredReceipt)) {
+                FinishedPurchase completed = purchase.withState(true,
+                        FinishedPurchase.PurchaseStatus.COMPLETED, tick,
+                        "delivery receipt verified; completed without reinserting items");
+                data.putFinishedPurchase(completed);
+                purchasesCompleted++;
+                return completed;
             }
-            if (!container.valid() || !container.canInsert(purchase.itemId(), purchase.quantity())) {
-                FinishedPurchase waiting = purchase.withState(false, FinishedPurchase.PurchaseStatus.PENDING,
-                        tick, "destination container has no capacity for " + purchase.quantity() + " "
-                                + purchase.itemId());
-                data.putFinishedPurchase(waiting);
-                return waiting;
-            }
-            String debitRef = "finished-purchase:" + purchase.id();
-            if (!hasCurrencyReference(economy, debitRef)) {
-                long next = economy.currencyBalance() - purchase.totalCost();
-                SettlementEconomy updated = economy.withCurrency(new CurrencyTransaction(UUID.randomUUID(),
-                        purchase.settlementId(), -purchase.totalCost(), "finished item purchase "
-                        + purchase.itemId() + " x" + purchase.quantity(), debitRef, tick, next));
-                data.updateEconomy(updated);
-            }
-            purchase = purchase.withState(true, FinishedPurchase.PurchaseStatus.PENDING, tick,
-                    "treasury debited; awaiting physical delivery");
-            data.putFinishedPurchase(purchase);
+            // Legacy persisted PENDING debited purchase without durable delivery proof: refund once
+            // instead of blindly reinserting items that may already have been delivered.
+            LOGGER.warn("Finished purchase {} was debited without delivery receipt; refunding idempotently",
+                    purchase.id());
+            FinishedPurchase refunded = refundPurchase(purchase, tick,
+                    "legacy debited pending without delivery receipt; treasury refunded idempotently");
+            data.putFinishedPurchase(refunded);
+            return refunded;
         }
-        if (container.valid() && container.canInsert(purchase.itemId(), purchase.quantity())) {
-            int inserted = container.insert(purchase.itemId(), purchase.quantity());
-            if (inserted == purchase.quantity()) {
-                FinishedPurchase completed = purchase.withState(true, FinishedPurchase.PurchaseStatus.COMPLETED,
-                        tick, "physical delivery verified: " + purchase.quantity() + " x " + purchase.itemId());
+        data.ensureEconomy(purchase.settlementId());
+        long available = data.availableCurrency(purchase.settlementId());
+        if (available < purchase.totalCost()) {
+            FinishedPurchase failed = purchase.withState(false, FinishedPurchase.PurchaseStatus.FAILED,
+                    tick, "insufficient treasury funds: available " + available + ", required "
+                            + purchase.totalCost());
+            data.putFinishedPurchase(failed);
+            throw new SettlementDataException(failed.message());
+        }
+        if (container == null || !container.valid()
+                || !container.canInsert(purchase.itemId(), purchase.quantity())) {
+            FinishedPurchase waiting = purchase.withState(false, FinishedPurchase.PurchaseStatus.PENDING,
+                    tick, "destination container has no capacity for " + purchase.quantity() + " "
+                            + purchase.itemId());
+            data.putFinishedPurchase(waiting);
+            return waiting;
+        }
+        String debitRef = "finished-purchase:" + purchase.id();
+        TreasuryOperations.debit(data, purchase.settlementId(), purchase.totalCost(), debitRef,
+                "finished item purchase " + purchase.itemId() + " x" + purchase.quantity(), tick);
+        FinishedPurchase debitedPurchase = purchase.withState(true, FinishedPurchase.PurchaseStatus.PENDING,
+                tick, "treasury debited; awaiting physical delivery");
+        int inserted = 0;
+        try {
+            data.putFinishedPurchase(debitedPurchase);
+            if (container.valid() && container.canInsert(debitedPurchase.itemId(), debitedPurchase.quantity())) {
+                inserted = container.insert(debitedPurchase.itemId(), debitedPurchase.quantity());
+            }
+            if (inserted == debitedPurchase.quantity()) {
+                TreasuryOperations.recordReceipt(data, deliveredReceipt, "market-purchase", tick);
+                FinishedPurchase completed = debitedPurchase.withState(true,
+                        FinishedPurchase.PurchaseStatus.COMPLETED, tick,
+                        "physical delivery verified: " + debitedPurchase.quantity() + " x "
+                                + debitedPurchase.itemId());
                 data.putFinishedPurchase(completed);
                 purchasesCompleted++;
                 return completed;
             }
             if (inserted > 0) {
-                container.extract(purchase.itemId(), inserted);
+                container.extract(debitedPurchase.itemId(), inserted);
+                inserted = 0;
             }
+            FinishedPurchase refunded = refundPurchase(debitedPurchase, tick,
+                    "physical delivery failed after debit; treasury refunded idempotently");
+            data.putFinishedPurchase(refunded);
+            return refunded;
+        } catch (SettlementDataException | RuntimeException e) {
+            if (data.isOperationApplied(deliveredReceipt)) {
+                LOGGER.error("Finished purchase {} delivered with receipt but completion persistence failed: {}",
+                        purchase.id(), e.getMessage());
+                return debitedPurchase;
+            }
+            if (inserted > 0) {
+                try {
+                    container.extract(debitedPurchase.itemId(), inserted);
+                } catch (RuntimeException rollback) {
+                    e.addSuppressed(rollback);
+                }
+            }
+            LOGGER.warn("Finished purchase {} delivery failed after debit; refunding: {}",
+                    purchase.id(), e.getMessage());
+            FinishedPurchase refunded = refundPurchase(debitedPurchase, tick,
+                    "physical delivery failed after debit; treasury refunded idempotently");
+            data.putFinishedPurchase(refunded);
+            return refunded;
         }
-        FinishedPurchase refunded = refundPurchase(purchase, tick,
-                "physical delivery failed after debit; treasury refunded idempotently");
-        data.putFinishedPurchase(refunded);
-        return refunded;
     }
 
     private FinishedPurchase refundPurchase(FinishedPurchase purchase, long tick, String reason)
             throws SettlementDataException {
-        SettlementEconomy economy = data.ensureEconomy(purchase.settlementId());
         String refundRef = "finished-purchase-refund:" + purchase.id();
-        if (!hasCurrencyReference(economy, refundRef)) {
-            long next = Math.addExact(economy.currencyBalance(), purchase.totalCost());
-            SettlementEconomy updated = economy.withCurrency(new CurrencyTransaction(UUID.randomUUID(),
-                    purchase.settlementId(), purchase.totalCost(), "refund of finished purchase "
-                    + purchase.id(), refundRef, tick, next));
-            data.updateEconomy(updated);
-        }
+        TreasuryOperations.credit(data, purchase.settlementId(), purchase.totalCost(), refundRef,
+                "refund of finished purchase " + purchase.id(), tick);
         return purchase.withState(false, FinishedPurchase.PurchaseStatus.REFUNDED, tick, reason);
     }
 
@@ -490,30 +529,6 @@ public final class MarketService {
             }
         }
         return completed;
-    }
-
-    private static boolean hasCurrencyReference(SettlementEconomy economy, String reference) {
-        for (CurrencyTransaction txn : economy.currencyTransactions()) {
-            if (txn.reference().equals(reference)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private long availableTreasury(UUID settlementId, SettlementEconomy economy) {
-        // WalletService reserves open tariff funds; mirror the same ceiling for market spending.
-        long reserved = 0L;
-        for (RailwayTariffReservation reservation : data.railwayTariffReservations()) {
-            if (reservation.status().isOpen() && settlementId.equals(reservation.payerSettlementId())) {
-                try {
-                    reserved = Math.addExact(reserved, reservation.reservedAmount());
-                } catch (ArithmeticException e) {
-                    reserved = Long.MAX_VALUE / 2L;
-                }
-            }
-        }
-        return Math.max(0L, economy.currencyBalance() - reserved);
     }
 
     private void validateQuantity(int quantity) throws SettlementDataException {
@@ -557,6 +572,27 @@ public final class MarketService {
         if (transactionId == null) {
             throw new SettlementDataException("market transaction id is required");
         }
+        String receiptKey = TradeCaravanServiceKeys.marketTrade(transactionId);
+        if (data.isOperationApplied(receiptKey)) {
+            Optional<MarketTransaction> recorded = data.marketTransaction(transactionId);
+            if (recorded.isPresent()) {
+                return recorded.get();
+            }
+            MarketOffer offer = data.marketOffer(offerId).orElse(null);
+            if (offer == null) {
+                throw new SettlementDataException("market transaction " + transactionId
+                        + " already applied and audit record evicted");
+            }
+            int replayedRaw = offer.totalRequestedQuantity(Math.max(1, units));
+            long replayedCredits = offer.creditCost(Math.max(1, units));
+            ResourceLocation replayedReward = offer.type() == OfferType.RAW_FOR_FINISHED
+                    ? offer.rewardItem() : null;
+            int replayedRewardCount = replayedReward == null ? 0 : offer.rewardItemCount() * Math.max(1, units);
+            return new MarketTransaction(transactionId, offer.id(), offer.settlementId(), playerId,
+                    offer.type(), offer.requestItem(), Math.max(1, replayedRaw), replayedReward,
+                    replayedRewardCount, Math.max(0L, replayedCredits), Math.max(0L, tick),
+                    "durable receipt replay; original audit record evicted");
+        }
         if (data.marketTransaction(transactionId).isPresent()) {
             return data.marketTransaction(transactionId).get();
         }
@@ -569,9 +605,6 @@ public final class MarketService {
                 || !settlementContainer.valid()) {
             throw new SettlementDataException("market inventory is unavailable");
         }
-        if (data.marketTransaction(transactionId).isPresent()) {
-            return data.marketTransaction(transactionId).get();
-        }
         int totalRaw = offer.totalRequestedQuantity(units);
         long credits = offer.creditCost(units);
         String reference = "market:" + transactionId;
@@ -581,8 +614,8 @@ public final class MarketService {
                 if (credits > offer.budgetRemaining()) {
                     throw new SettlementDataException("offer budget exhausted; required " + credits);
                 }
-                SettlementEconomy economy = data.ensureEconomy(offer.settlementId());
-                long available = availableTreasury(offer.settlementId(), economy);
+                data.ensureEconomy(offer.settlementId());
+                long available = data.availableCurrency(offer.settlementId());
                 if (!settlementContainer.canInsert(offer.requestItem(), totalRaw)
                         || !playerInventory.canExtract(offer.requestItem(), totalRaw)) {
                     throw new SettlementDataException("physical goods/container capacity unavailable for raw delivery");
@@ -616,6 +649,7 @@ public final class MarketService {
                                 + walletBalance + ", required " + credits);
                     }
                 }
+                ensureUnreservedStock(settlementContainer, offer.storagePos(), offer.requestItem(), totalRaw);
                 if (!settlementContainer.canExtract(offer.requestItem(), totalRaw)
                         || !playerInventory.canInsert(offer.requestItem(), totalRaw)) {
                     throw new SettlementDataException("settlement stock or player capacity unavailable");
@@ -644,6 +678,7 @@ public final class MarketService {
                 if (reward == null || !catalog.find(reward).isPresent()) {
                     throw new SettlementDataException("finished market reward is not catalogued");
                 }
+                ensureUnreservedStock(settlementContainer, offer.storagePos(), reward, rewardCount);
                 if (!playerInventory.canExtract(offer.requestItem(), totalRaw)
                         || !settlementContainer.canInsert(offer.requestItem(), totalRaw)
                         || !settlementContainer.canExtract(reward, rewardCount)
@@ -675,7 +710,8 @@ public final class MarketService {
             default -> throw new SettlementDataException("unsupported offer type");
         }
         if (!data.addMarketTransaction(txn)) {
-            return data.marketTransaction(transactionId).orElseThrow();
+            TreasuryOperations.recordReceipt(data, receiptKey, "market-trade", tick);
+            return data.marketTransaction(transactionId).orElse(txn);
         }
         MarketOffer updated = offer.afterTrade(units, tick, txn.detail());
         if (offer.type() == OfferType.RAW_FOR_FINISHED) {
@@ -695,8 +731,25 @@ public final class MarketService {
             }
         }
         data.putMarketOffer(updated);
+        TreasuryOperations.recordReceipt(data, receiptKey, "market-trade", tick);
         trades++;
         return txn;
+    }
+
+    private void ensureUnreservedStock(ItemContainer container, BlockPos storagePos,
+            ResourceLocation itemId, int required) throws SettlementDataException {
+        if (storagePos == null || required <= 0) {
+            return;
+        }
+        long reserved = WarehouseReservations.reservedForItem(data, storagePos, itemId);
+        if (reserved <= 0L) {
+            return;
+        }
+        long physical = container.count(itemId);
+        if (WarehouseReservations.available(physical, reserved) < required) {
+            throw new SettlementDataException("market storage stock of " + itemId
+                    + " is reserved for construction (" + reserved + " reserved)");
+        }
     }
 
     // --- autonomous procurement --------------------------------------------------------------
@@ -742,9 +795,14 @@ public final class MarketService {
             if (recent) {
                 continue;
             }
-            SettlementEconomy economy = data.economy(settlement.id()).orElse(null);
             long cost = catalog.require(ammo).basePrice() * 8L;
-            if (economy == null || economy.currencyBalance() < cost) {
+            long available;
+            try {
+                available = data.availableCurrency(settlement.id());
+            } catch (SettlementDataException unavailable) {
+                continue;
+            }
+            if (available < cost) {
                 continue;
             }
             try {
@@ -765,48 +823,24 @@ public final class MarketService {
     }
 
     public MonetaryReport monetaryReport() {
-        long treasury = 0L;
-        for (SettlementEconomy economy : data.economies()) {
-            treasury = Math.addExact(treasury, economy.currencyBalance());
-        }
-        long wallets = 0L;
-        for (com.newfrontiers.economy.PlayerWallet wallet : data.playerWallets()) {
-            wallets = Math.addExact(wallets, wallet.balance());
-        }
-        long pendingDebits = 0L;
-        long completedSinks = 0L;
-        for (FinishedPurchase purchase : data.finishedPurchases()) {
-            if (purchase.status() == FinishedPurchase.PurchaseStatus.PENDING && purchase.debited()) {
-                pendingDebits = Math.addExact(pendingDebits, purchase.totalCost());
-            } else if (purchase.status() == FinishedPurchase.PurchaseStatus.COMPLETED) {
-                completedSinks = Math.addExact(completedSinks, purchase.totalCost());
-            }
-        }
-        long estates = 0L;
-        for (com.newfrontiers.lifecycle.ConquestEstateAccount account : data.conquestEstates()) {
-            estates = Math.addExact(estates, account.balance());
-        }
-        long purses = 0L;
-        for (com.newfrontiers.armory.ArmoryRecords.PurseRecord purse : data.npcPurses()) {
-            purses = Math.addExact(purses, purse.balance());
-        }
-        long pendingLoot = 0L;
-        for (com.newfrontiers.armory.ArmoryRecords.MoneyLootRecord loot : data.moneyLoot()) {
-            if (loot.status() == com.newfrontiers.armory.ArmoryRecords.MoneyLootRecord.Status.PENDING) {
-                pendingLoot = Math.addExact(pendingLoot, loot.amount());
-            }
-        }
-        return new MonetaryReport(data.settlements().size(), treasury, wallets,
-                treasury + wallets + estates + purses + pendingLoot,
-                pendingDebits, completedSinks, data.marketTransactions().size(),
-                data.marketOffers().stream().filter(o -> o.status().isOpen()).count());
+        return new MonetaryReport(com.newfrontiers.economy.MonetaryReport.from(data));
     }
 
     public record PassResult(int settlementsRefreshed, int purchasesReconciled, int procurements) {
     }
 
-    public record MonetaryReport(int settlements, long treasuryTotal, long walletTotal, long totalSupply,
-            long pendingDebits, long completedPurchaseSinks, int transactions, long openOffers) {
+    /** Compatibility view over the canonical economy report; all buckets live in the canonical type. */
+    public static final class MonetaryReport extends com.newfrontiers.economy.MonetaryReport {
+        public MonetaryReport(com.newfrontiers.economy.MonetaryReport source) {
+            super(source);
+        }
+    }
+
+    /** Bounded operation receipt keys used by market trades. */
+    private static final class TradeCaravanServiceKeys {
+        static String marketTrade(UUID transactionId) {
+            return TreasuryOperations.boundedKey("market-trade:" + transactionId);
+        }
     }
 
     public long offerPasses() {
