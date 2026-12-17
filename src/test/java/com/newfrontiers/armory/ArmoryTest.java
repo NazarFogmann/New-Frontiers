@@ -89,7 +89,9 @@ class ArmoryTest {
         stock.put(ArmoryLoadoutPolicy.IRON_SWORD, 10);
         stock.put(ArmoryLoadoutPolicy.ARROW, 200);
         ArmoryLoadoutPolicy.StockLookup lookup = id -> stock.getOrDefault(id, 0);
-        UUID npcId = UUID.randomUUID();
+        // Fixed UUID keeps the 5% preindustrial pistol roll deterministic (bucket >= 5) for the
+        // preindustrial melee assertion below.
+        UUID npcId = UUID.fromString("00000000-0000-0000-0000-000000000005");
         ArmoryLoadoutPolicy.Plan civilian = ArmoryLoadoutPolicy.plan(npcId, NpcRole.CIVILIAN, true,
                 FACTION.toString(), lookup);
         assertTrue(civilian.armed());
