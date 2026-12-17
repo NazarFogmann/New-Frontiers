@@ -9,7 +9,7 @@ access, optional Xaero mod absent). No P0/P1 defect remains open.
 ## 1. Final automated and isolated runtime evidence
 
 - **Full JUnit suite:** `.\gradlew.bat test --console=plain --no-configuration-cache` →
-  **809/809 tests passed**, **126 suites**, 0 failures/errors/skipped (final integration tree).
+  **811/811 tests passed**, **127 suites**, 0 failures/errors/skipped (final integration tree).
   Includes schema 18→20 migration, schema-19 legacy liquid-fuel disable/audit, Lava Lake exact
   ×1.5/remainder tests, beds, receipts/compaction/cursor, repair/damage unit support, catalogue/
   recipe adapters/market/armory authority, map markers, and 1000-NPC/64-site scale workload.

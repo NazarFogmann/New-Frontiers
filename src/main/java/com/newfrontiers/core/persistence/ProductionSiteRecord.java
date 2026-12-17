@@ -151,6 +151,7 @@ public record ProductionSiteRecord(
             throw new IllegalArgumentException("production remainder must be 0.." + MAX_PRODUCTION_REMAINDER);
         }
         if (receiptsCompactedThroughDay < -1L
+                || (lastProcessedDay < 0L && receiptsCompactedThroughDay != -1L)
                 || (lastProcessedDay >= 0L && receiptsCompactedThroughDay > lastProcessedDay)) {
             throw new IllegalArgumentException("receipt compaction watermark is out of bounds");
         }

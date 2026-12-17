@@ -25,8 +25,6 @@ public final class ClientMapIntegration {
     private static int lastSyncRequestTick = -1000;
     private static long lastHighlightedRevision = Long.MIN_VALUE;
     private static long lastCacheRevision = Long.MIN_VALUE;
-    private static int lastCacheMarkers = -1;
-    private static int lastCacheProductionMarkers = -1;
     private static String lastWaypointKey = "";
     private static String lastCapabilities = "";
     private static boolean hadPlayer;
@@ -76,8 +74,6 @@ public final class ClientMapIntegration {
                     .filter(marker -> MapMarker.CATEGORY_PRODUCTION.equals(marker.category())).count();
             NewFrontiers.LOGGER.info("Client map cache updated: revision={} markers={} productionMarkers={}",
                     cacheRevision, cached.size(), production);
-            lastCacheMarkers = cached.size();
-            lastCacheProductionMarkers = production;
         }
 
         BORDER_HIGHLIGHTER.refresh();
@@ -112,8 +108,6 @@ public final class ClientMapIntegration {
         XaeroMapBridge.resetDetection();
         lastHighlightedRevision = Long.MIN_VALUE;
         lastCacheRevision = Long.MIN_VALUE;
-        lastCacheMarkers = -1;
-        lastCacheProductionMarkers = -1;
         lastWaypointKey = "";
         lastCapabilities = "";
         lastSyncRequestTick = -1000;

@@ -145,6 +145,43 @@ public final class ServerConstructionWorld implements ConstructionWorld {
     }
 
     @Override
+    public boolean matchesAuthoredState(ResourceKey<Level> dimension, BlockPos pos, String expectedState) {
+        ServerLevel level = level(dimension);
+        if (level == null || pos == null || !level.isLoaded(pos) || expectedState == null) {
+            return false;
+        }
+        try {
+            BlockStateParser.BlockResult result = BlockStateParser.parseForBlock(
+                    level.holderLookup(Registries.BLOCK), expectedState, false);
+            if (result == null || result.blockState() == null) return false;
+            BlockState actual = level.getBlockState(pos);
+            BlockState expected = result.blockState();
+            if (actual.getBlock() != expected.getBlock()) return false;
+            int bracket = expectedState.indexOf('[');
+            if (bracket < 0 || !expectedState.endsWith("]")) return true;
+            String properties = expectedState.substring(bracket + 1, expectedState.length() - 1);
+            if (properties.isBlank()) return true;
+            for (String pair : properties.split(",")) {
+                int equals = pair.indexOf('=');
+                if (equals <= 0) continue;
+                String name = pair.substring(0, equals).trim();
+                String value = pair.substring(equals + 1).trim();
+                net.minecraft.world.level.block.state.properties.Property<?> property = null;
+                for (var candidate : actual.getProperties()) {
+                    if (candidate.getName().equals(name)) {
+                        property = candidate;
+                        break;
+                    }
+                }
+                if (property == null || !String.valueOf(actual.getValue(property)).equals(value)) return false;
+            }
+            return true;
+        } catch (CommandSyntaxException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    @Override
     public boolean place(ResourceKey<Level> dimension, BlockPos pos, String blockState) {
         ServerLevel level = level(dimension);
         if (level == null || pos == null || !level.isLoaded(pos) || blockState == null) {

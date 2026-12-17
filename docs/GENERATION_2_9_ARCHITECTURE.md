@@ -328,7 +328,7 @@ informed original New Frontiers designs (concepts only; no assets copied):
 - 2.9.1 Full item catalogue/pricing + validation/report + component policy + tests.
 - 2.9.2 Schema 19/20 + generic production site records/definitions/inventory/scheduler/daily
   production/delivery/receipts/capture/reassignment/workforce/dormitory + commands/tests.
-- 2.9.3 Mining (coal/iron, copper exact remainder, gems) and liquid fuel deposit commodity.
+- 2.9.3 Mining (coal/iron, copper exact remainder, gems) and Lava Lake exact ?1.5 coal facility (liquid-fuel concept removed).
 - 2.9.4 Forestry/sawmill and wheat/dairy/meat agriculture definitions + integration.
 - 2.9.5 River/coastal fishery definitions + water/biome placement validation.
 - 2.9.6 Original cultural building assets JSON + external placement/generation integration.

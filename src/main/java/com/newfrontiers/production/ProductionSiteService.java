@@ -299,7 +299,7 @@ public final class ProductionSiteService {
         ProductionSiteRecord site = data.productionSite(siteId).orElse(null);
         if (site == null) return;
         Map<Long, String> owners = ownersFor(site.dimension(), ownerCache);
-        site = captureIfNeeded(site, owners, nowTick);
+        site = captureIfNeeded(site, owners, currentDay, nowTick);
         if (site == null) return;
         if (site.status() == Status.QUARANTINED || site.status() == Status.LEGACY_DISABLED) return;
         if (site.status() == Status.DAMAGED) {
@@ -315,8 +315,9 @@ public final class ProductionSiteService {
         }
         if (site.status() == Status.INACTIVE) {
             if (!physicalSiteReady(site, owner)) return;
-            ProductionSiteRecord activated = site.withStatus(Status.ACTIVE,
-                    "construction complete; production active", nowTick);
+            ProductionSiteRecord activated = resumeWithoutCatchUp(site.withStatus(Status.ACTIVE,
+                    "construction complete; production active", nowTick), currentDay, nowTick,
+                    "construction complete; production active");
             data.updateProductionSite(activated);
             site = activated;
         }
@@ -340,7 +341,7 @@ public final class ProductionSiteService {
                 return; // never treat unloaded structure chunks as damaged
             }
             if (inspection.state() == ProductionStructureValidator.InspectionState.DAMAGED) {
-                markDamaged(site, inspection, nowTick);
+                markDamaged(site, inspection, currentDay, nowTick);
                 return;
             }
         }
@@ -357,7 +358,7 @@ public final class ProductionSiteService {
     }
 
     private void markDamaged(ProductionSiteRecord site, ProductionStructureValidator.Inspection inspection,
-            long nowTick) throws SettlementDataException {
+            long currentDay, long nowTick) throws SettlementDataException {
         if (site.status() == Status.DAMAGED) return;
         String message = "structure damaged: " + inspection.mismatches().size()
                 + " block(s) missing or changed at "
@@ -368,8 +369,25 @@ public final class ProductionSiteService {
         if (message.length() > ProductionSiteRecord.MAX_TEXT_LENGTH) {
             message = message.substring(0, ProductionSiteRecord.MAX_TEXT_LENGTH);
         }
-        data.updateProductionSite(site.withStatus(Status.DAMAGED, message, Math.max(0L, nowTick)));
+        ProductionSiteRecord damaged = resumeWithoutCatchUp(site.withStatus(Status.DAMAGED, message,
+                Math.max(0L, nowTick)), currentDay, nowTick, message);
+        data.updateProductionSite(damaged);
         LOGGER.warn("Production site {} marked DAMAGED: {}", site.id(), message);
+    }
+
+    /** Advances the production day watermark to the resume day so paused downtime never mints output. */
+    private ProductionSiteRecord resumeWithoutCatchUp(ProductionSiteRecord site, long currentDay,
+            long nowTick, String message) {
+        long day = Math.max(site.lastProcessedDay(), currentDay);
+        long transferDay = Math.min(site.lastTransferDay(), day);
+        return new ProductionSiteRecord(site.id(), site.typeId(), site.dimension(), site.position(),
+                site.buildingId(), site.rotation(), site.factionId(), site.ownerSettlementId(),
+                site.cultureId(), site.status(), site.siteRevision(), site.ownershipRevision(),
+                site.lastTransferRecord(), site.workerNpcIds(), site.dormitoryCapacity(),
+                site.workplaceJobs(), site.storageCapacity(), site.inventory(), site.copperRemainder(),
+                site.depositRemaining(), site.depositCapacity(), day, transferDay,
+                site.pendingTransferDay(), site.productionRemainder(), site.receiptsCompactedThroughDay(),
+                site.createdTick(), Math.max(0L, nowTick), message);
     }
 
     /** Resumes a repaired site only after the completed repair project passes full validation. */
@@ -383,8 +401,10 @@ public final class ProductionSiteService {
         ProductionStructureValidator.Inspection inspection = ProductionStructureValidator.inspect(data, level, site);
         if (inspection.state() == ProductionStructureValidator.InspectionState.UNLOADED) return;
         if (inspection.ready()) {
-            ProductionSiteRecord active = site.withStatus(Status.ACTIVE,
-                    "structure validated; production resumed", Math.max(0L, nowTick));
+            long currentDay = Math.floorDiv(Math.max(0L, gameTime.getAsLong()), TICKS_PER_DAY);
+            ProductionSiteRecord active = resumeWithoutCatchUp(site.withStatus(Status.ACTIVE,
+                    "structure validated; production resumed", Math.max(0L, nowTick)),
+                    currentDay, nowTick, "structure validated; production resumed");
             data.updateProductionSite(active);
             LOGGER.info("Production site {} structure validated; resumed", site.id());
         }
@@ -426,8 +446,8 @@ public final class ProductionSiteService {
     // --- Ownership capture / reassignment -----------------------------------------------------
 
     private ProductionSiteRecord captureIfNeeded(ProductionSiteRecord site, Map<Long, String> owners,
-            long nowTick) throws SettlementDataException {
-        if (site.status() == Status.QUARANTINED) {
+            long currentDay, long nowTick) throws SettlementDataException {
+        if (site.status() == Status.QUARANTINED || site.status() == Status.LEGACY_DISABLED) {
             return site;
         }
         String territoryFaction = TerritoryBoundary.ownerAt(owners, site.position().getX() >> 4,
@@ -493,6 +513,9 @@ public final class ProductionSiteService {
                 }
             }
         }
+        if (fromSettlement == null) {
+            fromSettlement = physicalAssetOwner(site, found.id());
+        }
         Map<UUID, NpcRecord> originals = new LinkedHashMap<>();
         List<NpcRecord> moved = new ArrayList<>();
         Set<UUID> oldSettlements = new LinkedHashSet<>();
@@ -511,9 +534,14 @@ public final class ProductionSiteService {
                     npc.workplacePosition(), npc.needs(), npc.lifeState(), npc.entityUuid(),
                     npc.createdTick()));
         }
-        Status capturedStatus = site.status() == Status.DAMAGED ? Status.DAMAGED : Status.ACTIVE;
+        Status capturedStatus = site.status() == Status.DAMAGED ? Status.DAMAGED
+                : site.status() == Status.INACTIVE ? Status.INACTIVE : Status.ACTIVE;
         ProductionSiteRecord updatedSite = site.withOwnership(newFaction, found.id(), capturedStatus,
                 newRevision, nowTick, "ownership captured to " + found.name());
+        if (site.status() == Status.PENDING_REASSIGNMENT && capturedStatus == Status.ACTIVE) {
+            updatedSite = resumeWithoutCatchUp(updatedSite, currentDay, nowTick,
+                    "ownership captured to " + found.name());
+        }
         try {
             for (NpcRecord npc : moved) {
                 data.updateNpc(npc);
@@ -578,6 +606,26 @@ public final class ProductionSiteService {
         long dx = (long) a.getX() - b.getX();
         long dz = (long) a.getZ() - b.getZ();
         return dx * dx + dz * dz;
+    }
+
+    private UUID physicalAssetOwner(ProductionSiteRecord site, UUID exclude) {
+        for (ConstructionProject project : data.projects()) {
+            if (project.buildingId().equals(site.buildingId())
+                    && project.origin().equals(site.position())
+                    && project.dimension().location().toString().equals(site.dimension())
+                    && !project.settlementId().equals(exclude)) {
+                return project.settlementId();
+            }
+        }
+        for (BuildingInstance building : data.buildings()) {
+            if (building.buildingId().equals(site.buildingId())
+                    && building.origin().equals(site.position())
+                    && building.dimension().location().toString().equals(site.dimension())
+                    && !building.settlementId().equals(exclude)) {
+                return building.settlementId();
+            }
+        }
+        return null;
     }
 
     /** Transfers linked construction project/completed building records to the captured owner. */
@@ -653,6 +701,7 @@ public final class ProductionSiteService {
         List<ProductionSiteRecord> allSites = new ArrayList<>(data.productionSites());
         allSites.sort(Comparator.comparing(record -> record.id().toString()));
         for (ProductionSiteRecord record : allSites) {
+            if (record.status() == Status.LEGACY_DISABLED || record.status() == Status.QUARANTINED) continue;
             for (UUID worker : record.workerNpcIds()) {
                 claimedBy.putIfAbsent(worker, record.id());
             }
@@ -703,10 +752,13 @@ public final class ProductionSiteService {
             kept = new ArrayList<>(kept.subList(0, desired));
             changed = true;
         }
-        Set<UUID> assigned = new HashSet<>();
+        Set<UUID> assignedElsewhere = new HashSet<>();
         for (ProductionSiteRecord record : data.productionSites()) {
-            assigned.addAll(record.workerNpcIds());
+            if (record.id().equals(site.id())) continue;
+            if (record.status() == Status.LEGACY_DISABLED || record.status() == Status.QUARANTINED) continue;
+            assignedElsewhere.addAll(record.workerNpcIds());
         }
+        Set<UUID> assigned = new HashSet<>(assignedElsewhere);
         assigned.addAll(kept);
         int vacancies = desired - kept.size();
         if (vacancies > 0 && data.isSettlementActive(owner.id())) {
@@ -794,7 +846,7 @@ public final class ProductionSiteService {
         }
         updated = site.withWorkerNpcIds(kept);
         data.updateProductionSite(updated);
-        releaseBedsForRemovedWorkers(removedWorkers, assigned);
+        releaseBedsForRemovedWorkers(removedWorkers, assigned, site);
         syncPopulation(owner.id());
         return updated;
     }
@@ -837,7 +889,7 @@ public final class ProductionSiteService {
                 if (!validBedBlock(level, head, null)) continue;
                 String key = BedReservationRecord.key(site.dimension(), head);
                 BedReservationRecord existing = data.bedReservation(key).orElse(null);
-                if (existing != null && existing.active() && !existing.npcId().equals(site.workerNpcIds().stream().findFirst().orElse(null))) {
+                if (existing != null && existing.active()) {
                     NpcRecord ownerNpc = data.npc(existing.npcId()).orElse(null);
                     if (ownerNpc != null && ownerNpc.isAlive()) continue;
                 }
@@ -952,12 +1004,15 @@ public final class ProductionSiteService {
         return true;
     }
 
-    private void releaseBedsForRemovedWorkers(List<UUID> removedWorkers, Set<UUID> stillAssigned) {
+    private void releaseBedsForRemovedWorkers(List<UUID> removedWorkers, Set<UUID> stillAssigned,
+            ProductionSiteRecord site) {
+        Set<BlockPos> siteHeads = new HashSet<>(siteBedHeads(site));
         for (UUID npcId : removedWorkers) {
             if (npcId == null || stillAssigned.contains(npcId)) continue;
-            String keyPrefix = "";
             for (BedReservationRecord reservation : new ArrayList<>(data.bedReservations())) {
-                if (reservation.npcId().equals(npcId)) {
+                if (!reservation.npcId().equals(npcId)) continue;
+                if (!reservation.dimensionId().equals(site.dimension())) continue;
+                if (siteHeads.isEmpty() || siteHeads.contains(reservation.bedPos())) {
                     data.removeBedReservation(reservation.key());
                 }
             }
@@ -975,7 +1030,7 @@ public final class ProductionSiteService {
         }
         for (ProductionSiteRecord site : data.productionSites()) {
             if (site.ownerSettlementId() != null && site.ownerSettlementId().equals(owner.id())
-                    && site.status() != Status.QUARANTINED && site.status() != Status.LEGACY_DISABLED) {
+                    && site.status() == Status.ACTIVE) {
                 capacity = (int) Math.min(Integer.MAX_VALUE, (long) capacity + site.dormitoryCapacity());
             }
         }
@@ -1379,6 +1434,12 @@ public final class ProductionSiteService {
                         + e.getMessage(), e);
             }
             if (!planned.origin().equals(position)) {
+                try {
+                    construction.cancel(planned.id());
+                } catch (SettlementDataException | RuntimeException cancelError) {
+                    LOGGER.warn("Could not cancel snapped production site project {}: {}",
+                            planned.id(), cancelError.getMessage());
+                }
                 throw new SettlementDataException("external site structure origin shifted to "
                         + planned.origin().toShortString() + "; choose a level valid site origin");
             }
@@ -1426,8 +1487,11 @@ public final class ProductionSiteService {
         }
         if (inspection.ready()) {
             if (site.status() == Status.DAMAGED) {
-                data.updateProductionSite(site.withStatus(Status.ACTIVE,
-                        "structure validated; production resumed", Math.max(0L, gameTime.getAsLong())));
+                long now = Math.max(0L, gameTime.getAsLong());
+                long currentDay = Math.floorDiv(now, TICKS_PER_DAY);
+                data.updateProductionSite(resumeWithoutCatchUp(site.withStatus(Status.ACTIVE,
+                        "structure validated; production resumed", now), currentDay, now,
+                        "structure validated; production resumed"));
             }
             return null;
         }
@@ -1640,6 +1704,7 @@ public final class ProductionSiteService {
     public static boolean isProductionWorker(NewFrontiersWorldData data, UUID npcId) {
         if (data == null || npcId == null) return false;
         for (ProductionSiteRecord site : data.productionSites()) {
+            if (site.status() == Status.LEGACY_DISABLED || site.status() == Status.QUARANTINED) continue;
             if (site.workerNpcIds().contains(npcId)) return true;
         }
         return false;

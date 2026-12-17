@@ -690,7 +690,8 @@ class ProductionSiteServiceTest {
         assertEquals(PACT, loaded.npc(worker).orElseThrow().factionId());
         assertEquals(0L, loaded.economy(oldOwner).orElseThrow().ledger().balance(WHEAT));
         assertEquals(7L, loaded.economy(newOwner).orElseThrow().ledger().balance(WHEAT));
-        assertEquals(4L, loaded.economy(newOwner).orElseThrow()
+        // Paused pending downtime on day 6 must not mint retroactive production on recapture.
+        assertEquals(0L, loaded.economy(newOwner).orElseThrow()
                 .ledger().balance(ItemResource.parse("minecraft:oak_log")));
         assertEquals(1, loaded.productionOwnershipTransfers().size());
         ProductionOwnershipTransferRecord transfer = loaded.productionOwnershipTransfers().getFirst();
@@ -703,6 +704,14 @@ class ProductionSiteServiceTest {
         assertEquals(3, loaded.productionSite(site.id()).orElseThrow().ownershipRevision());
         assertEquals(1, loaded.productionOwnershipTransfers().size());
         assertEquals(7L, loaded.economy(newOwner).orElseThrow().ledger().balance(WHEAT));
+        sameDay.set(7L * 24000L);
+        resumed.runPass();
+        assertEquals(4L, loaded.economy(newOwner).orElseThrow()
+                .ledger().balance(ItemResource.parse("minecraft:oak_log")));
+        assertEquals(2L, loaded.economy(newOwner).orElseThrow()
+                .ledger().balance(ItemResource.parse("minecraft:spruce_log")));
+        assertEquals(2L, loaded.economy(newOwner).orElseThrow()
+                .ledger().balance(ItemResource.parse("minecraft:oak_planks")));
     }
 
     // --- Scheduler cursor / metrics -----------------------------------------------------------
@@ -929,5 +938,92 @@ class ProductionSiteServiceTest {
         assertFalse(service(NO_CREATION).organicProductionNeed(town)
                 .map(id -> id.getPath().equals("coal_mine") || id.getPath().equals("lava_lake"))
                 .orElse(false));
+    }
+
+    @Test
+    void inactiveConstructionCompletesWithoutRetroactiveProduction() throws Exception {
+        UUID owner = addSettlement("InactivePause");
+        addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
+        UUID worker = addNpc(owner, "newfrontiers:farmer", SITE_POS);
+        ProductionSiteRecord inactive = siteRecord(UUID.randomUUID(), owner, WHEAT_FARM, SITE_POS,
+                List.of(worker), Map.of(), 0L, 0L, 0L, 0L, 1).withStatus(Status.INACTIVE);
+        data.addProductionSite(inactive);
+        gameTime.set(5L * 24000L);
+        service(NO_CREATION).runPass();
+        ProductionSiteRecord activated = data.productionSite(inactive.id()).orElseThrow();
+        assertEquals(Status.ACTIVE, activated.status());
+        assertEquals(5L, activated.lastProcessedDay());
+        assertEquals(0L, balance(owner, WHEAT), "construction downtime must not mint retroactive output");
+        gameTime.set(6L * 24000L);
+        service(NO_CREATION).runPass();
+        assertEquals(6L, balance(owner, WHEAT), "first active day produces exactly once");
+        assertEquals(6L, data.productionSite(inactive.id()).orElseThrow().lastProcessedDay());
+    }
+
+    @Test
+    void pendingReassignmentPauseDoesNotProduceRetroactiveDaysAfterRecapture() throws Exception {
+        UUID owner = addSettlement("PendingPause");
+        UUID territoryId = addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
+        UUID worker = addNpc(owner, "newfrontiers:farmer", SITE_POS);
+        gameTime.set(24000L);
+        ProductionSiteRecord site = addSite(owner, WHEAT_FARM, SITE_POS, List.of(worker),
+                Map.of(), 0L, 0L, 0L, 0L);
+        service(NO_CREATION).runPass();
+        assertEquals(6L, balance(owner, WHEAT));
+        setTerritoryOwner(territoryId, PACT);
+        gameTime.set(2L * 24000L);
+        service(NO_CREATION).runPass();
+        assertEquals(Status.PENDING_REASSIGNMENT, data.productionSite(site.id()).orElseThrow().status());
+        assertEquals(6L, balance(owner, WHEAT));
+        setTerritoryOwner(territoryId, UNION);
+        gameTime.set(4L * 24000L);
+        service(NO_CREATION).runPass();
+        ProductionSiteRecord recaptured = data.productionSite(site.id()).orElseThrow();
+        assertEquals(Status.ACTIVE, recaptured.status());
+        assertEquals(4L, recaptured.lastProcessedDay());
+        assertEquals(6L, balance(owner, WHEAT), "paused pending days 2-4 must not mint output");
+        gameTime.set(5L * 24000L);
+        service(NO_CREATION).runPass();
+        assertEquals(12L, balance(owner, WHEAT));
+    }
+
+    @Test
+    void legacyDisabledSiteIsNeverResurrectedByCapture() throws Exception {
+        UUID owner = addSettlement("Legacy");        UUID territoryId = addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
+        ProductionSiteRecord legacy = siteRecord(UUID.randomUUID(), owner, WHEAT_FARM, SITE_POS,
+                List.of(), Map.of(WHEAT, 5L), 0L, 0L, 1L, 1L, 1).withStatus(Status.LEGACY_DISABLED);
+        data.addProductionSite(legacy);
+        setTerritoryOwner(territoryId, PACT);
+        gameTime.set(3L * 24000L);
+        service(NO_CREATION).runPass();
+        ProductionSiteRecord after = data.productionSite(legacy.id()).orElseThrow();
+        assertEquals(Status.LEGACY_DISABLED, after.status());
+        assertEquals(5L, after.inventory().get(WHEAT));
+        assertEquals(0L, balance(owner, WHEAT));
+    }
+
+    @Test
+    void removedDeadWorkerBedReservationIsReleasedWithoutReplacement() throws Exception {
+        UUID owner = addSettlement("BedRelease");
+        addTerritory(UNION, Level.OVERWORLD.location().toString(), 62, 62);
+        UUID first = addNpc(owner, "newfrontiers:farmer", SITE_POS);
+        UUID second = addNpc(owner, "newfrontiers:farmer", SITE_POS);
+        gameTime.set(24000L);
+        ProductionSiteRecord site = addSite(owner, WHEAT_FARM, SITE_POS, List.of(first, second),
+                Map.of(), 0L, 0L, 0L, 0L);
+        service(NO_CREATION).runPass();
+        assertEquals(2L, data.bedReservations().stream().filter(r -> r.active()
+                && (r.npcId().equals(first) || r.npcId().equals(second))).count());
+        NpcRecord dead = data.npc(first).orElseThrow();
+        data.updateNpc(new NpcRecord(dead.id(), dead.settlementId(), dead.name(), dead.cultureId(),
+                dead.factionId(), dead.professionId(), dead.dimension(), dead.homePosition(),
+                dead.workplacePosition(), dead.needs(), NpcLifeState.DEAD, dead.entityUuid(),
+                dead.createdTick()));
+        gameTime.set(48000L);
+        service(NO_CREATION).runPass();
+        assertEquals(1, data.productionSite(site.id()).orElseThrow().workerCount());
+        assertTrue(data.bedReservations().stream().noneMatch(r -> r.npcId().equals(first) && r.active()),
+                "dead removed worker bed must be released even without replacement");
+        assertTrue(data.bedReservations().stream().anyMatch(r -> r.npcId().equals(second) && r.active()));
     }
 }

@@ -4999,7 +4999,15 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         ProductionSiteRecord previous = productionSites.put(record.id(), record);
         markDirty();
-        if (!record.equals(previous)) bumpMapRevision();
+        boolean mapVisible = previous == null || !previous.equals(record) && (
+                !previous.factionId().equals(record.factionId())
+                        || !previous.status().name().equals(record.status().name())
+                        || !previous.typeId().equals(record.typeId())
+                        || !previous.buildingId().equals(record.buildingId())
+                        || !previous.dimension().equals(record.dimension())
+                        || !previous.position().equals(record.position())
+                        || !java.util.Objects.equals(previous.ownerSettlementId(), record.ownerSettlementId()));
+        if (mapVisible) bumpMapRevision();
     }
 
     public Optional<ProductionSiteRecord> removeProductionSite(UUID id) throws SettlementDataException {
@@ -5054,14 +5062,14 @@ public final class NewFrontiersWorldData extends SavedData {
         final String legacyItem = "newfrontiers:liquid_fuel";
         final long now = 0L;
         for (ProductionSiteRecord site : new ArrayList<>(productionSites.values())) {
+            boolean hasLegacyInventory = site.inventory().keySet().stream().anyMatch(key ->
+                    key.itemId().toString().equals(legacyItem));
             boolean legacy = site.typeId().toString().equals("newfrontiers:fuel_site")
-                    || site.buildingId().getPath().contains("fuel_site")
-                    || site.inventory().keySet().stream().anyMatch(key ->
-                            key.itemId().toString().equals(legacyItem));
+                    || site.buildingId().getPath().contains("fuel_site") || hasLegacyInventory;
             if (!legacy && site.status() != ProductionSiteRecord.Status.LEGACY_DISABLED) continue;
             UUID recordId = UUID.nameUUIDFromBytes(("newfrontiers:legacy-fuel-site:" + site.id())
                     .getBytes(StandardCharsets.UTF_8));
-            if (!legacyFuelRecords.containsKey(recordId)) {
+            if (legacy && !legacyFuelRecords.containsKey(recordId)) {
                 long legacyAmount = site.inventory().entrySet().stream()
                         .filter(entry -> entry.getKey().itemId().toString().equals(legacyItem))
                         .mapToLong(java.util.Map.Entry::getValue).sum();
@@ -5078,29 +5086,34 @@ public final class NewFrontiersWorldData extends SavedData {
                 changed = true;
             }
         }
-        try {
-            ItemResource liquidFuel = ItemResource.parse(legacyItem);
-            for (UUID settlementId : new ArrayList<>(economies.keySet())) {
-                SettlementEconomy economy = economies.get(settlementId);
-                if (economy == null) continue;
+        for (UUID settlementId : new ArrayList<>(economies.keySet())) {
+            SettlementEconomy economy = economies.get(settlementId);
+            if (economy == null) continue;
+            try {
                 StockLedger cloned = StockLedger.fromTag(economy.ledger().toTag());
-                long balance = cloned.balance(liquidFuel);
-                long reserved = cloned.reserved(liquidFuel);
-                if (balance <= 0L) continue;
-                if (reserved > 0L) cloned.release(liquidFuel, reserved);
-                cloned.remove(liquidFuel, balance);
+                long migratedAmount = 0L;
+                for (ItemResource resource : new ArrayList<>(cloned.balances().keySet())) {
+                    if (!resource.itemId().toString().equals(legacyItem)) continue;
+                    long balance = cloned.balance(resource);
+                    long reserved = cloned.reserved(resource);
+                    if (reserved > 0L) cloned.release(resource, reserved);
+                    if (balance > 0L) cloned.remove(resource, balance);
+                    migratedAmount += balance;
+                }
+                if (migratedAmount <= 0L) continue;
                 economies.put(settlementId, new SettlementEconomy(settlementId, cloned, economy.rules(),
                         economy.currencyBalance(), economy.currencyTransactions()));
                 UUID recordId = UUID.nameUUIDFromBytes(("newfrontiers:legacy-fuel-ledger:" + settlementId + ":"
                         + legacyItem).getBytes(StandardCharsets.UTF_8));
                 legacyFuelRecords.putIfAbsent(recordId, new LegacyFuelRecord(recordId, settlementId, null,
-                        legacyItem, balance, "stock_ledger_balance",
+                        legacyItem, migratedAmount, "stock_ledger_balance",
                         "legacy liquid-fuel ledger balance removed from active circulation; amount preserved",
                         now));
                 changed = true;
+            } catch (RuntimeException | EconomyDataException e) {
+                LOGGER.error("Could not migrate legacy liquid-fuel ledger payload for {}: {}",
+                        settlementId, e.getMessage());
             }
-        } catch (RuntimeException | EconomyDataException e) {
-            LOGGER.error("Could not migrate legacy liquid-fuel ledger payload: {}", e.getMessage());
         }
         for (UUID offerId : new ArrayList<>(marketOffers.keySet())) {
             MarketOffer offer = marketOffers.get(offerId);

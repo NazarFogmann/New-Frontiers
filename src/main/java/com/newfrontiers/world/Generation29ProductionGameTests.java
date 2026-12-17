@@ -397,6 +397,34 @@ public final class Generation29ProductionGameTests {
                         + " chest=" + chest.getItem(0));
                 return;
             }
+            // Same block id with wrong authored property (bed head facing) must also repair.
+            var bedHead = placements.stream()
+                    .filter(p -> p.blockState().contains("part=head") && p.blockState().contains("_bed"))
+                    .findFirst().orElseThrow();
+            BlockPos bedPos = origin.offset(bedHead.x(), bedHead.y(), bedHead.z());
+            level.setBlockAndUpdate(bedPos, Blocks.RED_BED.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.BedBlock.PART,
+                            net.minecraft.world.level.block.state.properties.BedPart.HEAD)
+                    .setValue(net.minecraft.world.level.block.BedBlock.FACING,
+                            net.minecraft.core.Direction.NORTH));
+            chest.setItem(0, new ItemStack(net.minecraft.world.item.Items.RED_BED, 1));
+            chest.setChanged();
+            service.runPass();
+            if (data.productionSite(siteId).orElseThrow().status()
+                    != ProductionSiteRecord.Status.DAMAGED) {
+                helper.fail("same-block wrong property state was not detected as damage");
+                return;
+            }
+            var repairedProperty = service.repairSite(siteId, 64);
+            if (repairedProperty == null || repairedProperty.status() != ProjectStatus.COMPLETED
+                    || !ProductionStructureValidator.matches(level, bedPos, bedHead.blockState())
+                    || data.productionSite(siteId).orElseThrow().status()
+                            != ProductionSiteRecord.Status.ACTIVE) {
+                helper.fail("same-block property repair failed: "
+                        + (repairedProperty == null ? "null" : repairedProperty.status() + " "
+                        + repairedProperty.message()) + " actual=" + level.getBlockState(bedPos));
+                return;
+            }
             helper.succeed();
         } finally {
             try {

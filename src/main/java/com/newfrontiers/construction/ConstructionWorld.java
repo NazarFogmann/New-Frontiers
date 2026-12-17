@@ -29,6 +29,15 @@ public interface ConstructionWorld {
         return matches(dimension, pos, expectedState);
     }
 
+    /**
+     * Compares block id plus only properties explicitly authored in {@code expectedState}, ignoring
+     * engine-managed neighbor properties (fence/wall/bar connections, stair shapes). Defaults to
+     * {@link #matches} for fake worlds that cannot resolve block state properties.
+     */
+    default boolean matchesAuthoredState(ResourceKey<Level> dimension, BlockPos pos, String expectedState) {
+        return matches(dimension, pos, expectedState);
+    }
+
     /** Places the parsed block state. Returns false if parsing or placement fails. */
     boolean place(ResourceKey<Level> dimension, BlockPos pos, String blockState);
 

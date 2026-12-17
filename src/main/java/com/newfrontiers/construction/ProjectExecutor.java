@@ -13,7 +13,9 @@ import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 
 /**
  * Executes a bounded number of construction operations for one project.
@@ -121,7 +123,8 @@ public final class ProjectExecutor {
                 blockedMessage = "required chunk unloaded at " + position.toShortString() + "; waiting";
                 break;
             }
-            if (world.matches(project.dimension(), position, operation.targetState())
+            boolean repairProject = isProductionRepairProject(data, project);
+            if (matchesProjectState(world, project.dimension(), position, operation.targetState(), repairProject)
                     || (operation.adaptation() && operation.clear()
                             && world.kindAt(project.dimension(), position) == BlockKind.AIR)) {
                 // Idempotent recovery: the block already exists, so it is progress, not a new
@@ -132,7 +135,6 @@ public final class ProjectExecutor {
                 continue;
             }
             BlockKind kind = world.kindAt(project.dimension(), position);
-            boolean repairProject = isProductionRepairProject(data, project);
             if (operation.adaptation()) {
                 String adaptationProblem = repairProject ? (kind == BlockKind.UNLOADED
                         ? "required chunk unloaded at " + position.toShortString() + "; waiting" : null)
@@ -200,7 +202,8 @@ public final class ProjectExecutor {
         }
 
         if (index >= totalOperations) {
-            int mismatches = countMismatches(world, project, blocks, definition);
+            int mismatches = countMismatches(world, project, blocks, definition,
+                    isProductionRepairProject(data, project));
             if (mismatches == 0) {
                 boolean repairProject = isProductionRepairProject(data, project);
                 if (!repairProject && definition.countsTowardSettlementBuildingCap()
@@ -212,9 +215,10 @@ public final class ProjectExecutor {
                     return new StepResult(project, placed, false, true, false, message);
                 }
                 if (!repairProject) placeWaterSource(world, project, definition);
-                project = transition(project, ProjectStatus.COMPLETED, "all blocks validated", tick);
+                project = transition(project, ProjectStatus.COMPLETED,
+                        repairProject ? "production structure repair validated" : "all blocks validated", tick);
                 data.updateProject(project);
-                recordCompletion(data, world, project, definition, input.id(), tick);
+                if (!repairProject) recordCompletion(data, world, project, definition, input.id(), tick);
                 if (definition.isFarm()
                         && data.farms().stream().noneMatch(farm -> farm.id().equals(input.id()))) {
                     BlockPos output = project.origin().offset(rotatedOffset(definition,
@@ -311,7 +315,8 @@ public final class ProjectExecutor {
                 blockedMessage = "required chunk unloaded at " + position.toShortString() + "; waiting";
                 break;
             }
-            if (world.matches(project.dimension(), position, operation.targetState())
+            boolean repairProject = isProductionRepairProject(data, project);
+            if (matchesProjectState(world, project.dimension(), position, operation.targetState(), repairProject)
                     || (operation.adaptation() && operation.clear()
                             && world.kindAt(project.dimension(), position) == BlockKind.AIR)) {
                 index++;
@@ -320,7 +325,6 @@ public final class ProjectExecutor {
                 continue;
             }
             BlockKind kind = world.kindAt(project.dimension(), position);
-            boolean repairProject = isProductionRepairProject(data, project);
             if (operation.adaptation()) {
                 String adaptationProblem = repairProject ? (kind == BlockKind.UNLOADED
                         ? "required chunk unloaded at " + position.toShortString() + "; waiting" : null)
@@ -423,7 +427,8 @@ public final class ProjectExecutor {
         }
 
         if (index >= totalOperations) {
-            int mismatches = countMismatches(world, project, blocks, definition);
+            int mismatches = countMismatches(world, project, blocks, definition,
+                    isProductionRepairProject(data, project));
             if (mismatches == 0) {
                 boolean repairProject = isProductionRepairProject(data, project);
                 if (!repairProject && definition.countsTowardSettlementBuildingCap()
@@ -487,7 +492,8 @@ public final class ProjectExecutor {
 
     private static int countMismatches(
             ConstructionWorld world, ConstructionProject project,
-            List<StructureBlueprint.BlockPlacement> blocks, BuildingDefinition definition) {
+            List<StructureBlueprint.BlockPlacement> blocks, BuildingDefinition definition,
+            boolean repairProject) {
         int mismatches = 0;
         java.util.Set<Long> blueprintPositions = new java.util.HashSet<>();
         for (StructureBlueprint.BlockPlacement raw : blocks) {
@@ -501,7 +507,7 @@ public final class ProjectExecutor {
                 continue; // the later blueprint placement legitimately occupies this cleared cell
             }
             BlockPos position = operation.offset(project.origin());
-            if (!world.matches(project.dimension(), position, operation.blockState())
+            if (!matchesProjectState(world, project.dimension(), position, operation.blockState(), repairProject)
                     && !(operation.isClear()
                             && world.kindAt(project.dimension(), position) == BlockKind.AIR)) {
                 mismatches++;
@@ -511,7 +517,7 @@ public final class ProjectExecutor {
             StructureBlueprint.BlockPlacement placement = rotatedPlacement(
                     raw, definition, project.rotation());
             BlockPos position = project.origin().offset(placement.x(), placement.y(), placement.z());
-            if (!world.matches(project.dimension(), position, placement.blockState())) {
+            if (!matchesProjectState(world, project.dimension(), position, placement.blockState(), repairProject)) {
                 mismatches++;
             }
         }
@@ -594,15 +600,26 @@ public final class ProjectExecutor {
                 placement.blockState(), false, false);
     }
 
+    private static boolean matchesProjectState(ConstructionWorld world, ResourceKey<Level> dimension,
+            BlockPos pos, String expectedState, boolean repairProject) {
+        return repairProject
+                ? world.matchesAuthoredState(dimension, pos, expectedState)
+                : world.matches(dimension, pos, expectedState);
+    }
+
     /** A project targeting an already-completed production building repairs only required offsets. */
     private static boolean isProductionRepairProject(NewFrontiersWorldData data, ConstructionProject project) {
         if (data == null || project == null) return false;
+        String projectDimension = project.dimension().location().toString();
         boolean completedProductionBuilding = data.productionSites().stream().anyMatch(site ->
-                site.position().equals(project.origin()) && site.buildingId().equals(project.buildingId()))
+                site.position().equals(project.origin()) && site.buildingId().equals(project.buildingId())
+                        && site.dimension().equals(projectDimension))
                 && data.buildings().stream().anyMatch(building ->
                 building.origin().equals(project.origin()) && building.buildingId().equals(project.buildingId())
-                        && building.settlementId().equals(project.settlementId()));
-        return completedProductionBuilding && project.adaptationOperations().size() <= 4096;
+                        && building.settlementId().equals(project.settlementId())
+                        && building.dimension().location().toString().equals(projectDimension));
+        return completedProductionBuilding && !project.adaptationOperations().isEmpty()
+                && project.adaptationOperations().size() <= 4096;
     }
 
     private static String adaptationProblem(

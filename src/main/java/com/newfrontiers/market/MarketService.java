@@ -236,6 +236,9 @@ public final class MarketService {
                     continue;
                 }
                 ResourceLocation raw = chooseRequestedRaw(settlement, specialization, rawItems, container);
+                if (raw == null || !MarketPricing.isSupportedRawItem(raw)) {
+                    continue;
+                }
                 int desired = desiredStock(settlement, raw, specialization);
                 int stock = container.count(raw);
                 int rawQty = MarketPricing.finishedExchangeRawQuantity(entry, raw, desired, stock);
