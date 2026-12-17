@@ -586,7 +586,8 @@ public final class ProductionSiteService {
         if (fromSettlement == null || fromSettlement.equals(toOwner.id())) return;
         for (ConstructionProject project : List.copyOf(data.projectsForSettlement(fromSettlement))) {
             if (!project.buildingId().equals(site.buildingId())
-                    || !project.origin().equals(site.position())) continue;
+                    || !project.origin().equals(site.position())
+                    || !project.dimension().location().toString().equals(site.dimension())) continue;
             data.updateProject(new ConstructionProject(project.id(), toOwner.id(), project.buildingId(),
                     project.dimension(), project.origin(), project.storagePos(), project.status(),
                     project.blockIndex(), project.requiredMaterials(), project.consumedMaterials(),
@@ -596,7 +597,8 @@ public final class ProductionSiteService {
         }
         for (BuildingInstance building : List.copyOf(data.buildingsForSettlement(fromSettlement))) {
             if (!building.buildingId().equals(site.buildingId())
-                    || !building.origin().equals(site.position())) continue;
+                    || !building.origin().equals(site.position())
+                    || !building.dimension().location().toString().equals(site.dimension())) continue;
             data.removeBuilding(building.id());
             data.addBuilding(new BuildingInstance(building.id(), toOwner.id(), building.buildingId(),
                     building.dimension(), building.origin(), building.completedTick(), building.rotation()));
