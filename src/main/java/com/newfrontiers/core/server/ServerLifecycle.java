@@ -80,6 +80,7 @@ public final class ServerLifecycle {
             com.newfrontiers.protection.SuperbWarfareExplosionProtection.initialize();
             com.newfrontiers.cartography.CartographyService.start(settlements, event.getServer(), scheduler);
             com.newfrontiers.production.ProductionSiteService.start(settlements, scheduler, event.getServer());
+            com.newfrontiers.economy.catalog.ItemCatalogueService.ensure(event.getServer());
             com.newfrontiers.armory.ArmoryService.start(settlements, event.getServer(), scheduler);
             com.newfrontiers.dailylife.DailyLifeService.start(settlements, event.getServer(), scheduler);
             com.newfrontiers.tradecaravan.TradeCaravanService.start(settlements, event.getServer(), scheduler);
@@ -232,6 +233,8 @@ public final class ServerLifecycle {
         com.newfrontiers.production.ProductionSiteService.current().ifPresent(
                 com.newfrontiers.production.ProductionSiteService::stop);
         com.newfrontiers.production.ProductionSiteService.clear();
+        com.newfrontiers.economy.catalog.ItemCatalogueService.clear();
+        com.newfrontiers.production.ProductionRegistry.reset();
         NpcService.clear();
         RailwayService.current().ifPresent(RailwayService::stop);
         RailwayService.clear();

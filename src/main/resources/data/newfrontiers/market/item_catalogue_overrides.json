@@ -104,6 +104,16 @@
       "id": "superbwarfare:creative_superb_item_interface",
       "category": "TECHNICAL_NON_TRADEABLE",
       "reason": "creative-only item interface block, not a tradeable commodity"
+    },
+    {
+      "id": "minecraft:vault",
+      "category": "TECHNICAL_NON_TRADEABLE",
+      "reason": "trial-chamber technical loot block, not a tradeable commodity"
+    },
+    {
+      "id": "minecraft:trial_spawner",
+      "category": "TECHNICAL_NON_TRADEABLE",
+      "reason": "trial-chamber technical spawner block, not a tradeable commodity"
     }
   ],
   "overrides": [

@@ -132,8 +132,9 @@ public final class PlacementValidator {
             sizeX = sizeZ;
             sizeZ = swap;
         }
-        int minX = position.getX() - sizeX / 2;
-        int minZ = position.getZ() - sizeZ / 2;
+        // Building/project origins are minimum corners; keep footprint semantics identical.
+        int minX = position.getX();
+        int minZ = position.getZ();
         return new Box(minX, minZ, minX + Math.max(1, sizeX) - 1, minZ + Math.max(1, sizeZ) - 1);
     }
 

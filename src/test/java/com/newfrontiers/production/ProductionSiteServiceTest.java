@@ -671,7 +671,7 @@ class ProductionSiteServiceTest {
                 .ledger().balance(ItemResource.parse("minecraft:oak_log")));
         assertEquals(1, loaded.productionOwnershipTransfers().size());
         ProductionOwnershipTransferRecord transfer = loaded.productionOwnershipTransfers().getFirst();
-        assertTrue(transfer.fromSettlement() == null);
+        assertEquals(oldOwner, transfer.fromSettlement());
         assertEquals(newOwner, transfer.toSettlement());
         assertEquals(2, transfer.fromOwnershipRevision());
         assertEquals(3, transfer.toOwnershipRevision());

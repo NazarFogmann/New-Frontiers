@@ -29,6 +29,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -290,12 +291,48 @@ public final class ProductionSiteService {
                     site.id(), site.typeId());
             return;
         }
+        if (!physicalSiteReady(site, owner)) {
+            return; // building project still under construction; production/workforce wait
+        }
         site = reconcileWorkforce(site, owner, definition, nowTick, creationBudget);
         if (site == null || site.status() != Status.ACTIVE) return;
         int workers = countWorkers(site, owner.id(), definition);
         site = processDays(site, definition, workers, currentDay, nowTick);
         if (site == null) return;
         deliverIfDue(site, owners, nowTick);
+    }
+
+    /**
+     * A construction-planned site must wait for its linked project/building to complete before
+     * producing or recruiting workers. Sites without any linked project (legacy/synthetic tests)
+     * are treated as physical-ready.
+     */
+    private boolean physicalSiteReady(ProductionSiteRecord site, SettlementRecord owner) {
+        if (server == null) return true;
+        boolean hasProject = false;
+        boolean hasBuilding = false;
+        for (ConstructionProject project : data.projectsForSettlement(owner.id())) {
+            if (project.buildingId().equals(site.buildingId())
+                    && project.origin().equals(site.position())
+                    && project.dimension().equals(owner.dimension())) {
+                hasProject = true;
+                if (!project.status().isTerminal()) return false;
+            }
+        }
+        for (BuildingInstance building : data.buildingsForSettlement(owner.id())) {
+            if (building.buildingId().equals(site.buildingId())
+                    && building.origin().equals(site.position())
+                    && building.dimension().equals(owner.dimension())) {
+                hasBuilding = true;
+                break;
+            }
+        }
+        if (hasProject && !hasBuilding) {
+            LOGGER.warn("Production site {} construction project ended without completed building; "
+                    + "site paused", site.id());
+            return false;
+        }
+        return true;
     }
 
     // --- Ownership capture / reassignment -----------------------------------------------------
@@ -307,7 +344,20 @@ public final class ProductionSiteService {
         }
         String territoryFaction = TerritoryBoundary.ownerAt(owners, site.position().getX() >> 4,
                 site.position().getZ() >> 4);
-        boolean territoryMatches = territoryFaction != null && !territoryFaction.isBlank()
+        if (territoryFaction == null || territoryFaction.isBlank()) {
+            // Territory removed: no faction controls the site; pause without churning ownership.
+            if (site.status() != Status.PENDING_REASSIGNMENT || site.ownerSettlementId() != null) {
+                int newRevision = site.ownershipRevision() + 1;
+                ProductionSiteRecord pending = site.withOwnership(site.factionId(), null,
+                        Status.PENDING_REASSIGNMENT, newRevision, nowTick,
+                        "pending reassignment: territory no longer claimed by any faction");
+                data.updateProductionSite(pending);
+                recordCaptureReceipt(pending.id(), newRevision, nowTick);
+                return pending;
+            }
+            return site;
+        }
+        boolean territoryMatches = !territoryFaction.isBlank()
                 && territoryFaction.equals(site.factionId());
         SettlementRecord owner = site.ownerSettlementId() == null ? null
                 : data.get(site.ownerSettlementId()).orElse(null);
@@ -345,11 +395,24 @@ public final class ProductionSiteService {
         int newRevision = fromRevision + 1;
         UUID fromSettlement = site.ownerSettlementId();
         String fromFaction = site.factionId();
+        if (fromSettlement == null && found.factionId().equals(fromFaction)) {
+            // Discover the previous owner from worker residency when reassigning from pending.
+            for (UUID workerId : site.workerNpcIds()) {
+                NpcRecord previous = data.npc(workerId).orElse(null);
+                if (previous != null && !previous.settlementId().equals(found.id())) {
+                    fromSettlement = previous.settlementId();
+                    break;
+                }
+            }
+        }
         Map<UUID, NpcRecord> originals = new LinkedHashMap<>();
         List<NpcRecord> moved = new ArrayList<>();
+        Set<UUID> oldSettlements = new LinkedHashSet<>();
+        if (fromSettlement != null) oldSettlements.add(fromSettlement);
         for (UUID workerId : site.workerNpcIds()) {
             NpcRecord npc = data.npc(workerId).orElse(null);
             if (npc == null) continue;
+            oldSettlements.add(npc.settlementId());
             if (npc.settlementId().equals(found.id()) && npc.cultureId().equals(found.cultureId())
                     && npc.factionId().equals(found.factionId())) {
                 continue;
@@ -367,8 +430,9 @@ public final class ProductionSiteService {
                 data.updateNpc(npc);
             }
             data.updateProductionSite(updatedSite);
-            if (fromSettlement != null && !fromSettlement.equals(found.id())) {
-                syncPopulation(fromSettlement);
+            transferPhysicalAsset(fromSettlement, found, site);
+            for (UUID oldId : oldSettlements) {
+                if (!oldId.equals(found.id())) syncPopulation(oldId);
             }
             syncPopulation(found.id());
             UUID transferId = ProductionOwnershipTransferRecord.deterministicId(site.id(), newRevision);
@@ -424,6 +488,29 @@ public final class ProductionSiteService {
         long dx = (long) a.getX() - b.getX();
         long dz = (long) a.getZ() - b.getZ();
         return dx * dx + dz * dz;
+    }
+
+    /** Transfers linked construction project/completed building records to the captured owner. */
+    private void transferPhysicalAsset(UUID fromSettlement, SettlementRecord toOwner, ProductionSiteRecord site)
+            throws SettlementDataException {
+        if (fromSettlement == null || fromSettlement.equals(toOwner.id())) return;
+        for (ConstructionProject project : List.copyOf(data.projectsForSettlement(fromSettlement))) {
+            if (!project.buildingId().equals(site.buildingId())
+                    || !project.origin().equals(site.position())) continue;
+            data.updateProject(new ConstructionProject(project.id(), toOwner.id(), project.buildingId(),
+                    project.dimension(), project.origin(), project.storagePos(), project.status(),
+                    project.blockIndex(), project.requiredMaterials(), project.consumedMaterials(),
+                    project.createdTick(), project.updatedTick(), project.message(), project.priority(),
+                    project.multiSourceSupply(), project.reservations(), project.rotation(),
+                    project.adaptationOperations()));
+        }
+        for (BuildingInstance building : List.copyOf(data.buildingsForSettlement(fromSettlement))) {
+            if (!building.buildingId().equals(site.buildingId())
+                    || !building.origin().equals(site.position())) continue;
+            data.removeBuilding(building.id());
+            data.addBuilding(new BuildingInstance(building.id(), toOwner.id(), building.buildingId(),
+                    building.dimension(), building.origin(), building.completedTick(), building.rotation()));
+        }
     }
 
     private void syncPopulation(UUID settlementId) throws SettlementDataException {
@@ -505,11 +592,15 @@ public final class ProductionSiteService {
         assigned.addAll(kept);
         int vacancies = desired - kept.size();
         if (vacancies > 0 && data.isSettlementActive(owner.id())) {
+            Set<UUID> constructionWorkers = new HashSet<>();
+            for (var assignment : data.workers()) {
+                constructionWorkers.add(assignment.npcId());
+            }
             List<NpcRecord> candidates = new ArrayList<>();
             for (NpcRecord npc : data.npcsForSettlement(owner.id())) {
                 if (!npc.isAlive() || !npc.isResident()) continue;
                 if (!npc.dimension().location().toString().equals(site.dimension())) continue;
-                if (assigned.contains(npc.id())) continue;
+                if (assigned.contains(npc.id()) || constructionWorkers.contains(npc.id())) continue;
                 candidates.add(npc);
             }
             candidates.sort(Comparator
@@ -748,8 +839,10 @@ public final class ProductionSiteService {
     private void deliverIfDue(ProductionSiteRecord site, Map<Long, String> owners, long nowTick)
             throws SettlementDataException {
         if (site.inventory().isEmpty()) return;
+        // Daily transfer happens at most once per processed game day; captured/pending inventory
+        // stays preserved until the next production day.
         if (site.lastProcessedDay() <= site.lastTransferDay()) return;
-        long day = site.lastProcessedDay();
+        long day = Math.max(site.lastProcessedDay(), 0L);
         UUID ownerId = site.ownerSettlementId();
         SettlementRecord owner = ownerId == null ? null : data.get(ownerId).orElse(null);
         String territory = TerritoryBoundary.ownerAt(owners, site.position().getX() >> 4,
@@ -937,27 +1030,34 @@ public final class ProductionSiteService {
                 Status.ACTIVE, 1, 1, "", List.of(), definition.dormitoryCapacity(),
                 definition.workplaceJobs(), definition.storageCapacity(), Map.of(), 0L,
                 depositCapacity, depositCapacity, day, day, -1L, now, now, "created");
-        data.addProductionSite(site);
         // Physical external facility: plan the real building project through the existing
-        // construction pipeline at the validated territory site (outside city plots).
-        com.newfrontiers.construction.ConstructionService construction =
-                com.newfrontiers.construction.ConstructionService.current().orElse(null);
-        if (server != null && construction != null) {
+        // construction pipeline before persisting an active site. Live runtime requires the
+        // construction service and an owner warehouse to supply the structure.
+        if (server != null) {
+            com.newfrontiers.construction.ConstructionService construction =
+                    com.newfrontiers.construction.ConstructionService.current().orElse(null);
+            if (construction == null) {
+                throw new SettlementDataException("construction service is unavailable for external site planning");
+            }
             var warehouse = data.centralWarehouse(owner.id()).orElse(null);
             if (warehouse == null || warehouse.containers().isEmpty()) {
-                data.removeProductionSite(site.id());
                 throw new SettlementDataException("owner settlement has no central warehouse to supply "
                         + "external production structure construction");
             }
+            ConstructionProject planned;
             try {
-                construction.planAtRotated(owner.id(), buildingId, position,
+                planned = construction.planAtRotated(owner.id(), buildingId, position,
                         warehouse.containers().getFirst(), 0);
             } catch (SettlementDataException | RuntimeException e) {
-                data.removeProductionSite(site.id());
                 throw new SettlementDataException("external production site structure could not be planned: "
                         + e.getMessage(), e);
             }
+            if (!planned.origin().equals(position)) {
+                throw new SettlementDataException("external site structure origin shifted to "
+                        + planned.origin().toShortString() + "; choose a level valid site origin");
+            }
         }
+        data.addProductionSite(site);
         return site;
     }
 
