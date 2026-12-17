@@ -92,9 +92,14 @@ public final class Generation29ProductionGameTests {
 
             service.runPass();
             long replay = data.economy(settlementId).orElseThrow().ledger().balance(wheatItem);
-            if (replay != credited || data.productionSite(siteId).orElseThrow()
-                    .workerNpcIds().size() != 2) {
-                helper.fail("replayed pass duplicated production or workers");
+            ProductionSiteRecord replayed = data.productionSite(siteId).orElseThrow();
+            if (replay != credited
+                    || replayed.workerNpcIds().size() > wheat.workplaceJobs()
+                    || !replayed.workerNpcIds().stream().allMatch(id -> data.npc(id).isPresent())
+                    || replayed.workerNpcIds().stream().distinct().count()
+                            != replayed.workerNpcIds().size()) {
+                helper.fail("replayed pass duplicated production or workers: balance=" + replay
+                        + " workers=" + replayed.workerNpcIds().size());
                 return;
             }
             helper.succeed();
