@@ -1,0 +1,181 @@
+{
+  "id": "newfrontiers:railway_maintenance_depot_eastern",
+  "display_name": "Eastern Railway Maintenance Depot",
+  "description": "Regional railway maintenance works with a stone-floored workshop bay, storage chests, workbench and covered pit-head store for track and bridge crews.",
+  "category": "WORKSHOP",
+  "stage": "camp",
+  "cultures": [
+    "newfrontiers:soviet",
+    "newfrontiers:chinese"
+  ],
+  "blocs": [
+    "newfrontiers:eastern_pact"
+  ],
+  "placement_policy": "AIR_ONLY",
+  "purpose": "railway_maintenance",
+  "unique": false,
+  "requires_create": false,
+  "priority": 120,
+  "source": "Original New Frontiers Settlement Generation 2.10 project design; CC-BY-SA-4.0",
+  "version": 1,
+  "zone": "industrial",
+  "entrance_offset": [
+    4,
+    1,
+    0
+  ],
+  "functional_offsets": [
+    [
+      2,
+      1,
+      2
+    ],
+    [
+      5,
+      1,
+      2
+    ]
+  ],
+  "residential_capacity": 0,
+  "workplace_jobs": 2,
+  "structure": {
+    "size": [
+      8,
+      5,
+      5
+    ],
+    "operations": [
+      {
+        "from": [
+          0,
+          0,
+          0
+        ],
+        "to": [
+          7,
+          0,
+          4
+        ],
+        "block": "minecraft:smooth_stone"
+      },
+      {
+        "from": [
+          0,
+          1,
+          0
+        ],
+        "to": [
+          7,
+          3,
+          4
+        ],
+        "hollow": true,
+        "block": "minecraft:stone_bricks"
+      },
+      {
+        "from": [
+          0,
+          1,
+          0
+        ],
+        "to": [
+          0,
+          3,
+          0
+        ],
+        "block": "minecraft:polished_andesite"
+      },
+      {
+        "from": [
+          7,
+          1,
+          0
+        ],
+        "to": [
+          7,
+          3,
+          0
+        ],
+        "block": "minecraft:polished_andesite"
+      },
+      {
+        "from": [
+          0,
+          1,
+          4
+        ],
+        "to": [
+          0,
+          3,
+          4
+        ],
+        "block": "minecraft:polished_andesite"
+      },
+      {
+        "from": [
+          7,
+          1,
+          4
+        ],
+        "to": [
+          7,
+          3,
+          4
+        ],
+        "block": "minecraft:polished_andesite"
+      },
+      {
+        "from": [
+          4,
+          1,
+          0
+        ],
+        "to": [
+          4,
+          2,
+          0
+        ],
+        "block": "minecraft:air"
+      },
+      {
+        "from": [
+          0,
+          4,
+          0
+        ],
+        "to": [
+          7,
+          4,
+          4
+        ],
+        "block": "minecraft:deepslate_bricks"
+      },
+      {
+        "from": [
+          2,
+          1,
+          2
+        ],
+        "to": [
+          2,
+          1,
+          2
+        ],
+        "block": "minecraft:chest"
+      },
+      {
+        "from": [
+          5,
+          1,
+          2
+        ],
+        "to": [
+          5,
+          1,
+          2
+        ],
+        "block": "minecraft:crafting_table"
+      }
+    ]
+  }
+}
