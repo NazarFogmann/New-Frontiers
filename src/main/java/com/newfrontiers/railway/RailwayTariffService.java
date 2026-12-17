@@ -136,9 +136,15 @@ public final class RailwayTariffService {
         }
         int delivered = Math.max(0, Math.min(deliveredQuantity, reservation.quantity()));
         long charged = delivered == 0 ? 0L
-                : RailwayOperatingCost.delivered(reservation.distanceBlocks(), delivered);
+                : Math.min(reservation.reservedAmount(),
+                        RailwayOperatingCost.delivered(reservation.distanceBlocks(), delivered));
         String payerRef = "tariff:" + reservation.id() + ":payer";
         String payeeRef = "tariff:" + reservation.id() + ":payee";
+        String payerReceiptKey = TreasuryOperations.currencyKey(payerId, payerRef);
+        String payeeReceiptKey = hasPayee ? TreasuryOperations.currencyKey(payeeId, payeeRef) : null;
+        boolean payerReceiptPreexisting = charged > 0L && data.isOperationApplied(payerReceiptKey);
+        boolean payeeReceiptPreexisting = hasPayee && charged > 0L
+                && data.isOperationApplied(payeeReceiptKey);
         SettlementEconomy payerPrev = null;
         SettlementEconomy payerNext = null;
         SettlementEconomy payeePrev = null;
@@ -175,19 +181,30 @@ public final class RailwayTariffService {
             data.updateRailwayTariffReservation(settled);
             wroteReservation = true;
             if (charged > 0L) {
-                TreasuryOperations.recordReceipt(data, TreasuryOperations.currencyKey(payerId, payerRef),
-                        "currency", tick);
+                TreasuryOperations.recordReceipt(data, payerReceiptKey, "currency", tick);
                 if (hasPayee) {
-                    TreasuryOperations.recordReceipt(data,
-                            TreasuryOperations.currencyKey(payeeId, payeeRef), "currency", tick);
+                    TreasuryOperations.recordReceipt(data, payeeReceiptKey, "currency", tick);
                 }
             }
             return settled;
         } catch (SettlementDataException | RuntimeException e) {
+            removeReceiptIfNew(payerReceiptKey, charged > 0L && !payerReceiptPreexisting, e);
+            removeReceiptIfNew(payeeReceiptKey, hasPayee && charged > 0L && !payeeReceiptPreexisting, e);
             rollbackReservation(reservation, wroteReservation, e);
             rollbackEconomy(payeePrev, wrotePayee, e);
             rollbackEconomy(payerPrev, wrotePayer, e);
             throw TreasuryOperations.asSettlementException(e, "railway tariff settlement failed");
+        }
+    }
+
+    private void removeReceiptIfNew(String key, boolean attempt, Throwable error) {
+        if (!attempt || key == null) {
+            return;
+        }
+        try {
+            data.removeOperationReceipt(key);
+        } catch (RuntimeException rollback) {
+            error.addSuppressed(rollback);
         }
     }
 
@@ -283,12 +300,18 @@ public final class RailwayTariffService {
             return;
         }
         RailwayAssignmentStatus status = assignment.get().status();
-        if (status == RailwayAssignmentStatus.DELIVERED
-                || status == RailwayAssignmentStatus.PARTIALLY_DELIVERED) {
+        if (status == RailwayAssignmentStatus.DELIVERED) {
             settle(reservation.id(), manifest.deliveredQuantity(), tick);
-        } else if (status.isTerminal() || status == RailwayAssignmentStatus.RECOVERY_REQUIRED) {
-            release(reservation.id(), tick, "dispatch ended as " + status);
+        } else if (status.isTerminal()) {
+            // CANCELLED/FAILED dispatches still owe the tariff for cargo physically delivered.
+            if (manifest.deliveredQuantity() > 0) {
+                settle(reservation.id(), manifest.deliveredQuantity(), tick);
+            } else {
+                release(reservation.id(), tick, "dispatch ended as " + status);
+            }
         }
+        // PARTIALLY_DELIVERED, RECOVERY_REQUIRED and active dispatches stay open so a later
+        // verified delivery or terminal transition settles the full delivered quantity.
     }
 
     public List<RailwayTariffReservation> list() {

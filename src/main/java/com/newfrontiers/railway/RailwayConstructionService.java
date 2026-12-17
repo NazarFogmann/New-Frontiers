@@ -91,10 +91,18 @@ public final class RailwayConstructionService {
     public RailwayCrew assignCrew(UUID projectId, UUID crewId, long tick)
             throws SettlementDataException {
         RailwayConstructionProject project = requireProject(projectId);
+        if (project.isTerminal()) {
+            throw new SettlementDataException("project is already terminal: " + project.status());
+        }
+        if (project.crewId() != null) {
+            throw new SettlementDataException("project already has an assigned railway crew");
+        }
         RailwayCrew crew = data.railwayCrew(crewId)
                 .orElseThrow(() -> new SettlementDataException("unknown railway crew: " + crewId));
-        if (crew.status() == RailwayCrewStatus.ASSIGNED || crew.status() == RailwayCrewStatus.CONSTRUCTING) {
-            throw new SettlementDataException("railway crew is already assigned");
+        if (crew.projectId() != null || crew.status() == RailwayCrewStatus.ASSIGNED
+                || crew.status() == RailwayCrewStatus.CONSTRUCTING
+                || crew.status() == RailwayCrewStatus.RELEASED) {
+            throw new SettlementDataException("railway crew is not available: " + crew.status());
         }
         if (!crew.settlementId().equals(project.settlementId())) {
             throw new SettlementDataException("railway crew belongs to another settlement");
@@ -121,17 +129,18 @@ public final class RailwayConstructionService {
     public RailwayCrew releaseCrew(UUID crewId, long tick) throws SettlementDataException {
         RailwayCrew crew = data.railwayCrew(crewId)
                 .orElseThrow(() -> new SettlementDataException("unknown railway crew: " + crewId));
-        if (crew.projectId() != null) {
-            data.railwayConstructionProject(crew.projectId()).ifPresent(project -> {
-                try {
-                    data.updateRailwayConstructionProject(project.withCrew(null,
-                            project.status() == RailwayConstructionStatus.IN_PROGRESS
-                                    ? RailwayConstructionStatus.PAUSED : project.status(),
-                            tick, "crew released"));
-                } catch (SettlementDataException e) {
-                    throw new IllegalStateException(e);
-                }
-            });
+        RailwayConstructionProject project = crew.projectId() == null ? null
+                : data.railwayConstructionProject(crew.projectId()).orElse(null);
+        if (project == null) {
+            project = data.railwayConstructionProjects().stream()
+                    .filter(candidate -> crew.id().equals(candidate.crewId()))
+                    .findFirst().orElse(null);
+        }
+        if (project != null && crew.id().equals(project.crewId())) {
+            data.updateRailwayConstructionProject(project.withCrew(null,
+                    project.status() == RailwayConstructionStatus.IN_PROGRESS
+                            ? RailwayConstructionStatus.PAUSED : project.status(),
+                    tick, "crew released"));
         }
         RailwayCrew released = crew.withAssignment(null, RailwayCrewStatus.IDLE, crew.position(), tick,
                 "released");
@@ -172,7 +181,12 @@ public final class RailwayConstructionService {
             geometry = RailwayGeometryPlanner.plan(segment.id(), selected.path(),
                     RailwayGeometryPlanner.DEFAULT_TANGENT, world, segment.dimension(),
                     selected.kind());
-        } catch (IllegalArgumentException e) {
+        } catch (RuntimeException e) {
+            try {
+                data.removeRailwaySegment(segment.id());
+            } catch (SettlementDataException rollback) {
+                e.addSuppressed(rollback);
+            }
             data.updateRailwayRouteDecision(decision.withStatus(RailwayRouteStatus.CANCELLED,
                     "selected route geometry rejected: " + e.getMessage()));
             return new PlanResult(decision, null, null);
@@ -224,17 +238,66 @@ public final class RailwayConstructionService {
             data.updateRailwayConstructionProject(blocked);
             return blocked;
         }
+        RailwaySegment segment = requireSegment(project);
+        RailwayRouteDecision decision = requireDecision(project);
+        if (project.estimatedCost().isEmpty()) {
+            RailwayConstructionProject funded = project.withReservation(null,
+                    RailwayConstructionStatus.FUNDED, tick,
+                    "funded: zero-cost route requires no material reservation");
+            data.updateRailwayConstructionProject(funded);
+            data.updateRailwaySegment(segment.withStatus(RailwaySegmentStatus.FUNDED, tick,
+                    "funded (zero-cost route)"));
+            data.updateRailwayRouteDecision(decision.withStatus(RailwayRouteStatus.FUNDED,
+                    "funded (zero-cost route)"));
+            return funded;
+        }
         RailwayFundingReservation reservation = funding.reserve(project.id(), project.settlementId(),
                 project.estimatedCost(), tick);
         RailwayConstructionProject funded = project.withReservation(reservation.id(),
                 RailwayConstructionStatus.FUNDED, tick,
                 "funded with reservation " + reservation.id());
-        data.updateRailwayConstructionProject(funded);
-        RailwaySegment segment = requireSegment(funded);
-        data.updateRailwaySegment(segment.withStatus(RailwaySegmentStatus.FUNDED, tick, "funded"));
-        data.updateRailwayRouteDecision(requireDecision(funded).withStatus(RailwayRouteStatus.FUNDED,
-                "funded"));
-        return funded;
+        RailwaySegment fundedSegment = segment.withStatus(RailwaySegmentStatus.FUNDED, tick, "funded");
+        RailwayRouteDecision fundedDecision = decision.withStatus(RailwayRouteStatus.FUNDED, "funded");
+        boolean wroteProject = false;
+        boolean wroteSegment = false;
+        boolean wroteDecision = false;
+        try {
+            data.updateRailwayConstructionProject(funded);
+            wroteProject = true;
+            data.updateRailwaySegment(fundedSegment);
+            wroteSegment = true;
+            data.updateRailwayRouteDecision(fundedDecision);
+            wroteDecision = true;
+            return funded;
+        } catch (SettlementDataException | RuntimeException e) {
+            try {
+                funding.release(reservation.id(), tick);
+            } catch (SettlementDataException | EconomyDataException | RuntimeException releaseError) {
+                e.addSuppressed(releaseError);
+            }
+            if (wroteDecision) {
+                try {
+                    data.updateRailwayRouteDecision(decision);
+                } catch (SettlementDataException | RuntimeException rollback) {
+                    e.addSuppressed(rollback);
+                }
+            }
+            if (wroteSegment) {
+                try {
+                    data.updateRailwaySegment(segment);
+                } catch (SettlementDataException | RuntimeException rollback) {
+                    e.addSuppressed(rollback);
+                }
+            }
+            if (wroteProject) {
+                try {
+                    data.updateRailwayConstructionProject(project);
+                } catch (SettlementDataException | RuntimeException rollback) {
+                    e.addSuppressed(rollback);
+                }
+            }
+            throw e;
+        }
     }
 
     public RailwayConstructionProject start(UUID projectId, long tick)
@@ -251,26 +314,41 @@ public final class RailwayConstructionService {
             data.updateRailwayConstructionProject(waiting);
             throw new SettlementDataException("project needs an assigned railway crew");
         }
-        if (project.reservationId() == null) {
-            throw new SettlementDataException("project has no funding reservation");
+        RailwayCrew crew = data.railwayCrew(project.crewId()).orElse(null);
+        if (crew == null || crew.status() == RailwayCrewStatus.RELEASED
+                || crew.status() == RailwayCrewStatus.IDLE
+                || !project.id().equals(crew.projectId())) {
+            RailwayConstructionProject waiting = project.withCrew(null,
+                    RailwayConstructionStatus.WAITING_FOR_CREW, tick,
+                    "assigned crew is missing, released or unassigned");
+            data.updateRailwayConstructionProject(waiting);
+            throw new SettlementDataException("project crew is missing, released or unassigned");
         }
-        RailwayFundingReservation reservation = data.railwayFundingReservation(project.reservationId())
-                .orElseThrow(() -> new SettlementDataException("funding reservation missing"));
-        if (reservation.status() == RailwayFundingStatus.RESERVED) {
-            funding.consume(reservation.id(), tick);
-        } else if (reservation.status() != RailwayFundingStatus.CONSUMED) {
-            throw new SettlementDataException("funding reservation is not payable: " + reservation.status());
+        if (!project.estimatedCost().isEmpty()) {
+            if (project.reservationId() == null) {
+                throw new SettlementDataException("project has no funding reservation");
+            }
+            RailwayFundingReservation reservation = data.railwayFundingReservation(project.reservationId())
+                    .orElseThrow(() -> new SettlementDataException("funding reservation missing"));
+            if (reservation.status() == RailwayFundingStatus.RESERVED) {
+                funding.consume(reservation.id(), tick);
+            } else if (reservation.status() != RailwayFundingStatus.CONSUMED) {
+                throw new SettlementDataException("funding reservation is not payable: " + reservation.status());
+            }
+        } else if (project.reservationId() != null) {
+            RailwayFundingReservation reservation = data.railwayFundingReservation(project.reservationId())
+                    .orElse(null);
+            if (reservation != null && reservation.status() == RailwayFundingStatus.RESERVED) {
+                funding.consume(reservation.id(), tick);
+            }
         }
         RailwayConstructionProject started = project.withStatus(
                 RailwayConstructionStatus.IN_PROGRESS, tick, "construction started");
         data.updateRailwayConstructionProject(started);
         data.updateRailwaySegment(requireSegment(started)
                 .withStatus(RailwaySegmentStatus.CONSTRUCTING, tick, "construction started"));
-        RailwayCrew crew = data.railwayCrew(project.crewId()).orElse(null);
-        if (crew != null) {
-            data.updateRailwayCrew(crew.withStatus(RailwayCrewStatus.CONSTRUCTING, tick,
-                    "constructing project " + project.id()));
-        }
+        data.updateRailwayCrew(crew.withStatus(RailwayCrewStatus.CONSTRUCTING, tick,
+                "constructing project " + project.id()));
         return started;
     }
 
@@ -299,7 +377,7 @@ public final class RailwayConstructionService {
             StepResult result = placeStep(project, segment, index, tick);
             if (!result.success()) {
                 RailwayConstructionProject blocked = project.withStatus(
-                        statusFor(result.outcome()), tick, result.message());
+                        statusFor(result.outcome()), tick, result.message()).withLastProcessed(tick);
                 data.updateRailwayConstructionProject(blocked);
                 data.updateRailwaySegment(segment.withStatus(RailwaySegmentStatus.BLOCKED, tick,
                         result.message()));
@@ -307,7 +385,7 @@ public final class RailwayConstructionService {
             }
             int nextCursor = result.nextCursor();
             project = project.withClearedPending(nextCursor, project.placed() + 1, tick,
-                    result.message());
+                    result.message()).withLastProcessed(tick);
             data.updateRailwayConstructionProject(project);
             segment = segment.withProgress(nextCursor, tick, result.message());
             data.updateRailwaySegment(segment);
@@ -433,7 +511,8 @@ public final class RailwayConstructionService {
     private AdvanceResult finish(RailwayConstructionProject project, RailwaySegment segment, long tick,
             int placedThisCall) throws SettlementDataException {
         RailwayConstructionProject validating = project.withStatus(
-                RailwayConstructionStatus.VALIDATING, tick, "construction complete; awaiting Create verification");
+                RailwayConstructionStatus.VALIDATING, tick, "construction complete; awaiting Create verification")
+                .withLastProcessed(tick);
         data.updateRailwayConstructionProject(validating);
         data.updateRailwaySegment(segment.withStatus(RailwaySegmentStatus.COMPLETED, tick,
                 "physical placement complete; awaiting Create verification"));
@@ -449,21 +528,22 @@ public final class RailwayConstructionService {
         if (adapter == null || !adapter.available()) {
             RailwayConstructionProject blocked = project.withStatus(
                     RailwayConstructionStatus.BLOCKED_BY_CREATE, tick,
-                    "Create adapter unavailable; physical track cannot be verified");
+                    "Create adapter unavailable; physical track cannot be verified").withLastProcessed(tick);
             data.updateRailwayConstructionProject(blocked);
             return blocked;
         }
         String failure = verifyGeometry(project, segment);
         if (failure != null) {
             RailwayConstructionProject blocked = project.withStatus(
-                    RailwayConstructionStatus.BLOCKED_BY_CREATE, tick, failure);
+                    RailwayConstructionStatus.BLOCKED_BY_CREATE, tick, failure).withLastProcessed(tick);
             data.updateRailwayConstructionProject(blocked);
             data.updateRailwaySegment(segment.withStatus(RailwaySegmentStatus.CONSTRUCTING, tick,
                     "Create track/curve verification failed: " + failure));
             return blocked;
         }
         RailwayConstructionProject completed = project.withStatus(
-                RailwayConstructionStatus.COMPLETED, tick, "Create verified the operational track");
+                RailwayConstructionStatus.COMPLETED, tick, "Create verified the operational track")
+                .withLastProcessed(tick);
         data.updateRailwayConstructionProject(completed);
         data.updateRailwaySegment(segment.withStatus(RailwaySegmentStatus.OPERATIONAL, tick,
                 "Create verified the operational track"));
@@ -541,7 +621,7 @@ public final class RailwayConstructionService {
     public RailwayConstructionProject reconcile(UUID projectId, long tick)
             throws SettlementDataException {
         RailwayConstructionProject project = requireProject(projectId);
-        if (project.cursor() >= project.total()) {
+        if (!reconciliationAllowed(project.status()) || project.cursor() >= project.total()) {
             return project;
         }
         RailwaySegment segment = requireSegment(project);
@@ -549,7 +629,7 @@ public final class RailwayConstructionService {
         StepResult result = placeStep(project, segment, index, tick);
         if (result.success()) {
             RailwayConstructionProject reconciled = project.withClearedPending(result.nextCursor(),
-                    project.placed() + 1, tick, "reconciled " + result.message());
+                    project.placed() + 1, tick, "reconciled " + result.message()).withLastProcessed(tick);
             data.updateRailwayConstructionProject(reconciled);
             data.updateRailwaySegment(segment.withProgress(result.nextCursor(), tick,
                     "reconciled " + result.message()));
@@ -557,9 +637,16 @@ public final class RailwayConstructionService {
         }
         RailwayConstructionProject blocked = project.withStatus(
                 RailwayConstructionStatus.RECOVERY_REQUIRED, tick,
-                "reconciliation could not verify the cursor: " + result.message());
+                "reconciliation could not verify the cursor: " + result.message()).withLastProcessed(tick);
         data.updateRailwayConstructionProject(blocked);
         return blocked;
+    }
+
+    private static boolean reconciliationAllowed(RailwayConstructionStatus status) {
+        return switch (status) {
+            case IN_PROGRESS, RECOVERY_REQUIRED, BLOCKED_BY_UNLOADED_CHUNK, BLOCKED_BY_CREATE -> true;
+            default -> false;
+        };
     }
 
     private static RailwayConstructionStatus statusFor(RailwayTrackBuilder.Outcome outcome) {

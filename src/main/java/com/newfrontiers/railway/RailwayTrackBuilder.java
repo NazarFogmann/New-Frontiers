@@ -69,8 +69,13 @@ public final class RailwayTrackBuilder {
         if (!world.isChunkLoaded(dimension, rail)) {
             return Result.failed(Outcome.BLOCKED_UNLOADED, index, "chunk is not loaded");
         }
-        if (world.blockIdAt(dimension, rail).equals(TRACK_BLOCK)) {
+        String railBlock = world.blockIdAt(dimension, rail);
+        if (railBlock.equals(TRACK_BLOCK)) {
             return new Result(Outcome.ALREADY_PRESENT, index, "track already present");
+        }
+        if (!world.isReplaceable(dimension, rail)) {
+            return Result.failed(Outcome.BLOCKED_OBSTRUCTION, index,
+                    "non-replaceable block at rail position: " + railBlock);
         }
         if (world.hasBlockEntity(dimension, rail) || world.hasBlockEntity(dimension, rail.above())) {
             return Result.failed(Outcome.BLOCKED_OBSTRUCTION, index, "block entity at rail position");

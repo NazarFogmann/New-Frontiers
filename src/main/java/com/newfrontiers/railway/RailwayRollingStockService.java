@@ -14,6 +14,8 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Autonomous station and rolling-stock construction using real Create blocks and real assembly.
@@ -31,6 +33,8 @@ public final class RailwayRollingStockService {
     public static final String TRACK_BLOCK = RailwayTrackBuilder.TRACK_BLOCK;
     public static final String CASING_BLOCK = "create:railway_casing";
     public static final String POSTBOX_BLOCK = "create:white_postbox[facing=south]";
+    private static final String POSTBOX_ID = "create:white_postbox";
+    private static final Logger LOGGER = LoggerFactory.getLogger(RailwayRollingStockService.class);
 
     private final NewFrontiersWorldData data;
     private final RailwayWorld world;
@@ -76,12 +80,28 @@ public final class RailwayRollingStockService {
         if (data.get(settlementId).isEmpty()) {
             throw new SettlementDataException("unknown settlement: " + settlementId);
         }
+        if (!data.isSettlementActive(settlementId)) {
+            throw new SettlementDataException("settlement is not active: " + settlementId);
+        }
         Waypoint waypoint = data.waypoint(waypointId)
                 .orElseThrow(() -> new SettlementDataException("unknown waypoint: " + waypointId));
-        ResourceKey<Level> dimension = waypoint.dimension();
-        if (!world.isChunkLoaded(dimension, stationPosition) || !world.isChunkLoaded(dimension, portPosition)) {
-            throw new SettlementDataException("station/port chunks are not loaded");
+        if (!waypoint.settlementId().equals(settlementId)) {
+            throw new SettlementDataException("waypoint does not belong to settlement " + settlementId);
         }
+        if (data.railwayStations().stream()
+                .anyMatch(existing -> existing.waypointId().equals(waypointId))) {
+            throw new SettlementDataException("waypoint is already associated with a railway station");
+        }
+        ResourceKey<Level> dimension = waypoint.dimension();
+        if (stationPosition == null || trackPosition == null || portPosition == null) {
+            throw new SettlementDataException("station, track and port positions are required");
+        }
+        if (!world.isChunkLoaded(dimension, stationPosition) || !world.isChunkLoaded(dimension, portPosition)
+                || !world.isChunkLoaded(dimension, trackPosition)) {
+            throw new SettlementDataException("station/port/track chunks are not loaded");
+        }
+        preflightPlaceable(dimension, stationPosition, STATION_BLOCK, "station position");
+        preflightPlaceable(dimension, portPosition, POSTBOX_ID, "station port position");
         if (!world.place(dimension, stationPosition, STATION_BLOCK)) {
             throw new SettlementDataException("could not place Create station block");
         }
@@ -114,6 +134,12 @@ public final class RailwayRollingStockService {
 
     public TrainBuildResult buildTrain(UUID segmentId, boolean fromStart, UUID settlementId,
             String presetId, String name, long tick) throws SettlementDataException {
+        if (data.get(settlementId).isEmpty()) {
+            throw new SettlementDataException("unknown settlement: " + settlementId);
+        }
+        if (!data.isSettlementActive(settlementId)) {
+            throw new SettlementDataException("settlement is not active: " + settlementId);
+        }
         RailwaySegment segment = data.railwaySegment(segmentId)
                 .orElseThrow(() -> new SettlementDataException("unknown railway segment: " + segmentId));
         RailwayTrainPreset preset = catalog.train(presetId);
@@ -132,9 +158,13 @@ public final class RailwayRollingStockService {
         RailwayStation station = data.railwayStations().stream()
                 .filter(candidate -> candidate.waypointId().equals(
                         fromStart ? segment.sourceWaypointId() : segment.destinationWaypointId()))
+                .filter(candidate -> candidate.status() == RailwayStationStatus.VALID)
                 .findFirst()
                 .orElseThrow(() -> new SettlementDataException(
-                        "no station association exists at the selected segment end"));
+                        "no valid station association exists at the selected segment end"));
+        if (!station.settlementId().equals(settlementId)) {
+            throw new SettlementDataException("station does not belong to settlement " + settlementId);
+        }
         CreateRailwayAdapter.StationSnapshot stationSnapshot = adapter.station(station.createStationId())
                 .orElseThrow(() -> new SettlementDataException("real Create station is unavailable"));
         BlockPos stationTrack = nearestPathPoint(path, stationSnapshot.position());
@@ -148,51 +178,123 @@ public final class RailwayRollingStockService {
         }
         int direction = direction(path, start);
         ResourceKey<Level> dimension = segment.dimension();
-        List<BlockPos> placed = new ArrayList<>();
+        List<CarriageBlock> carriageBlocks = new ArrayList<>();
+        List<GlueSpan> glueSpans = new ArrayList<>();
         int carriageOffset = 1;
         for (String carriageId : preset.carriages()) {
             RailwayCarriagePreset carriage = catalog.carriage(carriageId);
             for (RailwayCarriagePreset.BlockPlacement block : carriage.blocks()) {
                 BlockPos position = offset(stationTrack, alongX, direction,
                         carriageOffset + block.forward(), block.up());
-                if (!place(dimension, position, orient(block.state(), alongX, direction))) {
-                    throw new SettlementDataException("could not place carriage block for "
-                            + carriageId + " at " + position.toShortString());
-                }
-                placed.add(position);
+                String state = orient(block.state(), alongX, direction);
+                carriageBlocks.add(new CarriageBlock(position, state, baseBlockId(state)));
             }
             for (RailwayCarriagePreset.GlueSpan span : carriage.glue()) {
-                BlockPos first = offset(stationTrack, alongX, direction,
-                        carriageOffset + span.fromForward(), 1);
-                BlockPos last = offset(stationTrack, alongX, direction,
-                        carriageOffset + span.toForward(), 1);
-                if (!adapter.glueArea(dimension, first, last)) {
-                    throw new SettlementDataException("could not glue carriage " + carriageId);
-                }
+                glueSpans.add(new GlueSpan(carriageId,
+                        offset(stationTrack, alongX, direction,
+                                carriageOffset + span.fromForward(), 1),
+                        offset(stationTrack, alongX, direction,
+                                carriageOffset + span.toForward(), 1)));
             }
             carriageOffset += carriage.length() + carriage.gapAfter();
         }
-        Optional<UUID> assembled = adapter.assembleTrainAt(dimension, stationSnapshot.position(),
-                UUID.randomUUID());
-        if (assembled.isEmpty()) {
-            throw new SettlementDataException("Create did not assemble train preset " + presetId);
+        for (CarriageBlock block : carriageBlocks) {
+            preflightPlaceable(dimension, block.position(), block.blockId(),
+                    "carriage block at " + block.position().toShortString());
         }
-        RailwayTrain train = trains.register(assembled.get(), tick);
-        if (name != null && !name.isBlank()) {
-            try {
-                Class<?> create = Class.forName("com.simibubi.create.Create");
-                Object manager = create.getField("RAILWAYS").get(null);
-                Object raw = ((java.util.Map<?, ?>) manager.getClass().getField("trains").get(manager))
-                        .get(assembled.get());
-                if (raw != null) {
-                    java.lang.reflect.Field nameField = raw.getClass().getField("name");
-                    nameField.set(raw, net.minecraft.network.chat.Component.literal(name));
+        List<BlockPos> placed = new ArrayList<>();
+        List<BlockPos> newlyPlaced = new ArrayList<>();
+        try {
+            for (CarriageBlock block : carriageBlocks) {
+                boolean alreadyPresent = world.blockIdAt(dimension, block.position())
+                        .equals(block.blockId());
+                if (!alreadyPresent) {
+                    if (!place(dimension, block.position(), block.state())) {
+                        throw new SettlementDataException("could not place carriage block at "
+                                + block.position().toShortString());
+                    }
+                    newlyPlaced.add(block.position());
                 }
-            } catch (ReflectiveOperationException ignored) {
-                // The train is still real and registered; only its display name is cosmetic.
+                placed.add(block.position());
+            }
+            for (GlueSpan span : glueSpans) {
+                if (!adapter.glueArea(dimension, span.first(), span.last())) {
+                    throw new SettlementDataException("could not glue carriage " + span.carriageId());
+                }
+            }
+            Optional<UUID> assembled = adapter.assembleTrainAt(dimension, stationSnapshot.position(),
+                    UUID.randomUUID());
+            if (assembled.isEmpty()) {
+                throw new SettlementDataException("Create did not assemble train preset " + presetId);
+            }
+            RailwayTrain train = trains.register(assembled.get(), tick);
+            if (name != null && !name.isBlank()) {
+                // The adapter has no display-name API; keep the legacy direct Create reflection for
+                // this cosmetic-only field write and ignore failures.
+                try {
+                    Class<?> create = Class.forName("com.simibubi.create.Create");
+                    Object manager = create.getField("RAILWAYS").get(null);
+                    Object raw = ((java.util.Map<?, ?>) manager.getClass().getField("trains").get(manager))
+                            .get(assembled.get());
+                    if (raw != null) {
+                        java.lang.reflect.Field nameField = raw.getClass().getField("name");
+                        nameField.set(raw, net.minecraft.network.chat.Component.literal(name));
+                    }
+                } catch (ReflectiveOperationException ignored) {
+                    // The train is still real and registered; only its display name is cosmetic.
+                }
+            }
+            return new TrainBuildResult(train, station, List.copyOf(placed));
+        } catch (SettlementDataException | RuntimeException e) {
+            rollbackNewlyPlaced(dimension, newlyPlaced, e);
+            throw e;
+        }
+    }
+
+    private record CarriageBlock(BlockPos position, String state, String blockId) {
+    }
+
+    private record GlueSpan(String carriageId, BlockPos first, BlockPos last) {
+    }
+
+    private void preflightPlaceable(ResourceKey<Level> dimension, BlockPos position, String expectedId,
+            String label) throws SettlementDataException {
+        if (!world.isChunkLoaded(dimension, position)) {
+            throw new SettlementDataException(label + " chunk is not loaded");
+        }
+        String existing = world.blockIdAt(dimension, position);
+        if (existing.isEmpty()) {
+            throw new SettlementDataException(label + " chunk is not loaded");
+        }
+        boolean expected = existing.equals(expectedId);
+        if (world.hasBlockEntity(dimension, position) && !expected) {
+            throw new SettlementDataException(label + " is occupied by a block entity: " + existing);
+        }
+        if (!world.isReplaceable(dimension, position) && !expected) {
+            throw new SettlementDataException(label + " is obstructed by non-replaceable block "
+                    + existing);
+        }
+    }
+
+    private void rollbackNewlyPlaced(ResourceKey<Level> dimension, List<BlockPos> newlyPlaced,
+            Throwable cause) {
+        for (int index = newlyPlaced.size() - 1; index >= 0; index--) {
+            BlockPos position = newlyPlaced.get(index);
+            try {
+                if (!world.place(dimension, position, "minecraft:air")) {
+                    LOGGER.error("Railway rolling-stock rollback could not clear {} at {} after {}",
+                            position.toShortString(), dimension.location(), cause.getMessage());
+                }
+            } catch (RuntimeException rollback) {
+                LOGGER.error("Railway rolling-stock rollback threw clearing {} at {}: {}",
+                        position.toShortString(), dimension.location(), rollback.getMessage());
             }
         }
-        return new TrainBuildResult(train, station, List.copyOf(placed));
+    }
+
+    private static String baseBlockId(String state) {
+        int bracket = state.indexOf('[');
+        return bracket >= 0 ? state.substring(0, bracket) : state;
     }
 
     private static BlockPos offset(BlockPos stationTrack, boolean alongX, int direction,
