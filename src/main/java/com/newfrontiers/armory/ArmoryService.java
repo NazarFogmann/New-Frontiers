@@ -196,7 +196,8 @@ public final class ArmoryService {
                 ItemStack stack = warehouse.container().getItem(slot);
                 if (!stack.isEmpty() && stack.is(item)) physical += stack.getCount();
             }
-            long reserved = WarehouseReservations.reservedForItem(reservations, warehouse.pos(), itemId);
+            String dimension = warehouse.level().dimension().location().toString();
+            long reserved = WarehouseReservations.reservedForItem(reservations, dimension, warehouse.pos(), itemId);
             total += (int) WarehouseReservations.available(physical, reserved);
         }
         return total;
@@ -217,7 +218,8 @@ public final class ArmoryService {
                 ItemStack stack = container.getItem(slot);
                 if (!stack.isEmpty() && stack.is(item)) physical += stack.getCount();
             }
-            long reserved = WarehouseReservations.reservedForItem(reservations, warehouse.pos(), itemId);
+            String dimension = warehouse.level().dimension().location().toString();
+            long reserved = WarehouseReservations.reservedForItem(reservations, dimension, warehouse.pos(), itemId);
             int allowed = (int) Math.min(remaining, WarehouseReservations.available(physical, reserved));
             if (allowed <= 0) continue;
             int takenHere = 0;
@@ -726,11 +728,33 @@ public final class ArmoryService {
 
     // ---------------------------------------------------------------- procurement
 
+    private boolean hasAnyProcurementReceipt(UUID transactionId, UUID settlementId) {
+        if (transactionId == null) return false;
+        String id = transactionId.toString();
+        if (data.isOperationApplied("armory-procurement:" + id + ":delivered")) return true;
+        if (data.isOperationApplied(TreasuryOperations.currencyKey(settlementId,
+                "armory-procurement:" + id + ":debit"))) return true;
+        if (data.isOperationApplied(TreasuryOperations.currencyKey(settlementId,
+                "armory-procurement-refund:" + id))) return true;
+        for (var receipt : data.operationReceipts()) {
+            String key = receipt.operationKey();
+            if (key.endsWith(":armory-procurement:" + id + ":debit")
+                    || key.endsWith(":armory-procurement-refund:" + id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public synchronized ArmoryRecords.ProcurementRecord procure(UUID transactionId, UUID settlementId,
                                                                ResourceLocation itemId, int quantity, long tick) {
         if (transactionId == null) throw new IllegalArgumentException("procurement transaction id is required");
         Optional<ArmoryRecords.ProcurementRecord> existing = data.armoryProcurement(transactionId);
         if (existing.isPresent()) return existing.get();
+        if (hasAnyProcurementReceipt(transactionId, settlementId)) {
+            throw new IllegalArgumentException("procurement transaction already applied and audit record "
+                    + "evicted; refusing replay: " + transactionId);
+        }
         SettlementRecord payer = settlements.get(settlementId).orElse(null);
         if (payer == null) throw new IllegalArgumentException("unknown payer settlement: " + settlementId);
         ArmoryCatalog.Entry entry;
@@ -777,25 +801,31 @@ public final class ArmoryService {
 
     private ArmoryRecords.ProcurementRecord completeProcurement(ArmoryRecords.ProcurementRecord input,
                                                                  Warehouse destination, long tick) {
-        ArmoryRecords.ProcurementRecord record = data.armoryProcurement(input.id()).orElse(input);
+        Optional<ArmoryRecords.ProcurementRecord> live = data.armoryProcurement(input.id());
+        ArmoryRecords.ProcurementRecord record = live.orElse(input);
         if (record.status() != ArmoryRecords.ProcurementRecord.Status.PENDING) return record;
         String deliveredReceipt = "armory-procurement:" + record.id() + ":delivered";
         String debitRef = "armory-procurement:" + record.id() + ":debit";
         String refundRef = "armory-procurement-refund:" + record.id();
-        if (record.debited()) {
-            if (data.isOperationApplied(deliveredReceipt)) {
-                ArmoryRecords.ProcurementRecord completed = record.withState(true,
-                        ArmoryRecords.ProcurementRecord.Status.COMPLETED, tick,
-                        "delivery receipt verified; completed without reinserting items");
-                try {
-                    data.putArmoryProcurement(completed);
-                } catch (SettlementDataException | RuntimeException e) {
-                    LOGGER.error("Procurement {} delivered with receipt but completion persist failed: {}",
-                            record.id(), e.getMessage());
-                    return record;
-                }
-                return completed;
+        if (data.isOperationApplied(deliveredReceipt)) {
+            if (live.isEmpty()) {
+                LOGGER.error("Procurement {} delivered receipt exists but audit record is missing; refusing replay",
+                        input.id());
+                return record;
             }
+            ArmoryRecords.ProcurementRecord completed = record.withState(true,
+                    ArmoryRecords.ProcurementRecord.Status.COMPLETED, tick,
+                    "delivery receipt verified; completed without reinserting items");
+            try {
+                data.putArmoryProcurement(completed);
+            } catch (SettlementDataException | RuntimeException e) {
+                LOGGER.error("Procurement {} delivered with receipt but completion persist failed: {}",
+                        record.id(), e.getMessage());
+                return record;
+            }
+            return completed;
+        }
+        if (record.debited()) {
             LOGGER.warn("Armory procurement {} was debited without delivery receipt; refunding idempotently",
                     record.id());
             return refundProcurement(record, tick,
@@ -848,7 +878,8 @@ public final class ArmoryService {
                     return completed;
                 }
                 if (inserted > 0) {
-                    access.extract(record.itemId(), inserted);
+                    checkProcurementRollbackExtract(access, record.itemId(), inserted,
+                            "procurement " + record.id() + " delivery");
                     inserted = 0;
                 }
             } catch (SettlementDataException | RuntimeException deliveryError) {
@@ -858,11 +889,8 @@ public final class ArmoryService {
                     return debited;
                 }
                 if (inserted > 0) {
-                    try {
-                        access.extract(record.itemId(), inserted);
-                    } catch (RuntimeException rollback) {
-                        deliveryError.addSuppressed(rollback);
-                    }
+                    checkProcurementRollbackExtract(access, record.itemId(), inserted,
+                            "procurement " + record.id() + " catch");
                 }
                 LOGGER.warn("Procurement {} physical delivery failed after debit: {}",
                         record.id(), deliveryError.getMessage());
@@ -886,6 +914,20 @@ public final class ArmoryService {
             } catch (SettlementDataException ignored) {
                 return record;
             }
+        }
+    }
+
+    private static void checkProcurementRollbackExtract(MinecraftContainerAccess access,
+            ResourceLocation itemId, int expected, String context) {
+        try {
+            int extracted = access.extract(itemId, expected);
+            if (extracted != expected) {
+                LOGGER.error("ARMORY ROLLBACK INCOMPLETE ({}): extracted {}/{} of {} from destination",
+                        context, extracted, expected, itemId);
+            }
+        } catch (RuntimeException e) {
+            LOGGER.error("ARMORY ROLLBACK FAILED ({}): extracting {}x{} failed: {}",
+                    context, expected, itemId, e.getMessage());
         }
     }
 
@@ -1293,16 +1335,35 @@ public final class ArmoryService {
                     ArmoryRecords.PurseRecord previousPurse = data.npcPurse(record.npcId()).orElse(null);
                     ArmoryRecords.MoneyLootRecord previousLoot = data.moneyLoot(lootId).orElse(null);
                     ArmoryRecords.DeathRecoveryRecord previousRecord = record;
-                    long balance = previousPurse != null && previousPurse.balance() > 0L
-                            ? previousPurse.balance() : 0L;
+                    String deathPurseRef = "npc-death-loot:" + record.id() + ":purse";
                     long seed = record.id().getMostSignificantBits() ^ record.id().getLeastSignificantBits()
                             ^ record.npcId().getMostSignificantBits()
                             ^ record.npcId().getLeastSignificantBits();
-                    long amount = deterministicLootAmount(balance, seed);
+                    boolean alreadyDebited = previousPurse != null
+                            && previousPurse.hasReference(deathPurseRef);
+                    long amount;
+                    if (alreadyDebited) {
+                        long recovered = -1L;
+                        for (ArmoryRecords.PurseTxn purseTxn : previousPurse.transactions()) {
+                            if (deathPurseRef.equals(purseTxn.reference())) {
+                                recovered = Math.max(0L, -purseTxn.amount());
+                                break;
+                            }
+                        }
+                        if (recovered < 0L) {
+                            LOGGER.error("Armory recovery {} purse reference {} exists without journal amount; "
+                                    + "refusing to debit again", record.id(), deathPurseRef);
+                            recovered = 0L;
+                        }
+                        amount = recovered;
+                    } else {
+                        long balance = previousPurse != null && previousPurse.balance() > 0L
+                                ? previousPurse.balance() : 0L;
+                        amount = deterministicLootAmount(balance, seed);
+                    }
                     try {
-                        if (amount > 0L && previousPurse != null) {
-                            data.putNpcPurse(previousPurse.withTxn(-amount,
-                                    "npc-death-loot:" + record.id() + ":purse", tick));
+                        if (!alreadyDebited && amount > 0L && previousPurse != null) {
+                            data.putNpcPurse(previousPurse.withTxn(-amount, deathPurseRef, tick));
                         }
                         data.putMoneyLoot(new ArmoryRecords.MoneyLootRecord(lootId, record.npcId(),
                                 record.dimension(), record.deathPos(), amount, seed,
@@ -1311,11 +1372,13 @@ public final class ArmoryService {
                         data.putDeathRecovery(record);
                         TreasuryOperations.recordReceipt(data, moneyKey, "armory-death", tick);
                     } catch (SettlementDataException | RuntimeException e) {
-                        try {
-                            if (previousPurse != null) data.putNpcPurse(previousPurse);
-                            else data.removeNpcPurse(record.npcId());
-                        } catch (SettlementDataException | RuntimeException rollback) {
-                            e.addSuppressed(rollback);
+                        if (!alreadyDebited) {
+                            try {
+                                if (previousPurse != null) data.putNpcPurse(previousPurse);
+                                else data.removeNpcPurse(record.npcId());
+                            } catch (SettlementDataException | RuntimeException rollback) {
+                                e.addSuppressed(rollback);
+                            }
                         }
                         try {
                             if (previousLoot != null) data.putMoneyLoot(previousLoot);
