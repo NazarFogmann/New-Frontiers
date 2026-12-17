@@ -36,6 +36,9 @@ public final class RailwayService {
     private final RailwayStationVisitRecorder visits;
     private final RailwayStationVisitService visitService;
     private final RailwayTariffService tariffs;
+    private final RailwayInfrastructureService infrastructure;
+    private final RailwayMaintenanceService maintenance;
+    private final com.newfrontiers.core.persistence.NewFrontiersWorldData data;
     private final SimulationScheduler scheduler;
     private final MinecraftServer server;
     private boolean active = true;
@@ -47,6 +50,8 @@ public final class RailwayService {
             RailwayConstructionService construction, RailwayRollingStockService rollingStock,
             RailwayStationSurveyService stationSurveys, RailwayStationVisitRecorder visits,
             RailwayStationVisitService visitService, RailwayTariffService tariffs,
+            RailwayInfrastructureService infrastructure, RailwayMaintenanceService maintenance,
+            com.newfrontiers.core.persistence.NewFrontiersWorldData data,
             SimulationScheduler scheduler, MinecraftServer server) {
         this.adapter = adapter;
         this.stations = stations;
@@ -61,6 +66,9 @@ public final class RailwayService {
         this.visits = visits;
         this.visitService = visitService;
         this.tariffs = tariffs;
+        this.infrastructure = infrastructure;
+        this.maintenance = maintenance;
+        this.data = data;
         this.scheduler = scheduler;
         this.server = server;
     }
@@ -93,18 +101,30 @@ public final class RailwayService {
         RailwayStationVisitRecorder visitRecorder = new RailwayStationVisitRecorder();
         RailwayStationVisitService visitService = new RailwayStationVisitService(
                 settlements.worldData(), adapter, visitRecorder, server);
+        RailwayInfrastructureService infrastructureService = new RailwayInfrastructureService(
+                settlements.worldData(), server, adapter);
+        RailwayMaintenanceService maintenanceService = new RailwayMaintenanceService(
+                settlements.worldData(), server, infrastructureService);
+        infrastructureService.bindMaintenance(maintenanceService);
         RailwayService service = new RailwayService(adapter, stationService, trainService, routeService,
                 cargoService, deliveryVerifier, dispatchService, constructionService, rollingStockService,
-                surveyService, visitRecorder, visitService, tariffService, scheduler, server);
+                surveyService, visitRecorder, visitService, tariffService, infrastructureService,
+                maintenanceService, settlements.worldData(), scheduler, server);
         current = service;
+        infrastructureService.syncAssets(service.nowTick());
         service.schedule();
         LOGGER.info("Railway service ready: Create available={}, {} station(s), {} train(s), "
-                        + "{} assignment(s), {} manifest(s), {} station visit(s)",
+                        + "{} assignment(s), {} manifest(s), {} station visit(s), {} infrastructure(s), "
+                        + "{} maintenance(s), {} incident(s), {} patrol(s)",
                 adapter.available(), settlements.worldData().railwayStations().size(),
                 settlements.worldData().railwayTrains().size(),
                 settlements.worldData().railwayAssignments().size(),
                 settlements.worldData().cargoManifests().size(),
-                settlements.worldData().railwayStationVisits().size());
+                settlements.worldData().railwayStationVisits().size(),
+                settlements.worldData().railwayInfrastructures().size(),
+                settlements.worldData().railwayMaintenances().size(),
+                settlements.worldData().railwayIncidents().size(),
+                settlements.worldData().railwayPatrols().size());
         return service;
     }
 
@@ -128,6 +148,34 @@ public final class RailwayService {
         scheduler.scheduleUnique(40L, 14, "railway:poll", this::poll);
         scheduler.scheduleUnique(10L, 14, "railway:visits", this::pollVisits);
         scheduler.scheduleUnique(60L, 15, "railway:construction", this::advanceConstruction);
+        scheduler.scheduleUnique(80L, 15, "railway:infrastructure", this::monitorInfrastructure);
+        scheduler.scheduleUnique(60L, 16, "railway:maintenance", this::advanceMaintenance);
+    }
+
+    private void monitorInfrastructure() {
+        if (!active) return;
+        try {
+            infrastructure.scanBatch(now(), 4);
+        } catch (RuntimeException e) {
+            LOGGER.error("Railway infrastructure monitoring failed", e);
+        } finally {
+            if (active && scheduler != null) {
+                scheduler.scheduleUnique(80L, 15, "railway:infrastructure", this::monitorInfrastructure);
+            }
+        }
+    }
+
+    private void advanceMaintenance() {
+        if (!active) return;
+        try {
+            maintenance.scheduledPass(now());
+        } catch (RuntimeException e) {
+            LOGGER.error("Railway maintenance pass failed", e);
+        } finally {
+            if (active && scheduler != null) {
+                scheduler.scheduleUnique(60L, 16, "railway:maintenance", this::advanceMaintenance);
+            }
+        }
     }
 
     private void pollVisits() {
@@ -214,7 +262,9 @@ public final class RailwayService {
                 LOGGER.error("Railway tariff reconcile failed", e);
             }
         } finally {
-            schedule();
+            if (active && scheduler != null) {
+                scheduler.scheduleUnique(40L, 14, "railway:poll", this::poll);
+            }
         }
     }
 
@@ -247,6 +297,30 @@ public final class RailwayService {
 
     private long now() {
         return server == null ? 0L : server.overworld().getGameTime();
+    }
+
+    public long nowTick() {
+        return now();
+    }
+
+    public com.newfrontiers.core.persistence.NewFrontiersWorldData data() {
+        return data;
+    }
+
+    public void setAssignmentPollCursorForTest(String cursor) {
+        this.assignmentPollCursor = cursor == null ? "" : cursor;
+    }
+
+    public RailwayInfrastructureService infrastructure() {
+        return infrastructure;
+    }
+
+    public RailwayMaintenanceService maintenance() {
+        return maintenance;
+    }
+
+    public int scanInfrastructureNow(int maxAssets) {
+        return infrastructure.scanBatch(now(), maxAssets);
     }
 
     public CreateRailwayAdapter adapter() {

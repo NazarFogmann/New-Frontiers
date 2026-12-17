@@ -46,8 +46,9 @@ public final class ProjectExecutor {
             long tick,
             int maxBlocks) throws SettlementDataException {
         ConstructionProject project = input;
+        boolean railwayRepair = isRailwayRepairProject(data, input);
         BuildingDefinition definition = registry == null ? null : registry.get(input.buildingId()).orElse(null);
-        if (definition == null) {
+        if (definition == null && !railwayRepair) {
             String message = "building definition unavailable: " + input.buildingId();
             project = project.withMessage(message, tick);
             data.updateProject(project);
@@ -68,14 +69,16 @@ public final class ProjectExecutor {
             data.updateProject(project);
             return new StepResult(project, 0, false, true, false, message);
         }
-        ResourceLocation culture = ResourceLocation.tryParse(settlement.cultureId());
-        ResourceLocation bloc = ResourceLocation.tryParse(settlement.blocId());
-        if (!definition.isCompatible(culture, bloc)
-                || definition.requiredStage().ordinal() > settlement.stage().ordinal()) {
-            String message = "building is no longer compatible with the settlement identity or stage";
-            project = project.withMessage(message, tick);
-            data.updateProject(project);
-            return new StepResult(project, 0, false, true, false, message);
+        if (definition != null) {
+            ResourceLocation culture = ResourceLocation.tryParse(settlement.cultureId());
+            ResourceLocation bloc = ResourceLocation.tryParse(settlement.blocId());
+            if (!definition.isCompatible(culture, bloc)
+                    || definition.requiredStage().ordinal() > settlement.stage().ordinal()) {
+                String message = "building is no longer compatible with the settlement identity or stage";
+                project = project.withMessage(message, tick);
+                data.updateProject(project);
+                return new StepResult(project, 0, false, true, false, message);
+            }
         }
 
         if (project.multiSourceSupply()) {
@@ -108,7 +111,7 @@ public final class ProjectExecutor {
             project = transition(project, ProjectStatus.IN_PROGRESS, "construction started", tick);
         }
 
-        List<StructureBlueprint.BlockPlacement> blocks = definition.structure().blocks();
+        List<StructureBlueprint.BlockPlacement> blocks = definition == null ? List.of() : definition.structure().blocks();
         int totalOperations = project.adaptationOperations().size() + blocks.size();
         int index = project.blockIndex();
         int placed = 0;
@@ -123,7 +126,7 @@ public final class ProjectExecutor {
                 blockedMessage = "required chunk unloaded at " + position.toShortString() + "; waiting";
                 break;
             }
-            boolean repairProject = isProductionRepairProject(data, project);
+            boolean repairProject = railwayRepair || isProductionRepairProject(data, project);
             if (matchesProjectState(world, project.dimension(), position, operation.targetState(), repairProject)
                     || (operation.adaptation() && operation.clear()
                             && world.kindAt(project.dimension(), position) == BlockKind.AIR)) {
@@ -136,14 +139,16 @@ public final class ProjectExecutor {
             }
             BlockKind kind = world.kindAt(project.dimension(), position);
             if (operation.adaptation()) {
-                String adaptationProblem = repairProject ? (kind == BlockKind.UNLOADED
-                        ? "required chunk unloaded at " + position.toShortString() + "; waiting" : null)
-                        : adaptationProblem(world, project, operation, kind, position);
+                String adaptationProblem = railwayRepair
+                        ? railwayRepairProblem(world, project, operation, kind, position)
+                        : repairProject ? (kind == BlockKind.UNLOADED
+                                ? "required chunk unloaded at " + position.toShortString() + "; waiting" : null)
+                                : adaptationProblem(world, project, operation, kind, position);
                 if (adaptationProblem != null) {
                     blockedMessage = adaptationProblem;
                     break;
                 }
-            } else if (!definition.placementPolicy().allows(kind)) {
+            } else if (definition == null || !definition.placementPolicy().allows(kind)) {
                 blockedMessage = "blocked by existing block " + kind + " at " + position.toShortString();
                 break;
             }
@@ -202,11 +207,11 @@ public final class ProjectExecutor {
         }
 
         if (index >= totalOperations) {
-            int mismatches = countMismatches(world, project, blocks, definition,
-                    isProductionRepairProject(data, project));
+            boolean repairProject = isRailwayRepairProject(data, project)
+                    || isProductionRepairProject(data, project);
+            int mismatches = countMismatches(world, project, blocks, definition, repairProject);
             if (mismatches == 0) {
-                boolean repairProject = isProductionRepairProject(data, project);
-                if (!repairProject && definition.countsTowardSettlementBuildingCap()
+                if (!repairProject && definition != null && definition.countsTowardSettlementBuildingCap()
                         && SettlementBuildingCap.usage(data, registry, project.settlementId()).used()
                                 > SettlementBuildingCap.limitFor(data, project.settlementId())) {
                     String message = "settlement building cap exceeded at completion; project paused";
@@ -214,12 +219,12 @@ public final class ProjectExecutor {
                     data.updateProject(project);
                     return new StepResult(project, placed, false, true, false, message);
                 }
-                if (!repairProject) placeWaterSource(world, project, definition);
+                if (!repairProject && definition != null) placeWaterSource(world, project, definition);
                 project = transition(project, ProjectStatus.COMPLETED,
-                        repairProject ? "production structure repair validated" : "all blocks validated", tick);
+                        repairProject ? "repair validated" : "all blocks validated", tick);
                 data.updateProject(project);
-                if (!repairProject) recordCompletion(data, world, project, definition, input.id(), tick);
-                if (definition.isFarm()
+                if (!repairProject && definition != null) recordCompletion(data, world, project, definition, input.id(), tick);
+                if (!repairProject && definition != null && definition.isFarm()
                         && data.farms().stream().noneMatch(farm -> farm.id().equals(input.id()))) {
                     BlockPos output = project.origin().offset(rotatedOffset(definition,
                             definition.farmSpec().outputOffset(), project.rotation()));
@@ -299,7 +304,7 @@ public final class ProjectExecutor {
         }
         data.updateProject(project);
 
-        List<StructureBlueprint.BlockPlacement> blocks = definition.structure().blocks();
+        List<StructureBlueprint.BlockPlacement> blocks = definition == null ? List.of() : definition.structure().blocks();
         int totalOperations = project.adaptationOperations().size() + blocks.size();
         int index = project.blockIndex();
         int placed = 0;
@@ -315,7 +320,8 @@ public final class ProjectExecutor {
                 blockedMessage = "required chunk unloaded at " + position.toShortString() + "; waiting";
                 break;
             }
-            boolean repairProject = isProductionRepairProject(data, project);
+            boolean railwayRepair = isRailwayRepairProject(data, project);
+            boolean repairProject = railwayRepair || isProductionRepairProject(data, project);
             if (matchesProjectState(world, project.dimension(), position, operation.targetState(), repairProject)
                     || (operation.adaptation() && operation.clear()
                             && world.kindAt(project.dimension(), position) == BlockKind.AIR)) {
@@ -326,14 +332,16 @@ public final class ProjectExecutor {
             }
             BlockKind kind = world.kindAt(project.dimension(), position);
             if (operation.adaptation()) {
-                String adaptationProblem = repairProject ? (kind == BlockKind.UNLOADED
-                        ? "required chunk unloaded at " + position.toShortString() + "; waiting" : null)
-                        : adaptationProblem(world, project, operation, kind, position);
+                String adaptationProblem = railwayRepair
+                        ? railwayRepairProblem(world, project, operation, kind, position)
+                        : repairProject ? (kind == BlockKind.UNLOADED
+                                ? "required chunk unloaded at " + position.toShortString() + "; waiting" : null)
+                                : adaptationProblem(world, project, operation, kind, position);
                 if (adaptationProblem != null) {
                     blockedMessage = adaptationProblem;
                     break;
                 }
-            } else if (!definition.placementPolicy().allows(kind)) {
+            } else if (definition == null || !definition.placementPolicy().allows(kind)) {
                 blockedMessage = "blocked by existing block " + kind + " at " + position.toShortString();
                 break;
             }
@@ -427,11 +435,11 @@ public final class ProjectExecutor {
         }
 
         if (index >= totalOperations) {
-            int mismatches = countMismatches(world, project, blocks, definition,
-                    isProductionRepairProject(data, project));
+            boolean repairProject = isRailwayRepairProject(data, project)
+                    || isProductionRepairProject(data, project);
+            int mismatches = countMismatches(world, project, blocks, definition, repairProject);
             if (mismatches == 0) {
-                boolean repairProject = isProductionRepairProject(data, project);
-                if (!repairProject && definition.countsTowardSettlementBuildingCap()
+                if (!repairProject && definition != null && definition.countsTowardSettlementBuildingCap()
                         && SettlementBuildingCap.usage(data, registry, project.settlementId()).used()
                                 > SettlementBuildingCap.limitFor(data, project.settlementId())) {
                     String message = "settlement building cap exceeded at completion; project paused";
@@ -439,12 +447,12 @@ public final class ProjectExecutor {
                     data.updateProject(project);
                     return new StepResult(project, placed, false, true, false, message);
                 }
-                if (!repairProject) placeWaterSource(world, project, definition);
+                if (!repairProject && definition != null) placeWaterSource(world, project, definition);
                 project = project.withStatusAndReservations(ProjectStatus.COMPLETED, List.of(),
-                        repairProject ? "production structure repair validated" : "all blocks validated", tick);
+                        repairProject ? "repair validated" : "all blocks validated", tick);
                 data.updateProject(project);
-                if (!repairProject) recordCompletion(data, world, project, definition, input.id(), tick);
-                if (definition.isFarm()
+                if (!repairProject && definition != null) recordCompletion(data, world, project, definition, input.id(), tick);
+                if (!repairProject && definition != null && definition.isFarm()
                         && data.farms().stream().noneMatch(farm -> farm.id().equals(input.id()))) {
                     BlockPos output = project.origin().offset(rotatedOffset(definition,
                             definition.farmSpec().outputOffset(), project.rotation()));
@@ -605,6 +613,35 @@ public final class ProjectExecutor {
         return repairProject
                 ? world.matchesAuthoredState(dimension, pos, expectedState)
                 : world.matches(dimension, pos, expectedState);
+    }
+
+    /** Railway maintenance repair projects are linked from the persisted maintenance store. */
+    private static boolean isRailwayRepairProject(NewFrontiersWorldData data, ConstructionProject project) {
+        if (data == null || project == null) return false;
+        try {
+            return data.railwayMaintenanceByProject(project.id()).isPresent();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Railway repair may replace only air/replaceable cells or the same expected block in a wrong
+     * state; foreign constructions are never overwritten.
+     */
+    private static String railwayRepairProblem(ConstructionWorld world, ConstructionProject project,
+            ResolvedOperation operation, BlockKind kind, BlockPos position) {
+        if (kind == BlockKind.UNLOADED) {
+            return "required chunk unloaded at " + position.toShortString() + "; waiting";
+        }
+        if (kind == BlockKind.AIR || kind == BlockKind.REPLACEABLE || kind == BlockKind.FLUID) {
+            return null;
+        }
+        if (world.matches(project.dimension(), position, operation.targetState())) {
+            return null;
+        }
+        return "railway repair obstruction at " + position.toShortString() + ": existing " + kind
+                + "; refusing to overwrite unrelated block";
     }
 
     /** A project targeting an already-completed production building repairs only required offsets. */

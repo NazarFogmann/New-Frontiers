@@ -3182,6 +3182,7 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("duplicate railway station id");
         }
         markDirty();
+        protectionChanged();
     }
 
     public void updateRailwayStation(RailwayStation station) throws SettlementDataException {
@@ -3191,6 +3192,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         railwayStations.put(station.id(), station);
         markDirty();
+        protectionChanged();
     }
 
     public Optional<RailwayStation> removeRailwayStation(UUID id) throws SettlementDataException {
@@ -3201,6 +3203,7 @@ public final class NewFrontiersWorldData extends SavedData {
         RailwayStation removed = railwayStations.remove(id);
         if (removed != null) {
             markDirty();
+            protectionChanged();
         }
         return Optional.ofNullable(removed);
     }
@@ -3407,6 +3410,7 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("duplicate railway segment id");
         }
         markDirty();
+        protectionChanged();
     }
 
     public void updateRailwaySegment(RailwaySegment segment) throws SettlementDataException {
@@ -3416,6 +3420,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         railwaySegments.put(segment.id(), segment);
         markDirty();
+        protectionChanged();
     }
 
     public Optional<RailwaySegment> removeRailwaySegment(UUID id) throws SettlementDataException {
@@ -3430,6 +3435,7 @@ public final class NewFrontiersWorldData extends SavedData {
         RailwaySegment removed = railwaySegments.remove(id);
         if (removed != null) {
             markDirty();
+            protectionChanged();
         }
         return Optional.ofNullable(removed);
     }
