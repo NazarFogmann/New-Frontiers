@@ -455,7 +455,10 @@ public final class SettlementLifecycleService {
                     "finalization blocked: extinction not conclusively established");
         }
         int cancelled = 0;
-        for (RailwayTariffReservation reservation : data.openTariffReservationsFor(settlement.id())) {
+        for (RailwayTariffReservation reservation : new ArrayList<>(data.railwayTariffReservations())) {
+            if (!reservation.status().isOpen()) continue;
+            if (!settlement.id().equals(reservation.payerSettlementId())
+                    && !settlement.id().equals(reservation.payeeSettlementId())) continue;
             data.updateRailwayTariffReservation(reservation.released(tick,
                     "settlement " + settlement.id() + " destroyed; open tariff reservation released"));
             cancelled++;

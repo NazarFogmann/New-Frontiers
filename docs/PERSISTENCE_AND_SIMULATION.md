@@ -344,8 +344,12 @@ are added when absent. No receipts, quarantines, APIs or audits are fabricated d
   exact open (`RESERVED`) tariff reservation amounts paid by the settlement (overflow rejected);
   `availableCurrency(id)` subtracts open reservations from the stored balance and throws
   `SettlementDataException` for unknown settlement, quarantined or missing economy, or a negative
-  result instead of clamping. `RailwayTariffService` is intentionally unchanged in this milestone;
-  consumers can wire these primitives later.
+  result instead of clamping. `RailwayTariffService` and `TreasuryOperations` have since been
+  wired to these primitives by the 2.8.1 economy hardening (durable receipts, reservation-aware
+  debits and inactive-payee settlement guards); the earlier "intentionally unchanged" note is
+  obsolete. `SettlementLifecycleService.finalizeSettlement` releases **all** open tariff
+  reservations where the destroyed settlement is payer **or** payee, so a destroyed payee can never
+  later be credited.
 * **Administrative settlement deletion.** `NewFrontiersWorldData.remove(id)` is idempotent (absent
   settlement returns empty without a new audit). Before removal it resolves every non-terminal
   `tradeShipments` record touching the settlement: remaining escrow (`purse.remaining`, capped at
@@ -358,17 +362,33 @@ are added when absent. No receipts, quarantines, APIs or audits are fabricated d
   never creates a zero-amount transaction. Physical cargo is explicitly forfeited and recorded in
   the audit (remaining manifest stacks/items; fallback manifest totals) with terminal stage `LOST`
   when the source is deleted and `CANCELLED` when the destination is deleted; no cargo is claimed
-  delivered or returned. Open tariff reservations where payer or payee is deleted are removed and
+  delivered or returned. Deletion accounting is complete for removed value: the deleted
+  settlement's valid/unquarantined treasury balance, every removed NPC purse balance (including
+  surviving escorts whose purse credit fails), and `PENDING` money loot amounts are added to
+  `currencyForfeited`; removed loadout weapon/carried stacks and death-recovery pending
+  weapon/ammo stacks are counted in `cargoStackCountForfeited`/`cargoItemCountForfeited`; the audit
+  message explicitly records the forfeited treasury/NPC purse/pending loot/other currency and
+  cargo/escrow/escort counts. Temporary escorts on removed shipments that still belong to a
+  surviving settlement are preserved as `DEAD` (entity link cleared), their issued loadout is
+  converted into a deterministic `DeathRecoveryRecord` escrow (`LOOT_CAPTURED`,
+  `"escort recovered from deleted settlement"`), their schedules/beds/workers are removed, their
+  purse balance is credited to the surviving settlement economy with a deterministic reference and
+  receipt (or forfeited/audited on failure), and existing death-recovery records for that escort
+  are never removed. Open tariff reservations where payer or payee is deleted are removed and
   counted in `releasedTariffReservations` (terminal ones removed as stale); dangling virtual
-  caravans are removed and logged; every settlement/NPC-owned store that would quarantine on reload
-  (armory loadouts/purses/loot/recoveries/procurements, schedules/beds, trade purses/incidents,
-  market/urban/regional/migration/founding/military/background/simulation records, railway
-  assignments/manifests/construction/funding/crews/surveys/visits/tariffs, waypoints/logistics,
-  projects/buildings/farms/workers, etc.) is cleaned and counted in `removedStaleRecords`.
-  Destruction history remains an intentional archive. Each successful deletion appends one
-  deterministic `SettlementDeletionAudit` (id = `nameUUIDFromBytes("newfrontiers:settlement-deletion:"
-  + id)`, bounded to the most recent 512) and records the `settlement-delete:<id>:audit` receipt.
-  Reloading after deletion produces no new quarantines attributable to the removed settlement.
+  caravans are removed and logged; surviving-settlement railway funding reservations for removed
+  projects and surviving-settlement military mission supply reservations targeting the deleted
+  settlement have their reserved `StockLedger` quantities released (never throwing; failures
+  logged), with the deleted settlement's own ledger left to its removed economy. Every
+  settlement/NPC-owned store that would quarantine on reload (armory loadouts/purses/loot/
+  recoveries/procurements, schedules/beds, trade purses/incidents, market/urban/regional/migration/
+  founding/military/background/simulation records, railway assignments/manifests/construction/
+  funding/crews/surveys/visits/tariffs, waypoints/logistics, projects/buildings/farms/workers, etc.)
+  is cleaned and counted in `removedStaleRecords`. Destruction history remains an intentional
+  archive. Each successful deletion appends one deterministic `SettlementDeletionAudit` (id =
+  `nameUUIDFromBytes("newfrontiers:settlement-deletion:" + id)`, bounded to the most recent 512) and
+  records the `settlement-delete:<id>:audit` receipt. Reloading after deletion produces no new
+  quarantines attributable to the removed settlement.
 
 Unit verification covers schema 17->18 fixture preservation/idempotent reload/future-schema
 read-only, malformed/duplicate new records, economy quarantine persistence/no-mint/determinism
@@ -411,15 +431,23 @@ persistence worktree.
   * `MAX_TRADE_INCIDENTS = 4096`: `addTradeIncident` evicts the oldest incident on overflow instead
     of throwing; load trims to the same cap.
   * `MAX_TERMINAL_TRADE_SHIPMENTS = 1024`: terminal (`DELIVERED`/`CANCELLED`/`ROBBED`/`LOST`)
-    shipments above cap are evicted oldest first on `addTradeShipment`, terminal updates/purses and
-    load trim, only where the matching purse is missing or `purse.remaining() == 0`; their purses
-    and incidents are removed together. Non-terminal shipments and any shipment with
-    `purse.remaining() > 0` are never pruned.
+    shipments above cap are evicted oldest first on `addTradeShipment`, `putTradeCaravanPurse` and
+    load trim (never from the hot `updateTradeShipment` carrier-position path), and only when
+    **all** safety gates pass: `remainingPayment() == 0`, the matching purse is missing only when
+    `paymentAmount == 0` or the payment is already fully settled (`remainingPayment() == 0`), any
+    present purse has `remaining == 0` and matches the shipment's initial/delivered/refunded/
+    stolen/remaining amounts and settlement endpoints, and every `escortNpcIds()` entry has the
+    durable receipt `tradecaravan:<shipment>:escort-dismiss:<escort>` (`operationReceipts`).
+    Pruned shipments remove their purses and incidents together. Non-terminal shipments, positive
+    remaining payment, mismatched/missing-indicating escrow purses and undismissed escorts are
+    never pruned.
   * `MAX_ARMORY_PROCUREMENTS = 1024` (terminal `COMPLETED`/`FAILED`/`REFUNDED`),
-    `MAX_DEATH_RECOVERIES = 1024` (`COMPLETED`), `MAX_MONEY_LOOT = 1024` (`PICKED_UP`) and
-    `MAX_FINISHED_PURCHASES = 1024` (non-`PENDING` statuses) prune oldest by updated tick then id
-    from their `put*` mutators and load trim. Pending procurements, in-progress recoveries,
-    `PENDING` money loot and `PENDING` finished purchases are never pruned.
+    `MAX_DEATH_RECOVERIES = 1024` (only fully released `COMPLETED` records with
+    `pendingWeapon().isEmpty()`, `ammoReleased()`, and no `PENDING` linked money loot),
+    `MAX_MONEY_LOOT = 1024` (`PICKED_UP`) and `MAX_FINISHED_PURCHASES = 1024` (non-`PENDING`
+    statuses) prune oldest by updated tick then id from their `put*` mutators and load trim.
+    Pending procurements, in-progress recoveries, completed recoveries with escrow weapons/ammo or
+    pending loot, `PENDING` money loot and `PENDING` finished purchases are never pruned.
   * `operationReceipts` remain strictly append-only/durable and are **never evicted** by any of
     these caps.
 * **Fail-closed store types and non-compound entries.** All `NewFrontiersWorldData` store readers

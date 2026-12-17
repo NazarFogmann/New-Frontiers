@@ -85,6 +85,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -3670,7 +3671,8 @@ public final class NewFrontiersWorldData extends SavedData {
                 auditId, id, removed.name(), summary.tick, summary.resolvedShipments, stages,
                 summary.currencyTransferred, summary.currencyRefunded, summary.currencyForfeited,
                 summary.cargoStacks, summary.cargoItems, summary.releasedTariffReservations,
-                summary.removedStaleRecords, "administrative settlement deletion");
+                summary.removedStaleRecords,
+                boundedText(summary.auditMessage(), SettlementDeletionAudit.MAX_TEXT_LENGTH));
         boolean alreadyAudited = false;
         for (SettlementDeletionAudit existing : settlementDeletionAudits) {
             if (existing.auditId().equals(auditId)) {
@@ -3696,11 +3698,74 @@ public final class NewFrontiersWorldData extends SavedData {
         long currencyTransferred;
         long currencyRefunded;
         long currencyForfeited;
+        long treasuryForfeited;
+        long npcPurseForfeited;
+        long lootForfeited;
+        long otherForfeited;
         int cargoStacks;
         long cargoItems;
         int releasedTariffReservations;
         int removedStaleRecords;
+        int escortRecoveries;
         long tick;
+        final java.util.Set<UUID> protectedEscortIds = new java.util.HashSet<>();
+
+        void addTransferred(long amount) {
+            currencyTransferred = saturatedAdd(currencyTransferred, amount);
+        }
+
+        void addRefunded(long amount) {
+            currencyRefunded = saturatedAdd(currencyRefunded, amount);
+        }
+
+        void addOtherForfeit(long amount) {
+            if (amount <= 0L) return;
+            otherForfeited = saturatedAdd(otherForfeited, amount);
+            currencyForfeited = saturatedAdd(currencyForfeited, amount);
+        }
+
+        void addTreasuryForfeit(long amount) {
+            if (amount <= 0L) return;
+            treasuryForfeited = saturatedAdd(treasuryForfeited, amount);
+            currencyForfeited = saturatedAdd(currencyForfeited, amount);
+        }
+
+        void addNpcPurseForfeit(long amount) {
+            if (amount <= 0L) return;
+            npcPurseForfeited = saturatedAdd(npcPurseForfeited, amount);
+            currencyForfeited = saturatedAdd(currencyForfeited, amount);
+        }
+
+        void addLootForfeit(long amount) {
+            if (amount <= 0L) return;
+            lootForfeited = saturatedAdd(lootForfeited, amount);
+            currencyForfeited = saturatedAdd(currencyForfeited, amount);
+        }
+
+        void addCargo(ItemStack stack) {
+            if (stack == null || stack.isEmpty()) return;
+            if (cargoStacks < Integer.MAX_VALUE) cargoStacks++;
+            cargoItems = saturatedAdd(cargoItems, Math.max(0L, stack.getCount()));
+        }
+
+        void addCargo(List<ItemStack> stacks) {
+            if (stacks == null) return;
+            for (ItemStack stack : stacks) addCargo(stack);
+        }
+
+        String auditMessage() {
+            return "administrative settlement deletion; forfeited currency total=" + currencyForfeited
+                    + " (treasury=" + treasuryForfeited + ", npcPurses=" + npcPurseForfeited
+                    + ", pendingLoot=" + lootForfeited + ", other=" + otherForfeited
+                    + "); cargo/escrow stacks=" + cargoStacks + ", items=" + cargoItems
+                    + "; escorts recovered=" + escortRecoveries;
+        }
+    }
+
+    private static long saturatedAdd(long left, long right) {
+        if (right <= 0L) return left;
+        if (left > Long.MAX_VALUE - right) return Long.MAX_VALUE;
+        return left + right;
     }
 
     /**
@@ -3711,12 +3776,14 @@ public final class NewFrontiersWorldData extends SavedData {
     private DeletionSummary resolveDeletionObligations(UUID id) throws SettlementDataException {
         DeletionSummary summary = new DeletionSummary();
         List<UUID> affectedShipments = new ArrayList<>();
+        java.util.Set<UUID> escortIds = new java.util.LinkedHashSet<>();
         for (var shipment : new ArrayList<>(tradeShipments.values())) {
             if (!shipment.sourceSettlementId().equals(id)
                     && !shipment.destinationSettlementId().equals(id)) {
                 continue;
             }
             affectedShipments.add(shipment.id());
+            escortIds.addAll(shipment.escortNpcIds());
             if (shipment.stage().terminal()) {
                 tradeShipments.remove(shipment.id());
                 summary.removedStaleRecords++;
@@ -3745,9 +3812,8 @@ public final class NewFrontiersWorldData extends SavedData {
                 if (stack == null || stack.isEmpty()) continue;
                 shipmentCargoStacks++;
                 shipmentCargoItems += stack.getCount();
+                summary.addCargo(stack);
             }
-            summary.cargoStacks += shipmentCargoStacks;
-            summary.cargoItems += shipmentCargoItems;
             if (shipmentCargoStacks > 0) {
                 LOGGER.warn("Settlement deletion {} forfeits {} cargo stack(s) / {} item(s) from "
                         + "shipment {} as {}", id, shipmentCargoStacks, shipmentCargoItems,
@@ -3767,12 +3833,12 @@ public final class NewFrontiersWorldData extends SavedData {
                         && creditSurvivingEconomy(otherId, remaining, reference, reason, tick);
                 if (credited) {
                     if (sourceDeleted) {
-                        summary.currencyTransferred = Math.addExact(summary.currencyTransferred, remaining);
+                        summary.addTransferred(remaining);
                     } else {
-                        summary.currencyRefunded = Math.addExact(summary.currencyRefunded, remaining);
+                        summary.addRefunded(remaining);
                     }
                 } else {
-                    summary.currencyForfeited = Math.addExact(summary.currencyForfeited, remaining);
+                    summary.addOtherForfeit(remaining);
                     LOGGER.warn("Settlement deletion {} forfeited {} escrow credit(s) for shipment {} "
                             + "(counterpart {} unavailable or economy invalid)", id, remaining,
                             shipment.id(), otherId);
@@ -3784,6 +3850,7 @@ public final class NewFrontiersWorldData extends SavedData {
             LOGGER.info("Resolved active trade shipment {} as {} during deletion of settlement {}",
                     shipment.id(), terminalStage, id);
         }
+        recoverSurvivingEscorts(id, escortIds, summary);
         java.util.Set<UUID> affected = new java.util.HashSet<>(affectedShipments);
         int before = tradeCaravanPurses.size();
         tradeCaravanPurses.values().removeIf(purse -> affected.contains(purse.shipmentId())
@@ -3817,6 +3884,107 @@ public final class NewFrontiersWorldData extends SavedData {
                     removedCaravans, id);
         }
         return summary;
+    }
+
+    /**
+     * Temporary escorts on removed shipments are owned by a surviving settlement: preserve their
+     * NPC identity as dead (clearing residency/entity projection), convert issued gear into a
+     * durable recovery escrow and return purse currency to the surviving settlement.
+     */
+    private void recoverSurvivingEscorts(UUID deletedId, java.util.Set<UUID> escortIds,
+            DeletionSummary summary) throws SettlementDataException {
+        for (UUID escortId : escortIds) {
+            if (escortId == null) continue;
+            NpcRecord npc = npcs.get(escortId);
+            if (npc == null) continue;
+            UUID owner = npc.settlementId();
+            if (owner == null || owner.equals(deletedId) || !isSettlementActive(owner)) continue;
+            summary.protectedEscortIds.add(escortId);
+            ArmoryRecords.LoadoutRecord loadout = npcLoadouts.remove(escortId);
+            if (loadout != null) {
+                summary.removedStaleRecords++;
+                boolean issuedOrNonEmpty = ArmoryRecords.LoadoutRecord.STATUS_ISSUED.equals(loadout.status())
+                        || !loadout.weapon().isEmpty() || !loadout.carried().isEmpty();
+                if (issuedOrNonEmpty) {
+                    long recoveryTick = Math.max(summary.tick, Math.max(0L, loadout.updatedTick()));
+                    summary.tick = Math.max(summary.tick, recoveryTick);
+                    summary.addCargo(loadout.weapon());
+                    summary.addCargo(loadout.carried());
+                    UUID recoveryId = UUID.nameUUIDFromBytes(("newfrontiers:escort-recovery:" + escortId
+                            + ":" + deletedId).getBytes(StandardCharsets.UTF_8));
+                    if (!deathRecoveries.containsKey(recoveryId)) {
+                        ArmoryRecords.DeathRecoveryRecord recovery = new ArmoryRecords.DeathRecoveryRecord(
+                                recoveryId, escortId, loadout.settlementId(), loadout.factionId(),
+                                loadout.factionId(), npc.dimension(), npc.homePosition(),
+                                ArmoryRecords.DeathRecoveryRecord.Stage.LOOT_CAPTURED, loadout.weapon(),
+                                null, null, loadout.carried(), false, null, recoveryTick, recoveryTick,
+                                "escort recovered from deleted settlement");
+                        deathRecoveries.put(recoveryId, recovery);
+                        summary.escortRecoveries++;
+                    }
+                }
+            }
+            if (npcSchedules.remove(escortId) != null) summary.removedStaleRecords++;
+            int beforeBeds = bedReservations.size();
+            bedReservations.values().removeIf(record -> record.npcId().equals(escortId));
+            summary.removedStaleRecords += beforeBeds - bedReservations.size();
+            int beforeWorkers = workers.size();
+            workers.values().removeIf(worker -> worker.npcId().equals(escortId));
+            summary.removedStaleRecords += beforeWorkers - workers.size();
+            ArmoryRecords.PurseRecord purse = npcPurses.remove(escortId);
+            if (purse != null) {
+                summary.removedStaleRecords++;
+                long balance = purse.balance();
+                if (balance > 0L) {
+                    String receiptKey = "settlement-delete:" + deletedId + ":escort-purse:" + escortId;
+                    String reference = "escort-purse:" + escortId + ":settlement-deletion:" + deletedId;
+                    boolean credited;
+                    if (isOperationApplied(receiptKey)) {
+                        credited = true;
+                    } else {
+                        credited = creditSurvivingEconomy(owner, balance, reference,
+                                "escort purse transfer on settlement deletion", summary.tick);
+                        if (credited) {
+                            recordOperationApplied(receiptKey, "settlement-deletion-escort", summary.tick);
+                        }
+                    }
+                    if (credited) {
+                        summary.addTransferred(balance);
+                    } else {
+                        summary.addNpcPurseForfeit(balance);
+                        LOGGER.warn("Settlement deletion {} forfeited escort {} purse balance {} "
+                                + "(owner {} unavailable)", deletedId, escortId, balance, owner);
+                    }
+                }
+            }
+            npcs.put(escortId, npc.withLifeState(NpcLifeState.DEAD).withEntityUuid(null));
+            refreshLifecycleNpcCounts(owner);
+            LOGGER.info("Recovered escort {} from deleted settlement {} into surviving settlement {}",
+                    escortId, deletedId, owner);
+        }
+    }
+
+    /**
+     * Releases reserved ledger stock owned by a surviving settlement when its project/mission is
+     * removed as a dependency of another settlement's deletion. Already released/invalid amounts
+     * are logged rather than aborting deletion.
+     */
+    private void releaseSurvivingLedgerReservation(UUID survivorId,
+            Map<com.newfrontiers.economy.ItemResource, Long> amounts, String context) {
+        if (survivorId == null || amounts == null || amounts.isEmpty()) return;
+        if (!settlements.containsKey(survivorId) || economyQuarantines.containsKey(survivorId)) return;
+        SettlementEconomy economy = economies.get(survivorId);
+        if (economy == null) return;
+        var ledger = economy.ledger();
+        for (Map.Entry<com.newfrontiers.economy.ItemResource, Long> entry : amounts.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null || entry.getValue() <= 0L) continue;
+            try {
+                ledger.release(entry.getKey(), entry.getValue());
+            } catch (RuntimeException | EconomyDataException e) {
+                LOGGER.warn("Could not release reserved stock for {} from settlement {}: {}",
+                        context, survivorId, e.getMessage());
+            }
+        }
     }
 
     private boolean creditSurvivingEconomy(UUID survivorId, long amount, String reference,
@@ -3855,6 +4023,10 @@ public final class NewFrontiersWorldData extends SavedData {
         for (NpcRecord npc : npcs.values()) {
             if (npc.settlementId().equals(id)) removedNpcs.add(npc.id());
         }
+        SettlementEconomy deletedEconomy = economies.get(id);
+        if (deletedEconomy != null && !economyQuarantines.containsKey(id)) {
+            summary.addTreasuryForfeit(deletedEconomy.currencyBalance());
+        }
         settlements.remove(id);
         npcs.values().removeIf(npc -> removedNpcs.contains(npc.id()));
         economies.remove(id);
@@ -3863,12 +4035,33 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         int removed = 0;
 
-        removed += removeMatchingValues(npcLoadouts,
-                r -> removedNpcs.contains(r.npcId()) || id.equals(r.settlementId()));
-        removed += removeMatchingValues(npcPurses, r -> removedNpcs.contains(r.npcId()));
-        removed += removeMatchingValues(moneyLoot, r -> removedNpcs.contains(r.npcId()));
-        removed += removeMatchingValues(deathRecoveries, r -> removedNpcs.contains(r.npcId())
-                || id.equals(r.settlementId()) || id.equals(r.warehouseSettlementId()));
+        for (ArmoryRecords.LoadoutRecord loadout : new ArrayList<>(npcLoadouts.values())) {
+            if (removedNpcs.contains(loadout.npcId()) || id.equals(loadout.settlementId())) {
+                summary.addCargo(loadout.weapon());
+                summary.addCargo(loadout.carried());
+                if (npcLoadouts.remove(loadout.npcId()) != null) removed++;
+            }
+        }
+        for (ArmoryRecords.PurseRecord purse : new ArrayList<>(npcPurses.values())) {
+            if (!removedNpcs.contains(purse.npcId())) continue;
+            summary.addNpcPurseForfeit(purse.balance());
+            if (npcPurses.remove(purse.npcId()) != null) removed++;
+        }
+        for (ArmoryRecords.MoneyLootRecord loot : new ArrayList<>(moneyLoot.values())) {
+            if (!removedNpcs.contains(loot.npcId())) continue;
+            if (loot.status() == ArmoryRecords.MoneyLootRecord.Status.PENDING) {
+                summary.addLootForfeit(loot.amount());
+            }
+            if (moneyLoot.remove(loot.id()) != null) removed++;
+        }
+        for (ArmoryRecords.DeathRecoveryRecord recovery : new ArrayList<>(deathRecoveries.values())) {
+            if (summary.protectedEscortIds.contains(recovery.npcId())) continue;
+            if (!removedNpcs.contains(recovery.npcId()) && !id.equals(recovery.settlementId())
+                    && !id.equals(recovery.warehouseSettlementId())) continue;
+            summary.addCargo(recovery.pendingWeapon());
+            summary.addCargo(recovery.ammoStacks());
+            if (deathRecoveries.remove(recovery.id()) != null) removed++;
+        }
         removed += removeMatchingValues(npcSchedules,
                 r -> removedNpcs.contains(r.npcId()) || id.equals(r.settlementId()));
         removed += removeMatchingValues(bedReservations,
@@ -3990,9 +4183,18 @@ public final class NewFrontiersWorldData extends SavedData {
             return false;
         });
         removed += removedConstructionProjects.size();
-        removed += removeMatchingValues(railwayFundingReservations, reservation ->
-                id.equals(reservation.settlementId())
-                        || removedConstructionProjects.contains(reservation.projectId()));
+        for (RailwayFundingReservation reservation : new ArrayList<>(railwayFundingReservations.values())) {
+            if (!id.equals(reservation.settlementId())
+                    && !removedConstructionProjects.contains(reservation.projectId())) {
+                continue;
+            }
+            if (!id.equals(reservation.settlementId()) && reservation.status().isOpen()) {
+                releaseSurvivingLedgerReservation(reservation.settlementId(), reservation.reserved(),
+                        "railway funding reservation " + reservation.id() + " for removed project "
+                                + reservation.projectId());
+            }
+            if (railwayFundingReservations.remove(reservation.id()) != null) removed++;
+        }
         removed += removeMatchingValues(railwayCrews, crew -> id.equals(crew.settlementId())
                 || (crew.projectId() != null
                         && removedConstructionProjects.contains(crew.projectId())));
@@ -4005,8 +4207,15 @@ public final class NewFrontiersWorldData extends SavedData {
         removed += removeMatchingValues(simulationEvents, event -> id.equals(event.settlementId()));
         removed += removeMatchingValues(militaryOrganizations, org -> id.equals(org.settlementId()));
         removed += removeMatchingValues(militaryAssets, asset -> id.equals(asset.settlementId()));
-        removed += removeMatchingValues(militaryMissions, mission -> id.equals(mission.settlementId())
-                || id.equals(mission.targetSettlementId()));
+        for (MilitaryMission mission : new ArrayList<>(militaryMissions.values())) {
+            if (!id.equals(mission.settlementId()) && !id.equals(mission.targetSettlementId())) continue;
+            if (!id.equals(mission.settlementId()) && mission.suppliesReserved()
+                    && !mission.suppliesConsumed() && !mission.supplies().isEmpty()) {
+                releaseSurvivingLedgerReservation(mission.settlementId(), mission.supplies(),
+                        "military mission " + mission.id() + " targeting deleted settlement " + id);
+            }
+            if (militaryMissions.remove(mission.id()) != null) removed++;
+        }
         removed += removeMatchingList(militaryEngagements, engagement -> id.equals(engagement.settlementId()));
         removed += removeMatchingValues(urbanPlans, plan -> id.equals(plan.settlementId()));
         removed += removeMatchingValues(settlementProfiles, profile -> id.equals(profile.settlementId()));
@@ -4384,9 +4593,7 @@ public final class NewFrontiersWorldData extends SavedData {
         trimmed |= evictOldestEligible(armoryProcurements,
                 r -> r.status() != ArmoryRecords.ProcurementRecord.Status.PENDING,
                 r -> r.id(), r -> r.updatedTick(), MAX_ARMORY_PROCUREMENTS) > 0;
-        trimmed |= evictOldestEligible(deathRecoveries,
-                r -> r.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED,
-                r -> r.id(), r -> r.updatedTick(), MAX_DEATH_RECOVERIES) > 0;
+        trimmed |= trimDeathRecoveries() > 0;
         trimmed |= evictOldestEligible(moneyLoot,
                 r -> r.status() == ArmoryRecords.MoneyLootRecord.Status.PICKED_UP,
                 r -> r.id(), r -> r.updatedTick(), MAX_MONEY_LOOT) > 0;
@@ -4394,6 +4601,52 @@ public final class NewFrontiersWorldData extends SavedData {
                 r -> r.status() != FinishedPurchase.PurchaseStatus.PENDING,
                 r -> r.id(), r -> r.updatedTick(), MAX_FINISHED_PURCHASES) > 0;
         return trimmed;
+    }
+
+    /** Only fully released completed recoveries may be evicted; escrow weapons/ammo/pending loot are preserved. */
+    private boolean isDeathRecoveryEvictable(ArmoryRecords.DeathRecoveryRecord record) {
+        if (record.stage() != ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED
+                || !record.pendingWeapon().isEmpty()
+                || !record.ammoReleased()) {
+            return false;
+        }
+        UUID lootId = record.moneyLootId();
+        if (lootId == null) return true;
+        ArmoryRecords.MoneyLootRecord loot = moneyLoot.get(lootId);
+        return loot != null && loot.status() != ArmoryRecords.MoneyLootRecord.Status.PENDING;
+    }
+
+    private int trimDeathRecoveries() {
+        return evictOldestEligible(deathRecoveries, this::isDeathRecoveryEvictable,
+                r -> r.id(), r -> r.updatedTick(), MAX_DEATH_RECOVERIES);
+    }
+
+    private boolean isTerminalShipmentPrunable(
+            com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord shipment) {
+        if (!shipment.stage().terminal()) return false;
+        if (shipment.remainingPayment() != 0L) return false;
+        var purse = tradeCaravanPurses.get(shipment.id());
+        if (purse == null) {
+            // Missing purse is only safe when no payment existed or the shipment is fully settled.
+            if (shipment.paymentAmount() != 0L && shipment.remainingPayment() != 0L) return false;
+        } else {
+            if (purse.remaining() != 0L) return false;
+            if (purse.initialAmount() != shipment.paymentAmount()
+                    || purse.delivered() != shipment.paymentDelivered()
+                    || purse.refunded() != shipment.paymentRefunded()
+                    || purse.stolen() != shipment.paymentStolen()
+                    || purse.remaining() != shipment.remainingPayment()
+                    || !purse.sourceSettlementId().equals(shipment.sourceSettlementId())
+                    || !purse.destinationSettlementId().equals(shipment.destinationSettlementId())) {
+                return false;
+            }
+        }
+        for (UUID escortId : shipment.escortNpcIds()) {
+            if (escortId == null) return false;
+            String dismissKey = "tradecaravan:" + shipment.id() + ":escort-dismiss:" + escortId;
+            if (!isOperationApplied(dismissKey)) return false;
+        }
+        return true;
     }
 
     private int pruneTerminalTradeShipments() {
@@ -4411,8 +4664,7 @@ public final class NewFrontiersWorldData extends SavedData {
         int pruned = 0;
         for (var shipment : terminal) {
             if (pruned >= excess) break;
-            var purse = tradeCaravanPurses.get(shipment.id());
-            if (purse != null && purse.remaining() > 0L) continue;
+            if (!isTerminalShipmentPrunable(shipment)) continue;
             if (tradeShipments.remove(shipment.id()) == null) continue;
             tradeCaravanPurses.remove(shipment.id());
             final UUID shipmentId = shipment.id();
@@ -4673,7 +4925,6 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("trade shipment does not exist");
         }
         tradeShipments.put(record.id(), record);
-        pruneTerminalTradeShipments();
         markDirty();
     }
 
@@ -5277,9 +5528,7 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("death recovery references unknown NPC");
         }
         deathRecoveries.put(record.id(), record);
-        evictOldestEligible(deathRecoveries,
-                r -> r.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED,
-                r -> r.id(), r -> r.updatedTick(), MAX_DEATH_RECOVERIES);
+        trimDeathRecoveries();
         markDirty();
     }
 

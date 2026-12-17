@@ -238,7 +238,8 @@ class SettlementDeletionObligationTest {
         assertEquals(1, audit.resolvedShipments());
         assertEquals(0L, audit.currencyTransferredToSurvivingSettlement());
         assertEquals(0L, audit.currencyRefundedToSurvivingSettlement());
-        assertEquals(0L, audit.currencyForfeited());
+        assertEquals(sourceBalance, audit.currencyForfeited(),
+                "administrative deletion forfeits the deleted treasury explicitly");
         assertEquals(destinationBefore, data.economy(destination.id()).orElseThrow().currencyBalance());
         assertTrue(data.economy(destination.id()).orElseThrow().currencyTransactions().isEmpty());
         assertEquals(sourceBalance, 10_000L);
