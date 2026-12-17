@@ -8,6 +8,7 @@ import com.newfrontiers.warfare.FactionCombatRuntime;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 
 /** Lets a real hostile NPC acquire and physically pursue an in-world trade caravan. */
@@ -25,12 +26,10 @@ public final class TradeCaravanHostileTargetGoal extends Goal {
         if (mob.getNpcId() == null || !mob.isAlive()) return false;
         TradeCaravanService service = TradeCaravanService.current().orElse(null);
         if (service == null) return false;
-        var current = mob.getTarget();
-        if (current instanceof TradeCaravanEntity caravan && service.isHostileToCaravan(mob, caravan)) {
-            return false; // keep the physical caravan target
-        }
-        if (current instanceof NpcEntity npc && FactionCombatRuntime.isValidNpcTarget(mob, npc)) {
-            return false; // leave faction NPC combat to the higher-priority faction goal
+        LivingEntity current = mob.getTarget();
+        if (current != null && FactionCombatRuntime.isValidCombatTarget(mob, current)) {
+            // Keep any current valid target: hostile caravan, hostile NPC, living player or hostile mob.
+            return false;
         }
         if (cooldown > 0) {
             cooldown--;
@@ -49,16 +48,16 @@ public final class TradeCaravanHostileTargetGoal extends Goal {
     @Override
     public boolean canContinueToUse() {
         var target = mob.getTarget();
-        TradeCaravanService service = TradeCaravanService.current().orElse(null);
-        return target instanceof TradeCaravanEntity caravan && service != null
-                && service.isHostileToCaravan(mob, caravan);
+        return target instanceof TradeCaravanEntity caravan
+                && FactionCombatRuntime.isValidCombatTarget(mob, caravan);
     }
 
     @Override
     public void stop() {
         var target = mob.getTarget();
-        if (!(target instanceof TradeCaravanEntity caravan)) return;
-        TradeCaravanService service = TradeCaravanService.current().orElse(null);
-        if (service == null || !service.isHostileToCaravan(mob, caravan)) mob.setTarget(null);
+        if (target instanceof TradeCaravanEntity caravan
+                && !FactionCombatRuntime.isValidCombatTarget(mob, caravan)) {
+            mob.setTarget(null);
+        }
     }
 }

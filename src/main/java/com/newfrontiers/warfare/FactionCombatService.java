@@ -12,7 +12,10 @@ import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,6 +24,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
@@ -36,12 +40,14 @@ import org.slf4j.LoggerFactory;
 public final class FactionCombatService {
     private static final Logger LOGGER = LoggerFactory.getLogger(FactionCombatService.class);
     private static final String TEAM_PREFIX = "nf_";
+    private static final int MAX_VALIDATED_TARGETS_PER_PASS = 128;
 
     private static FactionCombatService current;
 
     private final NewFrontiersWorldData data;
     private final MinecraftServer server;
     private final SimulationScheduler scheduler;
+    private int validateCursor;
     private LongSupplier clock = () -> 0L;
     private boolean active = true;
     private long passes;
@@ -192,26 +198,44 @@ public final class FactionCombatService {
         return TEAM_PREFIX + hash;
     }
 
+    /** Bounded fair round-robin window over a deterministically ordered loaded NPC list. */
+    public record ValidationWindow(int start, int count, int nextCursor) {
+    }
+
+    public static ValidationWindow validationWindow(int total, int cursor, int limit) {
+        if (total <= 0) {
+            return new ValidationWindow(0, 0, 0);
+        }
+        int start = Math.floorMod(cursor, total);
+        int count = Math.min(total, Math.max(1, limit));
+        return new ValidationWindow(start, count, (start + count) % total);
+    }
+
     private void validateLoadedTargets() {
         if (server == null) {
             return;
         }
-        int scanned = 0;
+        List<NpcEntity> loaded = new ArrayList<>();
         for (ServerLevel level : server.getAllLevels()) {
             for (Entity entity : level.getAllEntities()) {
-                if (scanned >= 128) {
-                    return;
-                }
-                if (!(entity instanceof NpcEntity npc)) {
-                    continue;
-                }
-                scanned++;
-                if (npc.getTarget() != null && !FactionCombatRuntime.isValidNpcTarget(npc, npc.getTarget())) {
-                    npc.setTarget(null);
-                    npc.getNavigation().stop();
+                if (entity instanceof NpcEntity npc) {
+                    loaded.add(npc);
                 }
             }
         }
+        loaded.sort(Comparator.comparing((NpcEntity npc) -> npc.level().dimension().location().toString())
+                .thenComparing(npc -> npc.getUUID().toString()));
+        ValidationWindow window = validationWindow(loaded.size(), validateCursor,
+                MAX_VALIDATED_TARGETS_PER_PASS);
+        for (int i = 0; i < window.count(); i++) {
+            NpcEntity npc = loaded.get((window.start() + i) % loaded.size());
+            LivingEntity target = npc.getTarget();
+            if (target != null && !FactionCombatRuntime.isValidCombatTarget(npc, target)) {
+                npc.setTarget(null);
+                npc.getNavigation().stop();
+            }
+        }
+        validateCursor = window.nextCursor();
     }
 
     public void recordObservedDamage(double amount) {

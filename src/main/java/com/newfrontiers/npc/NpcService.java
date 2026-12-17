@@ -3,7 +3,10 @@
 
 package com.newfrontiers.npc;
 
+import com.newfrontiers.armory.ArmoryRecords;
+import com.newfrontiers.construction.WorkerAssignment;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import com.newfrontiers.dailylife.BedReservationRecord;
 import com.newfrontiers.politics.CultureProfile;
 import com.newfrontiers.politics.PoliticalRegistry;
 import com.newfrontiers.settlement.SettlementDataException;
@@ -11,11 +14,14 @@ import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import com.newfrontiers.warfare.HostileMobNpcTargetGoal;
@@ -82,8 +88,26 @@ public final class NpcService {
             Level level,
             BlockPos homePosition,
             long createdTick) throws NpcDataException, SettlementDataException {
-        SettlementRecord settlement = settlements.get(settlementId)
-                .orElseThrow(() -> new NpcDataException("unknown settlement: " + settlementId));
+        return createRecord(settlementId, name, level, homePosition, createdTick, NpcRecord.NO_PROFESSION);
+    }
+
+    /** Creates a temporary caravan escort that does not count as a settlement resident. */
+    public NpcRecord createEscort(
+            UUID settlementId,
+            String name,
+            Level level,
+            BlockPos homePosition,
+            long createdTick) throws NpcDataException, SettlementDataException {
+        return createRecord(settlementId, name, level, homePosition, createdTick,
+                NpcRecord.CARAVAN_ESCORT_PROFESSION);
+    }
+
+    private NpcRecord createRecord(UUID settlementId, String name, Level level, BlockPos homePosition,
+            long createdTick, String profession) throws NpcDataException, SettlementDataException {
+        if (level == null) {
+            throw new NpcDataException("level is required");
+        }
+        SettlementRecord settlement = validateCreation(data, settlementId, level.dimension(), homePosition);
         ResourceLocation cultureId = ResourceLocation.tryParse(settlement.cultureId());
         ResourceLocation blocId = ResourceLocation.tryParse(settlement.blocId());
         if (cultureId == null || blocId == null) {
@@ -102,7 +126,7 @@ public final class NpcService {
                 name,
                 profile.id().toString(),
                 blocId.toString(),
-                NpcRecord.NO_PROFESSION,
+                profession,
                 level.dimension(),
                 homePosition,
                 null,
@@ -111,15 +135,55 @@ public final class NpcService {
                 null,
                 createdTick);
         data.addNpc(record);
-        syncSettlementPopulation(settlementId, createdTick);
+        try {
+            syncSettlementPopulation(settlementId, createdTick);
+        } catch (SettlementDataException | RuntimeException e) {
+            try {
+                data.removeNpc(record.id());
+            } catch (SettlementDataException cleanup) {
+                e.addSuppressed(cleanup);
+            }
+            throw e;
+        }
         return record;
     }
 
-    private void syncSettlementPopulation(UUID settlementId, long tick) throws SettlementDataException {
+    static SettlementRecord validateCreation(NewFrontiersWorldData data, UUID settlementId,
+            ResourceKey<Level> dimension, BlockPos homePosition)
+            throws NpcDataException, SettlementDataException {
+        if (dimension == null) {
+            throw new NpcDataException("level is required");
+        }
+        if (homePosition == null) {
+            throw new NpcDataException("home position is required");
+        }
+        if (!data.isWritable()) {
+            throw new SettlementDataException("NPC registry is read-only");
+        }
+        SettlementRecord settlement = data.get(settlementId)
+                .orElseThrow(() -> new NpcDataException("unknown settlement: " + settlementId));
+        if (!data.isSettlementActive(settlementId)) {
+            throw new NpcDataException("settlement is not active: " + settlementId);
+        }
+        if (!dimension.equals(settlement.dimension())) {
+            throw new NpcDataException("NPC dimension " + dimension.location() + " does not match settlement "
+                    + settlement.dimension().location());
+        }
+        return settlement;
+    }
+
+    static int residentPopulation(NewFrontiersWorldData data, UUID settlementId) {
         int alive = 0;
         for (NpcRecord record : data.npcsForSettlement(settlementId)) {
-            if (record.isAlive()) alive++;
+            if (record.isAlive() && record.isResident()) {
+                alive++;
+            }
         }
+        return alive;
+    }
+
+    private void syncSettlementPopulation(UUID settlementId, long tick) throws SettlementDataException {
+        int alive = residentPopulation(data, settlementId);
         SettlementRecord settlement = data.get(settlementId).orElse(null);
         if (settlement != null && settlement.population() != alive) {
             data.update(new SettlementRecord(settlement.id(), settlement.name(), settlement.cultureId(),
@@ -145,18 +209,65 @@ public final class NpcService {
         }
         discardLoadedEntities(server, npcId);
         com.newfrontiers.dailylife.DailyLifeService.onNpcRemoved(npcId);
+        cleanupNpcRecords(data, npcId);
         data.removeNpc(npcId);
         syncSettlementPopulation(record.get().settlementId(), server == null ? 0L : server.getTickCount());
         return record;
     }
 
     public void deleteForSettlement(UUID settlementId, MinecraftServer server) throws SettlementDataException {
-        for (NpcRecord record : data.npcsForSettlement(settlementId)) {
-            discardLoadedEntities(server, record.id());
+        List<NpcRecord> records = data.npcsForSettlement(settlementId);
+        Set<UUID> npcIds = new HashSet<>();
+        for (NpcRecord record : records) {
+            npcIds.add(record.id());
+        }
+        if (!npcIds.isEmpty() && server != null) {
+            // Batch entity lookup: one pass across loaded levels instead of one scan per record.
+            for (ServerLevel level : server.getAllLevels()) {
+                for (Entity entity : level.getEntities().getAll()) {
+                    if (entity instanceof NpcEntity npc && npc.getNpcId() != null
+                            && npcIds.contains(npc.getNpcId())) {
+                        npc.discard();
+                    }
+                }
+            }
+        }
+        for (NpcRecord record : records) {
             com.newfrontiers.dailylife.DailyLifeService.onNpcRemoved(record.id());
+            cleanupNpcRecords(data, record.id());
             data.removeNpc(record.id());
         }
         syncSettlementPopulation(settlementId, server == null ? 0L : server.getTickCount());
+    }
+
+    /** Removes all persisted records linked to an NPC using existing WorldData APIs. */
+    static void cleanupNpcRecords(NewFrontiersWorldData data, UUID npcId) throws SettlementDataException {
+        if (data == null || npcId == null) {
+            return;
+        }
+        data.removeLoadout(npcId);
+        data.removeNpcPurse(npcId);
+        data.removeDailySchedule(npcId);
+        for (BedReservationRecord reservation : data.bedReservations()) {
+            if (npcId.equals(reservation.npcId())) {
+                data.removeBedReservation(reservation.key());
+            }
+        }
+        for (ArmoryRecords.DeathRecoveryRecord recovery : data.deathRecoveries()) {
+            if (npcId.equals(recovery.npcId())) {
+                data.removeDeathRecovery(recovery.id());
+            }
+        }
+        for (ArmoryRecords.MoneyLootRecord loot : data.moneyLoot()) {
+            if (npcId.equals(loot.npcId())) {
+                data.removeMoneyLoot(loot.id());
+            }
+        }
+        for (WorkerAssignment worker : data.workers()) {
+            if (npcId.equals(worker.npcId())) {
+                data.removeWorker(worker.id());
+            }
+        }
     }
 
     public ActionResult spawn(MinecraftServer server, UUID npcId) {
@@ -404,6 +515,9 @@ public final class NpcService {
 
     private List<NpcEntity> findLoadedEntities(MinecraftServer server, UUID npcId) {
         List<NpcEntity> result = new ArrayList<>();
+        if (server == null) {
+            return result;
+        }
         for (ServerLevel level : server.getAllLevels()) {
             for (Entity entity : level.getEntities().getAll()) {
                 if (entity instanceof NpcEntity npc && npcId.equals(npc.getNpcId())) {

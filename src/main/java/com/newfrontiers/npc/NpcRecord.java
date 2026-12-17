@@ -38,6 +38,7 @@ public record NpcRecord(
 
     public static final int MAX_NAME_LENGTH = 64;
     public static final String NO_PROFESSION = "";
+    public static final String CARAVAN_ESCORT_PROFESSION = "newfrontiers:trade_caravan_escort";
 
     static final String TAG_ID = "id";
     static final String TAG_SETTLEMENT = "settlementId";
@@ -104,6 +105,15 @@ public record NpcRecord(
         return lifeState == NpcLifeState.ALIVE;
     }
 
+    /** Temporary trade-caravan escorts are not settlement residents. */
+    public boolean isTemporaryEscort() {
+        return CARAVAN_ESCORT_PROFESSION.equals(professionId);
+    }
+
+    public boolean isResident() {
+        return !isTemporaryEscort();
+    }
+
     /** Phase 2 compatibility: the persisted {@code factionId} is the political bloc id. */
     public String blocId() {
         return factionId;
@@ -131,6 +141,11 @@ public record NpcRecord(
     public NpcRecord withHomePosition(BlockPos home) {
         return new NpcRecord(id, settlementId, name, cultureId, factionId, professionId, dimension,
                 home, workplacePosition, needs, lifeState, entityUuid, createdTick);
+    }
+
+    public NpcRecord withProfession(String profession) {
+        return new NpcRecord(id, settlementId, name, cultureId, factionId, profession, dimension,
+                homePosition, workplacePosition, needs, lifeState, entityUuid, createdTick);
     }
 
     public CompoundTag toTag() {

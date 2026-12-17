@@ -692,7 +692,7 @@ public final class RegionalService {
     private void transferOrCreateResident(UUID originId, SettlementRecord destination, String prefix,
             int ordinal, long now) {
         NpcRecord existing = data.npcsForSettlement(originId).stream()
-                .filter(record -> record.isAlive() && !record.hasEntityLink())
+                .filter(record -> record.isAlive() && record.isResident() && !record.hasEntityLink())
                 .sorted(Comparator.comparing(NpcRecord::name, String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(record -> record.id().toString()))
                 .findFirst().orElse(null);
@@ -718,7 +718,7 @@ public final class RegionalService {
 
     private void transferOrCreateFounder(UUID sourceId, SettlementRecord founded, String settlementName, long now) {
         NpcRecord existing = data.npcsForSettlement(sourceId).stream()
-                .filter(record -> record.isAlive() && !record.hasEntityLink())
+                .filter(record -> record.isAlive() && record.isResident() && !record.hasEntityLink())
                 .sorted(Comparator.comparing(NpcRecord::name, String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(record -> record.id().toString()))
                 .findFirst().orElse(null);

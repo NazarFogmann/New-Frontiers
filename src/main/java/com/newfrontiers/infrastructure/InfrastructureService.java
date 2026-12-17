@@ -266,7 +266,7 @@ public final class InfrastructureService {
                     + definitionId);
         }
         if (definition.minWorkers() > 0 && data.npcsForSettlement(settlementId).stream()
-                .noneMatch(npc -> npc.isAlive())) {
+                .noneMatch(npc -> npc.isAlive() && npc.isResident())) {
             LOGGER.info("Infrastructure {} for settlement {} will wait for workers",
                     definitionId, settlementId);
         }
@@ -567,7 +567,7 @@ public final class InfrastructureService {
         }
         List<com.newfrontiers.npc.NpcRecord> available = data.npcsForSettlement(project.settlementId())
                 .stream()
-                .filter(com.newfrontiers.npc.NpcRecord::isAlive)
+                .filter(npc -> npc.isAlive() && npc.isResident())
                 .filter(npc -> !used.contains(npc.id()))
                 .sorted(Comparator.comparing(npc -> npc.id().toString()))
                 .toList();
@@ -757,6 +757,9 @@ public final class InfrastructureService {
                 .orElseThrow(() -> new SettlementDataException("unknown NPC: " + npcId));
         if (!npc.isAlive()) {
             throw new SettlementDataException("NPC is dead and will not be respawned: " + npcId);
+        }
+        if (!npc.isResident()) {
+            throw new SettlementDataException("temporary escort cannot be assigned as a resident worker: " + npcId);
         }
         if (!npc.settlementId().equals(project.settlementId())) {
             throw new SettlementDataException("NPC belongs to a different settlement");
