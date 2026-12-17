@@ -72,8 +72,10 @@ public final class ClientMapIntegration {
             List<MapMarker> cached = List.copyOf(ClientMapCache.markerMap().values());
             int production = (int) cached.stream()
                     .filter(marker -> MapMarker.CATEGORY_PRODUCTION.equals(marker.category())).count();
-            NewFrontiers.LOGGER.info("Client map cache updated: revision={} markers={} productionMarkers={}",
-                    cacheRevision, cached.size(), production);
+            int railway = (int) cached.stream()
+                    .filter(marker -> MapMarker.CATEGORY_RAILWAY.equals(marker.category())).count();
+            NewFrontiers.LOGGER.info("Client map cache updated: revision={} markers={} productionMarkers={} railwayMarkers={}",
+                    cacheRevision, cached.size(), production, railway);
         }
 
         BORDER_HIGHLIGHTER.refresh();

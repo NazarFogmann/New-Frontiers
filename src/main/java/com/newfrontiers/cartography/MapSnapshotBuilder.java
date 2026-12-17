@@ -11,16 +11,34 @@ import com.newfrontiers.core.persistence.ProductionSiteRecord;
 import com.newfrontiers.production.ProductionRegistry;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.cartography.CartographyService;
+import com.newfrontiers.railway.RailwayIncidentRecord;
+import com.newfrontiers.railway.RailwayIncidentStatus;
+import com.newfrontiers.railway.RailwayInfrastructureKind;
+import com.newfrontiers.railway.RailwayInfrastructureRecord;
+import com.newfrontiers.railway.RailwayInfrastructureStatus;
+import com.newfrontiers.railway.RailwayMaintenanceRecord;
+import com.newfrontiers.railway.RailwayMaintenanceStatus;
+import com.newfrontiers.railway.RailwayPatrolRecord;
+import com.newfrontiers.railway.RailwayPatrolStatus;
+import com.newfrontiers.railway.RailwayStation;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 
 /** Builds deterministic immutable map snapshots from authoritative world data only. */
 public final class MapSnapshotBuilder {
     public static final String UNAFFILIATED = "newfrontiers:unaffiliated";
+    public static final int MAX_RAILWAY_MARKERS = 160;
+    public static final int MAX_RAILWAY_STRING_BYTES = 120;
 
     private MapSnapshotBuilder() {
     }
@@ -70,6 +88,7 @@ public final class MapSnapshotBuilder {
                     MapMarker.CATEGORY_PRODUCTION, site.typeId().toString(), statusName,
                     FactionVisuals.colorFor(factionId), "P", revision));
         }
+        appendRailwayMarkers(data, revision, markers);
         markers.sort(Comparator.comparing(m -> m.settlementId().toString()));
         List<FactionTerritory> territories = new ArrayList<>();
         for (FactionTerritory territory : data.factionTerritories()) {
@@ -91,6 +110,162 @@ public final class MapSnapshotBuilder {
             names.putIfAbsent(territory.ownerFactionId(), factionName(territory.ownerFactionId()));
         }
         return new MapSnapshot(revision, markers, territories, names);
+    }
+
+    private record RailwayCandidate(int priority, String sortId, MapMarker marker) {
+    }
+
+    private record RailwayFaction(String id, String name, int color) {
+    }
+
+    private static void appendRailwayMarkers(NewFrontiersWorldData data, long revision,
+            List<MapMarker> markers) {
+        int capacity = Math.min(MAX_RAILWAY_MARKERS,
+                Math.max(0, MapCodec.MAX_MARKERS - markers.size()));
+        if (capacity <= 0) return;
+        List<RailwayCandidate> candidates = new ArrayList<>();
+        for (RailwayIncidentRecord incident : data.railwayIncidents()) {
+            if (incident.status() != RailwayIncidentStatus.OPEN) continue;
+            RailwayFaction faction = railwayFaction(data, incident.settlementId(), incident.factionId());
+            candidates.add(new RailwayCandidate(0, incident.id().toString(),
+                    railwayMarker(markerId("incident", incident.id()), incident.dimension(),
+                            incident.position(), "Railway Incident", faction, incident.type().name(),
+                            incident.severity().name() + "_OPEN", "!", revision)));
+        }
+        for (RailwayMaintenanceRecord maintenance : data.railwayMaintenances()) {
+            if (maintenance.status() != RailwayMaintenanceStatus.MANUAL_REQUIRED
+                    && !maintenance.status().isActive()) {
+                continue;
+            }
+            RailwayFaction faction = railwayFaction(data, maintenance.settlementId(), "");
+            candidates.add(new RailwayCandidate(1, maintenance.id().toString(),
+                    railwayMarker(markerId("maintenance", maintenance.id()), maintenance.dimension(),
+                            maintenance.anchor(), "Railway Repair", faction, "REPAIR",
+                            maintenance.status().name(), "M", revision)));
+        }
+        for (RailwayPatrolRecord patrol : data.railwayPatrols()) {
+            if (patrol.status() != RailwayPatrolStatus.ACTIVE) continue;
+            RailwayFaction faction = railwayFaction(data, patrol.settlementId(), patrol.factionId());
+            candidates.add(new RailwayCandidate(2, patrol.id().toString(),
+                    railwayMarker(markerId("patrol", patrol.id()), patrol.dimension(),
+                            patrol.route().getFirst(), "Railway Patrol", faction, "PATROL",
+                            "ACTIVE", "G", revision)));
+        }
+        for (RailwayStation station : data.railwayStations()) {
+            RailwayFaction faction = railwayFaction(data, station.settlementId(), "");
+            candidates.add(new RailwayCandidate(3, station.id().toString(),
+                    railwayMarker(markerId("station", station.id()), station.dimension(),
+                            station.position(), "Railway Station", faction, "STATION",
+                            station.status().name(), "R", revision)));
+        }
+        for (RailwayInfrastructureRecord record : data.railwayInfrastructures()) {
+            if (record.kind() == RailwayInfrastructureKind.STATION) continue;
+            int priority;
+            if (record.kind() == RailwayInfrastructureKind.DEPOT
+                    || record.kind() == RailwayInfrastructureKind.SECURITY_POST) {
+                priority = 4;
+            } else if (record.status() == RailwayInfrastructureStatus.DAMAGED
+                    || record.status() == RailwayInfrastructureStatus.UNAVAILABLE) {
+                priority = 5;
+            } else if (record.kind() == RailwayInfrastructureKind.BRIDGE
+                    || record.kind() == RailwayInfrastructureKind.JUNCTION) {
+                priority = 6;
+            } else {
+                priority = 7;
+            }
+            RailwayFaction faction = railwayFaction(data, record.settlementId(), record.factionId());
+            candidates.add(new RailwayCandidate(priority, record.id().toString(),
+                    railwayMarker(markerId("infrastructure", record.id()), record.dimension(),
+                            record.anchor(), railwayKindName(record.kind()), faction,
+                            record.kind().name(), record.status().name(),
+                            railwayKindSymbol(record.kind()), revision)));
+        }
+        candidates.sort(Comparator.comparingInt(RailwayCandidate::priority)
+                .thenComparing(RailwayCandidate::sortId));
+        Set<UUID> usedIds = new HashSet<>();
+        for (MapMarker marker : markers) usedIds.add(marker.settlementId());
+        int added = 0;
+        for (RailwayCandidate candidate : candidates) {
+            if (added >= capacity) break;
+            MapMarker marker = candidate.marker();
+            if (!usedIds.add(marker.settlementId())) continue;
+            markers.add(marker);
+            added++;
+        }
+    }
+
+    private static UUID markerId(String kind, UUID recordId) {
+        return UUID.nameUUIDFromBytes(("newfrontiers:railway-marker:" + kind + ":" + recordId)
+                .getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String railwayKindName(RailwayInfrastructureKind kind) {
+        return switch (kind) {
+            case TRACK_SECTION -> "Railway Track";
+            case BRIDGE -> "Railway Bridge";
+            case JUNCTION -> "Railway Junction";
+            case STATION -> "Railway Station";
+            case DEPOT -> "Railway Depot";
+            case SECURITY_POST -> "Railway Security Post";
+        };
+    }
+
+    private static String railwayKindSymbol(RailwayInfrastructureKind kind) {
+        return switch (kind) {
+            case DEPOT -> "D";
+            case SECURITY_POST -> "P";
+            case TRACK_SECTION, BRIDGE, JUNCTION, STATION -> "T";
+        };
+    }
+
+    private static RailwayFaction railwayFaction(NewFrontiersWorldData data, UUID settlementId,
+            String explicitFactionId) {
+        String rawId = explicitFactionId == null ? "" : explicitFactionId;
+        if (rawId.isBlank() && settlementId != null) {
+            SettlementRecord settlement = data.get(settlementId).orElse(null);
+            if (settlement != null && settlement.blocId() != null) rawId = settlement.blocId();
+        }
+        String id = sanitize(rawId, MAX_RAILWAY_STRING_BYTES);
+        String name = sanitize(factionName(rawId), MAX_RAILWAY_STRING_BYTES);
+        boolean neutral = id.isBlank() || UNAFFILIATED.equals(id) || name.isBlank();
+        return new RailwayFaction(id, name, FactionVisuals.colorFor(neutral ? "" : id));
+    }
+
+    private static MapMarker railwayMarker(UUID markerId, ResourceKey<Level> dimension,
+            BlockPos position, String name, RailwayFaction faction, String stage,
+            String lifecycleState, String symbol, long revision) {
+        return new MapMarker(markerId,
+                sanitize(dimension.location().toString(), MAX_RAILWAY_STRING_BYTES),
+                position.getX(), position.getY(), position.getZ(),
+                sanitize(name, MAX_RAILWAY_STRING_BYTES), faction.id(), faction.name(),
+                MapMarker.CATEGORY_RAILWAY, sanitize(stage, MAX_RAILWAY_STRING_BYTES),
+                sanitize(lifecycleState, MAX_RAILWAY_STRING_BYTES), faction.color(),
+                sanitize(symbol, MAX_RAILWAY_STRING_BYTES), revision);
+    }
+
+    /** Strips control characters and bounds UTF-8 output so MapCodec's string limit cannot fail. */
+    private static String sanitize(String value, int maxBytes) {
+        if (value == null || value.isEmpty()) return "";
+        StringBuilder cleaned = new StringBuilder();
+        for (int i = 0; i < value.length(); ) {
+            int cp = value.codePointAt(i);
+            i += Character.charCount(cp);
+            if (!Character.isISOControl(cp)) cleaned.appendCodePoint(cp);
+        }
+        if (cleaned.toString().getBytes(StandardCharsets.UTF_8).length <= maxBytes) {
+            return cleaned.toString();
+        }
+        StringBuilder bounded = new StringBuilder();
+        int used = 0;
+        for (int i = 0; i < cleaned.length(); ) {
+            int cp = cleaned.codePointAt(i);
+            i += Character.charCount(cp);
+            int cpBytes = new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8).length;
+            if (used + cpBytes > maxBytes) break;
+            bounded.appendCodePoint(cp);
+            used += cpBytes;
+        }
+        return bounded.toString();
     }
 
     private static String prettyType(ResourceLocation typeId) {
