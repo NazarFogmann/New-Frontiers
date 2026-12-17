@@ -550,7 +550,7 @@ public final class ProjectExecutor {
         if (data.buildings().stream().noneMatch(building -> building.id().equals(projectId))) {
             try {
                 data.addBuilding(new BuildingInstance(project.id(), project.settlementId(),
-                        project.buildingId(), project.dimension(), project.origin(), tick));
+                        project.buildingId(), project.dimension(), project.origin(), tick, project.rotation()));
             } catch (SettlementDataException e) {
                 LOGGER.log(System.Logger.Level.ERROR, "Could not record building completion", e);
             }

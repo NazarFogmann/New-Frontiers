@@ -9,6 +9,7 @@ import com.newfrontiers.construction.BuildingCategory;
 import com.newfrontiers.construction.BuildingDefinition;
 import com.newfrontiers.construction.BuildingInstance;
 import com.newfrontiers.construction.BuildingRegistry;
+import com.newfrontiers.construction.BlueprintRotation;
 import com.newfrontiers.core.config.NewFrontiersConfig;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.core.simulation.SimulationScheduler;
@@ -31,6 +32,7 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Vec3i;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -54,6 +56,8 @@ public final class DailyLifeService {
     public static final double WORK_ARRIVAL_DISTANCE_SQR = 2.25D;
     public static final double BED_ARRIVAL_DISTANCE_SQR = 6.25D;
     private static final int BED_CACHE_TICKS = 100;
+    private static final int RESERVATION_CLEANUP_LIMIT = 256;
+    private static final int MAX_RELEASED_BED_RESERVATIONS = 256;
 
     private static DailyLifeService current;
 
@@ -63,6 +67,7 @@ public final class DailyLifeService {
     private final SimulationScheduler scheduler;
     private boolean active = true;
     private int cursor;
+    private int reservationCursor;
     private long lastPassNanos;
     private int lastPassWork;
     private long passes;
@@ -157,6 +162,7 @@ public final class DailyLifeService {
     private int reconcilePassInternal() {
         long tick = now();
         cleanupReservations(tick);
+        enforceWorksiteCapacity(tick);
         List<NpcRecord> npcs = new ArrayList<>(data.npcs());
         npcs.sort(Comparator.comparing(record -> record.id().toString()));
         if (npcs.isEmpty()) return 0;
@@ -172,16 +178,70 @@ public final class DailyLifeService {
         return work;
     }
 
-    private void cleanupReservations(long tick) {
+    record ReservationCleanupResult(int nextCursor, int checked, int released) {
+    }
+
+    /** Fair bounded reservation cleanup: round-robin over sorted keys, pruning released history. */
+    static ReservationCleanupResult cleanupReservations(NewFrontiersWorldData data, int cursor, int limit,
+            long tick) {
+        List<BedReservationRecord> reservations = new ArrayList<>(data.bedReservations());
+        reservations.sort(Comparator.comparing(BedReservationRecord::key));
+        int total = reservations.size();
+        if (total == 0) {
+            pruneReleasedReservations(data);
+            return new ReservationCleanupResult(0, 0, 0);
+        }
+        int perPass = Math.min(total, Math.max(1, limit));
+        int start = Math.floorMod(cursor, total);
         int checked = 0;
-        for (BedReservationRecord reservation : List.copyOf(data.bedReservations())) {
-            if (checked++ >= 256) break;
+        int released = 0;
+        for (int i = 0; i < perPass; i++) {
+            BedReservationRecord reservation = reservations.get((start + i) % total);
+            checked++;
             if (!reservation.active()) continue;
             NpcRecord npc = data.npc(reservation.npcId()).orElse(null);
             if (npc == null || !npc.isAlive()) {
-                releaseReservation(reservation, "npc_dead_or_removed", tick);
+                releaseReservation(data, reservation, "npc_dead_or_removed", tick);
+                released++;
             }
         }
+        pruneReleasedReservations(data);
+        return new ReservationCleanupResult((start + perPass) % total, checked, released);
+    }
+
+    static void pruneReleasedReservations(NewFrontiersWorldData data) {
+        List<BedReservationRecord> released = new ArrayList<>();
+        for (BedReservationRecord reservation : data.bedReservations()) {
+            if (!reservation.active()) released.add(reservation);
+        }
+        if (released.size() <= MAX_RELEASED_BED_RESERVATIONS) return;
+        released.sort(Comparator.comparingLong(BedReservationRecord::updatedTick).reversed()
+                .thenComparing((BedReservationRecord reservation) -> reservation.key()));
+        for (int i = MAX_RELEASED_BED_RESERVATIONS; i < released.size(); i++) {
+            data.removeBedReservation(released.get(i).key());
+        }
+    }
+
+    static void releaseReservation(NewFrontiersWorldData data, BedReservationRecord reservation, String reason,
+            long tick) {
+        if (reservation == null || !reservation.active()) return;
+        if (data.npc(reservation.npcId()).isEmpty()) {
+            // A reservation whose owning NPC no longer exists cannot be re-persisted under the
+            // existing putBedReservation validation; remove the stale record directly.
+            data.removeBedReservation(reservation.key());
+            return;
+        }
+        try {
+            data.putBedReservation(reservation.released(tick));
+        } catch (SettlementDataException e) {
+            LOGGER.warn("Could not release bed reservation {}: {}", reservation.id(), e.getMessage());
+        }
+    }
+
+    private void cleanupReservations(long tick) {
+        ReservationCleanupResult result = cleanupReservations(data, reservationCursor,
+                RESERVATION_CLEANUP_LIMIT, tick);
+        reservationCursor = result.nextCursor();
         if (failedWorksitesUntil.size() > 512) {
             failedWorksitesUntil.entrySet().removeIf(e -> e.getValue() <= tick);
         }
@@ -196,6 +256,12 @@ public final class DailyLifeService {
     private void reconcileNpc(NpcRecord npc, long tick) {
         if (!npc.isAlive()) {
             releaseBedForNpc(npc.id(), tick, false);
+            return;
+        }
+        if (!npc.isResident()) {
+            // Temporary escorts have no settlement routine, worksite or bed assignment.
+            releaseBedForNpc(npc.id(), tick, false);
+            data.removeDailySchedule(npc.id());
             return;
         }
         SettlementRecord settlement = data.get(npc.settlementId()).orElse(null);
@@ -411,8 +477,20 @@ public final class DailyLifeService {
         BuildingDefinition def = BuildingRegistry.current().get(building.buildingId()).orElse(null);
         if (def == null || !roleCompatible(role, def) || def.workplaceJobs() <= 0) return false;
         if (!building.dimension().equals(npc.dimension())) return false;
+        if (!withinWorksiteCapacity(npc.id(), building.id(), def.workplaceJobs())) return false;
         if (!level.isLoaded(schedule.worksitePos())) return true; // unloaded: do not discard
         return validStandingPosition(level, schedule.worksitePos());
+    }
+
+    private boolean withinWorksiteCapacity(UUID npcId, UUID worksiteId, int capacity) {
+        List<UUID> holders = new ArrayList<>();
+        for (DailyScheduleRecord other : data.dailySchedules()) {
+            if (!worksiteId.equals(other.worksiteId())) continue;
+            NpcRecord owner = data.npc(other.npcId()).orElse(null);
+            if (owner == null || !owner.isAlive() || !owner.isResident()) continue;
+            holders.add(other.npcId());
+        }
+        return holdsWorksiteSlot(npcId, holders, capacity);
     }
 
     private WorksiteAssignment findWorksite(NpcRecord npc, SettlementRecord settlement, NpcRole role,
@@ -422,7 +500,7 @@ public final class DailyLifeService {
         Map<UUID, Integer> occupancy = new LinkedHashMap<>();
         for (DailyScheduleRecord other : data.dailySchedules()) {
             if (other.worksiteId() == null || other.npcId().equals(npc.id())) continue;
-            if (data.npc(other.npcId()).map(NpcRecord::isAlive).orElse(false)) {
+            if (data.npc(other.npcId()).map(record -> record.isAlive() && record.isResident()).orElse(false)) {
                 occupancy.merge(other.worksiteId(), 1, Integer::sum);
             }
         }
@@ -473,12 +551,30 @@ public final class DailyLifeService {
         };
     }
 
+    /** Rotates a blueprint-local offset using the instance rotation and structure footprint. */
+    public static BlockPos rotateLocalOffset(BuildingInstance building, BuildingDefinition def,
+            BlockPos localOffset) {
+        return BlueprintRotation.rotateOffset(localOffset, def.structure().size().getX(),
+                def.structure().size().getZ(), building.rotation());
+    }
+
+    /** Clamped rotated footprint extents (width, height, depth) for scanning a built structure. */
+    public static Vec3i rotatedFootprintExtents(BuildingInstance building, BuildingDefinition def) {
+        int width = def.structure().size().getX();
+        int depth = def.structure().size().getZ();
+        int rotation = building.rotation();
+        return new Vec3i(
+                Math.min(32, BlueprintRotation.rotatedWidth(width, depth, rotation)),
+                Math.min(64, def.structure().size().getY()),
+                Math.min(32, BlueprintRotation.rotatedDepth(width, depth, rotation)));
+    }
+
     private BlockPos resolveWorkPosition(ServerLevel level, BuildingInstance building, BuildingDefinition def) {
         List<BlockPos> keyOffsets = new ArrayList<>();
         keyOffsets.addAll(def.functionalOffsets());
         keyOffsets.add(def.entranceOffset());
         for (BlockPos offset : keyOffsets) {
-            BlockPos anchor = building.origin().offset(offset);
+            BlockPos anchor = building.origin().offset(rotateLocalOffset(building, def, offset));
             for (int dx = 0; dx <= 1; dx++) {
                 for (int dz = 0; dz <= 1; dz++) {
                     for (int sx : dx == 0 ? new int[]{0} : new int[]{-1, 1}) {
@@ -493,9 +589,10 @@ public final class DailyLifeService {
             }
         }
         // Bounded footprint fallback for structures whose functional offsets are containers.
-        int sizeX = Math.min(32, def.structure().size().getX());
-        int sizeY = Math.min(64, def.structure().size().getY());
-        int sizeZ = Math.min(32, def.structure().size().getZ());
+        Vec3i extents = rotatedFootprintExtents(building, def);
+        int sizeX = extents.getX();
+        int sizeY = extents.getY();
+        int sizeZ = extents.getZ();
         for (int y = 1; y < sizeY; y++) {
             for (int x = 0; x < sizeX; x++) {
                 for (int z = 0; z < sizeZ; z++) {
@@ -557,7 +654,7 @@ public final class DailyLifeService {
                 .map(v -> BlockPos.containing(v.x, v.y, v.z)).orElse(null);
     }
 
-    private boolean bedAvailable(ServerLevel level, BlockPos head, UUID npcId, UUID reservationId) {
+    private boolean bedAvailable(ServerLevel level, BlockPos head, UUID npcId, UUID reservationId, long tick) {
         if (head == null || !level.isLoaded(head)) return false;
         if (!BedBlock.canSetSpawn(level)) return false;
         BlockState state = level.getBlockState(head);
@@ -578,9 +675,19 @@ public final class DailyLifeService {
         if (occupied && !selfSleeping) return false;
         String key = BedReservationRecord.key(level.dimension().location().toString(), head);
         BedReservationRecord existing = data.bedReservation(key).orElse(null);
-        if (existing != null && existing.active() && !existing.npcId().equals(npcId)) return false;
+        if (activeReservationBlocks(existing, npcId, tick)) return false;
+        existing = data.bedReservation(key).orElse(null);
         return reservationId == null || existing == null || !existing.active()
                 || existing.npcId().equals(npcId);
+    }
+
+    /** Active reservations only block when their owner still exists and is alive. */
+    private boolean activeReservationBlocks(BedReservationRecord existing, UUID npcId, long tick) {
+        if (existing == null || !existing.active() || existing.npcId().equals(npcId)) return false;
+        NpcRecord owner = data.npc(existing.npcId()).orElse(null);
+        if (owner != null && owner.isAlive()) return true;
+        releaseReservation(existing, "npc_dead_or_removed", tick);
+        return false;
     }
 
     private boolean validateBedReservation(NpcRecord npc, DailyScheduleRecord schedule, long tick, NpcEntity entity) {
@@ -651,7 +758,7 @@ public final class DailyLifeService {
                     level.dimension().location().toString(), head);
             Long retry = failedBedsUntil.get(failedKey);
             if (retry != null && retry > tick) continue;
-            if (!bedAvailable(level, head, npcId, null)) continue;
+            if (!bedAvailable(level, head, npcId, null, tick)) continue;
             if (!ownedByOrValidForNpc(level, head, settlement)) continue;
             Direction bedFacing = level.getBlockState(head).getValue(BedBlock.FACING);
             BlockPos foot = head.relative(bedFacing.getOpposite());
@@ -659,7 +766,8 @@ public final class DailyLifeService {
             String dimensionId = level.dimension().location().toString();
             String key = BedReservationRecord.key(dimensionId, head);
             BedReservationRecord existing = data.bedReservation(key).orElse(null);
-            if (existing != null && existing.active() && !existing.npcId().equals(npcId)) continue;
+            if (activeReservationBlocks(existing, npcId, tick)) continue;
+            existing = data.bedReservation(key).orElse(null);
             UUID reservationId = UUID.randomUUID();
             BedReservationRecord reservation = new BedReservationRecord(reservationId, npcId,
                     settlement.id(), dimensionId, head, existing == null ? 1 : existing.revision() + 1,
@@ -689,9 +797,10 @@ public final class DailyLifeService {
             if (!level.isLoaded(building.origin())) continue;
             BuildingDefinition def = BuildingRegistry.current().get(building.buildingId()).orElse(null);
             if (def == null) continue;
-            int sx = Math.min(32, def.structure().size().getX());
-            int sy = Math.min(64, def.structure().size().getY());
-            int sz = Math.min(32, def.structure().size().getZ());
+            Vec3i extents = rotatedFootprintExtents(building, def);
+            int sx = extents.getX();
+            int sy = extents.getY();
+            int sz = extents.getZ();
             for (int y = 0; y < sy && scanLimit < 60_000; y++) {
                 for (int x = 0; x < sx && scanLimit < 60_000; x++) {
                     for (int z = 0; z < sz && scanLimit < 60_000; z++) {
@@ -741,7 +850,7 @@ public final class DailyLifeService {
         ServerLevel bedLevel = server.getLevel(schedule.bedDimensionKey());
         if (bedLevel == null || !bedLevel.isLoaded(bedPos)) return false;
         if (!BedBlock.canSetSpawn(bedLevel)) return false;
-        if (!bedAvailable(bedLevel, bedPos, entity.getNpcId(), schedule.bedReservationId())) return false;
+        if (!bedAvailable(bedLevel, bedPos, entity.getNpcId(), schedule.bedReservationId(), tick)) return false;
         BlockState state = bedLevel.getBlockState(bedPos);
         if (!(state.getBlock() instanceof BedBlock)) return false;
         try {
@@ -778,12 +887,69 @@ public final class DailyLifeService {
     }
 
     private void releaseReservation(BedReservationRecord reservation, String reason, long tick) {
-        if (reservation == null || !reservation.active()) return;
-        try {
-            data.putBedReservation(reservation.released(tick));
-        } catch (SettlementDataException e) {
-            LOGGER.warn("Could not release bed reservation {}: {}", reservation.id(), e.getMessage());
+        releaseReservation(data, reservation, reason, tick);
+    }
+
+    private void enforceWorksiteCapacity(long tick) {
+        Map<UUID, List<UUID>> holdersByWorksite = new LinkedHashMap<>();
+        for (DailyScheduleRecord schedule : data.dailySchedules()) {
+            if (schedule.worksiteId() == null) continue;
+            NpcRecord owner = data.npc(schedule.npcId()).orElse(null);
+            if (owner == null || !owner.isAlive() || !owner.isResident()) continue;
+            holdersByWorksite.computeIfAbsent(schedule.worksiteId(), key -> new ArrayList<>())
+                    .add(schedule.npcId());
         }
+        if (holdersByWorksite.isEmpty()) return;
+        Map<UUID, Integer> capacityByWorksite = new LinkedHashMap<>();
+        for (UUID buildingId : holdersByWorksite.keySet()) {
+            BuildingInstance building = data.building(buildingId).orElse(null);
+            BuildingDefinition def = building == null ? null
+                    : BuildingRegistry.current().get(building.buildingId()).orElse(null);
+            capacityByWorksite.put(buildingId, def == null ? 0 : Math.max(0, def.workplaceJobs()));
+        }
+        Map<UUID, List<UUID>> excess = excessWorksiteHolders(holdersByWorksite, capacityByWorksite);
+        for (Map.Entry<UUID, List<UUID>> entry : excess.entrySet()) {
+            for (UUID npcId : entry.getValue()) {
+                DailyScheduleRecord schedule = data.dailySchedule(npcId).orElse(null);
+                if (schedule == null || !entry.getKey().equals(schedule.worksiteId())) continue;
+                save(schedule.withWorksite(null, null, DailyScheduleRecord.STATUS_NO_WORKPLACE, tick));
+            }
+        }
+    }
+
+    /** Deterministic excess holders per worksite: sorted by NPC UUID string, lower UUIDs keep slots. */
+    static Map<UUID, List<UUID>> excessWorksiteHolders(Map<UUID, List<UUID>> holdersByWorksite,
+            Map<UUID, Integer> capacityByWorksite) {
+        Map<UUID, List<UUID>> excess = new LinkedHashMap<>();
+        for (Map.Entry<UUID, List<UUID>> entry : holdersByWorksite.entrySet()) {
+            int capacity = Math.max(0, capacityByWorksite.getOrDefault(entry.getKey(), 0));
+            List<UUID> holders = new ArrayList<>();
+            for (UUID holder : entry.getValue()) {
+                if (holder != null) holders.add(holder);
+            }
+            holders.sort(Comparator.comparing(UUID::toString));
+            if (holders.size() > capacity) {
+                excess.put(entry.getKey(), List.copyOf(holders.subList(capacity, holders.size())));
+            }
+        }
+        return excess;
+    }
+
+    static boolean holdsWorksiteSlot(UUID npcId, List<UUID> holderIds, int capacity) {
+        if (npcId == null) return false;
+        List<String> sorted = new ArrayList<>();
+        boolean present = false;
+        if (holderIds != null) {
+            for (UUID holder : holderIds) {
+                if (holder == null) continue;
+                sorted.add(holder.toString());
+                if (holder.equals(npcId)) present = true;
+            }
+        }
+        if (!present) sorted.add(npcId.toString());
+        java.util.Collections.sort(sorted);
+        int rank = sorted.indexOf(npcId.toString());
+        return rank >= 0 && rank < Math.max(0, capacity);
     }
 
     public void releaseBedForNpc(UUID npcId, long tick, boolean clearSchedule) {

@@ -185,7 +185,7 @@ public class NpcEntity extends PathfinderMob {
             com.newfrontiers.armory.ArmoryService.onNpcTick(this);
             if (this.tickCount % 5 == 0) {
                 LivingEntity target = this.getTarget();
-                if (target != null && target instanceof NpcEntity && !FactionCombatRuntime.isValidNpcTarget(this, target)) {
+                if (target != null && !FactionCombatRuntime.isValidCombatTarget(this, target)) {
                     this.setTarget(null);
                     this.getNavigation().stop();
                 }

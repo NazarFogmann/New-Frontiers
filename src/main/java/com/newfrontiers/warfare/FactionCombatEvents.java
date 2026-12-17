@@ -117,7 +117,7 @@ public final class FactionCombatEvents {
         long tick = FactionCombatService.current().map(FactionCombatService::now).orElse(0L);
         // Authoritative population is derived from persisted NpcRecords by NpcService/lifecycle.
         int living = (int) data.npcsForSettlement(settlement.id()).stream()
-                .filter(com.newfrontiers.npc.NpcRecord::isAlive).count();
+                .filter(npc -> npc.isAlive() && npc.isResident()).count();
         data.addRegionalEvent(new com.newfrontiers.regional.RegionalEventRecord(UUID.randomUUID(),
                 settlement.id(), "COMBAT_CASUALTY", "observed hostile combat death of " + record.name(),
                 "authoritative living population " + living + "; faction engagements recorded",

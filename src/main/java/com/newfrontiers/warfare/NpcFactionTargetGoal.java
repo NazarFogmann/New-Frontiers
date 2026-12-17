@@ -7,6 +7,7 @@ import com.newfrontiers.npc.NpcEntity;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 
 /** Selects a real nearby NPC belonging to a diplomatically hostile faction. */
@@ -24,21 +25,20 @@ public final class NpcFactionTargetGoal extends Goal {
         if (mob.getNpcId() == null || !mob.isAlive()) {
             return false;
         }
-        if (mob.getTarget() instanceof com.newfrontiers.tradecaravan.TradeCaravanEntity caravan) {
-            var trade = com.newfrontiers.tradecaravan.TradeCaravanService.current().orElse(null);
-            if (trade != null && trade.isHostileToCaravan(mob, caravan)) {
-                return false; // keep the physical hostile caravan as current target
-            }
+        LivingEntity current = mob.getTarget();
+        if (current != null && !(current instanceof NpcEntity)) {
+            // Never clear or override non-NPC targets (mobs, players, caravans); central validation
+            // clears only truly invalid targets.
+            return false;
+        }
+        if (current instanceof NpcEntity npc && FactionCombatRuntime.isValidNpcTarget(mob, npc)) {
+            return false;
         }
         if (cooldown > 0) {
             cooldown--;
             return false;
         }
         cooldown = 10;
-        var current = mob.getTarget();
-        if (current instanceof NpcEntity npc && FactionCombatRuntime.isValidNpcTarget(mob, npc)) {
-            return false;
-        }
         if (current != null) {
             mob.setTarget(null);
         }
@@ -63,7 +63,7 @@ public final class NpcFactionTargetGoal extends Goal {
     @Override
     public void stop() {
         var target = mob.getTarget();
-        if (target == null || !FactionCombatRuntime.isValidNpcTarget(mob, target)) {
+        if (target instanceof NpcEntity npc && !FactionCombatRuntime.isValidNpcTarget(mob, npc)) {
             mob.setTarget(null);
         }
     }
