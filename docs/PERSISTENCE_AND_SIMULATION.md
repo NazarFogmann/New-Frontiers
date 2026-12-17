@@ -378,3 +378,47 @@ restart durability, reserved/available currency, and source/destination deletion
 forfeiture, idempotent repeated delete, audit persistence, tariff/caravan/NPC record cleanup with
 zero reload quarantines. Runtime world restart evidence for 2.8.1 is not claimed by this
 persistence worktree.
+
+### Generation 2.8.1 follow-up: lifecycle and bounded retention hardening
+
+* **Temporary escort residency.** `NpcRecord` escort profession
+  `newfrontiers:trade_caravan_escort` is excluded from settlement resident counts in
+  `NewFrontiersWorldData.refreshLifecycleNpcCounts`, `repairMissingLifecycleRecords`,
+  `SettlementLifecycleService.lifeCount` and `forceExtinguish`. Alive temporary escorts never keep
+  settlements alive, block extinction transactions, or inflate population counts; dead residents
+  plus alive escorts still reach extinction eligibility.
+* **Fair lifecycle reconciliation.** `SettlementLifecycleService.reconcileAll` and
+  `processPendingTransactions` use in-memory round-robin cursors over sorted UUID strings (no
+  persisted cursor required). Each pass still attempts at most `maxSettlements` /
+  `maxTransactions` candidates; unprocessed `requestReconcile` IDs remain in the bounded pending
+  set (up to 256) until successfully reconciled instead of being cleared/dropped, so settlements
+  and pending destruction transactions beyond the first budget slice are reached in later passes
+  without starvation.
+* **Quarantine false positives and corrupt lifecycle records.** `hasQuarantinedNpcForSettlement`
+  only matches rejected records that look like NPCs (`id` and `settlementId` UUIDs plus an NPC
+  marker string such as `name`/`lifeState`/`cultureId`/`professionId`), so malformed non-NPC
+  stores cannot block extinction. Rejecting a lifecycle record for a loaded settlement records the
+  durable idempotent operation receipt `lifecycle-quarantine:<settlementId>` (kind
+  `lifecycle-quarantine`, tick 0; constants `LIFECYCLE_QUARANTINE_PREFIX` /
+  `LIFECYCLE_QUARANTINE_KIND`). `repairMissingLifecycleRecords` skips marked settlements, and
+  `SettlementLifecycleService.reconcile` refuses to create an ACTIVE lifecycle, overwrite the
+  corrupt record or advance destruction for them, returning `ACTIVE` with `unresolved=1` and message
+  `extinction blocked: quarantined/corrupt lifecycle record preserved`; valid lifecycle records are
+  unaffected and the marker persists across save/load.
+* **Bounded retention caps (oldest-by-(tick,id) eviction).** `NewFrontiersWorldData` applies
+  deterministic retention in mutators and load trim while never evicting active/pending/non-terminal
+  records or escrow-bearing purses:
+  * `MAX_TRADE_INCIDENTS = 4096`: `addTradeIncident` evicts the oldest incident on overflow instead
+    of throwing; load trims to the same cap.
+  * `MAX_TERMINAL_TRADE_SHIPMENTS = 1024`: terminal (`DELIVERED`/`CANCELLED`/`ROBBED`/`LOST`)
+    shipments above cap are evicted oldest first on `addTradeShipment`, terminal updates/purses and
+    load trim, only where the matching purse is missing or `purse.remaining() == 0`; their purses
+    and incidents are removed together. Non-terminal shipments and any shipment with
+    `purse.remaining() > 0` are never pruned.
+  * `MAX_ARMORY_PROCUREMENTS = 1024` (terminal `COMPLETED`/`FAILED`/`REFUNDED`),
+    `MAX_DEATH_RECOVERIES = 1024` (`COMPLETED`), `MAX_MONEY_LOOT = 1024` (`PICKED_UP`) and
+    `MAX_FINISHED_PURCHASES = 1024` (non-`PENDING` statuses) prune oldest by updated tick then id
+    from their `put*` mutators and load trim. Pending procurements, in-progress recoveries,
+    `PENDING` money loot and `PENDING` finished purchases are never pruned.
+  * `operationReceipts` remain strictly append-only/durable and are **never evicted** by any of
+    these caps.
