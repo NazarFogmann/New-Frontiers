@@ -99,7 +99,8 @@ capture/reassign -> workforce reconcile -> bounded missed-day production -> once
   horizontal distance² then UUID. With no candidate the site becomes `PENDING_REASSIGNMENT`
   (faction updated, owner cleared, ownershipRevision bumped only if faction changed) while inventory,
   accumulators, last days and workers are preserved and no production/transfer occurs. With a
-  candidate the site atomically switches owner/faction/`ACTIVE`/ownershipRevision+1, moves worker
+  candidate the site switches owner/faction/ownershipRevision+1 (preserving DAMAGED/INACTIVE status,
+  otherwise ACTIVE; PENDING->ACTIVE advances the day watermark without retroactive output), moves worker
   `NpcRecord`s to the new settlement culture/faction preserving UUID/name/profession/positions/needs/
   life state/entity link/created tick, recomputes both settlements' resident alive population, adds
   one deterministic ownership transfer audit record and records
@@ -118,8 +119,8 @@ capture/reassign -> workforce reconcile -> bounded missed-day production -> once
   terrain via `ServerTerrainProbe`. Pure `PlacementValidator` + `TerrainProbe` cover:
   FOREST log/leaf density in a bounded 8-block horizontal box, MINING solid non-water
   ground, FARMLAND/PASTURE solid non-water soil, RIVER/OCEAN nearby water plus river/ocean biome
-  path. New sites initialize buildingId by culture, rotation 0, `ACTIVE`, current days, empty
-  roster, and `INACTIVE` status until real construction completion. `physicalSiteReady` gates
+  path. New sites initialize buildingId by culture, rotation 0, current days, empty roster, and
+  `INACTIVE` status until real construction completion. `physicalSiteReady` gates
   production/workforce on completed linked construction project/building; structure validation
   only runs in loaded chunks and marks genuinely mismatched sites `DAMAGED`; operator
   `/newfrontiers production diagnose|repair` plans a material-backed repair project for only the
