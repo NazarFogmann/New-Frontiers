@@ -152,6 +152,11 @@ public record CatalogueReport(
         for (String entry : recipeReport.skippedRecipeEntries()) {
             lines.add("recipeSkipped: " + entry);
         }
+        int omittedSkipped = recipeReport.skippedRecipes() - recipeReport.skippedRecipeEntries().size();
+        if (omittedSkipped > 0) {
+            lines.add("recipeSkippedTruncated: " + omittedSkipped
+                    + " additional skipped recipe diagnostics omitted");
+        }
         return List.copyOf(lines);
     }
 

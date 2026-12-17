@@ -13,11 +13,17 @@ import net.minecraft.resources.ResourceLocation;
  *
  * <p>Each recipe lists ingredient groups (OR alternatives within a group, AND across groups) and
  * one or more outputs. Output order is preserved with the primary product first; additional
- * outputs are by-products. The runtime extractor only fills this with safely extractable vanilla
- * recipes and records unknown mod recipe classes in {@link #skipped()}.</p>
+ * outputs are by-products. The runtime extractor fills this with safely extractable vanilla and
+ * reflective processing/multi-output recipes; unsupported classes are recorded in
+ * {@link #skipped()} (bounded to representative entries, with the full count in
+ * {@link #skippedTotal()}).</p>
  */
-public record RecipeSnapshot(List<RecipeDef> recipes, List<String> skipped) {
-    public static final RecipeSnapshot EMPTY = new RecipeSnapshot(List.of(), List.of());
+public record RecipeSnapshot(List<RecipeDef> recipes, List<String> skipped, int skippedTotal) {
+    public static final RecipeSnapshot EMPTY = new RecipeSnapshot(List.of(), List.of(), 0);
+
+    public RecipeSnapshot(List<RecipeDef> recipes, List<String> skipped) {
+        this(recipes, skipped, skipped == null ? 0 : skipped.size());
+    }
 
     public RecipeSnapshot {
         List<RecipeDef> sorted = new ArrayList<>(recipes == null ? List.of() : recipes);
@@ -26,6 +32,7 @@ public record RecipeSnapshot(List<RecipeDef> recipes, List<String> skipped) {
         List<String> skippedCopy = new ArrayList<>(skipped == null ? List.of() : skipped);
         skippedCopy.sort(String::compareTo);
         skipped = List.copyOf(skippedCopy);
+        skippedTotal = Math.max(skipped.size(), skippedTotal);
     }
 
     public record RecipeDef(ResourceLocation id, String type,

@@ -17,7 +17,12 @@ import java.util.Map;
 import java.util.Optional;
 import net.minecraft.resources.ResourceLocation;
 
-/** Maintained faction procurement price table derived from actual Superb Warfare recipes. */
+/**
+ * Maintained faction procurement eligibility/role table (kind, roles, ammo, recipe provenance)
+ * derived from actual Superb Warfare recipes. At runtime {@link ArmoryService#procurementUnitPrice}
+ * resolves the authoritative unit price through the active item catalogue; {@link Entry#unitPrice()}
+ * is only a compatibility fallback when no catalogue service is initialized.
+ */
 public final class ArmoryCatalog {
     public static final String RESOURCE = "/data/newfrontiers/armory/procurement_catalog.json";
     private static final ArmoryCatalog DEFAULT = load(RESOURCE);

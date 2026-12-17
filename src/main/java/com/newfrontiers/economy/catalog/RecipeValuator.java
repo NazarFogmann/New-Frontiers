@@ -214,7 +214,7 @@ final class RecipeValuator {
                 cycleIds.size(), List.copyOf(cycleIds),
                 zeroLoopIds.size(), List.copyOf(zeroLoopIds),
                 nonConvergentIds.size(), List.copyOf(nonConvergentIds),
-                snapshot.skipped().size(), snapshot.skipped());
+                snapshot.skippedTotal(), snapshot.skipped());
         return new Result(Map.copyOf(recipePrices), Map.copyOf(usedRecipes), report);
     }
 
