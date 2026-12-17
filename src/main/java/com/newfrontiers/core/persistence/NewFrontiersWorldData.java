@@ -44,6 +44,11 @@ import com.newfrontiers.railway.RailwayAssignment;
 import com.newfrontiers.railway.RailwayConstructionProject;
 import com.newfrontiers.railway.RailwayCrew;
 import com.newfrontiers.railway.RailwayFundingReservation;
+import com.newfrontiers.railway.RailwayIncidentRecord;
+import com.newfrontiers.railway.RailwayInfrastructureRecord;
+import com.newfrontiers.railway.RailwayMaintenanceRecord;
+import com.newfrontiers.railway.RailwayPatrolRecord;
+import com.newfrontiers.railway.RailwayPatrolStatus;
 import com.newfrontiers.railway.RailwayRouteDecision;
 import com.newfrontiers.railway.RailwaySegment;
 import com.newfrontiers.railway.RailwayStation;
@@ -103,7 +108,12 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 20;
+    public static final int CURRENT_SCHEMA_VERSION = 21;
+    public static final int MAX_RAILWAY_INFRASTRUCTURES = 2048;
+    public static final int MAX_RAILWAY_INCIDENTS = 1024;
+    public static final int MAX_RAILWAY_MAINTENANCES = 512;
+    public static final int MAX_RAILWAY_PATROLS = 512;
+    public static final int MAX_RAILWAY_STATION_VISITS = 4096;
     public static final int MAX_ATTACK_CONTRIBUTIONS = 512;
     public static final int MAX_PRODUCTION_SITES = 512;
     public static final int MAX_PRODUCTION_OWNERSHIP_TRANSFERS = 512;
@@ -151,6 +161,11 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_RAILWAY_SURVEYS = "railwayStationSurveys";
     private static final String TAG_RAILWAY_STATION_VISITS = "railwayStationVisits";
     private static final String TAG_RAILWAY_TARIFFS = "railwayTariffs";
+    private static final String TAG_RAILWAY_INFRASTRUCTURES = "railwayInfrastructures";
+    private static final String TAG_RAILWAY_INCIDENTS = "railwayIncidents";
+    private static final String TAG_RAILWAY_MAINTENANCES = "railwayMaintenances";
+    private static final String TAG_RAILWAY_PATROLS = "railwayPatrols";
+    private static final String TAG_RAILWAY_INFRASTRUCTURE_CURSOR = "railwayInfrastructureCursor";
     private static final String TAG_BACKGROUND_STATES = "backgroundStates";
     private static final String TAG_SIMULATION_EVENTS = "simulationEvents";
     private static final String TAG_CARAVANS = "caravans";
@@ -225,7 +240,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(16, NewFrontiersWorldData::migrateV16ToV17),
             Map.entry(17, NewFrontiersWorldData::migrateV17ToV18),
             Map.entry(18, NewFrontiersWorldData::migrateV18ToV19),
-            Map.entry(19, NewFrontiersWorldData::migrateV19ToV20));
+            Map.entry(19, NewFrontiersWorldData::migrateV19ToV20),
+            Map.entry(20, NewFrontiersWorldData::migrateV20ToV21));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -290,6 +306,11 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, RailwayStationSurvey> railwayStationSurveys = new LinkedHashMap<>();
     private final List<RailwayStationVisitRecorder.Visit> railwayStationVisits = new ArrayList<>();
     private final Map<UUID, RailwayTariffReservation> railwayTariffReservations = new LinkedHashMap<>();
+    private final Map<UUID, RailwayInfrastructureRecord> railwayInfrastructures = new LinkedHashMap<>();
+    private final Map<UUID, RailwayIncidentRecord> railwayIncidents = new LinkedHashMap<>();
+    private final Map<UUID, RailwayMaintenanceRecord> railwayMaintenances = new LinkedHashMap<>();
+    private final Map<UUID, RailwayPatrolRecord> railwayPatrols = new LinkedHashMap<>();
+    private int railwayInfrastructureCursor;
     private final Map<UUID, SettlementSimState> backgroundStates = new LinkedHashMap<>();
     private final Map<UUID, SimulationEvent> simulationEvents = new LinkedHashMap<>();
     private final Map<UUID, VirtualCaravan> caravans = new LinkedHashMap<>();
@@ -418,6 +439,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readRailwayStationSurveys(tag);
         readRailwayStationVisits(tag);
         readRailwayTariffReservations(tag);
+        readRailwayStores(tag);
         readBackgroundStates(tag);
         readSimulationEvents(tag);
         readCaravans(tag);
@@ -1254,6 +1276,121 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    /** Reads the additive schema-21 railway security/maintenance stores. */
+    private void readRailwayStores(CompoundTag tag) {
+        if (tag.contains(TAG_RAILWAY_INFRASTRUCTURE_CURSOR)) {
+            if (!tag.contains(TAG_RAILWAY_INFRASTRUCTURE_CURSOR, Tag.TAG_LONG)) {
+                throw new IllegalArgumentException("store tag has wrong type: "
+                        + TAG_RAILWAY_INFRASTRUCTURE_CURSOR);
+            }
+            railwayInfrastructureCursor = (int) Math.max(0L, Math.min(Integer.MAX_VALUE,
+                    tag.getLong(TAG_RAILWAY_INFRASTRUCTURE_CURSOR)));
+        }
+        ListTag infrastructures = optionalList(tag, TAG_RAILWAY_INFRASTRUCTURES);
+        if (infrastructures != null) {
+            for (int i = 0; i < infrastructures.size(); i++) {
+                CompoundTag record = storeCompoundEntry(infrastructures, i);
+                if (record == null) continue;
+                try {
+                    RailwayInfrastructureRecord parsed = RailwayInfrastructureRecord.fromTag(record);
+                    if (railwayInfrastructures.containsKey(parsed.id())) {
+                        rejected.add(new RejectedRecord(record, "duplicate railway infrastructure id"));
+                        continue;
+                    }
+                    if (railwayInfrastructures.size() >= MAX_RAILWAY_INFRASTRUCTURES) {
+                        rejected.add(new RejectedRecord(record, "railway infrastructure cap exceeded"));
+                        continue;
+                    }
+                    railwayInfrastructures.put(parsed.id(), parsed);
+                } catch (SettlementDataException | RuntimeException e) {
+                    rejected.add(new RejectedRecord(record, e.getMessage()));
+                }
+            }
+        }
+        ListTag incidents = optionalList(tag, TAG_RAILWAY_INCIDENTS);
+        if (incidents != null) {
+            for (int i = 0; i < incidents.size(); i++) {
+                CompoundTag record = storeCompoundEntry(incidents, i);
+                if (record == null) continue;
+                try {
+                    RailwayIncidentRecord parsed = RailwayIncidentRecord.fromTag(record);
+                    if (railwayIncidents.putIfAbsent(parsed.id(), parsed) != null) {
+                        rejected.add(new RejectedRecord(record, "duplicate railway incident id"));
+                    }
+                } catch (SettlementDataException | RuntimeException e) {
+                    rejected.add(new RejectedRecord(record, e.getMessage()));
+                }
+            }
+        }
+        ListTag maintenances = optionalList(tag, TAG_RAILWAY_MAINTENANCES);
+        if (maintenances != null) {
+            for (int i = 0; i < maintenances.size(); i++) {
+                CompoundTag record = storeCompoundEntry(maintenances, i);
+                if (record == null) continue;
+                try {
+                    RailwayMaintenanceRecord parsed = RailwayMaintenanceRecord.fromTag(record);
+                    if (railwayMaintenances.containsKey(parsed.id())) {
+                        rejected.add(new RejectedRecord(record, "duplicate railway maintenance id"));
+                        continue;
+                    }
+                    if (parsed.status().isActive() && hasActiveMaintenanceFor(parsed.infrastructureId(), null)) {
+                        rejected.add(new RejectedRecord(record,
+                                "active maintenance already exists for infrastructure"));
+                        continue;
+                    }
+                    railwayMaintenances.put(parsed.id(), parsed);
+                } catch (SettlementDataException | RuntimeException e) {
+                    rejected.add(new RejectedRecord(record, e.getMessage()));
+                }
+            }
+        }
+        ListTag patrols = optionalList(tag, TAG_RAILWAY_PATROLS);
+        if (patrols != null) {
+            for (int i = 0; i < patrols.size(); i++) {
+                CompoundTag record = storeCompoundEntry(patrols, i);
+                if (record == null) continue;
+                try {
+                    RailwayPatrolRecord parsed = RailwayPatrolRecord.fromTag(record);
+                    if (railwayPatrols.containsKey(parsed.id())) {
+                        rejected.add(new RejectedRecord(record, "duplicate railway patrol id"));
+                        continue;
+                    }
+                    if (parsed.status() == RailwayPatrolStatus.ACTIVE
+                            && hasActivePatrolFor(parsed.npcId(), null)) {
+                        rejected.add(new RejectedRecord(record,
+                                "active railway patrol already exists for NPC"));
+                        continue;
+                    }
+                    railwayPatrols.put(parsed.id(), parsed);
+                } catch (SettlementDataException | RuntimeException e) {
+                    rejected.add(new RejectedRecord(record, e.getMessage()));
+                }
+            }
+        }
+    }
+
+    private boolean hasActiveMaintenanceFor(UUID infrastructureId, UUID excludeId) {
+        for (RailwayMaintenanceRecord other : railwayMaintenances.values()) {
+            if (other.status().isActive()
+                    && other.infrastructureId().equals(infrastructureId)
+                    && (excludeId == null || !other.id().equals(excludeId))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasActivePatrolFor(UUID npcId, UUID excludeId) {
+        for (RailwayPatrolRecord other : railwayPatrols.values()) {
+            if (other.status() == RailwayPatrolStatus.ACTIVE
+                    && other.npcId().equals(npcId)
+                    && (excludeId == null || !other.id().equals(excludeId))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void readBackgroundStates(CompoundTag tag) {
         ListTag list = optionalList(tag, TAG_BACKGROUND_STATES);
         if (list == null) return;
@@ -1799,6 +1936,23 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
+    /**
+     * Real 20->21 migration: preserve every existing record verbatim and add empty Generation 2.10
+     * railway security/maintenance stores and the infrastructure monitoring cursor.
+     */
+    private static CompoundTag migrateV20ToV21(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_RAILWAY_INFRASTRUCTURES);
+        putEmptyListIfAbsent(migrated, TAG_RAILWAY_INCIDENTS);
+        putEmptyListIfAbsent(migrated, TAG_RAILWAY_MAINTENANCES);
+        putEmptyListIfAbsent(migrated, TAG_RAILWAY_PATROLS);
+        if (!migrated.contains(TAG_RAILWAY_INFRASTRUCTURE_CURSOR, Tag.TAG_LONG)) {
+            migrated.putLong(TAG_RAILWAY_INFRASTRUCTURE_CURSOR, 0L);
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 21);
+        return migrated;
+    }
+
     private static boolean isLegacyFuelSiteTag(CompoundTag site) {
         String type = site.contains("typeId", Tag.TAG_STRING) ? site.getString("typeId") : "";
         String building = site.contains("buildingId", Tag.TAG_STRING) ? site.getString("buildingId") : "";
@@ -2316,6 +2470,7 @@ public final class NewFrontiersWorldData extends SavedData {
         saveSettlementInfrastructure(root);
         saveHardeningStores(root);
         saveProductionStores(root);
+        saveRailwaySecurityStores(root);
 
         ListTag rejectedList = new ListTag();
         for (RejectedRecord rejectedRecord : rejected) {
@@ -3453,6 +3608,7 @@ public final class NewFrontiersWorldData extends SavedData {
                 }
             }
         }
+        trimRailwayStationVisits();
         markDirty();
     }
 
@@ -3484,6 +3640,336 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         railwayTariffReservations.put(reservation.id(), reservation);
         markDirty();
+    }
+
+    // --- Generation 2.10 railway security and maintenance (schema 21) -----------------------
+
+    public List<RailwayInfrastructureRecord> railwayInfrastructures() {
+        return List.copyOf(railwayInfrastructures.values());
+    }
+
+    public Optional<RailwayInfrastructureRecord> railwayInfrastructure(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(railwayInfrastructures.get(id));
+    }
+
+    public void addRailwayInfrastructure(RailwayInfrastructureRecord record)
+            throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("railway infrastructure must not be null");
+        }
+        if (railwayInfrastructures.containsKey(record.id())) {
+            throw new SettlementDataException("duplicate railway infrastructure id");
+        }
+        if (railwayInfrastructures.size() >= MAX_RAILWAY_INFRASTRUCTURES) {
+            throw new SettlementDataException(
+                    "railway infrastructure limit reached (" + MAX_RAILWAY_INFRASTRUCTURES + ")");
+        }
+        if (record.settlementId() != null && !settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("railway infrastructure references unknown settlement");
+        }
+        railwayInfrastructures.put(record.id(), record);
+        markDirty();
+        bumpMapRevision();
+    }
+
+    public void updateRailwayInfrastructure(RailwayInfrastructureRecord record)
+            throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("railway infrastructure must not be null");
+        }
+        RailwayInfrastructureRecord previous = railwayInfrastructures.get(record.id());
+        if (previous == null) {
+            throw new SettlementDataException("unknown railway infrastructure");
+        }
+        if (record.settlementId() != null && !settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("railway infrastructure references unknown settlement");
+        }
+        railwayInfrastructures.put(record.id(), record);
+        markDirty();
+        boolean mapVisible = previous.kind() != record.kind()
+                || previous.status() != record.status()
+                || !previous.anchor().equals(record.anchor())
+                || !previous.dimension().equals(record.dimension())
+                || !Objects.equals(previous.settlementId(), record.settlementId())
+                || !previous.factionId().equals(record.factionId());
+        if (mapVisible) bumpMapRevision();
+    }
+
+    public Optional<RailwayInfrastructureRecord> removeRailwayInfrastructure(UUID id)
+            throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        RailwayInfrastructureRecord removed = railwayInfrastructures.remove(id);
+        if (removed != null) {
+            markDirty();
+            bumpMapRevision();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public List<RailwayIncidentRecord> railwayIncidents() {
+        return List.copyOf(railwayIncidents.values());
+    }
+
+    public Optional<RailwayIncidentRecord> railwayIncident(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(railwayIncidents.get(id));
+    }
+
+    public void addRailwayIncident(RailwayIncidentRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("railway incident must not be null");
+        }
+        if (railwayIncidents.containsKey(record.id())) {
+            throw new SettlementDataException("duplicate railway incident id");
+        }
+        if (record.settlementId() != null && !settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("railway incident references unknown settlement");
+        }
+        railwayIncidents.put(record.id(), record);
+        trimRailwayIncidents();
+        markDirty();
+        bumpMapRevision();
+    }
+
+    public void updateRailwayIncident(RailwayIncidentRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("railway incident must not be null");
+        }
+        RailwayIncidentRecord previous = railwayIncidents.get(record.id());
+        if (previous == null) {
+            throw new SettlementDataException("unknown railway incident");
+        }
+        if (record.settlementId() != null && !settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("railway incident references unknown settlement");
+        }
+        railwayIncidents.put(record.id(), record);
+        trimRailwayIncidents();
+        markDirty();
+        boolean mapVisible = previous.type() != record.type()
+                || previous.severity() != record.severity()
+                || previous.status() != record.status()
+                || !previous.position().equals(record.position())
+                || !previous.dimension().equals(record.dimension())
+                || !Objects.equals(previous.settlementId(), record.settlementId())
+                || !previous.factionId().equals(record.factionId())
+                || !Objects.equals(previous.referenceId(), record.referenceId());
+        if (mapVisible) bumpMapRevision();
+    }
+
+    public Optional<RailwayIncidentRecord> removeRailwayIncident(UUID id)
+            throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        RailwayIncidentRecord removed = railwayIncidents.remove(id);
+        if (removed != null) {
+            markDirty();
+            bumpMapRevision();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public List<RailwayMaintenanceRecord> railwayMaintenances() {
+        return List.copyOf(railwayMaintenances.values());
+    }
+
+    public Optional<RailwayMaintenanceRecord> railwayMaintenance(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(railwayMaintenances.get(id));
+    }
+
+    public void addRailwayMaintenance(RailwayMaintenanceRecord record)
+            throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("railway maintenance must not be null");
+        }
+        if (railwayMaintenances.containsKey(record.id())) {
+            throw new SettlementDataException("duplicate railway maintenance id");
+        }
+        if (!railwayInfrastructures.containsKey(record.infrastructureId())) {
+            throw new SettlementDataException(
+                    "railway maintenance references unknown infrastructure");
+        }
+        if (!settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("railway maintenance references unknown settlement");
+        }
+        if (record.status().isActive()
+                && hasActiveMaintenanceFor(record.infrastructureId(), record.id())) {
+            throw new SettlementDataException("active maintenance already exists for infrastructure");
+        }
+        railwayMaintenances.put(record.id(), record);
+        trimRailwayMaintenances();
+        markDirty();
+        bumpMapRevision();
+    }
+
+    public void updateRailwayMaintenance(RailwayMaintenanceRecord record)
+            throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("railway maintenance must not be null");
+        }
+        RailwayMaintenanceRecord previous = railwayMaintenances.get(record.id());
+        if (previous == null) {
+            throw new SettlementDataException("unknown railway maintenance");
+        }
+        if (!railwayInfrastructures.containsKey(record.infrastructureId())) {
+            throw new SettlementDataException(
+                    "railway maintenance references unknown infrastructure");
+        }
+        if (!settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("railway maintenance references unknown settlement");
+        }
+        if (record.status().isActive()
+                && hasActiveMaintenanceFor(record.infrastructureId(), record.id())) {
+            throw new SettlementDataException("active maintenance already exists for infrastructure");
+        }
+        railwayMaintenances.put(record.id(), record);
+        trimRailwayMaintenances();
+        markDirty();
+        boolean mapVisible = previous.status() != record.status()
+                || !previous.anchor().equals(record.anchor())
+                || !previous.dimension().equals(record.dimension())
+                || !Objects.equals(previous.settlementId(), record.settlementId())
+                || !previous.infrastructureId().equals(record.infrastructureId());
+        if (mapVisible) bumpMapRevision();
+    }
+
+    public Optional<RailwayMaintenanceRecord> removeRailwayMaintenance(UUID id)
+            throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        RailwayMaintenanceRecord removed = railwayMaintenances.remove(id);
+        if (removed != null) {
+            markDirty();
+            bumpMapRevision();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    /** Active maintenance is preferred; otherwise the lowest record id wins deterministically. */
+    public Optional<RailwayMaintenanceRecord> railwayMaintenanceByProject(UUID projectId) {
+        if (projectId == null) {
+            return Optional.empty();
+        }
+        return railwayMaintenances.values().stream()
+                .filter(record -> projectId.equals(record.projectId()))
+                .min(Comparator.comparing((RailwayMaintenanceRecord record) ->
+                                record.status().isTerminal())
+                        .thenComparing(record -> record.id().toString()));
+    }
+
+    public List<RailwayMaintenanceRecord> railwayMaintenancesForInfrastructure(UUID infrastructureId) {
+        if (infrastructureId == null) {
+            return List.of();
+        }
+        return railwayMaintenances.values().stream()
+                .filter(record -> infrastructureId.equals(record.infrastructureId()))
+                .toList();
+    }
+
+    public List<RailwayPatrolRecord> railwayPatrols() {
+        return List.copyOf(railwayPatrols.values());
+    }
+
+    public Optional<RailwayPatrolRecord> railwayPatrol(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(railwayPatrols.get(id));
+    }
+
+    public void addRailwayPatrol(RailwayPatrolRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("railway patrol must not be null");
+        }
+        if (railwayPatrols.containsKey(record.id())) {
+            throw new SettlementDataException("duplicate railway patrol id");
+        }
+        if (!npcs.containsKey(record.npcId())) {
+            throw new SettlementDataException("railway patrol references unknown NPC");
+        }
+        if (!settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("railway patrol references unknown settlement");
+        }
+        if (record.status() == RailwayPatrolStatus.ACTIVE
+                && hasActivePatrolFor(record.npcId(), record.id())) {
+            throw new SettlementDataException("active railway patrol already exists for NPC");
+        }
+        railwayPatrols.put(record.id(), record);
+        trimRailwayPatrols();
+        markDirty();
+        bumpMapRevision();
+    }
+
+    public void updateRailwayPatrol(RailwayPatrolRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) {
+            throw new SettlementDataException("railway patrol must not be null");
+        }
+        RailwayPatrolRecord previous = railwayPatrols.get(record.id());
+        if (previous == null) {
+            throw new SettlementDataException("unknown railway patrol");
+        }
+        if (record.status() == RailwayPatrolStatus.ACTIVE
+                && hasActivePatrolFor(record.npcId(), record.id())) {
+            throw new SettlementDataException("active railway patrol already exists for NPC");
+        }
+        railwayPatrols.put(record.id(), record);
+        trimRailwayPatrols();
+        markDirty();
+        boolean mapVisible = !previous.route().equals(record.route())
+                || previous.status() != record.status()
+                || !previous.dimension().equals(record.dimension())
+                || !Objects.equals(previous.settlementId(), record.settlementId())
+                || !previous.factionId().equals(record.factionId());
+        if (mapVisible) bumpMapRevision();
+    }
+
+    public Optional<RailwayPatrolRecord> removeRailwayPatrol(UUID id)
+            throws SettlementDataException {
+        ensureWritable();
+        if (id == null) {
+            return Optional.empty();
+        }
+        RailwayPatrolRecord removed = railwayPatrols.remove(id);
+        if (removed != null) {
+            markDirty();
+            bumpMapRevision();
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    /** ACTIVE patrol is preferred; otherwise the lowest record id wins deterministically. */
+    public Optional<RailwayPatrolRecord> railwayPatrolForNpc(UUID npcId) {
+        if (npcId == null) {
+            return Optional.empty();
+        }
+        return railwayPatrols.values().stream()
+                .filter(record -> npcId.equals(record.npcId()))
+                .min(Comparator.comparing((RailwayPatrolRecord record) ->
+                                record.status() != RailwayPatrolStatus.ACTIVE)
+                        .thenComparing(record -> record.id().toString()));
+    }
+
+    public int railwayInfrastructureCursor() {
+        return railwayInfrastructureCursor;
+    }
+
+    public void setRailwayInfrastructureCursor(int cursor) {
+        if (readOnly) return;
+        int normalized = Math.max(0, cursor);
+        if (railwayInfrastructureCursor != normalized) {
+            railwayInfrastructureCursor = normalized;
+            markDirty();
+        }
     }
 
     // --- Phase 9 background simulation, caravans and wallets --------------------------------
@@ -4228,9 +4714,12 @@ public final class NewFrontiersWorldData extends SavedData {
         removed += removedRequests.size();
 
         java.util.Set<UUID> removedStations = new java.util.HashSet<>();
+        java.util.Set<UUID> removedStationVisitKeys = new java.util.HashSet<>();
         railwayStations.values().removeIf(station -> {
             if (id.equals(station.settlementId()) || removedWaypoints.contains(station.waypointId())) {
                 removedStations.add(station.id());
+                removedStationVisitKeys.add(station.id());
+                removedStationVisitKeys.add(station.createStationId());
                 return true;
             }
             return false;
@@ -4302,8 +4791,28 @@ public final class NewFrontiersWorldData extends SavedData {
         removed += removeMatchingValues(railwayStationSurveys, survey -> id.equals(survey.settlementId())
                 || removedWaypoints.contains(survey.waypointId())
                 || removedSegments.contains(survey.segmentId()));
+        java.util.Set<UUID> removedInfrastructures = new java.util.HashSet<>();
+        railwayInfrastructures.values().removeIf(record -> {
+            if (id.equals(record.settlementId())) {
+                removedInfrastructures.add(record.id());
+                return true;
+            }
+            return false;
+        });
+        removed += removedInfrastructures.size();
+        removed += removeMatchingValues(railwayIncidents, incident ->
+                id.equals(incident.settlementId())
+                        || (incident.infrastructureId() != null
+                                && removedInfrastructures.contains(incident.infrastructureId()))
+                        || (incident.referenceId() != null
+                                && removedInfrastructures.contains(incident.referenceId())));
+        removed += removeMatchingValues(railwayMaintenances, maintenance ->
+                id.equals(maintenance.settlementId())
+                        || removedInfrastructures.contains(maintenance.infrastructureId()));
+        removed += removeMatchingValues(railwayPatrols, patrol ->
+                id.equals(patrol.settlementId()) || removedNpcs.contains(patrol.npcId()));
         removed += removeMatchingList(railwayStationVisits, visit ->
-                removedStations.contains(visit.stationId()));
+                removedStationVisitKeys.contains(visit.stationId()));
         removed += removeMatchingValues(backgroundStates, state -> id.equals(state.settlementId()));
         removed += removeMatchingValues(simulationEvents, event -> id.equals(event.settlementId()));
         removed += removeMatchingValues(militaryOrganizations, org -> id.equals(org.settlementId()));
@@ -4701,7 +5210,102 @@ public final class NewFrontiersWorldData extends SavedData {
         trimmed |= evictOldestEligible(finishedPurchases,
                 r -> r.status() != FinishedPurchase.PurchaseStatus.PENDING,
                 r -> r.id(), r -> r.updatedTick(), MAX_FINISHED_PURCHASES) > 0;
+        trimmed |= trimRailwayIncidents();
+        trimmed |= trimRailwayMaintenances();
+        trimmed |= trimRailwayPatrols();
+        trimmed |= trimRailwayStationVisits();
         return trimmed;
+    }
+
+    /** Trims oldest resolved incidents only; open incidents are never evicted. */
+    private boolean trimRailwayIncidents() {
+        int excess = railwayIncidents.size() - MAX_RAILWAY_INCIDENTS;
+        if (excess <= 0) return false;
+        List<RailwayIncidentRecord> candidates = new ArrayList<>();
+        for (RailwayIncidentRecord record : railwayIncidents.values()) {
+            if (record.status().isTerminal()) candidates.add(record);
+        }
+        candidates.sort(Comparator.comparingLong(RailwayIncidentRecord::updatedTick)
+                .thenComparingLong(RailwayIncidentRecord::detectedTick)
+                .thenComparing(record -> record.id().toString()));
+        boolean changed = false;
+        for (RailwayIncidentRecord record : candidates) {
+            if (excess <= 0) break;
+            if (railwayIncidents.remove(record.id()) != null) {
+                excess--;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** Trims oldest terminal maintenances only; active maintenances are never evicted. */
+    private boolean trimRailwayMaintenances() {
+        int excess = railwayMaintenances.size() - MAX_RAILWAY_MAINTENANCES;
+        if (excess <= 0) return false;
+        List<RailwayMaintenanceRecord> candidates = new ArrayList<>();
+        for (RailwayMaintenanceRecord record : railwayMaintenances.values()) {
+            if (record.status().isTerminal()) candidates.add(record);
+        }
+        candidates.sort(Comparator.comparingLong(RailwayMaintenanceRecord::updatedTick)
+                .thenComparingLong(RailwayMaintenanceRecord::createdTick)
+                .thenComparing(record -> record.id().toString()));
+        boolean changed = false;
+        for (RailwayMaintenanceRecord record : candidates) {
+            if (excess <= 0) break;
+            if (railwayMaintenances.remove(record.id()) != null) {
+                excess--;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** Trims oldest released patrols only; active patrols are never evicted. */
+    private boolean trimRailwayPatrols() {
+        int excess = railwayPatrols.size() - MAX_RAILWAY_PATROLS;
+        if (excess <= 0) return false;
+        List<RailwayPatrolRecord> candidates = new ArrayList<>();
+        for (RailwayPatrolRecord record : railwayPatrols.values()) {
+            if (record.status().isTerminal()) candidates.add(record);
+        }
+        candidates.sort(Comparator.comparingLong(RailwayPatrolRecord::updatedTick)
+                .thenComparingLong(RailwayPatrolRecord::createdTick)
+                .thenComparing(record -> record.id().toString()));
+        boolean changed = false;
+        for (RailwayPatrolRecord record : candidates) {
+            if (excess <= 0) break;
+            if (railwayPatrols.remove(record.id()) != null) {
+                excess--;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** Trims oldest departed visits only; open arrivals are preserved and remaining order is kept. */
+    private boolean trimRailwayStationVisits() {
+        int excess = railwayStationVisits.size() - MAX_RAILWAY_STATION_VISITS;
+        if (excess <= 0) return false;
+        List<RailwayStationVisitRecorder.Visit> candidates = new ArrayList<>();
+        for (RailwayStationVisitRecorder.Visit visit : railwayStationVisits) {
+            if (visit.state() == RailwayStationVisitRecorder.State.DEPARTED) {
+                candidates.add(visit);
+            }
+        }
+        candidates.sort(Comparator.comparingLong(RailwayStationVisitRecorder.Visit::departureTick)
+                .thenComparingLong(RailwayStationVisitRecorder.Visit::arrivalTick)
+                .thenComparing(visit -> visit.trainId().toString())
+                .thenComparing(visit -> visit.stationId().toString()));
+        boolean changed = false;
+        for (RailwayStationVisitRecorder.Visit visit : candidates) {
+            if (excess <= 0) break;
+            if (railwayStationVisits.remove(visit)) {
+                excess--;
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     /** Only fully released completed recoveries may be evicted; escrow weapons/ammo/pending loot are preserved. */
@@ -4958,6 +5562,30 @@ public final class NewFrontiersWorldData extends SavedData {
         ListTag legacy = new ListTag();
         for (LegacyFuelRecord record : legacyFuelRecords.values()) legacy.add(record.toTag());
         root.put(TAG_LEGACY_FUEL_RECORDS, legacy);
+    }
+
+    private void saveRailwaySecurityStores(CompoundTag root) {
+        ListTag infrastructureList = new ListTag();
+        for (RailwayInfrastructureRecord record : railwayInfrastructures.values()) {
+            infrastructureList.add(record.toTag());
+        }
+        root.put(TAG_RAILWAY_INFRASTRUCTURES, infrastructureList);
+        ListTag incidentList = new ListTag();
+        for (RailwayIncidentRecord record : railwayIncidents.values()) {
+            incidentList.add(record.toTag());
+        }
+        root.put(TAG_RAILWAY_INCIDENTS, incidentList);
+        ListTag maintenanceList = new ListTag();
+        for (RailwayMaintenanceRecord record : railwayMaintenances.values()) {
+            maintenanceList.add(record.toTag());
+        }
+        root.put(TAG_RAILWAY_MAINTENANCES, maintenanceList);
+        ListTag patrolList = new ListTag();
+        for (RailwayPatrolRecord record : railwayPatrols.values()) {
+            patrolList.add(record.toTag());
+        }
+        root.put(TAG_RAILWAY_PATROLS, patrolList);
+        root.putLong(TAG_RAILWAY_INFRASTRUCTURE_CURSOR, Math.max(0, railwayInfrastructureCursor));
     }
 
     public List<ProductionSiteRecord> productionSites() {
