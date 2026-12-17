@@ -359,7 +359,8 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("settlements list is missing or has the wrong type");
         }
         for (int index = 0; index < settlementList.size(); index++) {
-            CompoundTag recordTag = compoundAt(settlementList, index, "settlements");
+            CompoundTag recordTag = storeCompoundEntry(settlementList, index);
+            if (recordTag == null) continue;
             try {
                 SettlementRecord record = SettlementRecord.fromTag(recordTag);
                 if (settlements.containsKey(record.id())) {
@@ -468,22 +469,13 @@ public final class NewFrontiersWorldData extends SavedData {
                 migrated ? " (migrated from schema " + migratedFromVersion + ")" : "");
     }
 
-    private static CompoundTag compoundAt(ListTag list, int index, String listName) throws SettlementDataException {
-        if (!(list.get(index) instanceof CompoundTag compound)) {
-            throw new SettlementDataException(listName + "[" + index + "] is not a compound");
-        }
-        return compound;
-    }
-
     private void readNpcs(CompoundTag tag) throws SettlementDataException {
         if (!(tag.get(TAG_NPCS) instanceof ListTag npcList)) {
             throw new SettlementDataException("npcs list is missing or has the wrong type");
         }
         for (int index = 0; index < npcList.size(); index++) {
-            if (!(npcList.get(index) instanceof CompoundTag recordTag)) {
-                rejected.add(new RejectedRecord(new CompoundTag(), "npcs[" + index + "] is not a compound"));
-                continue;
-            }
+            CompoundTag recordTag = storeCompoundEntry(npcList, index);
+            if (recordTag == null) continue;
             try {
                 NpcRecord record = NpcRecord.fromTag(recordTag);
                 if (!settlements.containsKey(record.settlementId())) {
@@ -503,16 +495,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readEconomyQuarantines(CompoundTag tag) {
-        Tag tagValue = tag.get(TAG_ECONOMY_QUARANTINES);
-        if (!(tagValue instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_ECONOMY_QUARANTINES);
+        if (list == null) return;
         for (int index = 0; index < list.size(); index++) {
-            if (!(list.get(index) instanceof CompoundTag raw)) {
-                rejected.add(new RejectedRecord(new CompoundTag(),
-                        "economyQuarantines[" + index + "] is not a compound"));
-                continue;
-            }
+            CompoundTag raw = storeCompoundEntry(list, index);
+            if (raw == null) continue;
             try {
                 EconomyQuarantine record = EconomyQuarantine.fromTag(raw);
                 if (!settlements.containsKey(record.settlementId())) {
@@ -543,8 +530,8 @@ public final class NewFrontiersWorldData extends SavedData {
         String unattributedReason = null;
         for (int index = 0; index < economyList.size(); index++) {
             if (!(economyList.get(index) instanceof CompoundTag economyTag)) {
-                String reason = "economies[" + index + "] is not a compound";
-                rejected.add(new RejectedRecord(new CompoundTag(), reason));
+                quarantineNonCompound(economyList.get(index));
+                String reason = "store entry is not a compound";
                 unattributedCorrupt = true;
                 if (unattributedReason == null) {
                     unattributedReason = reason;
@@ -619,7 +606,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         for (int index = 0; index < relations.size(); index++) {
             if (!(relations.get(index) instanceof CompoundTag relation)) {
-                rejected.add(new RejectedRecord(new CompoundTag(), "diplomacy[" + index + "] is not a compound"));
+                quarantineNonCompound(relations.get(index));
                 continue;
             }
             try {
@@ -654,7 +641,8 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new ConstructionDataException("projects list has the wrong type");
         }
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 ConstructionProject project = ConstructionProject.fromTag(record);
                 if (!settlements.containsKey(project.settlementId())) {
@@ -677,7 +665,8 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new ConstructionDataException("buildings list has the wrong type");
         }
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 BuildingInstance building = BuildingInstance.fromTag(record);
                 if (!settlements.containsKey(building.settlementId())) {
@@ -700,7 +689,8 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new ConstructionDataException("farms list has the wrong type");
         }
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 FarmRecord farm = FarmRecord.fromTag(record);
                 if (!settlements.containsKey(farm.settlementId())) {
@@ -723,7 +713,8 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new ConstructionDataException("workers list has the wrong type");
         }
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 WorkerAssignment worker = WorkerAssignment.fromTag(record);
                 if (!npcs.containsKey(worker.npcId())) {
@@ -738,11 +729,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readReputation(CompoundTag tag) {
-        if (!(tag.get(TAG_REPUTATION) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_REPUTATION);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 ResourceLocation from = ResourceLocation.tryParse(record.getString("from"));
                 ResourceLocation to = ResourceLocation.tryParse(record.getString("to"));
@@ -767,11 +758,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readAgreements(CompoundTag tag) {
-        if (!(tag.get(TAG_AGREEMENTS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_AGREEMENTS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 DiplomaticAgreement agreement = DiplomaticAgreement.fromTag(record);
                 if (agreements.putIfAbsent(agreement.id(), agreement) != null) {
@@ -784,11 +775,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readConflicts(CompoundTag tag) {
-        if (!(tag.get(TAG_CONFLICTS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_CONFLICTS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 DiplomaticConflict conflict = DiplomaticConflict.fromTag(record);
                 if (conflicts.putIfAbsent(conflict.id(), conflict) != null) {
@@ -801,11 +792,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readDiplomaticHistory(CompoundTag tag) {
-        if (!(tag.get(TAG_HISTORY) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_HISTORY);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 diplomaticHistory.add(DiplomaticEvent.fromTag(record));
             } catch (SettlementDataException | RuntimeException e) {
@@ -819,12 +810,12 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readWaypoints(CompoundTag tag) {
-        if (!(tag.get(TAG_WAYPOINTS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_WAYPOINTS);
+        if (list == null) return;
         java.util.Set<String> identities = new java.util.LinkedHashSet<>();
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 Waypoint waypoint = Waypoint.fromTag(record);
                 if (waypoint.settlementId() != null && !settlements.containsKey(waypoint.settlementId())) {
@@ -848,12 +839,12 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readConnections(CompoundTag tag) {
-        if (!(tag.get(TAG_CONNECTIONS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_CONNECTIONS);
+        if (list == null) return;
         java.util.Set<String> identities = new java.util.LinkedHashSet<>();
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 NetworkConnection connection = NetworkConnection.fromTag(record);
                 Waypoint source = waypoints.get(connection.source());
@@ -882,11 +873,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readLogisticsRequests(CompoundTag tag) {
-        if (!(tag.get(TAG_LOGISTICS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_LOGISTICS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 LogisticsRequest request = LogisticsRequest.fromTag(record);
                 if (!waypoints.containsKey(request.sourceWaypoint())
@@ -905,11 +896,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readInfrastructureProjects(CompoundTag tag) {
-        if (!(tag.get(TAG_INFRASTRUCTURE_PROJECTS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_INFRASTRUCTURE_PROJECTS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 InfrastructureProject project = InfrastructureProject.fromTag(record);
                 if (!settlements.containsKey(project.settlementId())) {
@@ -927,11 +918,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readInfrastructureRecords(CompoundTag tag) {
-        if (!(tag.get(TAG_INFRASTRUCTURE_RECORDS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_INFRASTRUCTURE_RECORDS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 InfrastructureRecord infrastructure = InfrastructureRecord.fromTag(record);
                 if (!settlements.containsKey(infrastructure.settlementId())) {
@@ -950,12 +941,12 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRailwayStations(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_STATIONS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_STATIONS);
+        if (list == null) return;
         java.util.Set<UUID> createStationIds = new java.util.LinkedHashSet<>();
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 RailwayStation station = RailwayStation.fromTag(record);
                 if (!settlements.containsKey(station.settlementId())) {
@@ -980,11 +971,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRailwayTrains(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_TRAINS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_TRAINS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 RailwayTrain train = RailwayTrain.fromTag(record);
                 if (railwayTrains.putIfAbsent(train.trainId(), train) != null) {
@@ -997,11 +988,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readCargoManifests(CompoundTag tag) {
-        if (!(tag.get(TAG_CARGO_MANIFESTS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_CARGO_MANIFESTS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 CargoManifest manifest = CargoManifest.fromTag(record);
                 if (!logisticsRequests.containsKey(manifest.requestId())) {
@@ -1023,11 +1014,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRailwayAssignments(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_ASSIGNMENTS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_ASSIGNMENTS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 RailwayAssignment assignment = RailwayAssignment.fromTag(record);
                 if (!logisticsRequests.containsKey(assignment.requestId())) {
@@ -1053,11 +1044,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRailwayRouteDecisions(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_ROUTES) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_ROUTES);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 RailwayRouteDecision decision = RailwayRouteDecision.fromTag(record);
                 if (!waypoints.containsKey(decision.originWaypointId())
@@ -1075,11 +1066,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRailwaySegments(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_SEGMENTS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_SEGMENTS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 RailwaySegment segment = RailwaySegment.fromTag(record);
                 if (!railwayRouteDecisions.containsKey(segment.routeDecisionId())) {
@@ -1101,11 +1092,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRailwayConstructionProjects(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_CONSTRUCTION) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_CONSTRUCTION);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 RailwayConstructionProject project = RailwayConstructionProject.fromTag(record);
                 if (!railwaySegments.containsKey(project.segmentId())) {
@@ -1130,11 +1121,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRailwayFundingReservations(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_FUNDING) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_FUNDING);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 RailwayFundingReservation reservation = RailwayFundingReservation.fromTag(record);
                 if (!settlements.containsKey(reservation.settlementId())) {
@@ -1155,11 +1146,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRailwayCrews(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_CREWS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_CREWS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 RailwayCrew crew = RailwayCrew.fromTag(record);
                 if (!settlements.containsKey(crew.settlementId())) {
@@ -1181,11 +1172,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRailwayStationSurveys(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_SURVEYS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_SURVEYS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 RailwayStationSurvey survey = RailwayStationSurvey.fromTag(record);
                 if (!settlements.containsKey(survey.settlementId())) {
@@ -1214,11 +1205,11 @@ public final class NewFrontiersWorldData extends SavedData {
      * recording existed simply have no visits. Malformed records are quarantined, never fatal.
      */
     private void readRailwayStationVisits(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_STATION_VISITS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_STATION_VISITS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 railwayStationVisits.add(RailwayStationVisitRecorder.Visit.fromTag(record));
             } catch (RuntimeException e) {
@@ -1228,11 +1219,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRailwayTariffReservations(CompoundTag tag) {
-        if (!(tag.get(TAG_RAILWAY_TARIFFS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_RAILWAY_TARIFFS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 RailwayTariffReservation reservation = RailwayTariffReservation.fromTag(record);
                 if (railwayTariffReservations.putIfAbsent(reservation.id(), reservation) != null) {
@@ -1245,11 +1236,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readBackgroundStates(CompoundTag tag) {
-        if (!(tag.get(TAG_BACKGROUND_STATES) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_BACKGROUND_STATES);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 SettlementSimState state = SettlementSimState.fromTag(record);
                 if (backgroundStates.putIfAbsent(state.settlementId(), state) != null) {
@@ -1262,11 +1253,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readSimulationEvents(CompoundTag tag) {
-        if (!(tag.get(TAG_SIMULATION_EVENTS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_SIMULATION_EVENTS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 SimulationEvent event = SimulationEvent.fromTag(record);
                 if (simulationEvents.putIfAbsent(event.id(), event) != null) {
@@ -1279,11 +1270,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readCaravans(CompoundTag tag) {
-        if (!(tag.get(TAG_CARAVANS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_CARAVANS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 VirtualCaravan caravan = VirtualCaravan.fromTag(record);
                 if (caravans.putIfAbsent(caravan.id(), caravan) != null) {
@@ -1296,11 +1287,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readPlayerWallets(CompoundTag tag) {
-        if (!(tag.get(TAG_PLAYER_WALLETS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_PLAYER_WALLETS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 PlayerWallet wallet = PlayerWallet.fromTag(record);
                 if (playerWallets.putIfAbsent(wallet.playerId(), wallet) != null) {
@@ -1313,11 +1304,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readMilitaryOrganizations(CompoundTag tag) {
-        if (!(tag.get(TAG_MILITARY_ORGANIZATIONS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_MILITARY_ORGANIZATIONS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 MilitaryOrganization organization = MilitaryOrganization.fromTag(record);
                 if (militaryOrganizations.putIfAbsent(organization.id(), organization) != null) {
@@ -1330,11 +1321,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readMilitaryAssets(CompoundTag tag) {
-        if (!(tag.get(TAG_MILITARY_ASSETS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_MILITARY_ASSETS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 MilitaryAsset asset = MilitaryAsset.fromTag(record);
                 if (militaryAssets.putIfAbsent(asset.id(), asset) != null) {
@@ -1347,11 +1338,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readMilitaryMissions(CompoundTag tag) {
-        if (!(tag.get(TAG_MILITARY_MISSIONS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_MILITARY_MISSIONS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 MilitaryMission mission = MilitaryMission.fromTag(record);
                 if (militaryMissions.putIfAbsent(mission.id(), mission) != null) {
@@ -1364,11 +1355,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readMilitaryEngagements(CompoundTag tag) {
-        if (!(tag.get(TAG_MILITARY_ENGAGEMENTS) instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_MILITARY_ENGAGEMENTS);
+        if (list == null) return;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag record = list.getCompound(i);
+            CompoundTag record = storeCompoundEntry(list, i);
+            if (record == null) continue;
             try {
                 militaryEngagements.add(EngagementRecord.fromTag(record));
             } catch (SettlementDataException | RuntimeException e) {
@@ -1395,16 +1386,11 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readOperationReceipts(CompoundTag tag) {
-        Tag tagValue = tag.get(TAG_OPERATION_RECEIPTS);
-        if (!(tagValue instanceof ListTag list)) {
-            return;
-        }
+        ListTag list = optionalList(tag, TAG_OPERATION_RECEIPTS);
+        if (list == null) return;
         for (int index = 0; index < list.size(); index++) {
-            if (!(list.get(index) instanceof CompoundTag raw)) {
-                rejected.add(new RejectedRecord(new CompoundTag(),
-                        "operationReceipts[" + index + "] is not a compound"));
-                continue;
-            }
+            CompoundTag raw = storeCompoundEntry(list, index);
+            if (raw == null) continue;
             try {
                 OperationReceipt receipt = OperationReceipt.fromTag(raw);
                 if (operationReceipts.putIfAbsent(receipt.operationKey(), receipt) != null) {
@@ -1418,17 +1404,12 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private boolean readSettlementDeletionAudits(CompoundTag tag) {
-        Tag tagValue = tag.get(TAG_SETTLEMENT_DELETION_AUDITS);
-        if (!(tagValue instanceof ListTag list)) {
-            return false;
-        }
+        ListTag list = optionalList(tag, TAG_SETTLEMENT_DELETION_AUDITS);
+        if (list == null) return false;
         List<UUID> seen = new ArrayList<>();
         for (int index = 0; index < list.size(); index++) {
-            if (!(list.get(index) instanceof CompoundTag raw)) {
-                rejected.add(new RejectedRecord(new CompoundTag(),
-                        "settlementDeletionAudits[" + index + "] is not a compound"));
-                continue;
-            }
+            CompoundTag raw = storeCompoundEntry(list, index);
+            if (raw == null) continue;
             try {
                 SettlementDeletionAudit audit = SettlementDeletionAudit.fromTag(raw);
                 if (seen.contains(audit.auditId())) {
@@ -1470,10 +1451,10 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 1в†’2 migration: keep all Phase 1 data and add empty NPC/economy structures. */
     private static CompoundTag migrateV1ToV2(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_NPCS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_NPCS)) {
             migrated.put(TAG_NPCS, new ListTag());
         }
-        if (!migrated.contains(TAG_ECONOMIES, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_ECONOMIES)) {
             ListTag economies = new ListTag();
             if (migrated.get(TAG_SETTLEMENTS) instanceof ListTag settlements) {
                 for (int index = 0; index < settlements.size(); index++) {
@@ -1502,7 +1483,7 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 2в†’3 migration: preserve NPC/economy/stock state and add empty diplomacy state. */
     private static CompoundTag migrateV2ToV3(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_DIPLOMACY, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_DIPLOMACY)) {
             migrated.put(TAG_DIPLOMACY, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 3);
@@ -1512,16 +1493,16 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 3в†’4 migration: preserve all Phase 3 data and add empty construction/farm state. */
     private static CompoundTag migrateV3ToV4(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_PROJECTS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_PROJECTS)) {
             migrated.put(TAG_PROJECTS, new ListTag());
         }
-        if (!migrated.contains(TAG_BUILDINGS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_BUILDINGS)) {
             migrated.put(TAG_BUILDINGS, new ListTag());
         }
-        if (!migrated.contains(TAG_FARMS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_FARMS)) {
             migrated.put(TAG_FARMS, new ListTag());
         }
-        if (!migrated.contains(TAG_WORKERS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_WORKERS)) {
             migrated.put(TAG_WORKERS, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 4);
@@ -1531,16 +1512,16 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 4в†’5 migration: preserve all Phase 4 state and add empty Phase 5 diplomacy structures. */
     private static CompoundTag migrateV4ToV5(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_REPUTATION, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_REPUTATION)) {
             migrated.put(TAG_REPUTATION, new ListTag());
         }
-        if (!migrated.contains(TAG_AGREEMENTS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_AGREEMENTS)) {
             migrated.put(TAG_AGREEMENTS, new ListTag());
         }
-        if (!migrated.contains(TAG_CONFLICTS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_CONFLICTS)) {
             migrated.put(TAG_CONFLICTS, new ListTag());
         }
-        if (!migrated.contains(TAG_HISTORY, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_HISTORY)) {
             migrated.put(TAG_HISTORY, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 5);
@@ -1550,13 +1531,13 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 5в†’6 migration: preserve all Phase 5 state and add empty logistics-core lists. */
     private static CompoundTag migrateV5ToV6(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_WAYPOINTS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_WAYPOINTS)) {
             migrated.put(TAG_WAYPOINTS, new ListTag());
         }
-        if (!migrated.contains(TAG_CONNECTIONS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_CONNECTIONS)) {
             migrated.put(TAG_CONNECTIONS, new ListTag());
         }
-        if (!migrated.contains(TAG_LOGISTICS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_LOGISTICS)) {
             migrated.put(TAG_LOGISTICS, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 6);
@@ -1566,10 +1547,10 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 6в†’7 migration: preserve all Phase 6 state and add empty infrastructure stores. */
     private static CompoundTag migrateV6ToV7(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_INFRASTRUCTURE_PROJECTS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_INFRASTRUCTURE_PROJECTS)) {
             migrated.put(TAG_INFRASTRUCTURE_PROJECTS, new ListTag());
         }
-        if (!migrated.contains(TAG_INFRASTRUCTURE_RECORDS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_INFRASTRUCTURE_RECORDS)) {
             migrated.put(TAG_INFRASTRUCTURE_RECORDS, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 7);
@@ -1579,16 +1560,16 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 7в†’8 migration: preserve all Phase 7 state and add empty railway stores. */
     private static CompoundTag migrateV7ToV8(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_RAILWAY_STATIONS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_RAILWAY_STATIONS)) {
             migrated.put(TAG_RAILWAY_STATIONS, new ListTag());
         }
-        if (!migrated.contains(TAG_RAILWAY_TRAINS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_RAILWAY_TRAINS)) {
             migrated.put(TAG_RAILWAY_TRAINS, new ListTag());
         }
-        if (!migrated.contains(TAG_RAILWAY_ASSIGNMENTS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_RAILWAY_ASSIGNMENTS)) {
             migrated.put(TAG_RAILWAY_ASSIGNMENTS, new ListTag());
         }
-        if (!migrated.contains(TAG_CARGO_MANIFESTS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_CARGO_MANIFESTS)) {
             migrated.put(TAG_CARGO_MANIFESTS, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 8);
@@ -1598,19 +1579,19 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 8в†’9 migration: preserve all Phase 8 transport state and add empty expansion stores. */
     private static CompoundTag migrateV8ToV9(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_RAILWAY_ROUTES, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_RAILWAY_ROUTES)) {
             migrated.put(TAG_RAILWAY_ROUTES, new ListTag());
         }
-        if (!migrated.contains(TAG_RAILWAY_SEGMENTS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_RAILWAY_SEGMENTS)) {
             migrated.put(TAG_RAILWAY_SEGMENTS, new ListTag());
         }
-        if (!migrated.contains(TAG_RAILWAY_FUNDING, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_RAILWAY_FUNDING)) {
             migrated.put(TAG_RAILWAY_FUNDING, new ListTag());
         }
-        if (!migrated.contains(TAG_RAILWAY_CREWS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_RAILWAY_CREWS)) {
             migrated.put(TAG_RAILWAY_CREWS, new ListTag());
         }
-        if (!migrated.contains(TAG_RAILWAY_CONSTRUCTION, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_RAILWAY_CONSTRUCTION)) {
             migrated.put(TAG_RAILWAY_CONSTRUCTION, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 9);
@@ -1620,7 +1601,7 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 9в†’10 migration: preserve all Phase 8 state and add the station survey store. */
     private static CompoundTag migrateV9ToV10(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_RAILWAY_SURVEYS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_RAILWAY_SURVEYS)) {
             migrated.put(TAG_RAILWAY_SURVEYS, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 10);
@@ -1630,10 +1611,10 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 10->11 migration: preserve all existing state and add central warehouse + perimeter stores. */
     private static CompoundTag migrateV10ToV11(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_WAREHOUSES, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_WAREHOUSES)) {
             migrated.put(TAG_WAREHOUSES, new ListTag());
         }
-        if (!migrated.contains(TAG_PERIMETER_SEGMENTS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_PERIMETER_SEGMENTS)) {
             migrated.put(TAG_PERIMETER_SEGMENTS, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 11);
@@ -1643,7 +1624,7 @@ public final class NewFrontiersWorldData extends SavedData {
     /** Real 11->12 migration: preserve all state and add persisted maximum territory plans. */
     private static CompoundTag migrateV11ToV12(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        if (!migrated.contains(TAG_TERRITORY_PLANS, Tag.TAG_LIST)) {
+        if (!migrated.contains(TAG_TERRITORY_PLANS)) {
             migrated.put(TAG_TERRITORY_PLANS, new ListTag());
         }
         migrated.putInt(TAG_SCHEMA_VERSION, 12);
@@ -1656,19 +1637,25 @@ public final class NewFrontiersWorldData extends SavedData {
      */
     private static CompoundTag migrateV12ToV13(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
-        ListTag npcs = migrated.contains(TAG_NPCS, Tag.TAG_LIST)
-                ? migrated.getList(TAG_NPCS, Tag.TAG_COMPOUND) : new ListTag();
+        ListTag npcs;
+        if (migrated.contains(TAG_NPCS)) {
+            if (!(migrated.get(TAG_NPCS) instanceof ListTag existingNpcs)) {
+                throw new IllegalArgumentException("store tag has wrong type: " + TAG_NPCS);
+            }
+            npcs = existingNpcs;
+        } else {
+            npcs = new ListTag();
+        }
         Map<UUID, Integer> existing = new LinkedHashMap<>();
         for (int i = 0; i < npcs.size(); i++) {
-            CompoundTag raw = npcs.getCompound(i);
+            if (!(npcs.get(i) instanceof CompoundTag raw)) continue;
             if (raw.hasUUID("settlementId")) {
                 existing.merge(raw.getUUID("settlementId"), 1, Integer::sum);
             }
         }
-        if (migrated.contains(TAG_SETTLEMENTS, Tag.TAG_LIST)) {
-            ListTag settlements = migrated.getList(TAG_SETTLEMENTS, Tag.TAG_COMPOUND);
+        if (migrated.get(TAG_SETTLEMENTS) instanceof ListTag settlements) {
             for (int i = 0; i < settlements.size(); i++) {
-                CompoundTag raw = settlements.getCompound(i);
+                if (!(settlements.get(i) instanceof CompoundTag raw)) continue;
                 try {
                     SettlementRecord record = SettlementRecord.fromTag(raw);
                     int have = existing.getOrDefault(record.id(), 0);
@@ -1752,7 +1739,7 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private static void putEmptyListIfAbsent(CompoundTag tag, String key) {
-        if (!tag.contains(key, Tag.TAG_LIST)) tag.put(key, new ListTag());
+        if (!tag.contains(key)) tag.put(key, new ListTag());
     }
 
     private void readTerritoryPlans(CompoundTag tag) {
@@ -1957,11 +1944,15 @@ public final class NewFrontiersWorldData extends SavedData {
     }
 
     private void readRejected(Tag rejectedTag) {
-        if (!(rejectedTag instanceof ListTag list)) {
+        if (rejectedTag == null) {
             return;
+        }
+        if (!(rejectedTag instanceof ListTag list)) {
+            throw new IllegalArgumentException("store tag has wrong type: " + TAG_REJECTED);
         }
         for (int index = 0; index < list.size(); index++) {
             if (!(list.get(index) instanceof CompoundTag wrapper)) {
+                quarantineNonCompound(list.get(index));
                 continue;
             }
             CompoundTag record = wrapper.contains(TAG_REJECTED_RECORD, Tag.TAG_COMPOUND)
@@ -4477,13 +4468,50 @@ public final class NewFrontiersWorldData extends SavedData {
         void accept(CompoundTag raw);
     }
 
-    private static void forEachCompound(Object value, RawConsumer consumer) {
+    /**
+     * Optional store reader helper: absent tags stay empty for legacy compatibility, but a present
+     * tag with the wrong type fails closed so load enters read-only protection instead of silently
+     * dropping raw data on a later save.
+     */
+    private static ListTag optionalList(CompoundTag tag, String key) {
+        Tag value = tag.get(key);
+        if (value == null) {
+            return null;
+        }
         if (!(value instanceof ListTag list)) {
+            throw new IllegalArgumentException("store tag has wrong type: " + key);
+        }
+        return list;
+    }
+
+    private void quarantineNonCompound(Tag element) {
+        CompoundTag wrapper = new CompoundTag();
+        wrapper.put("raw", element == null ? new CompoundTag() : element.copy());
+        rejected.add(new RejectedRecord(wrapper, "store entry is not a compound"));
+    }
+
+    private CompoundTag storeCompoundEntry(ListTag list, int index) {
+        Tag element = list.get(index);
+        if (element instanceof CompoundTag compound) {
+            return compound;
+        }
+        quarantineNonCompound(element);
+        return null;
+    }
+
+    private void forEachCompound(Object value, RawConsumer consumer) {
+        if (value == null) {
             return;
         }
+        if (!(value instanceof ListTag list)) {
+            throw new IllegalArgumentException("store tag has wrong type");
+        }
         for (int i = 0; i < list.size(); i++) {
-            if (list.get(i) instanceof CompoundTag compound) {
+            Tag element = list.get(i);
+            if (element instanceof CompoundTag compound) {
                 consumer.accept(compound);
+            } else {
+                quarantineNonCompound(element);
             }
         }
     }
