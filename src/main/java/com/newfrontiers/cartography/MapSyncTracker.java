@@ -41,10 +41,11 @@ public final class MapSyncTracker {
         boolean retryRequested;
     }
 
+    private static final int MAX_TRACKED_ENCODE_FAILURES = 16;
+
     private final Map<UUID, PlayerState> players = new LinkedHashMap<>();
+    private final Map<Long, Long> encodeFailureTicks = new LinkedHashMap<>();
     private long publishedRevision = -1L;
-    private long lastEncodeFailureRevision = -1L;
-    private long lastEncodeFailureTick = -1L;
     private long encodeFailures;
     private int cursor;
 
@@ -63,24 +64,32 @@ public final class MapSyncTracker {
             throw new IllegalArgumentException("published revision must not be negative");
         }
         publishedRevision = revision;
-        if (lastEncodeFailureRevision == revision) {
-            lastEncodeFailureRevision = -1L;
-            lastEncodeFailureTick = -1L;
-        }
+        encodeFailureTicks.keySet().removeIf(failedRevision -> failedRevision <= revision);
     }
 
     /** True when a previous encode failure for this revision has cooled down enough to retry. */
     public boolean canAttemptEncode(long revision, long tick) {
-        return !(revision == lastEncodeFailureRevision && lastEncodeFailureTick >= 0L
-                && tick >= lastEncodeFailureTick && tick - lastEncodeFailureTick < ENCODE_RETRY_TICKS);
+        Long failedTick = encodeFailureTicks.get(revision);
+        return failedTick == null || failedTick < 0L
+                || tick < failedTick || tick - failedTick >= ENCODE_RETRY_TICKS;
     }
 
     /** Records an encode failure; returns true when the failure should be logged/metric-counted. */
     public boolean recordEncodeFailure(long revision, long tick) {
-        boolean log = revision != lastEncodeFailureRevision || lastEncodeFailureTick < 0L
-                || tick < lastEncodeFailureTick || tick - lastEncodeFailureTick >= ENCODE_RETRY_TICKS;
-        lastEncodeFailureRevision = revision;
-        lastEncodeFailureTick = tick;
+        Long previous = encodeFailureTicks.get(revision);
+        boolean log = previous == null || previous < 0L
+                || tick < previous || tick - previous >= ENCODE_RETRY_TICKS;
+        encodeFailureTicks.put(revision, tick);
+        if (encodeFailureTicks.size() > MAX_TRACKED_ENCODE_FAILURES) {
+            java.util.Iterator<Map.Entry<Long, Long>> entries = encodeFailureTicks.entrySet().iterator();
+            while (encodeFailureTicks.size() > MAX_TRACKED_ENCODE_FAILURES && entries.hasNext()) {
+                Map.Entry<Long, Long> entry = entries.next();
+                if (entry.getKey() == publishedRevision || entry.getKey() == revision) {
+                    continue;
+                }
+                entries.remove();
+            }
+        }
         if (log) {
             encodeFailures++;
         }
@@ -88,10 +97,7 @@ public final class MapSyncTracker {
     }
 
     public void recordEncodeSuccess(long revision) {
-        if (lastEncodeFailureRevision == revision) {
-            lastEncodeFailureRevision = -1L;
-            lastEncodeFailureTick = -1L;
-        }
+        encodeFailureTicks.remove(revision);
     }
 
     public long encodeFailures() {

@@ -167,9 +167,11 @@ public final class CartographyService {
             ensureInitialState();
             long revision = data.mapRevision();
             boolean published = publishIfNeeded(revision, tick);
-            if (lastSnapshot == null || lastPublishedRevision < 0L || lastPublishedRevision != revision) {
+            if (!canServePublishedState(lastPublishedRevision, revision, lastSnapshot)) {
                 return packets;
             }
+            // Serve the retained published snapshot even when the newer world revision could not
+            // be encoded on this pass; unencodable revisions are never claimed as published.
             if (onlyTarget != null) {
                 if (!forceSend) return packets;
                 UUID id = onlyTarget.getUUID();
@@ -196,6 +198,15 @@ public final class CartographyService {
             lastPackets = packets;
             lastSyncNanos = Math.max(0L, System.nanoTime() - syncStarted);
         }
+    }
+
+    /**
+     * True when a previously published snapshot is retained and can still be served to players,
+     * including while a newer world revision cannot be encoded yet.
+     */
+    static boolean canServePublishedState(long lastPublishedRevision, long worldRevision,
+            MapSnapshot lastSnapshot) {
+        return lastSnapshot != null && lastPublishedRevision >= 0L && worldRevision >= 0L;
     }
 
     private void ensureInitialState() {
@@ -354,9 +365,9 @@ public final class CartographyService {
         if (player == null || server == null) return;
         long tick = now();
         ensureInitialState();
-        publishIfNeeded(data.mapRevision(), tick);
-        if (lastSnapshot == null || lastPublishedRevision < 0L
-                || lastPublishedRevision != data.mapRevision()) {
+        long worldRevision = data.mapRevision();
+        publishIfNeeded(worldRevision, tick);
+        if (!canServePublishedState(lastPublishedRevision, worldRevision, lastSnapshot)) {
             return;
         }
         sendToPlayer(player, tick, true);

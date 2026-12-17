@@ -162,6 +162,82 @@ class MapSyncTrackerTest {
     }
 
     @Test
+    void retainedPublishedRevisionIsServedAndAckClampedWhileNewerRevisionUnencodable() {
+        MapSyncTracker tracker = new MapSyncTracker();
+        tracker.recordPublished(5L);
+        UUID current = UUID.randomUUID();
+        tracker.recordAck(current, 5L, UUID.randomUUID());
+        UUID behind = UUID.randomUUID();
+        tracker.recordAck(behind, 4L, UUID.randomUUID());
+        UUID fresh = UUID.randomUUID();
+
+        assertTrue(tracker.recordEncodeFailure(6L, 0L));
+        assertEquals(5L, tracker.publishedRevision(),
+                "unencodable world revision must not advance the published revision");
+        assertFalse(tracker.shouldSend(current, 0L, false), "acked published client receives nothing");
+        assertTrue(tracker.shouldSend(behind, 0L, false), "behind client is served retained published revision");
+        assertTrue(tracker.shouldSend(fresh, 0L, false), "new client is served retained published revision");
+        assertEquals(MapSyncTracker.SyncRequestAction.SEND,
+                tracker.handleSyncRequest(behind, 4L, 0L));
+        assertEquals(MapSyncTracker.SyncRequestAction.UP_TO_DATE,
+                tracker.handleSyncRequest(current, 4L, 0L));
+        assertEquals(5L, tracker.ackedRevision(current), "stale client report must not lower acked revision");
+
+        UUID transfer = UUID.randomUUID();
+        tracker.recordSendAttempt(fresh, MapSyncTracker.TransferKind.SNAPSHOT, 5L, transfer, 0L);
+        tracker.recordAck(fresh, 6L, transfer);
+        assertEquals(5L, tracker.ackedRevision(fresh),
+                "ACK for the unpublished revision clamps to the published revision");
+        assertFalse(tracker.shouldSend(fresh, 100L, false));
+
+        assertFalse(tracker.canAttemptEncode(6L, 5L), "encode retry remains bounded");
+        assertTrue(tracker.canAttemptEncode(6L, MapSyncTracker.ENCODE_RETRY_TICKS));
+        tracker.recordEncodeSuccess(6L);
+        tracker.recordPublished(6L);
+        assertEquals(6L, tracker.publishedRevision());
+        assertTrue(tracker.shouldSend(current, MapSyncTracker.ENCODE_RETRY_TICKS, false),
+                "once a later revision encodes and publishes, clients receive it normally");
+    }
+
+    @Test
+    void cartographyCanServeRetainedSnapshotWhenWorldRevisionIsUnpublished() {
+        MapSnapshot retained = new MapSnapshot(5L, List.of(), List.of(), Map.of());
+        assertTrue(CartographyService.canServePublishedState(5L, 6L, retained));
+        assertFalse(CartographyService.canServePublishedState(5L, 6L, null));
+        assertFalse(CartographyService.canServePublishedState(-1L, 6L, retained));
+        assertFalse(CartographyService.canServePublishedState(5L, -1L, retained));
+
+        MapSyncTracker tracker = new MapSyncTracker();
+        tracker.recordPublished(5L);
+        UUID player = UUID.randomUUID();
+        assertTrue(tracker.shouldSend(player, 0L, false));
+        tracker.recordSendAttempt(player, MapSyncTracker.TransferKind.SNAPSHOT, 5L, UUID.randomUUID(), 0L);
+        assertTrue(tracker.recordAck(player, 5L, UUID.randomUUID()));
+        assertFalse(tracker.shouldSend(player, 100L, false));
+        tracker.recordPublished(6L);
+        assertTrue(tracker.shouldSend(player, 100L, false));
+    }
+
+    @Test
+    void encodeFailureCadenceIsBoundedPerRevision() {
+        MapSyncTracker tracker = new MapSyncTracker();
+        tracker.recordPublished(5L);
+        assertTrue(tracker.recordEncodeFailure(5L, 0L));
+        assertTrue(tracker.recordEncodeFailure(6L, 0L));
+        assertEquals(2L, tracker.encodeFailures());
+        assertFalse(tracker.canAttemptEncode(5L, 5L));
+        assertFalse(tracker.canAttemptEncode(6L, 5L));
+        assertTrue(tracker.canAttemptEncode(5L, MapSyncTracker.ENCODE_RETRY_TICKS));
+        assertTrue(tracker.canAttemptEncode(6L, MapSyncTracker.ENCODE_RETRY_TICKS));
+        assertTrue(tracker.recordEncodeFailure(5L, MapSyncTracker.ENCODE_RETRY_TICKS));
+        assertTrue(tracker.recordEncodeFailure(6L, MapSyncTracker.ENCODE_RETRY_TICKS));
+        assertEquals(4L, tracker.encodeFailures());
+        tracker.recordEncodeSuccess(5L);
+        assertTrue(tracker.canAttemptEncode(5L, MapSyncTracker.ENCODE_RETRY_TICKS + 1L));
+        assertFalse(tracker.canAttemptEncode(6L, MapSyncTracker.ENCODE_RETRY_TICKS + 1L));
+    }
+
+    @Test
     void disconnectedPlayersArePrunedFromTrackerState() {
         MapSyncTracker tracker = new MapSyncTracker();
         tracker.recordPublished(1L);
