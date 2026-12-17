@@ -17,6 +17,7 @@ import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
 import com.newfrontiers.warfare.FactionCombatRuntime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -43,6 +44,8 @@ public final class SettlementLifecycleService {
     private final MinecraftServer server;
     private final SimulationScheduler scheduler;
     private final Set<UUID> pendingSettlements = new LinkedHashSet<>();
+    private UUID settlementCursor;
+    private UUID transactionCursor;
     private boolean active = true;
 
     public SettlementLifecycleService(NewFrontiersWorldData data, MinecraftServer server,
@@ -111,25 +114,55 @@ public final class SettlementLifecycleService {
         List<UUID> pending;
         synchronized (pendingSettlements) {
             pending = new ArrayList<>(pendingSettlements);
-            pendingSettlements.clear();
         }
         int processed = 0;
         int budget = Math.max(1, maxSettlements);
-        LinkedHashSet<UUID> candidates = new LinkedHashSet<>();
-        for (SettlementRecord settlement : data.settlements()) candidates.add(settlement.id());
-        candidates.addAll(pending);
-        for (UUID id : candidates) {
-            if (processed >= budget) break;
-            if (!data.get(id).isPresent()) continue;
-            try {
-                reconcile(id);
-                processed++;
-            } catch (SettlementDataException | RuntimeException e) {
-                LOGGER.warn("Lifecycle reconcile failed for {}: {}", id, e.getMessage());
+        java.util.TreeSet<UUID> candidateSet =
+                new java.util.TreeSet<>(Comparator.comparing((UUID id) -> id.toString()));
+        for (SettlementRecord settlement : data.settlements()) candidateSet.add(settlement.id());
+        for (UUID id : pending) {
+            if (data.get(id).isPresent()) candidateSet.add(id);
+        }
+        List<UUID> sorted = new ArrayList<>(candidateSet);
+        if (!sorted.isEmpty()) {
+            int start = nextIndex(sorted, settlementCursor);
+            int limit = Math.min(sorted.size(), budget);
+            for (int offset = 0; offset < limit; offset++) {
+                UUID id = sorted.get((start + offset) % sorted.size());
+                settlementCursor = id;
+                try {
+                    reconcile(id);
+                    processed++;
+                    synchronized (pendingSettlements) {
+                        pendingSettlements.remove(id);
+                    }
+                } catch (SettlementDataException | RuntimeException e) {
+                    LOGGER.warn("Lifecycle reconcile failed for {}: {}", id, e.getMessage());
+                }
             }
         }
         processPendingTransactions(maxTransactions);
         return processed;
+    }
+
+    private static int nextIndex(List<UUID> sorted, UUID cursor) {
+        if (cursor == null) return 0;
+        String key = cursor.toString();
+        int low = 0;
+        int high = sorted.size();
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (sorted.get(mid).toString().compareTo(key) <= 0) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        return low >= sorted.size() ? 0 : low;
+    }
+
+    private static boolean isResident(NpcRecord npc) {
+        return !NewFrontiersWorldData.TEMPORARY_ESCORT_PROFESSION.equals(npc.professionId());
     }
 
     public ReconcileResult reconcile(UUID settlementId) throws SettlementDataException {
@@ -138,8 +171,20 @@ public final class SettlementLifecycleService {
             throw new SettlementDataException("unknown settlement: " + settlementId);
         }
         long tick = now();
-        SettlementLifecycleRecord lifecycle = data.lifecycle(settlementId)
-                .orElseGet(() -> SettlementLifecycleRecord.initial(settlementId, tick));
+        SettlementLifecycleRecord existingLifecycle = data.lifecycle(settlementId).orElse(null);
+        if (existingLifecycle == null
+                && data.isOperationApplied(NewFrontiersWorldData.LIFECYCLE_QUARANTINE_PREFIX + settlementId)) {
+            int living = lifeCount(settlementId, true);
+            int dead = lifeCount(settlementId, false);
+            String message = "extinction blocked: quarantined/corrupt lifecycle record preserved";
+            LOGGER.warn("Settlement {} reconcile blocked: corrupt lifecycle record is quarantined and "
+                    + "preserved (marker {}); refusing to create or overwrite an ACTIVE lifecycle",
+                    settlementId, NewFrontiersWorldData.LIFECYCLE_QUARANTINE_PREFIX + settlementId);
+            return new ReconcileResult(settlementId, SettlementLifecycleState.ACTIVE, living, dead, 1,
+                    null, message);
+        }
+        SettlementLifecycleRecord lifecycle = existingLifecycle == null
+                ? SettlementLifecycleRecord.initial(settlementId, tick) : existingLifecycle;
         if (lifecycle.state() == SettlementLifecycleState.DESTROYED) {
             if (data.destructionHistory(settlementId).isEmpty()) {
                 ensureHistoryForDestroyed(settlement, lifecycle, tick);
@@ -212,6 +257,7 @@ public final class SettlementLifecycleService {
     private int lifeCount(UUID settlementId, boolean alive) {
         int count = 0;
         for (NpcRecord npc : data.npcsForSettlement(settlementId)) {
+            if (!isResident(npc)) continue;
             if (npc.isAlive() == alive) count++;
         }
         return count;
@@ -323,18 +369,31 @@ public final class SettlementLifecycleService {
     }
 
     public List<DestructionTransaction> pendingTransactions() {
-        return data.destructionTransactions().stream().filter(tx -> !tx.state().terminal()).toList();
+        return data.destructionTransactions().stream()
+                .filter(tx -> !tx.state().terminal())
+                .sorted(Comparator.comparing((DestructionTransaction tx) -> tx.id().toString()))
+                .toList();
     }
 
     public int processPendingTransactions(int maxTransactions) {
+        List<UUID> pending = new ArrayList<>();
+        for (DestructionTransaction transaction : data.destructionTransactions()) {
+            if (!transaction.state().terminal()) pending.add(transaction.id());
+        }
+        pending.sort(Comparator.comparing((UUID id) -> id.toString()));
         int processed = 0;
-        for (DestructionTransaction transaction : pendingTransactions()) {
-            if (processed >= Math.max(1, maxTransactions)) break;
-            try {
-                advanceTransaction(transaction.id(), 8);
-                processed++;
-            } catch (SettlementDataException | RuntimeException e) {
-                LOGGER.error("Destruction transaction {} failed: {}", transaction.id(), e.getMessage());
+        if (!pending.isEmpty()) {
+            int start = nextIndex(pending, transactionCursor);
+            int limit = Math.min(pending.size(), Math.max(1, maxTransactions));
+            for (int offset = 0; offset < limit; offset++) {
+                UUID id = pending.get((start + offset) % pending.size());
+                transactionCursor = id;
+                try {
+                    advanceTransaction(id, 8);
+                    processed++;
+                } catch (SettlementDataException | RuntimeException e) {
+                    LOGGER.error("Destruction transaction {} failed: {}", id, e.getMessage());
+                }
             }
         }
         return processed;
@@ -556,7 +615,9 @@ public final class SettlementLifecycleService {
 
     public int forceExtinguish(UUID settlementId, UUID adminAttackerPlayerId, String factionId,
                                String pauseAfterState) throws SettlementDataException {
-        List<NpcRecord> living = data.npcsForSettlement(settlementId).stream().filter(NpcRecord::isAlive).toList();
+        List<NpcRecord> living = data.npcsForSettlement(settlementId).stream()
+                .filter(SettlementLifecycleService::isResident)
+                .filter(NpcRecord::isAlive).toList();
         for (NpcRecord npc : living) {
             data.updateNpc(npc.withLifeState(NpcLifeState.DEAD).withEntityUuid(null));
             if (adminAttackerPlayerId != null) {

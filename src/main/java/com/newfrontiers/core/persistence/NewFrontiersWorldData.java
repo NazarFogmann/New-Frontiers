@@ -72,6 +72,7 @@ import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.TerritoryPlan;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -101,6 +102,19 @@ public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
     public static final int CURRENT_SCHEMA_VERSION = 18;
     public static final int MAX_ATTACK_CONTRIBUTIONS = 512;
+    /** Bounded diagnostic trade incident store; oldest incidents are evicted on overflow. */
+    public static final int MAX_TRADE_INCIDENTS = 4096;
+    /** Terminal trade shipments retained; active shipments and escrow-bearing purses are never evicted. */
+    public static final int MAX_TERMINAL_TRADE_SHIPMENTS = 1024;
+    public static final int MAX_ARMORY_PROCUREMENTS = 1024;
+    public static final int MAX_DEATH_RECOVERIES = 1024;
+    public static final int MAX_MONEY_LOOT = 1024;
+    public static final int MAX_FINISHED_PURCHASES = 1024;
+    /** Operation receipt prefix marking a rejected lifecycle record for a loaded settlement. */
+    public static final String LIFECYCLE_QUARANTINE_PREFIX = "lifecycle-quarantine:";
+    public static final String LIFECYCLE_QUARANTINE_KIND = "lifecycle-quarantine";
+    /** Temporary caravan escort profession; escorts are excluded from settlement resident counts. */
+    public static final String TEMPORARY_ESCORT_PROFESSION = "newfrontiers:trade_caravan_escort";
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
     private static final String TAG_SETTLEMENTS = "settlements";
@@ -401,14 +415,15 @@ public final class NewFrontiersWorldData extends SavedData {
         readTerritoryPlans(tag);
         readSettlementBlueprints(tag);
         readFootpaths(tag);
-        readLifecycleStores(tag);
+        readOperationReceipts(tag);
+        boolean lifecycleMarkerChanged = readLifecycleStores(tag);
         readCartographyStores(tag);
         readArmoryStores(tag);
         readDailyLifeStores(tag);
         readTradeCaravanStores(tag);
-        readOperationReceipts(tag);
+        boolean retentionTrimmed = trimRetentionStores();
         boolean trimmedAudits = readSettlementDeletionAudits(tag);
-        boolean repaired = quarantinesChanged;
+        boolean repaired = quarantinesChanged || lifecycleMarkerChanged || retentionTrimmed;
         repaired |= repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         repaired |= trimmedAudits;
@@ -1828,17 +1843,23 @@ public final class NewFrontiersWorldData extends SavedData {
         });
     }
 
-    private void readLifecycleStores(CompoundTag tag) {
+    private boolean readLifecycleStores(CompoundTag tag) {
+        final boolean[] markerChanged = {false};
         forEachCompound(tag.get(TAG_SETTLEMENT_LIFECYCLES), raw -> {
+            UUID attributed = lifecycleSettlementId(raw);
             try {
                 SettlementLifecycleRecord record = SettlementLifecycleRecord.fromTag(raw);
                 if (!settlements.containsKey(record.settlementId())) {
                     rejected.add(new RejectedRecord(raw, "lifecycle record references unknown settlement"));
                 } else if (settlementLifecycles.putIfAbsent(record.settlementId(), record) != null) {
                     rejected.add(new RejectedRecord(raw, "duplicate lifecycle record for settlement"));
+                    markerChanged[0] |= markLifecycleQuarantine(record.settlementId());
                 }
             } catch (Exception e) {
                 rejected.add(new RejectedRecord(raw, e.getMessage()));
+                if (attributed != null) {
+                    markerChanged[0] |= markLifecycleQuarantine(attributed);
+                }
             }
         });
         forEachCompound(tag.get(TAG_DESTRUCTION_TRANSACTIONS), raw -> {
@@ -1890,15 +1911,41 @@ public final class NewFrontiersWorldData extends SavedData {
         if (attackContributions.size() > MAX_ATTACK_CONTRIBUTIONS) {
             attackContributions.subList(0, attackContributions.size() - MAX_ATTACK_CONTRIBUTIONS).clear();
         }
+        return markerChanged[0];
+    }
+
+    private static UUID lifecycleSettlementId(CompoundTag raw) {
+        if (raw == null || !raw.contains("settlementId", Tag.TAG_INT_ARRAY)) return null;
+        try {
+            return raw.getUUID("settlementId");
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private boolean markLifecycleQuarantine(UUID settlementId) {
+        if (settlementId == null || !settlements.containsKey(settlementId)) return false;
+        String key = LIFECYCLE_QUARANTINE_PREFIX + settlementId;
+        if (operationReceipts.containsKey(key)) return false;
+        operationReceipts.put(key, new OperationReceipt(key, LIFECYCLE_QUARANTINE_KIND, 0L));
+        LOGGER.warn("Quarantined corrupt lifecycle record for settlement {}; durable marker {}",
+                settlementId, key);
+        return true;
     }
 
     private boolean repairMissingLifecycleRecords() {
         boolean repaired = false;
         for (SettlementRecord settlement : settlements.values()) {
             if (settlementLifecycles.containsKey(settlement.id())) continue;
+            if (operationReceipts.containsKey(LIFECYCLE_QUARANTINE_PREFIX + settlement.id())) {
+                LOGGER.warn("Skipped lifecycle repair for settlement {}: corrupt lifecycle record "
+                        + "is quarantined and preserved", settlement.id());
+                continue;
+            }
             int living = 0, dead = 0;
             for (NpcRecord npc : npcs.values()) {
                 if (!npc.settlementId().equals(settlement.id())) continue;
+                if (!isResidentNpc(npc)) continue;
                 if (npc.isAlive()) living++; else dead++;
             }
             settlementLifecycles.put(settlement.id(), new SettlementLifecycleRecord(settlement.id(),
@@ -4050,10 +4097,16 @@ public final class NewFrontiersWorldData extends SavedData {
         int living = 0, dead = 0;
         for (NpcRecord npc : npcs.values()) {
             if (!npc.settlementId().equals(settlementId)) continue;
+            if (!isResidentNpc(npc)) continue;
             if (npc.isAlive()) living++; else dead++;
         }
         settlementLifecycles.put(settlementId, record.withCounts(living, dead,
                 record.unresolvedRecords(), record.lastReconciledTick()));
+    }
+
+    /** Temporary caravan escorts are not settlement residents (mirrors NpcRecord.isResident). */
+    private static boolean isResidentNpc(NpcRecord npc) {
+        return !TEMPORARY_ESCORT_PROFESSION.equals(npc.professionId());
     }
 
     public List<NpcRecord> npcs() {
@@ -4333,6 +4386,93 @@ public final class NewFrontiersWorldData extends SavedData {
         }
     }
 
+    /** Applies bounded retention caps on load; unprocessed/pending records are never evicted. */
+    private boolean trimRetentionStores() {
+        boolean trimmed = pruneTerminalTradeShipments() > 0;
+        trimmed |= trimTradeIncidents() > 0;
+        trimmed |= evictOldestEligible(armoryProcurements,
+                r -> r.status() != ArmoryRecords.ProcurementRecord.Status.PENDING,
+                r -> r.id(), r -> r.updatedTick(), MAX_ARMORY_PROCUREMENTS) > 0;
+        trimmed |= evictOldestEligible(deathRecoveries,
+                r -> r.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED,
+                r -> r.id(), r -> r.updatedTick(), MAX_DEATH_RECOVERIES) > 0;
+        trimmed |= evictOldestEligible(moneyLoot,
+                r -> r.status() == ArmoryRecords.MoneyLootRecord.Status.PICKED_UP,
+                r -> r.id(), r -> r.updatedTick(), MAX_MONEY_LOOT) > 0;
+        trimmed |= evictOldestEligible(finishedPurchases,
+                r -> r.status() != FinishedPurchase.PurchaseStatus.PENDING,
+                r -> r.id(), r -> r.updatedTick(), MAX_FINISHED_PURCHASES) > 0;
+        return trimmed;
+    }
+
+    private int pruneTerminalTradeShipments() {
+        List<com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord> terminal =
+                new ArrayList<>();
+        for (var shipment : tradeShipments.values()) {
+            if (shipment.stage().terminal()) terminal.add(shipment);
+        }
+        int excess = terminal.size() - MAX_TERMINAL_TRADE_SHIPMENTS;
+        if (excess <= 0) return 0;
+        terminal.sort(Comparator.comparingLong(
+                        (com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord r)
+                                -> r.updatedTick())
+                .thenComparing(r -> r.id().toString()));
+        int pruned = 0;
+        for (var shipment : terminal) {
+            if (pruned >= excess) break;
+            var purse = tradeCaravanPurses.get(shipment.id());
+            if (purse != null && purse.remaining() > 0L) continue;
+            if (tradeShipments.remove(shipment.id()) == null) continue;
+            tradeCaravanPurses.remove(shipment.id());
+            final UUID shipmentId = shipment.id();
+            tradeIncidents.values().removeIf(incident -> incident.shipmentId().equals(shipmentId));
+            pruned++;
+        }
+        return pruned;
+    }
+
+    private int trimTradeIncidents() {
+        int excess = tradeIncidents.size() - MAX_TRADE_INCIDENTS;
+        if (excess <= 0) return 0;
+        List<com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeIncidentRecord> sorted =
+                new ArrayList<>(tradeIncidents.values());
+        sorted.sort(Comparator.comparingLong(
+                        (com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeIncidentRecord r)
+                                -> r.tick())
+                .thenComparing(r -> r.id().toString()));
+        int removed = 0;
+        for (var incident : sorted) {
+            if (removed >= excess) break;
+            if (tradeIncidents.remove(incident.id()) != null) removed++;
+        }
+        return removed;
+    }
+
+    private static <T> int evictOldestEligible(Map<UUID, T> store,
+            java.util.function.Predicate<T> eligible,
+            java.util.function.Function<T, UUID> idOf,
+            java.util.function.ToLongFunction<T> tickOf,
+            int maxEligible) {
+        int eligibleCount = 0;
+        for (T value : store.values()) {
+            if (eligible.test(value)) eligibleCount++;
+        }
+        int excess = eligibleCount - maxEligible;
+        if (excess <= 0) return 0;
+        List<T> candidates = new ArrayList<>();
+        for (T value : store.values()) {
+            if (eligible.test(value)) candidates.add(value);
+        }
+        candidates.sort(Comparator.comparingLong(tickOf)
+                .thenComparing(value -> idOf.apply(value).toString()));
+        int removed = 0;
+        for (T value : candidates) {
+            if (removed >= excess) break;
+            if (store.remove(idOf.apply(value)) != null) removed++;
+        }
+        return removed;
+    }
+
     private interface RawConsumer {
         void accept(CompoundTag raw);
     }
@@ -4494,6 +4634,7 @@ public final class NewFrontiersWorldData extends SavedData {
         if (tradeShipments.putIfAbsent(record.id(), record) != null) {
             throw new SettlementDataException("duplicate trade shipment id " + record.id());
         }
+        pruneTerminalTradeShipments();
         markDirty();
     }
 
@@ -4504,6 +4645,7 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("trade shipment does not exist");
         }
         tradeShipments.put(record.id(), record);
+        pruneTerminalTradeShipments();
         markDirty();
     }
 
@@ -4532,6 +4674,7 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("caravan purse references unknown shipment");
         }
         tradeCaravanPurses.put(record.shipmentId(), record);
+        pruneTerminalTradeShipments();
         markDirty();
     }
 
@@ -4553,12 +4696,11 @@ public final class NewFrontiersWorldData extends SavedData {
         if (record == null || !tradeShipments.containsKey(record.shipmentId())) {
             throw new SettlementDataException("trade incident references unknown shipment");
         }
-        if (tradeIncidents.size() >= 4096) {
-            throw new SettlementDataException("trade incident store is full");
-        }
-        if (tradeIncidents.putIfAbsent(record.id(), record) != null) {
+        if (tradeIncidents.containsKey(record.id())) {
             throw new SettlementDataException("duplicate trade incident id " + record.id());
         }
+        tradeIncidents.put(record.id(), record);
+        trimTradeIncidents();
         markDirty();
     }
 
@@ -4895,6 +5037,9 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("finished purchase must not be null");
         }
         finishedPurchases.put(purchase.id(), purchase);
+        evictOldestEligible(finishedPurchases,
+                r -> r.status() != FinishedPurchase.PurchaseStatus.PENDING,
+                r -> r.id(), r -> r.updatedTick(), MAX_FINISHED_PURCHASES);
         markDirty();
     }
 
@@ -5049,6 +5194,9 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("procurement references unknown settlement");
         }
         armoryProcurements.put(record.id(), record);
+        evictOldestEligible(armoryProcurements,
+                r -> r.status() != ArmoryRecords.ProcurementRecord.Status.PENDING,
+                r -> r.id(), r -> r.updatedTick(), MAX_ARMORY_PROCUREMENTS);
         markDirty();
     }
 
@@ -5081,6 +5229,9 @@ public final class NewFrontiersWorldData extends SavedData {
         ensureWritable();
         if (record == null) throw new SettlementDataException("money loot must not be null");
         moneyLoot.put(record.id(), record);
+        evictOldestEligible(moneyLoot,
+                r -> r.status() == ArmoryRecords.MoneyLootRecord.Status.PICKED_UP,
+                r -> r.id(), r -> r.updatedTick(), MAX_MONEY_LOOT);
         markDirty();
     }
 
@@ -5098,6 +5249,9 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("death recovery references unknown NPC");
         }
         deathRecoveries.put(record.id(), record);
+        evictOldestEligible(deathRecoveries,
+                r -> r.stage() == ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED,
+                r -> r.id(), r -> r.updatedTick(), MAX_DEATH_RECOVERIES);
         markDirty();
     }
 
@@ -5338,12 +5492,20 @@ public final class NewFrontiersWorldData extends SavedData {
         if (settlementId == null) return false;
         for (RejectedRecord rejectedRecord : rejected) {
             CompoundTag tag = rejectedRecord.tag();
-            if (tag.hasUUID("settlementId") && settlementId.equals(tag.getUUID("settlementId"))
-                    && tag.hasUUID("id")) {
+            if (!looksLikeNpcRecord(tag)) continue;
+            if (settlementId.equals(tag.getUUID("settlementId"))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean looksLikeNpcRecord(CompoundTag tag) {
+        if (tag == null || !tag.hasUUID("id") || !tag.hasUUID("settlementId")) return false;
+        return tag.contains("name", Tag.TAG_STRING)
+                || tag.contains("lifeState", Tag.TAG_STRING)
+                || tag.contains("cultureId", Tag.TAG_STRING)
+                || tag.contains("professionId", Tag.TAG_STRING);
     }
 
     /** Releases active territory/warehouse/perimeter/footpath membership without erasing history/assets. */
