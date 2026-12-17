@@ -71,7 +71,17 @@ public final class ProductionRegistry {
 
     /** Loads classpath definitions and installs them, falling back to valid entries on errors. */
     public static synchronized ProductionRegistry loadAndInstall() {
-        ProductionRegistry candidate = loadClasspath();
+        return installOrFallback(loadClasspath());
+    }
+
+    /** Loads classpath definitions and installs them, using the server resource manager when present. */
+    public static synchronized ProductionRegistry loadAndInstall(
+            net.minecraft.server.packs.resources.ResourceManager resources) {
+        ProductionRegistry candidate = resources == null ? loadClasspath() : load(resources);
+        return installOrFallback(candidate);
+    }
+
+    private static ProductionRegistry installOrFallback(ProductionRegistry candidate) {
         if (install(candidate)) {
             return current;
         }
@@ -82,6 +92,38 @@ public final class ProductionRegistry {
                     fallback.definitions.size());
         }
         return current;
+    }
+
+    /**
+     * Loads definitions from the server resource manager (works in the NeoForge mod resource
+     * environment where mod resources are not exposed as plain classloader directories).
+     */
+    public static ProductionRegistry load(net.minecraft.server.packs.resources.ResourceManager resources) {
+        if (resources == null) {
+            return loadClasspath();
+        }
+        Map<String, String> sources = new TreeMap<>();
+        for (Map.Entry<ResourceLocation, net.minecraft.server.packs.resources.Resource> entry
+                : resources.listResources("production",
+                id -> id.getNamespace().equals(NewFrontiers.MODID) && id.getPath().endsWith(".json"))
+                .entrySet()) {
+            try (java.io.Reader reader = entry.getValue().openAsReader()) {
+                StringBuilder text = new StringBuilder();
+                char[] buffer = new char[4096];
+                int read;
+                while ((read = reader.read(buffer)) >= 0) {
+                    text.append(buffer, 0, read);
+                }
+                sources.put(RESOURCE_DIR + "/" + entry.getKey().getPath(), text.toString());
+            } catch (IOException e) {
+                LOGGER.error("Could not read production definition {}: {}",
+                        entry.getKey(), e.getMessage());
+            }
+        }
+        if (sources.isEmpty()) {
+            return loadClasspath();
+        }
+        return parseSources(sources);
     }
 
     public static ProductionRegistry of(Map<ResourceLocation, ProductionDefinition> definitions) {
@@ -137,7 +179,10 @@ public final class ProductionRegistry {
 
     /** Discovers and parses all classpath JSON definitions deterministically by resource path. */
     public static ProductionRegistry loadClasspath() {
-        Map<String, String> sources = discoverClasspathSources();
+        return parseSources(discoverClasspathSources());
+    }
+
+    private static ProductionRegistry parseSources(Map<String, String> sources) {
         Map<ResourceLocation, ProductionDefinition> definitions = new LinkedHashMap<>();
         List<Diagnostic> diagnostics = new ArrayList<>();
         for (Map.Entry<String, String> source : sources.entrySet()) {

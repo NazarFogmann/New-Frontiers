@@ -54,7 +54,11 @@ public final class Generation29ProductionGameTests {
                     level.dimension().location().toString(),
                     List.of(FactionTerritory.chunkKey(sitePos.getX() >> 4, sitePos.getZ() >> 4)),
                     1L, 0L, 0L, true, "gametest"));
-            ProductionRegistry registry = ProductionRegistry.loadClasspath();
+            ProductionRegistry registry = ProductionRegistry.current();
+            if (registry.definitions().isEmpty()) {
+                registry = ProductionRegistry.load(level.getServer().getResourceManager());
+                ProductionRegistry.install(registry);
+            }
             ProductionDefinition wheat = registry.get(ResourceLocation.parse("newfrontiers:wheat_farm"))
                     .orElseThrow();
             data.addProductionSite(new ProductionSiteRecord(siteId, wheat.id(),

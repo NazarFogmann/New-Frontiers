@@ -116,7 +116,7 @@ public final class ProductionSiteService {
 
     public static ProductionSiteService start(SettlementService settlements, SimulationScheduler scheduler,
             MinecraftServer server) {
-        ProductionRegistry.loadAndInstall();
+        ProductionRegistry.loadAndInstall(server == null ? null : server.getResourceManager());
         ProductionSiteService service = new ProductionSiteService(settlements.worldData(),
                 ProductionRegistry.current(),
                 () -> server == null ? 0L : server.overworld().getGameTime(),
