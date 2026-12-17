@@ -27,12 +27,15 @@ public final class RoadRoutePlanner {
     public static final double RAMP_COST = 2.0;
     public static final double FILL_COST = 6.0;
     public static final double BRIDGE_COST = 24.0;
+    public static final int MIN_SUSPENSION_SPAN = 3;
+    public static final int MAX_SUSPENSION_SPAN = 48;
+    public static final double SUSPENSION_COST_FACTOR = 2.5;
 
     private RoadRoutePlanner() {
     }
 
     public enum Action {
-        FLAT, RAMP_UP, RAMP_DOWN, FILL_SHALLOW_WATER, BRIDGE_DEEP_WATER
+        FLAT, RAMP_UP, RAMP_DOWN, FILL_SHALLOW_WATER, BRIDGE_DEEP_WATER, BRIDGE_SUSPENSION
     }
 
     public record Cell(
@@ -51,6 +54,11 @@ public final class RoadRoutePlanner {
 
     public interface Terrain {
         Cell sample(int x, int z);
+
+        /** Optional full-footprint checks for high-bank suspension bridgeheads. */
+        default boolean suspensionBridgeheadAllowed(int x, int z, int dirX, int dirZ) {
+            return true;
+        }
     }
 
     public record Step(
@@ -100,6 +108,22 @@ public final class RoadRoutePlanner {
             int max = 0;
             for (Step step : path) max = Math.max(max, step.slopeDegrees());
             return max;
+        }
+
+        public int suspensionBridgeCells() {
+            int count = 0;
+            for (Step step : path) if (step.action() == Action.BRIDGE_SUSPENSION) count++;
+            return count;
+        }
+
+        public int suspensionSpans() {
+            int spans = 0;
+            Action previous = null;
+            for (Step step : path) {
+                if (step.action() == Action.BRIDGE_SUSPENSION && previous != Action.BRIDGE_SUSPENSION) spans++;
+                previous = step.action();
+            }
+            return spans;
         }
     }
 
@@ -164,6 +188,20 @@ public final class RoadRoutePlanner {
                 Move move = evaluateMove(currentCell, next);
                 if (move == null) {
                     rejectedSlopeMoves++;
+                    // A steep/void drop or high-bank cliff may be crossed by a real suspension bridge
+                    // asset when both bridgeheads and the deck profile validate.
+                    for (SuspensionJump jump : findSuspensionJumps(terrain, currentCell, direction[0], direction[1],
+                            minX, maxX, minZ, maxZ)) {
+                        double jumpCost = current.cost() + jump.move().cost();
+                        long jumpKey = key(jump.x(), jump.z());
+                        if (jumpCost + 1e-9 < best.getOrDefault(jumpKey, Double.MAX_VALUE)) {
+                            best.put(jumpKey, jumpCost);
+                            Node jumpNode = new Node(jumpKey, jump.x(), jump.z(), jumpCost, current.steps() + 1,
+                                    current, jump.move());
+                            nodes.put(jumpKey, jumpNode);
+                            queue.add(jumpNode);
+                        }
+                    }
                     continue;
                 }
                 double nextCost = current.cost() + move.cost();
@@ -186,8 +224,20 @@ public final class RoadRoutePlanner {
         List<Step> reversed = new ArrayList<>();
         Node cursor = goal;
         while (cursor.previous() != null) {
-            reversed.add(new Step(cursor.x(), cursor.z(), cursor.cellY(), cursor.move().action(),
-                    cursor.move().waterDepth(), cursor.move().slopePercent(), cursor.cost()));
+            Move cursorMove = cursor.move();
+            if (cursorMove.action() == Action.BRIDGE_SUSPENSION) {
+                reversed.add(new Step(cursor.x(), cursor.z(), cursor.cellY(), cursorMove.landingAction(),
+                        cursorMove.waterDepth(), cursorMove.slopePercent(), cursor.cost()));
+                List<BridgePart> parts = cursorMove.parts();
+                for (int pi = parts.size() - 1; pi >= 0; pi--) {
+                    BridgePart part = parts.get(pi);
+                    reversed.add(new Step(part.x(), part.z(), part.surfaceY(), Action.BRIDGE_SUSPENSION,
+                            part.waterDepth(), part.slopePercent(), cursor.cost()));
+                }
+            } else {
+                reversed.add(new Step(cursor.x(), cursor.z(), cursor.cellY(), cursorMove.action(),
+                        cursorMove.waterDepth(), cursorMove.slopePercent(), cursor.cost()));
+            }
             cursor = cursor.previous();
         }
         reversed.add(new Step(start.x(), start.z(), start.surfaceY(), Action.FLAT, 0, 0, 0.0));
@@ -197,16 +247,21 @@ public final class RoadRoutePlanner {
         int fills = 0;
         int ramps = 0;
         int bridgeMoves = 0;
+        Action previousAction = null;
         for (Step step : reversed) {
             maxGradient = Math.max(maxGradient, step.slopePercent());
             if (step.action() == Action.BRIDGE_DEEP_WATER) {
                 bridges++;
                 bridgeMoves++;
+            } else if (step.action() == Action.BRIDGE_SUSPENSION) {
+                bridges++;
+                if (previousAction != Action.BRIDGE_SUSPENSION) bridgeMoves++;
             } else if (step.action() == Action.FILL_SHALLOW_WATER) {
                 fills++;
             } else if (step.action() == Action.RAMP_UP || step.action() == Action.RAMP_DOWN) {
                 ramps++;
             }
+            previousAction = step.action();
         }
         boolean directFeasible = directRejections.isEmpty() && isDirectPath(terrain, start, end);
         return new Plan(true, startX, startZ, endX, endZ, reversed, reversed.size() - 1,
@@ -220,7 +275,77 @@ public final class RoadRoutePlanner {
                 visited, rejectedSlopeMoves, blockedMoves, bridgeMoves);
     }
 
-    private record Move(Action action, int waterDepth, int slopePercent, double cost, int destinationY) {
+    private record Move(Action action, int waterDepth, int slopePercent, double cost, int destinationY,
+                        List<BridgePart> parts, Action landingAction) {
+        Move(Action action, int waterDepth, int slopePercent, double cost, int destinationY) {
+            this(action, waterDepth, slopePercent, cost, destinationY, List.of(), null);
+        }
+    }
+
+    private record BridgePart(int x, int z, int surfaceY, int waterDepth, int slopePercent) {
+    }
+
+    private record SuspensionJump(int x, int z, Move move) {
+    }
+
+    private static List<SuspensionJump> findSuspensionJumps(Terrain terrain, Cell bank, int dirX, int dirZ,
+                                                             int minX, int maxX, int minZ, int maxZ) {
+        List<SuspensionJump> jumps = new ArrayList<>();
+        if (bank.water() || bank.protectedArea()) return jumps;
+        if (!terrain.suspensionBridgeheadAllowed(bank.x(), bank.z(), dirX, dirZ)) return jumps;
+        int startPathY = bank.surfaceY() + 1;
+        for (int distance = MIN_SUSPENSION_SPAN; distance <= MAX_SUSPENSION_SPAN; distance++) {
+            int tx = bank.x() + dirX * distance;
+            int tz = bank.z() + dirZ * distance;
+            if (tx < minX || tx > maxX || tz < minZ || tz > maxZ) break;
+            Cell landing = terrain.sample(tx, tz);
+            if (!landing.loaded() || landing.protectedArea()) break;
+            if (landing.water()) continue;
+            int endPathY = landing.surfaceY() + 1;
+            int diff = endPathY - startPathY;
+            if (Math.abs(diff) > distance) continue;
+            boolean valid = true;
+            boolean gap = false;
+            int previousPathY = startPathY;
+            List<BridgePart> parts = new ArrayList<>();
+            for (int t = 1; t < distance; t++) {
+                int px = bank.x() + dirX * t;
+                int pz = bank.z() + dirZ * t;
+                Cell middle = terrain.sample(px, pz);
+                if (!middle.loaded() || middle.protectedArea()) {
+                    valid = false;
+                    break;
+                }
+                int pathY = startPathY + (int) Math.round((double) diff * t / distance);
+                if (pathY <= middle.surfaceY()) {
+                    valid = false;
+                    break;
+                }
+                if (middle.water() || middle.surfaceY() <= pathY - 2) gap = true;
+                int slopePercent = Math.abs(pathY - previousPathY) * 100;
+                if (slopePercent > 100) {
+                    valid = false;
+                    break;
+                }
+                parts.add(new BridgePart(px, pz, pathY - 1, middle.waterDepth(), slopePercent));
+                previousPathY = pathY;
+            }
+            if (!valid) {
+                if (!gap) break;
+                continue;
+            }
+            if (!gap) continue;
+            if (!terrain.suspensionBridgeheadAllowed(tx, tz, -dirX, -dirZ)) continue;
+            int landingSlope = Math.abs(endPathY - previousPathY) * 100;
+            if (landingSlope > 100) continue;
+            Action landingAction = endPathY > previousPathY ? Action.RAMP_UP
+                    : endPathY < previousPathY ? Action.RAMP_DOWN : Action.FLAT;
+            double cost = BRIDGE_COST * SUSPENSION_COST_FACTOR * distance + Math.abs(diff) * 1.5 + 10.0;
+            Move move = new Move(Action.BRIDGE_SUSPENSION, 0, landingSlope, cost, landing.surfaceY(),
+                    List.copyOf(parts), landingAction);
+            jumps.add(new SuspensionJump(tx, tz, move));
+        }
+        return jumps;
     }
 
     private static Move evaluateMove(Cell from, Cell to) {

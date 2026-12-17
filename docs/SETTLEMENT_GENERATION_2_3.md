@@ -168,9 +168,9 @@ this 2.3 world; full 30-plot construction evidence remains the 2.1/2.2 historica
   isolated world; Scenario C built cleanly with the final code without cell edits.
 - Scenario C acceptance required deepening the isolated water channel so all crossing columns
   exceeded bridge depth; both landing banks remained natural low banks. High-bank cliff-height
-  bridges (where bank top is more than one block above water surface) are **not generalized** by
-  the current footpath planner/builder and were not accepted; the earlier high-bank trial in an
-  isolated bridge world was infeasible/abandoned and is not claimed as PASS.
+  bridges were **not generalized** by the 2.3 footpath planner/builder and were not accepted in
+  2.3; this limitation was subsequently resolved by the pre-2.8 Bridge Engineering Hardening
+  milestone (`docs/PRE_2_8_BRIDGE_HARDENING.md`); the 2.3 historical result remains unchanged.
 - Screenshots (`run/asset_pipeline/settlement_generation_2_3/reports/screenshots/`): 12 Scenario A
   images (overview + 11 new structures), 3 Scenario B images (route overview, crossing, west road
   connection), 4 Scenario C images (route overview, bridge side water view, oblique landing view,

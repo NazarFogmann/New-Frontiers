@@ -294,3 +294,15 @@ public distributions. See `docs/LICENSING_AND_PROVENANCE.md` and `docs/audits/LI
   GameTests, isolated runtime scenarios (including real client player bed occupancy, restart during
   sleep/work/combat, unsafe dimension, performance), license/JAR validation. See
   `docs/SETTLEMENT_GENERATION_2_7.md`.
+
+## Pre-Generation 2.8 Bridge Engineering Hardening (COMPLETE)
+**Status:** COMPLETE for the pre-2.8 bridge hardening scope; Generation 2.7 remains COMPLETE.**
+Resolved the deferred high-bank/ravine/cliff bridge gap with original CC-BY-SA-4.0 timber/masonry/
+iron suspension bridge assets (`data/newfrontiers/bridges/*.json`), a terrain-aware suspension
+planner/generator integrated with the existing road route planner, footpath builder and normal
+construction material/sitework pipeline, founded portal bridgeheads and anchor buttresses at both
+banks, stiffened decks, railings, sagging cable/hanger systems and stair-resolved elevation
+transitions. Rejection returns no partial operations and no force-loaded/unbuilt spans. Verified
+by 616/616 JUnit (14 new suspension bridge tests), 56/56 required GameTests (including real NPC
+PathNavigation crossing) and isolated fresh world `NF_Bridge_Hardening` with real client
+screenshots and restart persistence. See `docs/PRE_2_8_BRIDGE_HARDENING.md`.

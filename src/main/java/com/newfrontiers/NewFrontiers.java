@@ -72,6 +72,7 @@ public final class NewFrontiers {
         NeoForge.EVENT_BUS.addListener(ProtectionEvents::onCommand);
         NeoForge.EVENT_BUS.addListener(PoliticalReloadListener::onAddReloadListener);
         NeoForge.EVENT_BUS.addListener(BuildingReloadListener::onAddReloadListener);
+        NeoForge.EVENT_BUS.addListener(com.newfrontiers.bridge.BridgeAssetReloadListener::onAddReloadListener);
         NeoForge.EVENT_BUS.addListener(InfrastructureReloadListener::onAddReloadListener);
 
         LOGGER.info("New Frontiers {} initialising (Phase 7 autonomous infrastructure foundation)",

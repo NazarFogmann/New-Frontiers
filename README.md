@@ -13,6 +13,7 @@ Java **21**.
 > **Settlement Generation 2.3** is COMPLETE for its mission scope: corrected dry/supported road/bridge walkability (including regression audits of the Gen2.2 submerged-deck defect), three additional real Create production facilities (gravel->flint, sandstone->sand, terracotta->red_sand) physically built and operationally accepted through restart, four mine-site presets, two observation towers and two outposts as structural/site presets only, and persistent idempotent inter-settlement dirt-path footpaths with deep-water bridge support accepted in fresh uneven/water-crossing worlds. 570/570 JUnit and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_3.md`](docs/SETTLEMENT_GENERATION_2_3.md).
 > **Settlement Generation 2.4** is COMPLETE for its mission scope: server-authoritative chunk-indexed protection, authoritative persisted-identity population extinction, durable destruction/conquest transfer lifecycle with restart recovery at every boundary, additive schema-13 persistence, and an optional reflection-only WorldEdit 7.3.8 adapter with isolated runtime acceptance. 579/579 JUnit tests and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_4.md`](docs/SETTLEMENT_GENERATION_2_4.md).
 > **Settlement Generation 2.7** is COMPLETE for its mission scope: server-authoritative NPC daily routines with real daytime/evening travel to completed settlement worksites, night search/reservation/use of real beds, no bed fabrication, combat/emergency override, safe no-bed/unsafe-dimension fallback, real PathNavigation, synced entity state, bounded scheduler/retries, additive schema-16 persistence and quarantine; 602/602 JUnit tests, 55/55 required GameTests, isolated runtime scenarios, real-client evidence and license/JAR validation pass. See [`docs/SETTLEMENT_GENERATION_2_7.md`](docs/SETTLEMENT_GENERATION_2_7.md).
+> **Pre-Generation 2.8 Bridge Engineering Hardening** is COMPLETE: original data-driven timber/masonry/iron suspension bridge assets, both-bank founded portal bridgeheads/anchors, stiffened deck, railings, sagging cables and hangers, terrain-aware high-bank/ravine/cliff planning, walkability and NPC navigation integration; 616/616 JUnit and 56/56 required GameTests pass with isolated real-client bridge evidence. See [`docs/PRE_2_8_BRIDGE_HARDENING.md`](docs/PRE_2_8_BRIDGE_HARDENING.md).
 > **Settlement Generation 2.6.1** hardens Superb Warfare custom explosions: real per-block protection filtering before SW `CustomExplosion` block mutation and direct `Level.destroyBlock` protection, with entity damage kept independent; see [`docs/SETTLEMENT_GENERATION_2_6_1.md`](docs/SETTLEMENT_GENERATION_2_6_1.md).
 >
 > **Settlement Generation 2.6** is COMPLETE for its mission scope: mandatory Superb Warfare 0.8.9.2 runtime dependency; persistent faction armories using loaded physical warehouse containers; treasury-funded exact-once procurement of real SW weapons/ammunition; era/role loadouts for modern civilians, riflemen, snipers, anti-armor specialists, guards and preindustrial crossbow/sword NPCs (bounded deterministic pistol exception); native NPC firearm firing, real ammunition consumption/reload, projectile damage and finite reserves; hostile-mob targeting of NPCs; exact-once territory-based weapon recovery with durable no-storage escrow, physical ammunition drops and deterministic personal-purse money loot with supply conservation; additive schema-15 persistence. 596/596 JUnit tests, 52/52 GameTests, real isolated client/server acceptance and negative dependency tests pass; see [`docs/SETTLEMENT_GENERATION_2_6.md`](docs/SETTLEMENT_GENERATION_2_6.md) and [`docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md`](docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md).
@@ -54,6 +55,17 @@ the verified behavior and limitations.
   absent or territory is unclaimed, drop remaining carried ammunition as real item entities, and
   convert a deterministic bounded portion of an existing personal purse into exactly-once player
   loot. `totalCurrencySupply()` and monetary reports include NPC purses and pending loot.
+
+### High-bank suspension bridges (Pre-2.8 hardening)
+- Original `data/newfrontiers/bridges/*.json` assets (timber 3-wide, masonry 3-wide, industrial iron
+  5-wide) are loaded through the data-pack reload pipeline and consumed by a deterministic
+  suspension bridge engine integrated with `RoadRoutePlanner`, `FootpathRouteBuilder`/`Service`,
+  normal construction sitework/material flow and `RoadWalkabilityValidator`.
+- Difficult high-bank, ravine, cliff-edge and elevation-difference crossings generate real portal
+  bridgeheads with foundations and anchor buttresses at both banks, stiffened deck, railings,
+  continuous sagging cables and periodic hangers, with stairs for walkable elevation transitions.
+  No bed/bridge fabrication, force-loading, or partial structures on rejected candidates; ordinary
+  river/deep-water bridges retain their existing supported deck/piers.
 
 ### NPC daily life and work schedules (Generation 2.7)
 - Server-authoritative phases (morning/work/evening/night from world day time) drive real

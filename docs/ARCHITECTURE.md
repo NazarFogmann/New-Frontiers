@@ -337,3 +337,16 @@ emergency override and publishes synced routine fields. Schema 16 adds `npcSched
 `bedReservations` additively (`migrateV15ToV16`). No new third-party code/assets and no changes to
 2.6.1 protection/2.6 armory/2.5 cartography/2.4 lifecycle logic; high-bank cliff bridge remains
 NOT VERIFIED/deferred. Evidence: `docs/SETTLEMENT_GENERATION_2_7.md`.
+
+## 14. Pre-2.8 bridge engineering architecture
+
+`com.newfrontiers.bridge` adds original data-driven `BridgeAssetDefinition`/`BridgeAssetRegistry`/
+`BridgeAssetLoader` JSON assets (`data/newfrontiers/bridges/suspension_{timber,masonry,iron}.json`)
+and `SuspensionBridgePlanner`. `RoadRoutePlanner` gains bounded `BRIDGE_SUSPENSION` spans for
+steep/high-bank gaps; `FootpathRouteBuilder`/`FootpathService` integrate asset placement into the
+existing footpath route/sitework/material pipeline and additive optional `suspension` NBT flag,
+with full bridgehead footprint validation and `RoadWalkabilityValidator` checks. Both banks get
+portal towers, crossbeams, anchor buttresses and terrain-connected foundations; spans get
+stiffened deck beams, stairs for 1-block steps, railings, continuous sagging cables and periodic
+hangers. Existing ordinary/deep-water bridges are unchanged; rejected candidates return no
+operations. See `docs/PRE_2_8_BRIDGE_HARDENING.md`.

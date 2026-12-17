@@ -3,8 +3,12 @@
 
 package com.newfrontiers.footpath;
 
+import com.newfrontiers.bridge.BridgeAssetDefinition;
+import com.newfrontiers.bridge.BridgeAssetRegistry;
+import com.newfrontiers.bridge.SuspensionBridgePlanner;
 import com.newfrontiers.territory.RoadWalkabilityValidator;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,11 +17,17 @@ import java.util.Set;
 /**
  * Builds deterministic one-wide dirt_path pedestrian route operations from planned path points.
  * Elevation transitions use oak_stairs; every bridge deck has a dry deck block, direct support
- * beneath it and periodic piers to the terrain/water bed.
+ * beneath it and periodic piers to the terrain/water bed. High-bank/ravine suspension spans are
+ * generated from reusable original bridge assets with founded portal bridgeheads at both banks.
  */
 public final class FootpathRouteBuilder {
     public record Column(int x, int z, int groundY, int waterDepth, int obstructionHeight,
-                         boolean loaded, String existingSurfaceBlock) {
+                         boolean loaded, String existingSurfaceBlock, boolean protectedArea) {
+        public Column(int x, int z, int groundY, int waterDepth, int obstructionHeight,
+                      boolean loaded, String existingSurfaceBlock) {
+            this(x, z, groundY, waterDepth, obstructionHeight, loaded, existingSurfaceBlock, false);
+        }
+
         public Column {
             existingSurfaceBlock = existingSurfaceBlock == null ? "" : existingSurfaceBlock.trim();
         }
@@ -32,7 +42,12 @@ public final class FootpathRouteBuilder {
 
     public record Plan(List<Operation> operations, List<RoadWalkabilityValidator.Cell> cells,
                        int pathCells, int bridgeCells, int stairCells, int newSurfaceCells,
-                       int supportOperations, int clearOperations, boolean valid, String reason) {
+                       int supportOperations, int clearOperations, boolean valid, String reason,
+                       int suspensionCells, int suspensionSpans, int suspensionBridgeheads,
+                       List<String> suspensionAssets) {
+        public Plan {
+            suspensionAssets = suspensionAssets == null ? List.of() : List.copyOf(suspensionAssets);
+        }
     }
 
     private static final Set<String> EXISTING_PATH_BLOCKS = Set.of(
@@ -43,13 +58,18 @@ public final class FootpathRouteBuilder {
     }
 
     public static Plan plan(List<FootpathRoute.PathPoint> points, Terrain terrain) {
+        return plan(points, terrain, null);
+    }
+
+    public static Plan plan(List<FootpathRoute.PathPoint> points, Terrain terrain, String requestedAssetId) {
         if (points == null || points.isEmpty() || terrain == null) {
-            return new Plan(List.of(), List.of(), 0, 0, 0, 0, 0, 0, false,
-                    "footpath has no planned points or terrain sampler");
+            return invalid(0, 0, 0, 0, 0, 0, "footpath has no planned points or terrain sampler");
         }
         Map<String, Operation> ops = new LinkedHashMap<>();
         List<RoadWalkabilityValidator.Cell> cells = new ArrayList<>();
         List<Boolean> bridgeFlags = new ArrayList<>();
+        List<Boolean> legacyBridgeFlags = new ArrayList<>();
+        List<Boolean> suspensionFlags = new ArrayList<>();
         List<Column> columns = new ArrayList<>();
         int bridgeCells = 0;
         int stairCells = 0;
@@ -60,19 +80,22 @@ public final class FootpathRouteBuilder {
             FootpathRoute.PathPoint point = points.get(i);
             Column col = terrain.sample(point.x(), point.z());
             if (col == null || !col.loaded()) {
-                return new Plan(List.of(), List.of(), points.size(), 0, 0, 0, 0, 0, false,
+                return invalid(points.size(), 0, 0, 0, 0, 0,
                         "footpath point chunk unloaded at " + point.x() + "," + point.z()
                                 + "; no force-loading");
             }
-            boolean bridge = point.bridge() || col.waterDepth() > 5;
+            boolean suspension = point.suspension();
+            boolean bridge = suspension || point.bridge() || col.waterDepth() > 5;
+            boolean legacyBridge = !suspension && (point.bridge() || col.waterDepth() > 5);
             if (col.waterDepth() > 0 && point.y() <= col.groundY() + col.waterDepth()) {
-                return new Plan(List.of(), List.of(), points.size(), bridgeCells, stairCells,
-                        newSurfaceCells, supportOps, clearOps, false,
+                return invalid(points.size(), bridgeCells, stairCells, newSurfaceCells, supportOps, clearOps,
                         "submerged path/deck point at " + point.x() + "," + point.y() + "," + point.z()
                                 + " waterSurfaceY=" + (col.groundY() + col.waterDepth()));
             }
             columns.add(col);
             bridgeFlags.add(bridge);
+            legacyBridgeFlags.add(legacyBridge);
+            suspensionFlags.add(suspension);
             if (bridge) bridgeCells++;
         }
         List<Boolean> stairs = new ArrayList<>();
@@ -96,23 +119,82 @@ public final class FootpathRouteBuilder {
             stairs.add(stair);
             stairFacing.add(facing);
         }
+
+        // Plan high-bank/ravine suspension spans from reusable bridge assets.
+        Map<Integer, SuspensionBridgePlanner.DeckCell> suspensionCellsByIndex = new HashMap<>();
+        List<SuspensionBridgePlanner.SpanPlan> suspensionPlans = new ArrayList<>();
+        for (int i = 0; i < points.size(); i++) {
+            if (!suspensionFlags.get(i)) continue;
+            int start = i;
+            while (i + 1 < points.size() && suspensionFlags.get(i + 1)) i++;
+            int end = i;
+            if (start == 0 || end == points.size() - 1) {
+                return invalid(points.size(), bridgeCells, stairCells, newSurfaceCells, supportOps, clearOps,
+                        "suspension bridge requires an approach/bank point at both ends");
+            }
+            BridgeAssetDefinition asset = requestedAssetId == null || requestedAssetId.isBlank()
+                    ? BridgeAssetRegistry.current().defaultAsset()
+                    : BridgeAssetRegistry.current().get(requestedAssetId).orElse(null);
+            if (asset == null) {
+                return invalid(points.size(), bridgeCells, stairCells, newSurfaceCells, supportOps, clearOps,
+                        "unknown suspension bridge asset: " + requestedAssetId);
+            }
+            FootpathRoute.PathPoint bankStartPoint = points.get(start - 1);
+            FootpathRoute.PathPoint bankEndPoint = points.get(end + 1);
+            if (suspensionFlags.get(start - 1) || suspensionFlags.get(end + 1)) {
+                return invalid(points.size(), bridgeCells, stairCells, newSurfaceCells, supportOps, clearOps,
+                        "adjacent suspension spans must share a real bank bridgehead");
+            }
+            List<SuspensionBridgePlanner.Point> deckPoints = new ArrayList<>();
+            for (int j = start; j <= end; j++) {
+                FootpathRoute.PathPoint p = points.get(j);
+                deckPoints.add(new SuspensionBridgePlanner.Point(p.x(), p.y(), p.z()));
+            }
+            SuspensionBridgePlanner.Terrain bridgeTerrain = (x, z) -> {
+                Column c = terrain.sample(x, z);
+                if (c == null) return SuspensionBridgePlanner.Column.unloaded(x, z);
+                return new SuspensionBridgePlanner.Column(x, z, c.loaded(), c.groundY(), c.waterDepth(),
+                        c.obstructionHeight(), c.protectedArea());
+            };
+            SuspensionBridgePlanner.SpanPlan span = SuspensionBridgePlanner.plan(asset,
+                    new SuspensionBridgePlanner.Point(bankStartPoint.x(), bankStartPoint.y(), bankStartPoint.z()),
+                    new SuspensionBridgePlanner.Point(bankEndPoint.x(), bankEndPoint.y(), bankEndPoint.z()),
+                    deckPoints, bridgeTerrain);
+            if (!span.valid()) {
+                return invalid(points.size(), bridgeCells, stairCells, newSurfaceCells, supportOps, clearOps,
+                        "suspension bridge validation failed: " + span.reason());
+            }
+            if (span.centerCells().size() != end - start + 1) {
+                return invalid(points.size(), bridgeCells, stairCells, newSurfaceCells, supportOps, clearOps,
+                        "suspension bridge deck cell count mismatch");
+            }
+            for (int j = start; j <= end; j++) {
+                suspensionCellsByIndex.put(j, span.centerCells().get(j - start));
+            }
+            suspensionPlans.add(span);
+        }
+
+        // Legacy ordinary bridge runs (water depth >5 / explicit non-suspension bridge points).
         List<Integer> bridgeStart = new ArrayList<>();
         List<Integer> bridgeEnd = new ArrayList<>();
         for (int i = 0; i < points.size(); i++) {
-            if (!bridgeFlags.get(i)) continue;
+            if (!legacyBridgeFlags.get(i)) continue;
             int start = i;
-            while (i + 1 < points.size() && bridgeFlags.get(i + 1)) i++;
+            while (i + 1 < points.size() && legacyBridgeFlags.get(i + 1)) i++;
             bridgeStart.add(start);
             bridgeEnd.add(i);
         }
         for (int i = 0; i < points.size(); i++) {
+            if (suspensionFlags.get(i)) {
+                if (stairs.get(i)) stairCells++;
+                continue;
+            }
             FootpathRoute.PathPoint point = points.get(i);
             Column col = columns.get(i);
-            boolean bridge = bridgeFlags.get(i);
-            boolean usb = bridge; // bridge deck uses explicit direct support below
+            boolean bridge = legacyBridgeFlags.get(i);
+            boolean usb = bridge;
             String existing = col.existingSurfaceBlock().toLowerCase(java.util.Locale.ROOT);
             boolean stair = stairs.get(i);
-            // A flat road block cannot serve as a planned vertical step; only an existing stair can.
             boolean existingPath = EXISTING_PATH_BLOCKS.contains(existing) && col.obstructionHeight() == 0
                     && (!stair || existing.equals("minecraft:oak_stairs"));
             String state = stair
@@ -171,12 +253,28 @@ public final class FootpathRouteBuilder {
                 }
             }
         }
+        // Merge suspension bridge structure operations after the ordinary route operations.
+        for (SuspensionBridgePlanner.SpanPlan span : suspensionPlans) {
+            for (SuspensionBridgePlanner.Operation op : span.operations()) {
+                putOp(ops, op.x(), op.y(), op.z(), op.blockState());
+            }
+            supportOps += span.supportOperations() + span.foundationBlocks();
+            clearOps += span.clearOperations();
+            newSurfaceCells += span.deckCells();
+        }
         // Rebuild final cells from operations map for exact final surface/support audit.
         List<RoadWalkabilityValidator.Cell> finalCells = new ArrayList<>();
         for (int i = 0; i < points.size(); i++) {
             FootpathRoute.PathPoint point = points.get(i);
             Column col = columns.get(i);
-            boolean bridge = bridgeFlags.get(i);
+            if (suspensionFlags.get(i)) {
+                SuspensionBridgePlanner.DeckCell deckCell = suspensionCellsByIndex.get(i);
+                finalCells.add(new RoadWalkabilityValidator.Cell(point.x(), point.y(), point.z(),
+                        deckCell.blockState(), true, deckCell.stair(), false, deckCell.waterSurfaceY(),
+                        true, i == 0 || i == points.size() - 1));
+                continue;
+            }
+            boolean bridge = legacyBridgeFlags.get(i);
             String surface = ops.containsKey(key(point.x(), point.y(), point.z()))
                     ? ops.get(key(point.x(), point.y(), point.z())).blockState()
                     : (col.existingSurfaceBlock().isBlank() ? "minecraft:air" : col.existingSurfaceBlock());
@@ -190,10 +288,26 @@ public final class FootpathRouteBuilder {
                 Set.of(RoadWalkabilityValidator.key(points.get(0).x(), points.get(0).z()),
                         RoadWalkabilityValidator.key(points.get(points.size() - 1).x(),
                                 points.get(points.size() - 1).z())));
-        String reason = validation.valid() ? "dry continuous dirt_path route with supported deck"
+        String reason = validation.valid() ? "dry continuous route with supported deck"
+                + (suspensionPlans.isEmpty() ? "" : " and " + suspensionPlans.size() + " suspension span(s)")
                 : String.join("; ", validation.errors());
+        List<String> assets = new ArrayList<>();
+        int suspensionCells = 0;
+        int suspensionBridgeheads = 0;
+        for (SuspensionBridgePlanner.SpanPlan span : suspensionPlans) {
+            if (!assets.contains(span.assetId())) assets.add(span.assetId());
+            suspensionCells += span.deckCells();
+            suspensionBridgeheads += span.bridgeheads();
+        }
         return new Plan(List.copyOf(ops.values()), List.copyOf(finalCells), points.size(), bridgeCells,
-                stairCells, newSurfaceCells, supportOps, clearOps, validation.valid(), reason);
+                stairCells, newSurfaceCells, supportOps, clearOps, validation.valid(), reason,
+                suspensionCells, suspensionPlans.size(), suspensionBridgeheads, assets);
+    }
+
+    private static Plan invalid(int pathCells, int bridgeCells, int stairCells, int newSurfaceCells,
+                                int supportOps, int clearOps, String reason) {
+        return new Plan(List.of(), List.of(), pathCells, bridgeCells, stairCells, newSurfaceCells,
+                supportOps, clearOps, false, reason, 0, 0, 0, List.of());
     }
 
     private static void putOp(Map<String, Operation> ops, int x, int y, int z, String blockState) {

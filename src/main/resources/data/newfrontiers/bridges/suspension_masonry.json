@@ -1,0 +1,31 @@
+{
+  "id": "newfrontiers:suspension_masonry",
+  "display_name": "Masonry Suspension Bridge",
+  "description": "Original stone-masonry suspension bridge with chiselled portal towers, stone railings and chain cables.",
+  "source": "Original New Frontiers pre-2.8 bridge asset",
+  "license": "CC-BY-SA-4.0",
+  "palette": {
+    "deck": "minecraft:stone_bricks",
+    "deck_edge": "minecraft:stone_bricks",
+    "deck_stair": "minecraft:stone_brick_stairs",
+    "railing": "minecraft:stone_brick_wall",
+    "tower": "minecraft:chiseled_stone_bricks",
+    "tower_cap": "minecraft:polished_andesite",
+    "beam": "minecraft:stone_bricks",
+    "cable": "minecraft:chain",
+    "hanger": "minecraft:iron_bars",
+    "foundation": "minecraft:cobblestone",
+    "anchor": "minecraft:mossy_stone_bricks",
+    "light": "minecraft:lantern"
+  },
+  "parameters": {
+    "deck_width": 3,
+    "tower_height": 6,
+    "railing_height": 1,
+    "cable_sag": 4,
+    "hanger_spacing": 2,
+    "min_span": 3,
+    "max_span": 40,
+    "max_foundation_depth": 48
+  }
+}

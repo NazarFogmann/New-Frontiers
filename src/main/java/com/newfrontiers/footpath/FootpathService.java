@@ -3,6 +3,8 @@
 
 package com.newfrontiers.footpath;
 
+import com.newfrontiers.bridge.BridgeAssetDefinition;
+import com.newfrontiers.bridge.BridgeAssetRegistry;
 import com.newfrontiers.construction.AdaptationOperation;
 import com.newfrontiers.construction.BuildingDefinition;
 import com.newfrontiers.construction.BuildingInstance;
@@ -161,7 +163,10 @@ public final class FootpathService {
             data.updateFootpath(route);
             throw new SettlementDataException("footpath dimension not loaded: " + route.dimension());
         }
-        FootpathRouteBuilder.Plan plan = FootpathRouteBuilder.plan(route.points(), footpathTerrain(level, route));
+        Set<Long> protectedCells = protectedCellsForRoute(level, route);
+        String bridgeAssetId = selectBridgeAsset(route.settlementA(), route.settlementB());
+        FootpathRouteBuilder.Plan plan = FootpathRouteBuilder.plan(route.points(),
+                footpathTerrain(level, route, protectedCells), bridgeAssetId);
         if (!plan.valid()) {
             route = route.withStatus(FootpathRoute.Status.BLOCKED, plan.reason(), now());
             data.updateFootpath(route);
@@ -251,7 +256,11 @@ public final class FootpathService {
             }
             Set<Long> protectedCells = protectedCells(level, recordA, recordB);
             Set<Long> allowedEndpoints = Set.of(key(start.x(), start.z()), key(end.x(), end.z()));
-            RoadRoutePlanner.Terrain terrain = routeTerrain(level, protectedCells, allowedEndpoints, start, end);
+            String bridgeAssetId = selectBridgeAsset(edge.a().settlementId(), edge.b().settlementId());
+            BridgeAssetDefinition bridgeAsset = BridgeAssetRegistry.current().get(bridgeAssetId)
+                    .orElseGet(BridgeAssetRegistry.current()::defaultAsset);
+            RoadRoutePlanner.Terrain terrain = routeTerrain(level, protectedCells, allowedEndpoints, start, end,
+                    Math.max(start.y(), end.y()), bridgeAsset);
             RoadRoutePlanner.Plan planned = RoadRoutePlanner.plan(terrain, start.x(), start.z(),
                     end.x(), end.z(), ROUTE_RADIUS, RoadRoutePlanner.INTER_SETTLEMENT_MAX_NODES);
             if (!planned.feasible()) {
@@ -265,9 +274,11 @@ public final class FootpathService {
                 if (pathY <= 0) {
                     return blockedRoute(edge, start, end, "invalid route surface elevation", tick);
                 }
-                boolean bridge = step.action() == RoadRoutePlanner.Action.BRIDGE_DEEP_WATER
+                boolean suspension = step.action() == RoadRoutePlanner.Action.BRIDGE_SUSPENSION;
+                boolean bridge = suspension || step.action() == RoadRoutePlanner.Action.BRIDGE_DEEP_WATER
                         || cell.waterDepth() > RoadRoutePlanner.BRIDGE_DEPTH_THRESHOLD;
-                points.add(new FootpathRoute.PathPoint(step.x(), pathY, step.z(), bridge, cell.waterDepth()));
+                points.add(new FootpathRoute.PathPoint(step.x(), pathY, step.z(), bridge, cell.waterDepth(),
+                        suspension));
             }
             if (points.isEmpty() || points.size() > MAX_ROUTE_POINTS) {
                 return blockedRoute(edge, start, end, "route points empty or exceed bounded "
@@ -277,14 +288,16 @@ public final class FootpathService {
             FootpathRouteBuilder.Plan validation = FootpathRouteBuilder.plan(points, footpathTerrain(level,
                     new FootpathRoute(edge.routeId(), edge.a().settlementId(), edge.b().settlementId(),
                             edge.dimension(), start, end, points, FootpathRoute.Status.PLANNED, null, "",
-                            tick, tick)));
+                            tick, tick), protectedCells), bridgeAssetId);
             if (!validation.valid()) {
                 return blockedRoute(edge, start, end, "planned route validation failed: " + validation.reason(), tick);
             }
             FootpathRoute.PathPoint first = points.get(0);
             FootpathRoute.PathPoint last = points.get(points.size() - 1);
             String message = "deterministic dirt_path route planned; points=" + points.size()
-                    + " bridges=" + planned.bridgeCells() + " shallowFills=" + planned.fillCells()
+                    + " bridges=" + planned.bridgeCells() + " suspensionSpans=" + planned.suspensionSpans()
+                    + " suspensionCells=" + planned.suspensionBridgeCells()
+                    + " shallowFills=" + planned.fillCells()
                     + " maxGradient=" + planned.maxGradientPercent() + "%/45deg; route length="
                     + String.format(java.util.Locale.ROOT, "%.1f", edge.distanceBlocks()) + " blocks";
             return new FootpathRoute(edge.routeId(), edge.a().settlementId(), edge.b().settlementId(),
@@ -304,11 +317,13 @@ public final class FootpathService {
                 null, reason == null ? "blocked" : reason, tick, tick);
     }
 
-    private FootpathRouteBuilder.Terrain footpathTerrain(ServerLevel level, FootpathRoute route) {
-        return (x, z) -> columnAt(level, x, z, route.start().y());
+    private FootpathRouteBuilder.Terrain footpathTerrain(ServerLevel level, FootpathRoute route,
+                                                          Set<Long> protectedCells) {
+        return (x, z) -> columnAt(level, x, z, route.start().y(), protectedCells);
     }
 
-    private FootpathRouteBuilder.Column columnAt(ServerLevel level, int x, int z, int fallbackY) {
+    private FootpathRouteBuilder.Column columnAt(ServerLevel level, int x, int z, int fallbackY,
+                                                  Set<Long> protectedCells) {
         int probeY = Math.max(level.getMinBuildHeight(), Math.min(level.getMaxBuildHeight() - 1,
                 Math.abs(fallbackY) > 1 ? fallbackY : 64));
         ServerRoadTerrainProbe probe = new ServerRoadTerrainProbe(level, probeY);
@@ -344,27 +359,58 @@ public final class FootpathService {
             String atTarget = blockIdAt(level, x, targetY, z);
             if (isRoadSurface(atTarget)) existing = atTarget;
         }
-        return new FootpathRouteBuilder.Column(x, z, groundY, waterDepth, obstructionHeight, true, existing);
+        return new FootpathRouteBuilder.Column(x, z, groundY, waterDepth, obstructionHeight, true, existing,
+                protectedCells.contains(key(x, z)));
     }
 
     private RoadRoutePlanner.Terrain routeTerrain(ServerLevel level, Set<Long> protectedCells,
                                                    Set<Long> allowedEndpoints, FootpathRoute.Point start,
-                                                   FootpathRoute.Point end) {
-        return (x, z) -> {
-            ServerRoadTerrainProbe probe = new ServerRoadTerrainProbe(level,
-                    Math.max(level.getMinBuildHeight(), Math.min(level.getMaxBuildHeight() - 1,
-                            Math.max(start.y(), end.y()))));
-            RoadRoutePlanner.Cell base = probe.sample(x, z);
-            if (!base.loaded()) return base;
-            int groundY = base.surfaceY();
-            if (!base.water()) {
-                String id = blockIdAt(level, x, groundY, z);
-                if (isRoadSurface(id)) groundY = Math.max(level.getMinBuildHeight(), groundY - 1);
+                                                   FootpathRoute.Point end, int probeY,
+                                                   BridgeAssetDefinition bridgeAsset) {
+        return new RoadRoutePlanner.Terrain() {
+            @Override
+            public RoadRoutePlanner.Cell sample(int x, int z) {
+                ServerRoadTerrainProbe probe = new ServerRoadTerrainProbe(level,
+                        Math.max(level.getMinBuildHeight(), Math.min(level.getMaxBuildHeight() - 1, probeY)));
+                RoadRoutePlanner.Cell base = probe.sample(x, z);
+                if (!base.loaded()) return base;
+                int groundY = base.surfaceY();
+                if (!base.water()) {
+                    String id = blockIdAt(level, x, groundY, z);
+                    if (isRoadSurface(id)) groundY = Math.max(level.getMinBuildHeight(), groundY - 1);
+                }
+                boolean protectedArea = protectedCells.contains(key(x, z)) && !allowedEndpoints.contains(key(x, z));
+                return new RoadRoutePlanner.Cell(x, z, groundY, true, base.water(), base.waterDepth(),
+                        base.largeWaterBody(), protectedArea);
             }
-            boolean protectedArea = protectedCells.contains(key(x, z)) && !allowedEndpoints.contains(key(x, z));
-            return new RoadRoutePlanner.Cell(x, z, groundY, true, base.water(), base.waterDepth(),
-                    base.largeWaterBody(), protectedArea);
+
+            @Override
+            public boolean suspensionBridgeheadAllowed(int x, int z, int dirX, int dirZ) {
+                return bridgeheadFootprintAllowed(level, protectedCells, x, z, dirX, dirZ, probeY, bridgeAsset);
+            }
         };
+    }
+
+    private static boolean bridgeheadFootprintAllowed(ServerLevel level, Set<Long> protectedCells,
+                                                      int x, int z, int dirX, int dirZ, int probeY,
+                                                      BridgeAssetDefinition asset) {
+        int half = asset.deckWidth() / 2;
+        int anchorOffset = half + 2;
+        int perpX = -dirZ;
+        int perpZ = dirX;
+        ServerRoadTerrainProbe probe = new ServerRoadTerrainProbe(level, Math.max(level.getMinBuildHeight(),
+                Math.min(level.getMaxBuildHeight() - 1, probeY)));
+        for (int off = -anchorOffset; off <= anchorOffset; off++) {
+            int cx = x + perpX * off;
+            int cz = z + perpZ * off;
+            if (protectedCells.contains(key(cx, cz))) return false;
+            RoadRoutePlanner.Cell cell = probe.sample(cx, cz);
+            if (!cell.loaded() || cell.water() || cell.protectedArea()) return false;
+            if (cell.surfaceY() <= level.getMinBuildHeight() || cell.surfaceY() >= level.getMaxBuildHeight() - 1) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private FootpathRoute.Point findRoadConnection(ServerLevel level, SettlementRecord settlement) {
@@ -450,6 +496,21 @@ public final class FootpathService {
                 set.add(key(x, z));
             }
         }
+    }
+
+    private String selectBridgeAsset(UUID settlementA, UUID settlementB) {
+        SettlementRecord a = data.get(settlementA).orElse(null);
+        SettlementRecord b = data.get(settlementB).orElse(null);
+        return BridgeAssetRegistry.current().selectFor(
+                a == null ? "" : a.cultureId(), b == null ? "" : b.cultureId(),
+                a == null ? null : a.stage(), b == null ? null : b.stage()).id().toString();
+    }
+
+    private Set<Long> protectedCellsForRoute(ServerLevel level, FootpathRoute route) {
+        SettlementRecord a = data.get(route.settlementA()).orElse(null);
+        SettlementRecord b = data.get(route.settlementB()).orElse(null);
+        if (a == null || b == null) return Set.of();
+        return protectedCells(level, a, b);
     }
 
     private List<UUID> ownerCandidates(FootpathRoute route) {

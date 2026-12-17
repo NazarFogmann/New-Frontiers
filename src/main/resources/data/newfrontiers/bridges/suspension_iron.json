@@ -1,0 +1,31 @@
+{
+  "id": "newfrontiers:suspension_iron",
+  "display_name": "Industrial Suspension Bridge",
+  "description": "Original industrial-era steel-and-stone suspension bridge with wide deck, iron fittings and deep foundations.",
+  "source": "Original New Frontiers pre-2.8 bridge asset",
+  "license": "CC-BY-SA-4.0",
+  "palette": {
+    "deck": "minecraft:deepslate_tiles",
+    "deck_edge": "minecraft:deepslate_bricks",
+    "deck_stair": "minecraft:deepslate_tile_stairs",
+    "railing": "minecraft:deepslate_tile_wall",
+    "tower": "minecraft:iron_block",
+    "tower_cap": "minecraft:polished_deepslate",
+    "beam": "minecraft:stone_bricks",
+    "cable": "minecraft:chain",
+    "hanger": "minecraft:iron_bars",
+    "foundation": "minecraft:cobblestone",
+    "anchor": "minecraft:stone_bricks",
+    "light": "minecraft:lantern"
+  },
+  "parameters": {
+    "deck_width": 5,
+    "tower_height": 6,
+    "railing_height": 1,
+    "cable_sag": 4,
+    "hanger_spacing": 2,
+    "min_span": 3,
+    "max_span": 48,
+    "max_foundation_depth": 64
+  }
+}

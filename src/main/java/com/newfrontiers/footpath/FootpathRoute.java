@@ -50,7 +50,12 @@ public record FootpathRoute(
         }
     }
 
-    public record PathPoint(int x, int y, int z, boolean bridge, int waterDepth) {
+    public record PathPoint(int x, int y, int z, boolean bridge, int waterDepth, boolean suspension) {
+        /** Backward-compatible constructor for legacy/ordinary bridge points. */
+        public PathPoint(int x, int y, int z, boolean bridge, int waterDepth) {
+            this(x, y, z, bridge, waterDepth, false);
+        }
+
         public CompoundTag toTag() {
             CompoundTag tag = new CompoundTag();
             tag.putInt("x", x);
@@ -58,6 +63,7 @@ public record FootpathRoute(
             tag.putInt("z", z);
             tag.putBoolean("bridge", bridge);
             tag.putInt("waterDepth", Math.max(0, waterDepth));
+            if (suspension) tag.putBoolean("suspension", true);
             return tag;
         }
 
@@ -67,7 +73,8 @@ public record FootpathRoute(
                 throw new SettlementDataException("footpath path point is malformed");
             }
             return new PathPoint(tag.getInt("x"), tag.getInt("y"), tag.getInt("z"),
-                    tag.getBoolean("bridge"), Math.max(0, tag.getInt("waterDepth")));
+                    tag.getBoolean("bridge"), Math.max(0, tag.getInt("waterDepth")),
+                    tag.getBoolean("suspension"));
         }
     }
 

@@ -218,3 +218,14 @@ sleep/work/combat restart, real client + player bed occupancy, performance), 0-e
 license validation and JAR inspection. Local evidence under
 `run/asset_pipeline/settlement_generation_2_7/`; details/limitations in
 `docs/SETTLEMENT_GENERATION_2_7.md`. High-bank cliff bridge hardening remains NOT VERIFIED/deferred.
+
+## Pre-Generation 2.8 Bridge Engineering Hardening
+
+Completed the previously deferred high-bank/cliff bridge work without inventing a new numbered
+generation: real original suspension bridge assets (timber/masonry/iron) loaded through the data
+pack pipeline, terrain-aware bounded planning for steep/high-bank/ravine crossings integrated with
+the existing footpath/road sitework pipeline, both-bank founded portal bridgeheads/anchors,
+stiffened walkable deck with stairs for elevation changes, railings, cables and hangers, clean
+rejection with no partial structures, and real NPC PathNavigation traversal. 616/616 JUnit,
+56/56 required GameTests, licensing/build validation, fresh isolated-world real-client screenshots
+and restart persistence verified. Details/limitations: `docs/PRE_2_8_BRIDGE_HARDENING.md`.

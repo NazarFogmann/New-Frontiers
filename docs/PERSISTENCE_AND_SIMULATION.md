@@ -281,3 +281,13 @@ all 7 active bed reservations with identical IDs/beds and the same 7 sleeping NP
 16, with 19 schedules (15 live NPCs + 4 Founders), 0 quarantined records, and restart during work
 and combat preserved worksites/routines/active target. High-bank bridge hardening remains NOT
 VERIFIED/deferred.
+
+## Pre-2.8 bridge hardening persistence note
+
+No schema bump was introduced by the pre-2.8 bridge hardening milestone. `FootpathRoute.PathPoint`
+NBT adds only an optional boolean `suspension` flag (absent/false loads as legacy non-suspension
+point), preserving all existing footpath records and schema 16 compatibility. Completed suspension
+bridge structures are ordinary blocks placed through the existing `ConstructionService` sitework
+project and material reservation/execution pipeline; no new bridge metadata store or force-loading
+was added. Restart verification in `run/asset_pipeline/bridge_hardening/reports/restart_persistence.txt`
+confirmed COMPLETED route/project and physical bridge blocks persisted unchanged.

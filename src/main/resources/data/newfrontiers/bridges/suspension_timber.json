@@ -1,0 +1,31 @@
+{
+  "id": "newfrontiers:suspension_timber",
+  "display_name": "Timber Suspension Bridge",
+  "description": "Original pre-industrial timber deck suspension bridge with timber portal towers and chain cables.",
+  "source": "Original New Frontiers pre-2.8 bridge asset",
+  "license": "CC-BY-SA-4.0",
+  "palette": {
+    "deck": "minecraft:spruce_planks",
+    "deck_edge": "minecraft:dark_oak_planks",
+    "deck_stair": "minecraft:spruce_stairs",
+    "railing": "minecraft:spruce_fence",
+    "tower": "minecraft:stripped_spruce_log",
+    "tower_cap": "minecraft:stripped_dark_oak_log",
+    "beam": "minecraft:stripped_oak_log",
+    "cable": "minecraft:chain",
+    "hanger": "minecraft:iron_bars",
+    "foundation": "minecraft:cobblestone",
+    "anchor": "minecraft:stone_bricks",
+    "light": "minecraft:lantern"
+  },
+  "parameters": {
+    "deck_width": 3,
+    "tower_height": 5,
+    "railing_height": 1,
+    "cable_sag": 3,
+    "hanger_spacing": 2,
+    "min_span": 3,
+    "max_span": 32,
+    "max_foundation_depth": 32
+  }
+}
