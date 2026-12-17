@@ -12,6 +12,7 @@ Java **21**.
 > **Settlement Generation 2.2** is COMPLETE for its mission scope: Generation 2 remains the default new-settlement path, the NWU acceptance catalogue has three unique production facilities, all three were physically built and operationally verified (real Create processing/output, collection, restart with no duplication), both legacy GameTests are fixed, stony-peaks and rolling-meadow settlements were physically built, and all eight profiling scenarios were measured. See [`docs/SETTLEMENT_GENERATION_2_2.md`](docs/SETTLEMENT_GENERATION_2_2.md).
 > **Settlement Generation 2.3** is COMPLETE for its mission scope: corrected dry/supported road/bridge walkability (including regression audits of the Gen2.2 submerged-deck defect), three additional real Create production facilities (gravel->flint, sandstone->sand, terracotta->red_sand) physically built and operationally accepted through restart, four mine-site presets, two observation towers and two outposts as structural/site presets only, and persistent idempotent inter-settlement dirt-path footpaths with deep-water bridge support accepted in fresh uneven/water-crossing worlds. 570/570 JUnit and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_3.md`](docs/SETTLEMENT_GENERATION_2_3.md).
 > **Settlement Generation 2.4** is COMPLETE for its mission scope: server-authoritative chunk-indexed protection, authoritative persisted-identity population extinction, durable destruction/conquest transfer lifecycle with restart recovery at every boundary, additive schema-13 persistence, and an optional reflection-only WorldEdit 7.3.8 adapter with isolated runtime acceptance. 579/579 JUnit tests and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_4.md`](docs/SETTLEMENT_GENERATION_2_4.md).
+> **Settlement Generation 2.8.1 Reliability & Accounting Hardening** is COMPLETE for its mission scope: schema-18 durable operation receipts/economy-and-lifecycle quarantine/deletion audits, reservation-aware treasury enforcement, fail-closed store loading, recoverable caravan delivery/return/robbery/death/recovery protocols, armory item/ammunition conservation, temporary escort lifecycle and deletion cleanup, computed rotation persistence, fair reconciliation cursors, hardened railway dispatch/tariff handling, ACK/retry map synchronization, canonical monetary reporting and construction-reservation-aware extraction; 731/731 JUnit tests and 64/64 isolated GameTests pass, with independent QA review closure. See [`docs/SETTLEMENT_GENERATION_2_8_1.md`](docs/SETTLEMENT_GENERATION_2_8_1.md).
 > **Settlement Generation 2.8 Physical Caravan & Trade Security** is COMPLETE for its mission scope: real physical in-world carrier entities with real `ItemStack` cargo, normal PathNavigation over completed roads/suspension bridges, persistent trade shipments/routes, canonical treasury/purse escrow and exact-once settlement, armory-issued NPC escorts, hostile-NPC robbery with physical cargo/money loss, destruction/cancellation/recovery reconciliation, additive schema-17 persistence, bounded config/scheduler/commands and isolated dedicated-server + real-client evidence; 623/623 JUnit and 59/59 required GameTests pass. See [`docs/SETTLEMENT_GENERATION_2_8.md`](docs/SETTLEMENT_GENERATION_2_8.md).
 > **Settlement Generation 2.7** is COMPLETE for its mission scope: server-authoritative NPC daily routines with real daytime/evening travel to completed settlement worksites, night search/reservation/use of real beds, no bed fabrication, combat/emergency override, safe no-bed/unsafe-dimension fallback, real PathNavigation, synced entity state, bounded scheduler/retries, additive schema-16 persistence and quarantine; 602/602 JUnit tests, 55/55 required GameTests, isolated runtime scenarios, real-client evidence and license/JAR validation pass. See [`docs/SETTLEMENT_GENERATION_2_7.md`](docs/SETTLEMENT_GENERATION_2_7.md).
 > **Pre-Generation 2.8 Bridge Engineering Hardening** is COMPLETE: original data-driven timber/masonry/iron suspension bridge assets, both-bank founded portal bridgeheads/anchors, stiffened deck, railings, sagging cables and hangers, terrain-aware high-bank/ravine/cliff planning, walkability and NPC navigation integration; 616/616 JUnit and 56/56 required GameTests pass with isolated real-client bridge evidence. See [`docs/PRE_2_8_BRIDGE_HARDENING.md`](docs/PRE_2_8_BRIDGE_HARDENING.md).
@@ -39,6 +40,26 @@ retained **locally and intentionally not committed** (`docs/phases/PHASE_11_*`,
 the verified behavior and limitations.
 
 ## What New Frontiers does
+
+### Reliability and accounting hardening (Generation 2.8.1)
+- Additive schema-18 persistence adds durable `operationReceipts` (idempotency independent of
+  bounded diagnostic journals), persisted `economyQuarantines` (corrupt financial records never
+  become funded defaults) and `settlementDeletionAudits` (explicit escrow transfer/refund/forfeiture
+  and item accounting during deletion); wrong-type stores fail closed preserving original NBT.
+- Treasury spending respects open tariff reservations through a central available-balance helper;
+  monetary reports include all buckets (treasuries, wallets, estates, NPC purses, caravan escrow,
+  pending loot) and distinguish reserved/available and in-flight debits.
+- Caravan delivery/return uses a persisted pre/post slot journal; robbery, destruction, cancel and
+  recovery use deterministic receipts/ordering; armory recovery uses exact-count transfers and
+  preserves escrow weapons/ammunition until durably released; temporary escorts are excluded from
+  residency and dismissed/reclaimed deterministically.
+- Reconciliation uses fair round-robin cursors across lifecycle, caravan, armory, market, daily-life,
+  faction, and railway systems; railway dispatch selects trains physically at source, compensates
+  failures and releases orphaned trains; map sync v2 ACKs applied transfers, retries failed sends
+  and keeps serving the last published snapshot while a newer revision cannot encode.
+- NPC/combat target validation preserves valid mobs/players/hostile caravans, fails closed for
+  unresolved player-asset diplomacy, and building rotation persists into completed instances for
+  functional worksite/bed/market positions. See [`docs/SETTLEMENT_GENERATION_2_8_1.md`](docs/SETTLEMENT_GENERATION_2_8_1.md).
 
 ### Physical trade caravans and trade security (Generation 2.8)
 - Real `newfrontiers:trade_caravan` entities carry actual bounded `ItemStack` cargo extracted
