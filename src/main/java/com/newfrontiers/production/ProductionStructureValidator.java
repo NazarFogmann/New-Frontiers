@@ -142,8 +142,30 @@ public final class ProductionStructureValidator {
             if (parsed == null || parsed.blockState() == null) return false;
             BlockState actual = level.getBlockState(pos);
             BlockState expected = parsed.blockState();
-            return actual.getBlock() == expected.getBlock()
-                    && actual.getValues().equals(expected.getValues());
+            if (actual.getBlock() != expected.getBlock()) return false;
+            // Compare only properties explicitly authored in the blueprint: automatic neighbor
+            // states (fence/wall/bar connections, stair shapes, pane sides) are engine-managed and
+            // must not be reported as damage.
+            int bracket = expectedState.indexOf('[');
+            if (bracket < 0 || !expectedState.endsWith("]")) return true;
+            String properties = expectedState.substring(bracket + 1, expectedState.length() - 1);
+            if (properties.isBlank()) return true;
+            for (String pair : properties.split(",")) {
+                int equals = pair.indexOf('=');
+                if (equals <= 0) continue;
+                String name = pair.substring(0, equals).trim();
+                String value = pair.substring(equals + 1).trim();
+                net.minecraft.world.level.block.state.properties.Property<?> property = null;
+                for (var candidate : actual.getProperties()) {
+                    if (candidate.getName().equals(name)) {
+                        property = candidate;
+                        break;
+                    }
+                }
+                if (property == null) return false;
+                if (!String.valueOf(actual.getValue(property)).equals(value)) return false;
+            }
+            return true;
         } catch (CommandSyntaxException | RuntimeException e) {
             return false;
         }

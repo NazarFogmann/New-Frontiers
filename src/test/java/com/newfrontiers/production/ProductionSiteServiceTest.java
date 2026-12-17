@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.newfrontiers.cartography.FactionTerritory;
+import com.newfrontiers.construction.CentralWarehouse;
 import com.newfrontiers.construction.WorkerAssignment;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.dailylife.BedReservationRecord;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.core.BlockPos;
@@ -892,5 +894,40 @@ class ProductionSiteServiceTest {
             assertEquals(1L, current.productionSite(id).orElseThrow().lastProcessedDay(),
                     "every site must be processed across bounded restarted passes");
         }
+    }
+
+    @Test
+    void organicProductionNeedIsDeterministicAndAvoidsDuplicateFacilities() throws Exception {
+        UUID owner = addSettlement("Organic");
+        data.putCentralWarehouse(new CentralWarehouse(owner, ResourceLocation.parse("newfrontiers:sawmill_nwu"),
+                UUID.randomUUID(), Level.OVERWORLD, new BlockPos(0, 64, 0),
+                List.of(new BlockPos(1, 64, 1)), CentralWarehouse.Status.ACTIVE, "test", 0L));
+        SettlementRecord town = data.get(owner).orElseThrow();
+        assertEquals(Optional.of(ResourceLocation.parse("newfrontiers:coal_mine")),
+                service(NO_CREATION).organicProductionNeed(town));
+        // No central warehouse => no proposal.
+        data.removeCentralWarehouse(owner);
+        assertTrue(service(NO_CREATION).organicProductionNeed(town).isEmpty());
+        data.putCentralWarehouse(new CentralWarehouse(owner, ResourceLocation.parse("newfrontiers:sawmill_nwu"),
+                UUID.randomUUID(), Level.OVERWORLD, new BlockPos(0, 64, 0),
+                List.of(new BlockPos(1, 64, 1)), CentralWarehouse.Status.ACTIVE, "test", 0L));
+        addSite(owner, COAL_MINE, new BlockPos(1000, 64, 1000), List.of(), Map.of(), 0L, 0L, 0L, 0L);
+        assertTrue(service(NO_CREATION).organicProductionNeed(town).get().getPath().equals("wheat_farm"),
+                "population below upgrade threshold continues with other missing capacity");
+        // Larger population with an existing coal mine justifies exactly one lava lake upgrade.
+        data.update(new SettlementRecord(town.id(), town.name(), town.cultureId(), town.factionId(),
+                town.dimension(), town.center(), town.stage(), 8, town.foundedTick()));
+        town = data.get(owner).orElseThrow();
+        assertEquals(Optional.of(LAVA_LAKE), service(NO_CREATION).organicProductionNeed(town));
+        addSite(owner, LAVA_LAKE, new BlockPos(1100, 64, 1000), List.of(), Map.of(), 0L, 0L, 0L, 0L);
+        assertTrue(service(NO_CREATION).organicProductionNeed(town).get().getPath().equals("wheat_farm"),
+                "one coal-producing facility per type prevents duplicate overproduction");
+        // Sufficient coal clears the coal deficit.
+        var economy = data.economy(owner).orElseThrow();
+        economy.ledger().add(COAL, 100L);
+        data.updateEconomy(economy);
+        assertFalse(service(NO_CREATION).organicProductionNeed(town)
+                .map(id -> id.getPath().equals("coal_mine") || id.getPath().equals("lava_lake"))
+                .orElse(false));
     }
 }
