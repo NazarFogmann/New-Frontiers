@@ -8,6 +8,8 @@ import com.newfrontiers.logistics.LogisticsService;
 import com.newfrontiers.logistics.WaypointService;
 import com.newfrontiers.railway.create.CreateRailwayAdapterImpl;
 import com.newfrontiers.settlement.SettlementService;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -37,6 +39,7 @@ public final class RailwayService {
     private final SimulationScheduler scheduler;
     private final MinecraftServer server;
     private boolean active = true;
+    private String assignmentPollCursor = "";
 
     private RailwayService(CreateRailwayAdapter adapter, RailwayStationService stations,
             RailwayTrainService trains, RailwayRouteService routes, RailwayCargoService cargo,
@@ -185,20 +188,25 @@ public final class RailwayService {
             return;
         }
         try {
-            List<UUID> ids = dispatches.list().stream()
+            List<UUID> activeIds = dispatches.list().stream()
                     .filter(assignment -> !assignment.status().isTerminal())
-                    .sorted(Comparator.comparingLong(RailwayAssignment::updatedTick)
-                            .thenComparing(assignment -> assignment.id().toString()))
-                    .limit(4)
                     .map(RailwayAssignment::id)
                     .toList();
+            List<UUID> ids = nextFairBatch(activeIds, assignmentPollCursor, 4);
+            if (!ids.isEmpty()) {
+                assignmentPollCursor = ids.getLast().toString();
+            }
             for (UUID id : ids) {
                 try {
-                    long tick = now();
-                    dispatches.poll(id, tick);
+                    dispatches.poll(id, now());
                 } catch (com.newfrontiers.settlement.SettlementDataException | RuntimeException e) {
                     LOGGER.error("Railway assignment poll failed for {}", id, e);
                 }
+            }
+            try {
+                dispatches.reconcileOrphanTrains(now());
+            } catch (RuntimeException e) {
+                LOGGER.error("Railway orphan train reconciliation failed", e);
             }
             try {
                 tariffs.reconcile(now());
@@ -208,6 +216,33 @@ public final class RailwayService {
         } finally {
             schedule();
         }
+    }
+
+    /**
+     * Deterministic round-robin batch over sorted ids: continues after {@code cursor}, wrapping
+     * around, so repeated calls with more than {@code limit} ids visit every id fairly.
+     */
+    static List<UUID> nextFairBatch(Collection<UUID> ids, String cursor, int limit) {
+        if (ids == null || ids.isEmpty() || limit <= 0) {
+            return List.of();
+        }
+        String after = cursor == null ? "" : cursor;
+        List<UUID> sorted = ids.stream()
+                .distinct()
+                .sorted(Comparator.comparing(UUID::toString))
+                .toList();
+        List<UUID> batch = new ArrayList<>(Math.min(limit, sorted.size()));
+        for (UUID id : sorted) {
+            if (batch.size() >= limit) break;
+            if (id.toString().compareTo(after) > 0) batch.add(id);
+        }
+        if (batch.size() < limit) {
+            for (UUID id : sorted) {
+                if (batch.size() >= limit) break;
+                if (!batch.contains(id)) batch.add(id);
+            }
+        }
+        return List.copyOf(batch);
     }
 
     private long now() {

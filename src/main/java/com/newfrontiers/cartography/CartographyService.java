@@ -12,8 +12,9 @@ import com.newfrontiers.settlement.ContentIds;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementService;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -34,19 +35,20 @@ public final class CartographyService {
     private static final Logger LOGGER = LoggerFactory.getLogger(CartographyService.class);
     public static final String TASK_KEY = "cartography:sync";
     public static final int MAX_TERRITORY_SIDE_CHUNKS = 64;
-    private static final long SYNC_REQUEST_COOLDOWN_TICKS = 10L;
 
     private static CartographyService current;
     private final NewFrontiersWorldData data;
     private final MinecraftServer server;
     private final SimulationScheduler scheduler;
+    private final MapSyncTracker tracker = new MapSyncTracker();
     private boolean active = true;
     private long lastPublishedRevision = -1L;
     private MapSnapshot lastSnapshot;
     private long cachedSnapshotRevision = -1L;
     private byte[] cachedSnapshotBytes;
-    private final Map<UUID, Long> playerRevisions = new HashMap<>();
-    private final Map<UUID, Long> lastRequestTicks = new HashMap<>();
+    private byte[] cachedDeltaBytes;
+    private long cachedDeltaBaseRevision = -1L;
+    private long cachedDeltaRevision = -1L;
     private final Map<UUID, String> clientStatuses = new LinkedHashMap<>();
     private long lastSyncNanos;
     private int lastSnapshotBytes;
@@ -69,6 +71,7 @@ public final class CartographyService {
         current = service;
         service.lastPublishedRevision = service.data.mapRevision();
         service.lastSnapshot = MapSnapshotBuilder.build(service.data);
+        service.tracker.initializePublished(service.lastPublishedRevision);
         if (server != null && scheduler != null) service.schedule();
         LOGGER.info("Cartography service ready: revision={}, {} markers, {} territories",
                 service.lastPublishedRevision, service.lastSnapshot.markers().size(),
@@ -124,7 +127,7 @@ public final class CartographyService {
     }
 
     public synchronized Map<UUID, Long> playerRevisions() {
-        return Map.copyOf(playerRevisions);
+        return tracker.ackedRevisions();
     }
 
     public synchronized Map<UUID, String> clientStatuses() {
@@ -134,63 +137,59 @@ public final class CartographyService {
     public synchronized String metricsSummary() {
         return "syncPasses=" + syncPasses + " lastSyncMs=" + String.format(java.util.Locale.ROOT, "%.3f", lastSyncNanos / 1_000_000.0)
                 + " lastSnapshotBytes=" + lastSnapshotBytes + " lastDeltaBytes=" + lastDeltaBytes
-                + " lastPackets=" + lastPackets + " snapshots=" + totalSnapshots + " deltas=" + totalDeltas;
+                + " lastPackets=" + lastPackets + " snapshots=" + totalSnapshots + " deltas=" + totalDeltas
+                + " encodeFailures=" + tracker.encodeFailures();
     }
 
-    /** Publishes a snapshot/delta if world revision advanced and sends initial snapshots to new players. */
+    /** Publishes a snapshot/delta if world revision advanced and synchronizes due players. */
     public synchronized int syncNow() {
         if (server == null) return 0;
+        return runSyncPass(null, false, false);
+    }
+
+    private int runSyncPass(ServerPlayer onlyTarget, boolean forceSnapshot, boolean forceSend) {
         long syncStarted = System.nanoTime();
         int packets = 0;
         try {
-            List<ServerPlayer> players = server.getPlayerList().getPlayers();
-            LinkedHashSet<UUID> online = new LinkedHashSet<>();
-            for (ServerPlayer player : players) online.add(player.getUUID());
-            playerRevisions.keySet().removeIf(id -> !online.contains(id));
-            lastRequestTicks.keySet().removeIf(id -> !online.contains(id));
-            clientStatuses.keySet().removeIf(id -> !online.contains(id));
-            long revision = data.mapRevision();
-            if (lastSnapshot == null || lastPublishedRevision < 0L) {
-                lastSnapshot = MapSnapshotBuilder.build(data);
-                lastPublishedRevision = revision;
-            }
-            if (revision != lastPublishedRevision) {
-                MapSnapshot next = MapSnapshotBuilder.build(data);
-                MapSnapshot previous = lastSnapshot;
-                long previousRevision = lastPublishedRevision;
-                byte[] deltaBytes;
-                try {
-                    deltaBytes = MapCodec.encodeDelta(MapCodec.diff(previous, next));
-                    lastDeltaBytes = deltaBytes.length;
-                    totalDeltas++;
-                } catch (IOException e) {
-                    LOGGER.error("Could not encode map delta revision {} -> {}: {}", previousRevision, revision, e.getMessage());
-                    deltaBytes = null;
-                }
-                for (ServerPlayer player : players) {
-                    Long playerRev = playerRevisions.get(player.getUUID());
-                    if (deltaBytes != null && playerRev != null && playerRev == previousRevision) {
-                        packets += MapNetwork.sendTransfer(player, MapNetwork.TRANSFER_KIND_DELTA,
-                                UUID.nameUUIDFromBytes(("newfrontiers:map-delta:" + revision)
-                                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)),
-                                revision, deltaBytes);
-                        playerRevisions.put(player.getUUID(), revision);
-                    } else {
-                        packets += sendSnapshotTo(player, next);
-                    }
-                }
-                lastSnapshot = next;
-                lastPublishedRevision = revision;
-                invalidateSnapshotCache();
-                LOGGER.info("Cartography published revision {} (markers={}, territories={}, players={})",
-                        revision, next.markers().size(), next.territories().size(), players.size());
+            long tick = now();
+            List<ServerPlayer> ordered;
+            if (onlyTarget != null) {
+                ordered = List.of(onlyTarget);
             } else {
-                for (ServerPlayer player : players) {
-                    if (!playerRevisions.containsKey(player.getUUID())) {
-                        packets += sendSnapshotTo(player, lastSnapshot);
-                    }
-                }
+                List<ServerPlayer> players = server.getPlayerList().getPlayers();
+                LinkedHashSet<UUID> online = new LinkedHashSet<>();
+                for (ServerPlayer player : players) online.add(player.getUUID());
+                tracker.retainPlayers(online);
+                clientStatuses.keySet().removeIf(id -> !online.contains(id));
+                ordered = new ArrayList<>(players);
+                ordered.sort(Comparator.comparing(player -> player.getUUID().toString()));
             }
+            ensureInitialState();
+            long revision = data.mapRevision();
+            boolean published = publishIfNeeded(revision, tick);
+            if (lastSnapshot == null || lastPublishedRevision < 0L || lastPublishedRevision != revision) {
+                return packets;
+            }
+            if (onlyTarget != null) {
+                if (!forceSend) return packets;
+                UUID id = onlyTarget.getUUID();
+                if (!tracker.shouldSend(id, tick, true)) return packets;
+                packets += sendToPlayer(onlyTarget, tick, forceSnapshot);
+                return packets;
+            }
+            int size = ordered.size();
+            int start = tracker.startIndex(size);
+            int examined = 0;
+            int sends = 0;
+            for (int i = 0; i < size && sends < MapSyncTracker.MAX_SENDS_PER_PASS; i++) {
+                ServerPlayer player = ordered.get((start + i) % size);
+                examined++;
+                UUID id = player.getUUID();
+                if (!tracker.shouldSend(id, tick, published)) continue;
+                packets += sendToPlayer(player, tick, forceSnapshot);
+                sends++;
+            }
+            if (size > 0) tracker.advanceCursor(examined, size);
             return packets;
         } finally {
             syncPasses++;
@@ -199,14 +198,60 @@ public final class CartographyService {
         }
     }
 
-    private void invalidateSnapshotCache() {
-        cachedSnapshotRevision = -1L;
-        cachedSnapshotBytes = null;
+    private void ensureInitialState() {
+        if (lastSnapshot == null || lastPublishedRevision < 0L) {
+            lastSnapshot = MapSnapshotBuilder.build(data);
+            if (lastPublishedRevision < 0L) {
+                lastPublishedRevision = data.mapRevision();
+            }
+            tracker.initializePublished(lastPublishedRevision);
+        } else if (tracker.publishedRevision() < 0L) {
+            tracker.initializePublished(lastPublishedRevision);
+        }
     }
 
-    private byte[] snapshotBytes(MapSnapshot snapshot) {
+    private boolean publishIfNeeded(long revision, long tick) {
+        if (lastSnapshot == null || lastPublishedRevision < 0L || revision == lastPublishedRevision) {
+            return false;
+        }
+        if (!tracker.canAttemptEncode(revision, tick)) {
+            return false;
+        }
+        MapSnapshot previous = lastSnapshot;
+        long previousRevision = lastPublishedRevision;
+        MapSnapshot next = MapSnapshotBuilder.build(data);
+        byte[] snapshotEncoded = snapshotBytes(next, tick);
+        if (snapshotEncoded == null) {
+            // Oversized/unencodable state is never claimed as published; bounded retry is scheduled.
+            return false;
+        }
+        byte[] deltaBytes = null;
+        try {
+            deltaBytes = MapCodec.encodeDelta(MapCodec.diff(previous, next));
+            lastDeltaBytes = deltaBytes.length;
+            totalDeltas++;
+        } catch (IOException e) {
+            LOGGER.error("Could not encode map delta revision {} -> {}: {}; using full snapshots",
+                    previousRevision, revision, e.getMessage());
+            deltaBytes = null;
+        }
+        lastSnapshot = next;
+        lastPublishedRevision = revision;
+        tracker.recordPublished(revision);
+        cachedDeltaBytes = deltaBytes;
+        cachedDeltaBaseRevision = previousRevision;
+        cachedDeltaRevision = revision;
+        LOGGER.info("Cartography published revision {} (markers={}, territories={})",
+                revision, next.markers().size(), next.territories().size());
+        return true;
+    }
+
+    private byte[] snapshotBytes(MapSnapshot snapshot, long tick) {
         if (cachedSnapshotBytes != null && cachedSnapshotRevision == snapshot.revision()) {
             return cachedSnapshotBytes;
+        }
+        if (!tracker.canAttemptEncode(snapshot.revision(), tick)) {
+            return null;
         }
         try {
             byte[] encoded = MapCodec.encodeSnapshot(snapshot);
@@ -214,32 +259,79 @@ public final class CartographyService {
             cachedSnapshotBytes = encoded;
             lastSnapshotBytes = encoded.length;
             totalSnapshots++;
+            tracker.recordEncodeSuccess(snapshot.revision());
             return encoded;
         } catch (IOException e) {
-            LOGGER.error("Could not encode map snapshot revision {}: {}", snapshot.revision(), e.getMessage());
+            boolean log = tracker.recordEncodeFailure(snapshot.revision(), tick);
+            if (log) {
+                LOGGER.error("Could not encode map snapshot revision {}: {}; keeping previous published state",
+                        snapshot.revision(), e.getMessage());
+            }
             return null;
         }
     }
 
-    private int sendSnapshotTo(ServerPlayer player, MapSnapshot snapshot) {
-        byte[] bytes = snapshotBytes(snapshot);
-        if (bytes == null) return 0;
-        int pages = MapNetwork.sendTransfer(player, MapNetwork.TRANSFER_KIND_SNAPSHOT, UUID.randomUUID(),
-                snapshot.revision(), bytes);
-        if (pages > 0) playerRevisions.put(player.getUUID(), snapshot.revision());
+    private int sendToPlayer(ServerPlayer player, long tick, boolean forceSnapshot) {
+        UUID playerId = player.getUUID();
+        MapSyncTracker.Transfer pending = tracker.pending(playerId);
+        MapSyncTracker.TransferKind kind;
+        if (!forceSnapshot && cachedDeltaRevision == lastPublishedRevision && cachedDeltaBytes != null
+                && tracker.hasAckedRevision(playerId, cachedDeltaBaseRevision)) {
+            kind = MapSyncTracker.TransferKind.DELTA;
+        } else {
+            kind = MapSyncTracker.TransferKind.SNAPSHOT;
+        }
+        UUID transferId;
+        if (pending != null && pending.revision() == lastPublishedRevision && pending.kind() == kind) {
+            transferId = pending.transferId();
+        } else if (kind == MapSyncTracker.TransferKind.DELTA) {
+            transferId = UUID.nameUUIDFromBytes(("newfrontiers:map-delta:" + lastPublishedRevision)
+                    .getBytes(StandardCharsets.UTF_8));
+        } else {
+            transferId = UUID.randomUUID();
+        }
+        byte[] bytes;
+        if (kind == MapSyncTracker.TransferKind.DELTA) {
+            bytes = cachedDeltaBytes;
+        } else {
+            bytes = snapshotBytes(lastSnapshot, tick);
+            if (bytes == null) {
+                return 0;
+            }
+        }
+        if (bytes == null || bytes.length == 0) {
+            return 0;
+        }
+        int pages;
+        try {
+            pages = MapNetwork.sendTransfer(player,
+                    kind == MapSyncTracker.TransferKind.DELTA
+                            ? MapNetwork.TRANSFER_KIND_DELTA : MapNetwork.TRANSFER_KIND_SNAPSHOT,
+                    transferId, lastPublishedRevision, bytes);
+        } catch (RuntimeException e) {
+            LOGGER.warn("Map transfer to {} failed: {}", player.getName().getString(), e.getMessage());
+            pages = 0;
+        }
+        // Failed sends (0 pages) stay pending and retryable; only an ACK marks a revision acknowledged.
+        tracker.recordSendAttempt(playerId, kind, lastPublishedRevision, transferId, tick);
         return pages;
     }
 
     public synchronized void handleSyncRequest(ServerPlayer player, MapNetwork.SyncRequestPayload request) {
-        if (player == null) return;
+        if (player == null || request == null || server == null) return;
         long tick = now();
-        Long previous = lastRequestTicks.get(player.getUUID());
-        if (previous != null && tick - previous < SYNC_REQUEST_COOLDOWN_TICKS && tick >= previous) {
-            return;
+        ensureInitialState();
+        publishIfNeeded(data.mapRevision(), tick);
+        MapSyncTracker.SyncRequestAction action = tracker.handleSyncRequest(
+                player.getUUID(), request.revision(), tick);
+        if (action == MapSyncTracker.SyncRequestAction.SEND) {
+            runSyncPass(player, false, true);
         }
-        lastRequestTicks.put(player.getUUID(), tick);
-        syncNow();
-        sendSnapshotTo(player, lastSnapshot);
+    }
+
+    public synchronized void handleClientAck(ServerPlayer player, MapNetwork.ClientAckPayload payload) {
+        if (player == null || payload == null) return;
+        tracker.recordAck(player.getUUID(), payload.revision(), payload.transferId());
     }
 
     public synchronized void handleClientStatus(ServerPlayer player, MapNetwork.ClientStatusPayload payload) {
@@ -259,9 +351,15 @@ public final class CartographyService {
     }
 
     public synchronized void forceResync(ServerPlayer player) {
-        if (player == null) return;
-        syncNow();
-        sendSnapshotTo(player, lastSnapshot);
+        if (player == null || server == null) return;
+        long tick = now();
+        ensureInitialState();
+        publishIfNeeded(data.mapRevision(), tick);
+        if (lastSnapshot == null || lastPublishedRevision < 0L
+                || lastPublishedRevision != data.mapRevision()) {
+            return;
+        }
+        sendToPlayer(player, tick, true);
     }
 
     private static String normalizeFaction(String raw) throws SettlementDataException {

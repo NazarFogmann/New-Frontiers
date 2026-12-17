@@ -21,7 +21,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 /** Versioned bounded New Frontiers cartography protocol. Works with or without Xaero mods. */
 public final class MapNetwork {
-    public static final String PROTOCOL_VERSION = "1";
+    public static final String PROTOCOL_VERSION = "2";
     public static final int TRANSFER_KIND_SNAPSHOT = 0;
     public static final int TRANSFER_KIND_DELTA = 1;
 
@@ -31,6 +31,8 @@ public final class MapNetwork {
             new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NewFrontiers.MODID, "map_sync_request"));
     public static final CustomPacketPayload.Type<ClientStatusPayload> CLIENT_STATUS_TYPE =
             new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NewFrontiers.MODID, "map_client_status"));
+    public static final CustomPacketPayload.Type<ClientAckPayload> CLIENT_ACK_TYPE =
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(NewFrontiers.MODID, "map_client_ack"));
 
     private MapNetwork() {
     }
@@ -120,17 +122,67 @@ public final class MapNetwork {
         }
     }
 
+    /** Client-to-server acknowledgement sent only after a transfer was actually APPLIED. */
+    public record ClientAckPayload(long revision, UUID transferId) implements CustomPacketPayload {
+        public static final StreamCodec<RegistryFriendlyByteBuf, ClientAckPayload> CODEC = StreamCodec.of(
+                ClientAckPayload::encode, ClientAckPayload::decode);
+
+        public ClientAckPayload {
+            if (revision < 0L) {
+                throw new IllegalArgumentException("map ack revision must not be negative");
+            }
+            if (transferId == null) {
+                throw new IllegalArgumentException("map ack transfer id is required");
+            }
+        }
+
+        @Override
+        public CustomPacketPayload.Type<? extends CustomPacketPayload> type() {
+            return CLIENT_ACK_TYPE;
+        }
+
+        private static void encode(RegistryFriendlyByteBuf buf, ClientAckPayload payload) {
+            buf.writeLong(payload.revision);
+            buf.writeUUID(payload.transferId);
+        }
+
+        private static ClientAckPayload decode(RegistryFriendlyByteBuf buf) {
+            try {
+                long revision = buf.readLong();
+                UUID transferId = buf.readUUID();
+                if (revision < 0L) {
+                    throw new DecoderException("invalid map ack revision");
+                }
+                return new ClientAckPayload(revision, transferId);
+            } catch (DecoderException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                throw new DecoderException("invalid map ack payload", e);
+            }
+        }
+    }
+
     public static void registerPayloads(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION);
         registrar.playToClient(TRANSFER_TYPE, TransferPayload.CODEC, MapNetwork::handleTransfer);
         registrar.playToServer(SYNC_REQUEST_TYPE, SyncRequestPayload.CODEC, MapNetwork::handleSyncRequest);
         registrar.playToServer(CLIENT_STATUS_TYPE, ClientStatusPayload.CODEC, MapNetwork::handleClientStatus);
+        registrar.playToServer(CLIENT_ACK_TYPE, ClientAckPayload.CODEC, MapNetwork::handleClientAck);
     }
 
     private static void handleTransfer(TransferPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> ClientMapCache.acceptTransfer(payload.kind(), payload.transferId(),
-                payload.revision(), payload.pageIndex(), payload.pageCount(), payload.totalBytes(),
-                payload.crc32(), payload.data()));
+        context.enqueueWork(() -> {
+            ClientMapCache.Result result = ClientMapCache.acceptTransfer(payload.kind(),
+                    payload.transferId(), payload.revision(), payload.pageIndex(), payload.pageCount(),
+                    payload.totalBytes(), payload.crc32(), payload.data());
+            if (result == ClientMapCache.Result.APPLIED
+                    || (result == ClientMapCache.Result.IGNORED_STALE_OR_DUPLICATE
+                    && payload.revision() == ClientMapCache.revision())) {
+                // A duplicate transfer for the already-applied revision still confirms ownership
+                // of that revision, so a lost ACK does not cause unbounded delta resends.
+                sendClientAck(payload.revision(), payload.transferId());
+            }
+        });
     }
 
     private static void handleSyncRequest(SyncRequestPayload payload, IPayloadContext context) {
@@ -145,6 +197,14 @@ public final class MapNetwork {
         context.enqueueWork(() -> {
             if (context.player() instanceof ServerPlayer player) {
                 CartographyService.current().ifPresent(service -> service.handleClientStatus(player, payload));
+            }
+        });
+    }
+
+    private static void handleClientAck(ClientAckPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (context.player() instanceof ServerPlayer player) {
+                CartographyService.current().ifPresent(service -> service.handleClientAck(player, payload));
             }
         });
     }
@@ -179,5 +239,19 @@ public final class MapNetwork {
 
     public static void sendClientStatus(ClientStatusPayload payload) {
         PacketDistributor.sendToServer(payload);
+    }
+
+    /** Sends an ACK for an applied transfer; safely ignored when no server connection is present. */
+    public static boolean sendClientAck(long revision, UUID transferId) {
+        if (revision < 0L || transferId == null) {
+            return false;
+        }
+        try {
+            PacketDistributor.sendToServer(new ClientAckPayload(revision, transferId));
+            return true;
+        } catch (RuntimeException e) {
+            NewFrontiers.LOGGER.debug("Map client ACK could not be sent: {}", e.getMessage());
+            return false;
+        }
     }
 }
