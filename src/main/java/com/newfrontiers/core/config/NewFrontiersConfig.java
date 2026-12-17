@@ -170,6 +170,47 @@ public final class NewFrontiersConfig {
             .comment("Maximum NPC loadouts reconciled in one bounded armory pass.")
             .defineInRange("armoryMaxLoadoutsPerPass", 16, 1, 128);
 
+    // --- Generation 2.7 NPC daily life -------------------------------------------------------
+    public static final ModConfigSpec.IntValue SCHEDULE_INTERVAL_TICKS = BUILDER
+            .comment("Ticks between bounded NPC daily schedule reconciliation passes.")
+            .defineInRange("scheduleIntervalTicks", 20, 5, 1200);
+
+    public static final ModConfigSpec.IntValue SCHEDULE_MAX_NPCS_PER_PASS = BUILDER
+            .comment("Maximum NPC schedule records examined in one bounded pass.")
+            .defineInRange("scheduleMaxNpcsPerPass", 32, 1, 512);
+
+    public static final ModConfigSpec.IntValue SCHEDULE_MORNING_START = BUILDER
+            .comment("World day-time tick where morning begins (wraps through 24000 to work start).")
+            .defineInRange("scheduleMorningStart", 23000, 0, 23999);
+
+    public static final ModConfigSpec.IntValue SCHEDULE_WORK_START = BUILDER
+            .comment("World day-time tick where the work phase begins.")
+            .defineInRange("scheduleWorkStart", 1000, 0, 23999);
+
+    public static final ModConfigSpec.IntValue SCHEDULE_EVENING_START = BUILDER
+            .comment("World day-time tick where evening begins.")
+            .defineInRange("scheduleEveningStart", 11000, 0, 23999);
+
+    public static final ModConfigSpec.IntValue SCHEDULE_NIGHT_START = BUILDER
+            .comment("World day-time tick where night begins.")
+            .defineInRange("scheduleNightStart", 13000, 0, 23999);
+
+    public static final ModConfigSpec.IntValue SCHEDULE_BED_SEARCH_RADIUS = BUILDER
+            .comment("Bounded horizontal radius around an NPC home for loaded-chunk bed discovery.")
+            .defineInRange("scheduleBedSearchRadius", 16, 2, 48);
+
+    public static final ModConfigSpec.IntValue SCHEDULE_BED_SEARCH_VERTICAL = BUILDER
+            .comment("Bounded vertical radius around an NPC home for loaded-chunk bed discovery.")
+            .defineInRange("scheduleBedSearchVerticalRadius", 6, 1, 32);
+
+    public static final ModConfigSpec.IntValue SCHEDULE_PATH_RETRY_COOLDOWN_TICKS = BUILDER
+            .comment("Ticks between bounded navigation path retries for schedule travel.")
+            .defineInRange("schedulePathRetryCooldownTicks", 40, 5, 400);
+
+    public static final ModConfigSpec.IntValue SCHEDULE_MAX_PATH_FAILURES = BUILDER
+            .comment("Failed path attempts before reconciling/clearing an unreachable schedule destination.")
+            .defineInRange("scheduleMaxPathFailures", 3, 1, 10);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private NewFrontiersConfig() {

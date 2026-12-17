@@ -176,7 +176,7 @@ class ArmoryTest {
     }
 
     @Test
-    void schema14MigratesAdditivelyTo15AndArmoryStoresPersistAndQuarantine() throws Exception {
+    void schema14MigratesAdditivelyToCurrentSchemaAndArmoryStoresPersistAndQuarantine() throws Exception {
         NewFrontiersWorldData data = NewFrontiersWorldData.empty();
         SettlementRecord settlement = settlement(data, "ArmoryTown", FACTION.toString(), SettlementStage.TOWN,
                 new BlockPos(64, 70, 80));
@@ -192,9 +192,9 @@ class ArmoryTest {
         data.putMoneyLoot(loot);
 
         CompoundTag saved = data.save(new CompoundTag(), RegistryAccess.EMPTY);
-        assertEquals(15, saved.getInt("schemaVersion"));
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, saved.getInt("schemaVersion"));
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(saved, RegistryAccess.EMPTY);
-        assertEquals(15, loaded.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
         assertEquals(1, loaded.armoryProcurements().size());
         assertEquals(1, loaded.npcPurses().size());
         assertEquals(1, loaded.moneyLoot().size());
@@ -209,7 +209,7 @@ class ArmoryTest {
         NewFrontiersWorldData migrated = NewFrontiersWorldData.load(v14, RegistryAccess.EMPTY);
         assertTrue(migrated.wasMigrated());
         assertEquals(14, migrated.migratedFromVersion());
-        assertEquals(15, migrated.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, migrated.schemaVersion());
         assertTrue(migrated.armoryProcurements().isEmpty());
         assertTrue(migrated.npcLoadouts().isEmpty());
         assertTrue(migrated.npcPurses().isEmpty());

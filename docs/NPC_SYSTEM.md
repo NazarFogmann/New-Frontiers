@@ -154,10 +154,10 @@ Schema 2 stores NPC records in the `npcs` list. Records are validated on load:
 - duplicate NPC ids are quarantined;
 - malformed records are quarantined and preserved verbatim, not deleted.
 
-## 9. Known limitations
+## 9. Known limitations (updated by Generation 2.7)
 
 - No automatic spawning or activation policy.
-- No AI, pathfinding, work, trading, combat, reproduction or migration.
+- Generation 2.7 adds daily routines, real PathNavigation to completed worksites, real bed reservation/sleeping, combat/emergency override and client-synced routine state; it does not add trading, reproduction, migration, caravans or new professions. Routine limitations and acceptance evidence are documented in `docs/SETTLEMENT_GENERATION_2_7.md`.
 - No profession registry or assignment UI; profession is an identifier/placeholder.
 - Needs are stored/validated and have a pure decay function, but are not consumed by production.
 - The renderer reuses the vanilla villager model/texture (placeholder).
@@ -184,3 +184,14 @@ Schema 2 stores NPC records in the `npcs` list. Records are validated on load:
   ammunition drops, deterministic purse loot); the physical entity is not the authoritative item
   store. `NpcService` still performs one bounded loaded-entity reconciliation at startup and never
   force-loads chunks.
+
+## Generation 2.7 daily-life extension
+
+`com.newfrontiers.dailylife.DailyLifeService` reconciles persisted `DailyScheduleRecord` entries
+on the bounded `dailylife:tick` scheduler task and drives `NpcEntity` via `NpcDailyRoutineGoal`
+(real `PathNavigation`, priority below melee combat). NPCs work at existing completed settlement
+buildings within role/category and `workplace_jobs` limits, reserve/use canonical real bed heads
+(loaded building footprints + bounded home radius; no fabrication/force-loading), respect
+occupancy and unsafe dimensions, and yield immediately to combat while retaining bed reservations.
+`NpcEntity` exposes synced activity/phase/status/revision through `SynchedEntityData`. See
+`docs/SETTLEMENT_GENERATION_2_7.md` for schema 16, commands, config, verification and limitations.

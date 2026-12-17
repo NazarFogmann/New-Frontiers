@@ -10,9 +10,10 @@ mutation; entity damage remains independently governed by existing explosion and
 `F1003F5E6B9D8A6C5E27592AA33DF9B88C87B71FF3B5E623F4224222AE140535`);
 required range `[0.8.9.2,0.9.0)`. No Superb Warfare code, assets or JAR are bundled or copied.
 
-Generation 2.6 armory/procurement/native firearm/death-recovery behavior, schema 15, 2.5
+Generation 2.6 armory/procurement/native firearm/death-recovery behavior, 2.5
 cartography, 2.4 protection/lifecycle/economy and 2.3 construction/footpaths are preserved.
-No schema change was required for this protection fix.
+No schema change was required for this protection fix (Generation 2.7 later advanced current
+world data additively to schema 16 without changing this protection mechanism).
 
 ## 1. Actual Superb Warfare explosion pipeline
 
@@ -169,3 +170,5 @@ The world `NF_Settlement_Gen261` was created fresh with only Create 6.0.10, Kotl
 ## 7. Recommended next milestone
 
 Generation 2.7: NPC Daily Life & Work Schedules, built on the verified protection behavior.
+
+> Delivered in Generation 2.7; see `docs/SETTLEMENT_GENERATION_2_7.md`.

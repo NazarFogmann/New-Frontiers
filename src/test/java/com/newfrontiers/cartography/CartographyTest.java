@@ -146,7 +146,7 @@ class CartographyTest {
         assertTrue(migrated.wasMigrated());
         assertEquals(13, migrated.migratedFromVersion());
         assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, migrated.schemaVersion());
-        assertEquals(15, migrated.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, migrated.schemaVersion());
         assertEquals(0L, migrated.mapRevision());
         assertTrue(migrated.factionTerritories().isEmpty());
         assertTrue(migrated.get(existing.id()).isPresent());

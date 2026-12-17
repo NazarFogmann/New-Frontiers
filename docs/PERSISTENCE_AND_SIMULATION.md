@@ -2,8 +2,8 @@
 
 **Status:** Phases 0–12 COMPLETE for their documented/approved scopes (Phase 12 explicit deferred/
 nonblocking limitations); Phase 13 not started.
-**Current world-data schema:** **14**. Phase 8–11 and Settlement Generation 2.1–2.5 state is stored in additive tags; missing tags
-load empty and malformed records are quarantined per record; schema-12->13 and schema-13->14 migrations are additive with backup-before-write.
+**Current world-data schema:** **16** (Generation 2.7). Phase 8–11 and Settlement Generation 2.1–2.5 state is stored in additive tags; missing tags
+load empty and malformed records are quarantined per record; schema-12->13, schema-13->14, schema-14->15 and schema-15->16 migrations are additive with backup-before-write.
 
 ## 1. Goals and hard rules
 
@@ -261,3 +261,23 @@ drop UUIDs/escrow full ItemStacks, and loaded NPCs are hydrated from authoritati
 preserved every examined loadout weapon/magazine/carried reserve and stock count, and the
 24,908-credit supply was conserved across funding, death, pickup, full-warehouse escrow delivery
 and restart. High-bank bridge hardening remains NOT VERIFIED/deferred.
+
+## Settlement Generation 2.7 persistence note
+
+Schema advances additively to **16** with a real `migrateV15ToV16` that preserves every prior tag
+and creates empty `npcSchedules` and `bedReservations` lists when absent; no schedules,
+reservations, beds or NPCs are fabricated during migration. `npcSchedules` (`DailyScheduleRecord`,
+keyed by NPC UUID) store profile, phase, activity, worksite id/position, bed reservation id/
+dimension/head position, monotonic revision, updated tick and status. `bedReservations`
+(`BedReservationRecord`, keyed by `dimensionId|bedHead.asLong()`) store owner NPC/settlement,
+canonical bed head, revision, active/released state and tick; the latest record per bed preserves
+release history semantics. Records validate UUIDs, valid dimension ids, enum phase/activity,
+optional bed completeness, non-negative revision/tick and NPC/settlement references; malformed
+records are quarantined per record while valid records load. Restart recomputes phase from world
+day time, retains active bed reservations and sleeping NPC identity, self-heals a stale
+`OCCUPIED` bit when no real sleeper/reservation occupant exists, and never force-loads chunks.
+Acceptance world audit (`run/asset_pipeline/settlement_generation_2_7/`): clean restart restored
+all 7 active bed reservations with identical IDs/beds and the same 7 sleeping NPCs under schema
+16, with 19 schedules (15 live NPCs + 4 Founders), 0 quarantined records, and restart during work
+and combat preserved worksites/routines/active target. High-bank bridge hardening remains NOT
+VERIFIED/deferred.

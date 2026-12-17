@@ -6,6 +6,8 @@ package com.newfrontiers.core.persistence;
 import com.newfrontiers.economy.EconomyDataException;
 import com.newfrontiers.cartography.FactionTerritory;
 import com.newfrontiers.armory.ArmoryRecords;
+import com.newfrontiers.dailylife.BedReservationRecord;
+import com.newfrontiers.dailylife.DailyScheduleRecord;
 import com.newfrontiers.construction.BuildingInstance;
 import com.newfrontiers.construction.CentralWarehouse;
 import com.newfrontiers.construction.PerimeterSegment;
@@ -95,7 +97,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 15;
+    public static final int CURRENT_SCHEMA_VERSION = 16;
     public static final int MAX_ATTACK_CONTRIBUTIONS = 512;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
@@ -163,6 +165,8 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_NPC_PURSES = "npcPurses";
     private static final String TAG_MONEY_LOOT = "moneyLoot";
     private static final String TAG_DEATH_RECOVERIES = "deathRecoveries";
+    private static final String TAG_NPC_SCHEDULES = "npcSchedules";
+    private static final String TAG_BED_RESERVATIONS = "bedReservations";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -185,7 +189,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(11, NewFrontiersWorldData::migrateV11ToV12),
             Map.entry(12, NewFrontiersWorldData::migrateV12ToV13),
             Map.entry(13, NewFrontiersWorldData::migrateV13ToV14),
-            Map.entry(14, NewFrontiersWorldData::migrateV14ToV15));
+            Map.entry(14, NewFrontiersWorldData::migrateV14ToV15),
+            Map.entry(15, NewFrontiersWorldData::migrateV15ToV16));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -211,6 +216,8 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, ArmoryRecords.PurseRecord> npcPurses = new LinkedHashMap<>();
     private final Map<UUID, ArmoryRecords.MoneyLootRecord> moneyLoot = new LinkedHashMap<>();
     private final Map<UUID, ArmoryRecords.DeathRecoveryRecord> deathRecoveries = new LinkedHashMap<>();
+    private final Map<UUID, DailyScheduleRecord> npcSchedules = new LinkedHashMap<>();
+    private final Map<String, BedReservationRecord> bedReservations = new LinkedHashMap<>();
     private final Map<UUID, Boolean> protectionBypasses = new LinkedHashMap<>();
     private final List<AttackContribution> attackContributions = new ArrayList<>();
     private long protectionRevision;
@@ -380,6 +387,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readLifecycleStores(tag);
         readCartographyStores(tag);
         readArmoryStores(tag);
+        readDailyLifeStores(tag);
         boolean repaired = repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         readRejected(tag.get(TAG_REJECTED));
@@ -1526,6 +1534,15 @@ public final class NewFrontiersWorldData extends SavedData {
         putEmptyListIfAbsent(migrated, TAG_MONEY_LOOT);
         putEmptyListIfAbsent(migrated, TAG_DEATH_RECOVERIES);
         migrated.putInt(TAG_SCHEMA_VERSION, 15);
+        return migrated;
+    }
+
+    /** Real 15->16 migration: preserve all state and add empty Generation 2.7 daily-life stores. */
+    private static CompoundTag migrateV15ToV16(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_NPC_SCHEDULES);
+        putEmptyListIfAbsent(migrated, TAG_BED_RESERVATIONS);
+        migrated.putInt(TAG_SCHEMA_VERSION, 16);
         return migrated;
     }
 
@@ -3777,6 +3794,47 @@ public final class NewFrontiersWorldData extends SavedData {
         saveLifecycleStores(root);
         saveCartographyStores(root);
         saveArmoryStores(root);
+        saveDailyLifeStores(root);
+    }
+
+    private void saveDailyLifeStores(CompoundTag root) {
+        ListTag schedules = new ListTag();
+        for (DailyScheduleRecord record : npcSchedules.values()) schedules.add(record.toTag());
+        root.put(TAG_NPC_SCHEDULES, schedules);
+        ListTag beds = new ListTag();
+        for (BedReservationRecord record : bedReservations.values()) beds.add(record.toTag());
+        root.put(TAG_BED_RESERVATIONS, beds);
+    }
+
+    private void readDailyLifeStores(CompoundTag tag) {
+        forEachCompound(tag.get(TAG_NPC_SCHEDULES), raw -> {
+            try {
+                DailyScheduleRecord record = DailyScheduleRecord.fromTag(raw);
+                if (!npcs.containsKey(record.npcId())) {
+                    rejected.add(new RejectedRecord(raw, "daily schedule references unknown NPC"));
+                } else if (!settlements.containsKey(record.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "daily schedule references unknown settlement"));
+                } else if (npcSchedules.putIfAbsent(record.npcId(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate daily schedule NPC id"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed daily schedule: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_BED_RESERVATIONS), raw -> {
+            try {
+                BedReservationRecord record = BedReservationRecord.fromTag(raw);
+                if (!npcs.containsKey(record.npcId())) {
+                    rejected.add(new RejectedRecord(raw, "bed reservation references unknown NPC"));
+                } else if (!settlements.containsKey(record.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "bed reservation references unknown settlement"));
+                } else if (bedReservations.putIfAbsent(record.key(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate bed reservation bed key"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed bed reservation: " + e.getMessage()));
+            }
+        });
     }
 
     private void saveArmoryStores(CompoundTag root) {
@@ -4299,6 +4357,58 @@ public final class NewFrontiersWorldData extends SavedData {
 
     public Optional<ArmoryRecords.DeathRecoveryRecord> removeDeathRecovery(UUID id) {
         ArmoryRecords.DeathRecoveryRecord removed = id == null ? null : deathRecoveries.remove(id);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<DailyScheduleRecord> dailySchedule(UUID npcId) {
+        return npcId == null ? Optional.empty() : Optional.ofNullable(npcSchedules.get(npcId));
+    }
+
+    public List<DailyScheduleRecord> dailySchedules() {
+        return List.copyOf(npcSchedules.values());
+    }
+
+    public void putDailySchedule(DailyScheduleRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !npcs.containsKey(record.npcId())) {
+            throw new SettlementDataException("daily schedule references unknown NPC");
+        }
+        if (!settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("daily schedule references unknown settlement");
+        }
+        npcSchedules.put(record.npcId(), record);
+        markDirty();
+    }
+
+    public Optional<DailyScheduleRecord> removeDailySchedule(UUID npcId) {
+        DailyScheduleRecord removed = npcId == null ? null : npcSchedules.remove(npcId);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<BedReservationRecord> bedReservation(String key) {
+        return key == null ? Optional.empty() : Optional.ofNullable(bedReservations.get(key));
+    }
+
+    public List<BedReservationRecord> bedReservations() {
+        return List.copyOf(bedReservations.values());
+    }
+
+    public void putBedReservation(BedReservationRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !npcs.containsKey(record.npcId())) {
+            throw new SettlementDataException("bed reservation references unknown NPC");
+        }
+        if (!settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("bed reservation references unknown settlement");
+        }
+        bedReservations.put(record.key(), record);
+        markDirty();
+    }
+
+    public Optional<BedReservationRecord> removeBedReservation(String key) {
+        BedReservationRecord removed = key == null ? null : bedReservations.remove(key);
         if (removed != null) markDirty();
         return Optional.ofNullable(removed);
     }

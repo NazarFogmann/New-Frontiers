@@ -23,6 +23,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
@@ -143,6 +144,7 @@ public final class NpcService {
             return Optional.empty();
         }
         discardLoadedEntities(server, npcId);
+        com.newfrontiers.dailylife.DailyLifeService.onNpcRemoved(npcId);
         data.removeNpc(npcId);
         syncSettlementPopulation(record.get().settlementId(), server == null ? 0L : server.getTickCount());
         return record;
@@ -151,6 +153,7 @@ public final class NpcService {
     public void deleteForSettlement(UUID settlementId, MinecraftServer server) throws SettlementDataException {
         for (NpcRecord record : data.npcsForSettlement(settlementId)) {
             discardLoadedEntities(server, record.id());
+            com.newfrontiers.dailylife.DailyLifeService.onNpcRemoved(record.id());
             data.removeNpc(record.id());
         }
         syncSettlementPopulation(settlementId, server == null ? 0L : server.getTickCount());
@@ -202,6 +205,7 @@ public final class NpcService {
                 0.0F);
         // Phase 11: AI is enabled so faction-hostile residents can pathfind and fight with real
         // melee attacks; no random wandering goal is registered, so peaceful NPCs remain idle.
+        configureNavigation(entity);
         entity.setNoAi(false);
         entity.setPersistenceRequired();
         entity.setCustomName(Component.literal(record.name()));
@@ -307,6 +311,16 @@ public final class NpcService {
         }
         if (!service.acceptEntity(entity)) {
             event.setCanceled(true);
+            return;
+        }
+        configureNavigation(entity);
+        com.newfrontiers.dailylife.DailyLifeService.onEntityJoin(entity);
+    }
+
+    private static void configureNavigation(NpcEntity entity) {
+        if (entity.getNavigation() instanceof GroundPathNavigation ground) {
+            ground.setCanOpenDoors(true);
+            ground.setCanPassDoors(true);
         }
     }
 
@@ -321,6 +335,7 @@ public final class NpcService {
         // Generation 2.6: capture actual armory equipment/ammunition and personal purse proceeds
         // through the persistent exactly-once death transaction before the NPC becomes DEAD.
         com.newfrontiers.armory.ArmoryService.onNpcDeath(entity);
+        com.newfrontiers.dailylife.DailyLifeService.onNpcDeath(entity.getNpcId());
         service.markDead(entity.getNpcId());
     }
 

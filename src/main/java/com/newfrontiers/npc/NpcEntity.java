@@ -3,13 +3,21 @@
 
 package com.newfrontiers.npc;
 
+import com.newfrontiers.dailylife.DailyActivity;
+import com.newfrontiers.dailylife.DailyLifeService;
+import com.newfrontiers.dailylife.NpcDailyRoutineGoal;
+import com.newfrontiers.dailylife.SchedulePhase;
 import com.newfrontiers.warfare.FactionCombatRuntime;
 import com.newfrontiers.warfare.NpcFactionTargetGoal;
 import java.util.Optional;
 import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
@@ -28,9 +36,23 @@ import net.minecraft.world.level.Level;
  */
 public class NpcEntity extends PathfinderMob {
     private static final String TAG_NPC_ID = "NpcId";
+    private static final EntityDataAccessor<String> DATA_ACTIVITY =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_PHASE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_STATUS =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Integer> DATA_SCHEDULE_REVISION =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
 
     @Nullable
     private UUID npcId;
+    private DailyActivity routineActivity = DailyActivity.IDLE;
+    private SchedulePhase routinePhase = SchedulePhase.MORNING;
+    private String routineStatus = "OK";
+    private int routineRevision;
+    @Nullable private BlockPos routineTravelTarget;
+    @Nullable private BlockPos routineBedPos;
     private final SimpleContainer armoryInventory = new SimpleContainer(27);
     private boolean armoryHydrated;
     private int armoryFireCooldown;
@@ -55,6 +77,52 @@ public class NpcEntity extends PathfinderMob {
 
     public void setNpcId(@Nullable UUID npcId) {
         this.npcId = npcId;
+    }
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(DATA_ACTIVITY, DailyActivity.IDLE.name());
+        builder.define(DATA_PHASE, SchedulePhase.MORNING.name());
+        builder.define(DATA_STATUS, "OK");
+        builder.define(DATA_SCHEDULE_REVISION, 0);
+    }
+
+    public String syncedActivity() { return this.entityData.get(DATA_ACTIVITY); }
+    public String syncedPhase() { return this.entityData.get(DATA_PHASE); }
+    public String syncedStatus() { return this.entityData.get(DATA_STATUS); }
+    public int syncedScheduleRevision() { return this.entityData.get(DATA_SCHEDULE_REVISION); }
+    public DailyActivity routineActivity() { return routineActivity; }
+    public SchedulePhase routinePhase() { return routinePhase; }
+    public String routineStatus() { return routineStatus; }
+    public int routineRevision() { return routineRevision; }
+    public @Nullable BlockPos routineTravelTarget() { return routineTravelTarget; }
+    public @Nullable BlockPos routineBedPos() { return routineBedPos; }
+
+    public void setRoutineDirective(DailyActivity activity, SchedulePhase phase, int revision,
+                                    String status, @Nullable BlockPos travelTarget,
+                                    @Nullable BlockPos bedPos) {
+        this.routineActivity = activity == null ? DailyActivity.IDLE : activity;
+        this.routinePhase = phase == null ? SchedulePhase.MORNING : phase;
+        this.routineStatus = status == null ? "OK" : status;
+        this.routineRevision = Math.max(0, revision);
+        this.routineTravelTarget = travelTarget == null ? null : travelTarget.immutable();
+        this.routineBedPos = bedPos == null ? null : bedPos.immutable();
+        String activityName = this.routineActivity.name();
+        String phaseName = this.routinePhase.name();
+        String statusName = this.routineStatus;
+        if (!activityName.equals(this.entityData.get(DATA_ACTIVITY))) {
+            this.entityData.set(DATA_ACTIVITY, activityName);
+        }
+        if (!phaseName.equals(this.entityData.get(DATA_PHASE))) {
+            this.entityData.set(DATA_PHASE, phaseName);
+        }
+        if (!statusName.equals(this.entityData.get(DATA_STATUS))) {
+            this.entityData.set(DATA_STATUS, statusName);
+        }
+        if (this.routineRevision != this.entityData.get(DATA_SCHEDULE_REVISION)) {
+            this.entityData.set(DATA_SCHEDULE_REVISION, this.routineRevision);
+        }
     }
 
     public SimpleContainer armoryInventory() { return armoryInventory; }
@@ -99,11 +167,16 @@ public class NpcEntity extends PathfinderMob {
         // Phase 11: faction-aware target selection and real vanilla melee pathfinding combat.
         // Friendly/neutral/unknown targets are rejected before target assignment and damage.
         this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.0D, true));
+        // Generation 2.7: daily routine movement yields to combat/emergency goals above.
+        this.goalSelector.addGoal(6, new NpcDailyRoutineGoal(this));
         this.targetSelector.addGoal(1, new NpcFactionTargetGoal(this));
     }
 
     @Override
     public void tick() {
+        if (this.level() != null && !this.level().isClientSide) {
+            DailyLifeService.onNpcTick(this);
+        }
         super.tick();
         if (this.level() != null && !this.level().isClientSide) {
             com.newfrontiers.armory.ArmoryService.onNpcTick(this);

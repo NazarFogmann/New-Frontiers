@@ -168,6 +168,7 @@ public final class NewFrontiersCommands {
                 .then(protectionNode())
                 .then(com.newfrontiers.core.commands.MapCommands.node())
                 .then(com.newfrontiers.core.commands.ArmoryCommands.node())
+                .then(com.newfrontiers.core.commands.DailyLifeCommands.node())
                 .then(farmNode())
                 .then(waypointNode())
                 .then(networkNode())

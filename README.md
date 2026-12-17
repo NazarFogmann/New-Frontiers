@@ -12,7 +12,10 @@ Java **21**.
 > **Settlement Generation 2.2** is COMPLETE for its mission scope: Generation 2 remains the default new-settlement path, the NWU acceptance catalogue has three unique production facilities, all three were physically built and operationally verified (real Create processing/output, collection, restart with no duplication), both legacy GameTests are fixed, stony-peaks and rolling-meadow settlements were physically built, and all eight profiling scenarios were measured. See [`docs/SETTLEMENT_GENERATION_2_2.md`](docs/SETTLEMENT_GENERATION_2_2.md).
 > **Settlement Generation 2.3** is COMPLETE for its mission scope: corrected dry/supported road/bridge walkability (including regression audits of the Gen2.2 submerged-deck defect), three additional real Create production facilities (gravel->flint, sandstone->sand, terracotta->red_sand) physically built and operationally accepted through restart, four mine-site presets, two observation towers and two outposts as structural/site presets only, and persistent idempotent inter-settlement dirt-path footpaths with deep-water bridge support accepted in fresh uneven/water-crossing worlds. 570/570 JUnit and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_3.md`](docs/SETTLEMENT_GENERATION_2_3.md).
 > **Settlement Generation 2.4** is COMPLETE for its mission scope: server-authoritative chunk-indexed protection, authoritative persisted-identity population extinction, durable destruction/conquest transfer lifecycle with restart recovery at every boundary, additive schema-13 persistence, and an optional reflection-only WorldEdit 7.3.8 adapter with isolated runtime acceptance. 579/579 JUnit tests and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_4.md`](docs/SETTLEMENT_GENERATION_2_4.md).
-> **Settlement Generation 2.6.1** hardens Superb Warfare custom explosions: real per-block protection filtering before SW `CustomExplosion` block mutation and direct `Level.destroyBlock` protection, with entity damage kept independent; see [`docs/SETTLEMENT_GENERATION_2_6_1.md`](docs/SETTLEMENT_GENERATION_2_6_1.md).\n>\n> **Settlement Generation 2.6** is COMPLETE for its mission scope: mandatory Superb Warfare 0.8.9.2 runtime dependency; persistent faction armories using loaded physical warehouse containers; treasury-funded exact-once procurement of real SW weapons/ammunition; era/role loadouts for modern civilians, riflemen, snipers, anti-armor specialists, guards and preindustrial crossbow/sword NPCs (bounded deterministic pistol exception); native NPC firearm firing, real ammunition consumption/reload, projectile damage and finite reserves; hostile-mob targeting of NPCs; exact-once territory-based weapon recovery with durable no-storage escrow, physical ammunition drops and deterministic personal-purse money loot with supply conservation; additive schema-15 persistence. 596/596 JUnit tests, 52/52 GameTests, real isolated client/server acceptance and negative dependency tests pass; see [`docs/SETTLEMENT_GENERATION_2_6.md`](docs/SETTLEMENT_GENERATION_2_6.md) and [`docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md`](docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md).
+> **Settlement Generation 2.7** is COMPLETE for its mission scope: server-authoritative NPC daily routines with real daytime/evening travel to completed settlement worksites, night search/reservation/use of real beds, no bed fabrication, combat/emergency override, safe no-bed/unsafe-dimension fallback, real PathNavigation, synced entity state, bounded scheduler/retries, additive schema-16 persistence and quarantine; 602/602 JUnit tests, 55/55 required GameTests, isolated runtime scenarios, real-client evidence and license/JAR validation pass. See [`docs/SETTLEMENT_GENERATION_2_7.md`](docs/SETTLEMENT_GENERATION_2_7.md).
+> **Settlement Generation 2.6.1** hardens Superb Warfare custom explosions: real per-block protection filtering before SW `CustomExplosion` block mutation and direct `Level.destroyBlock` protection, with entity damage kept independent; see [`docs/SETTLEMENT_GENERATION_2_6_1.md`](docs/SETTLEMENT_GENERATION_2_6_1.md).
+>
+> **Settlement Generation 2.6** is COMPLETE for its mission scope: mandatory Superb Warfare 0.8.9.2 runtime dependency; persistent faction armories using loaded physical warehouse containers; treasury-funded exact-once procurement of real SW weapons/ammunition; era/role loadouts for modern civilians, riflemen, snipers, anti-armor specialists, guards and preindustrial crossbow/sword NPCs (bounded deterministic pistol exception); native NPC firearm firing, real ammunition consumption/reload, projectile damage and finite reserves; hostile-mob targeting of NPCs; exact-once territory-based weapon recovery with durable no-storage escrow, physical ammunition drops and deterministic personal-purse money loot with supply conservation; additive schema-15 persistence. 596/596 JUnit tests, 52/52 GameTests, real isolated client/server acceptance and negative dependency tests pass; see [`docs/SETTLEMENT_GENERATION_2_6.md`](docs/SETTLEMENT_GENERATION_2_6.md) and [`docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md`](docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md).
 >
 > **Settlement Generation 2.5** is COMPLETE for its mission scope: authoritative persistent UUID-keyed, dimension-scoped global faction territory with deterministic bounded boundary extraction; settlement markers derived only from persisted active settlements; a versioned server-to-client snapshot/delta synchronization protocol with paged CRC32 transfers and stale/duplicate/partial rejection; additive schema-14 persistence with schema-13 migration; and optional client-only Xaero World Map 1.47.0 borders/tooltips and Minimap 26.6.0 waypoint markers (reflection/ASM gated, absent-safe, All Rights Reserved jars never bundled or required). 590/590 JUnit tests and 48/48 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_5.md`](docs/SETTLEMENT_GENERATION_2_5.md).
 
@@ -51,6 +54,22 @@ the verified behavior and limitations.
   absent or territory is unclaimed, drop remaining carried ammunition as real item entities, and
   convert a deterministic bounded portion of an existing personal purse into exactly-once player
   loot. `totalCurrencySupply()` and monetary reports include NPC purses and pending loot.
+
+### NPC daily life and work schedules (Generation 2.7)
+- Server-authoritative phases (morning/work/evening/night from world day time) drive real
+  routines: travel by vanilla `PathNavigation` to legitimate completed settlement worksites,
+  work within `workplace_jobs` capacity by role/category, return to real reserved beds in the
+  evening and sleep using vanilla bed blocks (`startSleeping`/`stopSleeping`, `SLEEPING` pose and
+  synced entity data).
+- Beds are discovered only from loaded completed building footprints plus a bounded loaded
+  home-centered radius; no beds or buildings are fabricated and no chunks are force-loaded.
+  Reservations are canonical head-position records; NPCs retain their bed across wake/combat,
+  release on death/removal/invalid/occupied/path failure, and fall back safely with
+  `NO_BED`/`DIMENSION_UNSAFE`/`PATH_UNAVAILABLE` states.
+- Combat/emergency immediately wakes/interrupts routine (priority above routine navigation) and
+  resumes the phase routine after a bounded hold; Generation 2.6 native Superb Warfare gun use
+  during combat is preserved. Diagnostics: `/newfrontiers dailylife status|reconcile|inspect|
+  reservations`; scheduler `dailylife:tick` is bounded and configurable.
 
 ### Autonomous settlements and urban development
 - **Settlement Generation 2.4 (default):** normal `newfrontiers settlement create` still runs the organic 30+3 planner and explicit preparation; Generation 2.4 adds server-authoritative chunk-indexed settlement protection (break/place/interact/explosion/piston/lava/trample/tool/command guards with explicit auditable admin bypass), authoritative persisted-NPC population extinction, durable `ELIGIBLE -> ... -> COMPLETED` destruction and exact-once conquest transfer/estate lifecycle conserving total currency supply, additive schema-13 persistence/migration, and an absent-safe reflection-only optional WorldEdit 7.3.8 adapter. Legacy settlements remain loadable; `settlement createlegacy` is explicit compatibility. See `docs/SETTLEMENT_GENERATION_2_1.md`, `docs/SETTLEMENT_GENERATION_2_2.md`, `docs/SETTLEMENT_GENERATION_2_3.md` and `docs/SETTLEMENT_GENERATION_2_4.md`.
@@ -102,15 +121,15 @@ the verified behavior and limitations.
   anti-inflation guarantee is claimed.
 
 ### Background simulation and persistence
-- World state uses overworld `SavedData` with **schema 15**. Phase 8-11 and Settlement Generation
-  2.1-2.6 additions (`settlementBlueprints`, optional farm `rotation`, additive `footpaths`,
+- World state uses overworld `SavedData` with **schema 16**. Phase 8-11 and Settlement Generation
+  2.1-2.7 additions (`settlementBlueprints`, optional farm `rotation`, additive `footpaths`,
   2.4 additive `settlementLifecycles`/`destructionTransactions`/`settlementDestructionHistory`/
-  `conquestEstates`/`protectionBypasses`/`attackContributions`, and 2.5 additive
-  `factionTerritories`/`mapRevision`, and 2.6 additive `armoryProcurements`, `npcLoadouts`,
-  `npcPurses`, `moneyLoot`, `deathRecoveries`) are additive tags; malformed records are quarantined and
-  unknown/future schemas are never downgraded; schema 12 migrates additively via
-  `migrateV12ToV13` and schema 13 migrates additively via `migrateV13ToV14`, and schema 14 migrates additively via
-  `migrateV14ToV15`.
+  `conquestEstates`/`protectionBypasses`/`attackContributions`, 2.5 additive
+  `factionTerritories`/`mapRevision`, 2.6 additive `armoryProcurements`, `npcLoadouts`,
+  `npcPurses`, `moneyLoot`, `deathRecoveries`, and 2.7 additive `npcSchedules`/`bedReservations`)
+  are additive tags; malformed records are quarantined and unknown/future schemas are never
+  downgraded; schema 12 migrates additively via `migrateV12ToV13`, schema 13 via
+  `migrateV13ToV14`, schema 14 via `migrateV14ToV15`, and schema 15 via `migrateV15ToV16`.
 - Loaded and unloaded settlements advance deterministic numeric production/consumption through the
   bounded scheduler; no offline progress and no settlement chunk force-loading.
 - Persistent coalescing event queue, bounded engagement/event/transaction histories, atomic save

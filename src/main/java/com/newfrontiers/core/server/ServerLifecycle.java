@@ -80,6 +80,7 @@ public final class ServerLifecycle {
             com.newfrontiers.protection.SuperbWarfareExplosionProtection.initialize();
             com.newfrontiers.cartography.CartographyService.start(settlements, event.getServer(), scheduler);
             com.newfrontiers.armory.ArmoryService.start(settlements, event.getServer(), scheduler);
+            com.newfrontiers.dailylife.DailyLifeService.start(settlements, event.getServer(), scheduler);
             DiplomacyService diplomacy = DiplomacyService.load(settlements)
                     .withClock(() -> event.getServer().overworld().getGameTime());
             diplomacy.scheduleExpirations(scheduler);
@@ -220,6 +221,9 @@ public final class ServerLifecycle {
         com.newfrontiers.armory.ArmoryService.current().ifPresent(
                 com.newfrontiers.armory.ArmoryService::stop);
         com.newfrontiers.armory.ArmoryService.clear();
+        com.newfrontiers.dailylife.DailyLifeService.current().ifPresent(
+                com.newfrontiers.dailylife.DailyLifeService::stop);
+        com.newfrontiers.dailylife.DailyLifeService.clear();
         NpcService.clear();
         RailwayService.current().ifPresent(RailwayService::stop);
         RailwayService.clear();

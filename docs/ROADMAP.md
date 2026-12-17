@@ -275,7 +275,22 @@ public distributions. See `docs/LICENSING_AND_PROVENANCE.md` and `docs/audits/LI
   server + real client (5 screenshots), 24,908-credit conservation and negative dependency tests.
   See `docs/SETTLEMENT_GENERATION_2_6.md` and `docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md`.
 
-## Generation 2.7 - NPC Daily Life & Work Schedules (NEXT, NOT STARTED)
-Future mission: day/night work schedules, bed allocation/sleeping, workplace assignment and
-combat/emergency overrides. Generation 2.6 arms NPCs and supplies reusable custody/equipment state;
-do not add caravan/train/railway cargo or night scheduling prematurely.
+## Generation 2.7 - NPC Daily Life & Work Schedules (COMPLETE)
+**Status: COMPLETE for the 2.7 mission scope; high-bank bridge hardening remains NOT VERIFIED/deferred from 2.4.**
+
+- Server-authoritative phase schedules from world day time (configurable morning/work/evening/night
+  boundaries); real PathNavigation travel to completed settlement worksites with role/category and
+  `workplace_jobs` capacity; daytime work/evening bed travel/night sleep.
+- Real physical bed discovery within loaded completed building footprints plus bounded loaded home
+  radius; canonical head reservations retained across wake/combat and released on death/removal/
+  invalid/occupied/path failure; actual vanilla bed sleep only where `BedBlock.canSetSpawn` is true;
+  safe `NO_BED`/`DIMENSION_UNSAFE`/`PATH_UNAVAILABLE` fallbacks; no bed fabrication or chunk
+  force-loading.
+- Combat/emergency override before routine tick (wake/interrupt, bounded hold, resume routine);
+  2.6 native Superb Warfare firearm behavior preserved; synced entity routine state; bounded
+  scheduler `dailylife:tick`, retry/backoff and bed cache.
+- Schema 16 additive migration (`migrateV15ToV16`), validated/quarantined `npcSchedules` and
+  `bedReservations` stores, restart persistence. Verification: 602/602 JUnit, 55/55 required
+  GameTests, isolated runtime scenarios (including real client player bed occupancy, restart during
+  sleep/work/combat, unsafe dimension, performance), license/JAR validation. See
+  `docs/SETTLEMENT_GENERATION_2_7.md`.

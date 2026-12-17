@@ -198,3 +198,23 @@ bounded personal-purse loot, plus schema-15 additive persistence. Acceptance: 59
 API-missing dependency tests and 24,908-credit conserved supply audit. High-bank cliff bridge
 hardening remains NOT VERIFIED/deferred. See `docs/SETTLEMENT_GENERATION_2_6.md` and
 `docs/research/SETTLEMENT_GENERATION_2_6_SUPERBWARFARE_RESEARCH.md`.
+
+## Settlement Generation 2.7 - NPC Daily Life & Work Schedules
+
+Generation 2.7 adds server-authoritative NPC daily routines without changing 2.6.1 protection,
+2.6 armories/firearms/combat, 2.5 cartography, 2.4 lifecycle/protection/economy, 2.3 construction/
+footpaths or default 34-structure behavior. World day time drives morning/work/evening/night phases;
+NPCs pathfind to legitimate completed settlement worksites within role/category capacity, return
+to real reserved physical beds, and sleep via real bed blocks (`SLEEPING` pose, synced entity
+data); no beds/buildings are fabricated and no chunks are force-loaded. Combat/emergency wakes or
+interrupts routines immediately and resumes afterward; unsafe dimensions and bed shortages fall
+back safely with persisted statuses. Schema 16 adds `npcSchedules` and `bedReservations`
+additively with `migrateV15ToV16`, validation/quarantine and restart persistence. Diagnostics:
+`/newfrontiers dailylife status|reconcile|inspect|reservations`; scheduler `dailylife:tick` is
+bounded/configurable. Verification: 602/602 JUnit tests, 55/55 required GameTests, isolated fresh
+runtime scenarios (day/work/evening/night, capacity, fewer/no beds, bed destruction/restore,
+worksite destroy/unreachable/restore, combat interrupt/restoration, unsafe Nether fallback,
+sleep/work/combat restart, real client + player bed occupancy, performance), 0-error/0-warning
+license validation and JAR inspection. Local evidence under
+`run/asset_pipeline/settlement_generation_2_7/`; details/limitations in
+`docs/SETTLEMENT_GENERATION_2_7.md`. High-bank cliff bridge hardening remains NOT VERIFIED/deferred.

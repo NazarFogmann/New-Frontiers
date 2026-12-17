@@ -251,7 +251,7 @@ All local paths are relative to ignored `run/asset_pipeline/settlement_generatio
   trace or 1,000-NPC stress test. Real-client evidence covers joining, weapon/HUD rendering, NPC
   scenes and post-restart presence; it does not manually exercise every keybind or inventory click.
 
-## 8. Recommended Generation 2.7 scope
+## 8. Recommended Generation 2.7 scope> Delivered in Generation 2.7; see `docs/SETTLEMENT_GENERATION_2_7.md`.
 
 Implement NPC daily-life/work schedules (sleep allocation, workplace assignment, day/night shifts
 and combat/emergency overrides) on top of persisted NPC identity/loadout state. Keep Generation 2.6

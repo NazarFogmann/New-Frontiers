@@ -321,3 +321,19 @@ goals) using vanilla target selection. `ProtectionService`/`ProtectionEvents` ke
 except for a scoped authorization for explosions from an NPC of the protected settlement's own
 faction against non-NPC entities so RPG specialists can defend their territory. Combat never
 changes territory ownership, and Xaero/map protocol code stays isolated from military logic.
+
+## 13. Generation 2.7 daily-life architecture
+
+`com.newfrontiers.dailylife` adds a server-authoritative routine layer over existing persisted
+NPC/armory/building/settlement/protection services. `DailyLifeService` (scheduler key
+`dailylife:tick`, round-robin max-NPC pass) evaluates `SchedulePhase` from world day time, validates
+completed loaded settlement buildings as worksites by role/category/capacity/standing position,
+discovers real loaded bed blocks in building footprints plus bounded home radius, owns canonical
+bed reservations (dimension+head key, retention/release rules), performs vanilla
+`startSleeping`/`stopSleeping` with `OCCUPIED`/pose/sync updates, and applies combat hold/resume.
+`NpcDailyRoutineGoal` (priority 6 below melee priority 2) uses real PathNavigation with bounded
+retry/backoff; `NpcEntity` runs `DailyLifeService.onNpcTick` before `super.tick` for immediate
+emergency override and publishes synced routine fields. Schema 16 adds `npcSchedules` and
+`bedReservations` additively (`migrateV15ToV16`). No new third-party code/assets and no changes to
+2.6.1 protection/2.6 armory/2.5 cartography/2.4 lifecycle logic; high-bank cliff bridge remains
+NOT VERIFIED/deferred. Evidence: `docs/SETTLEMENT_GENERATION_2_7.md`.
