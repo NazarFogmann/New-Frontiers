@@ -126,7 +126,7 @@ class DailyLifeTest {
         CompoundTag saved = data.save(new CompoundTag(), RegistryAccess.EMPTY);
         assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, saved.getInt("schemaVersion"));
         NewFrontiersWorldData reloaded = NewFrontiersWorldData.load(saved, RegistryAccess.EMPTY);
-        assertEquals(16, reloaded.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, reloaded.schemaVersion());
         assertEquals(1, reloaded.dailySchedules().size());
         assertEquals(1, reloaded.bedReservations().size());
         assertEquals(worksite, reloaded.dailySchedule(resident.id()).orElseThrow().worksiteId());
@@ -141,7 +141,7 @@ class DailyLifeTest {
         NewFrontiersWorldData migrated = NewFrontiersWorldData.load(v15, RegistryAccess.EMPTY);
         assertTrue(migrated.wasMigrated());
         assertEquals(15, migrated.migratedFromVersion());
-        assertEquals(16, migrated.schemaVersion());
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, migrated.schemaVersion());
         assertTrue(migrated.dailySchedules().isEmpty());
         assertTrue(migrated.bedReservations().isEmpty());
         assertTrue(migrated.npc(resident.id()).isPresent());

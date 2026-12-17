@@ -178,6 +178,7 @@ public final class NewFrontiersCommands {
                 .then(railwayNode())
                 .then(simulationNode())
                 .then(caravanNode())
+                .then(tradecaravanNode())
                 .then(walletNode())
                 .then(militaryNode())
                 .then(urbanNode())
@@ -1630,6 +1631,195 @@ public final class NewFrontiersCommands {
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .then(Commands.argument("reason", StringArgumentType.greedyString())
                                         .executes(NewFrontiersCommands::failCaravan))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> tradecaravanNode() {
+        return Commands.literal("tradecaravan")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("list").executes(NewFrontiersCommands::listTradeCaravans))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::inspectTradeCaravan)))
+                .then(Commands.literal("dispatch")
+                        .then(Commands.argument("origin", UuidArgument.uuid())
+                                .then(Commands.argument("destination", UuidArgument.uuid())
+                                        .then(Commands.argument("resource",
+                                                        net.minecraft.commands.arguments.ResourceLocationArgument.id())
+                                                .then(Commands.argument("quantity", IntegerArgumentType.integer(1, 16384))
+                                                        .then(Commands.argument("payment", LongArgumentType.longArg(0L, 1_000_000_000_000L))
+                                                                .then(Commands.argument("escorts", IntegerArgumentType.integer(0, 6))
+                                                                        .executes(NewFrontiersCommands::dispatchTradeCaravan))))))))
+                .then(Commands.literal("cancel")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::cancelTradeCaravan)))
+                .then(Commands.literal("recover")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::recoverTradeCaravan)))
+                .then(Commands.literal("incidents")
+                        .then(Commands.argument("limit", IntegerArgumentType.integer(1, 100))
+                                .executes(NewFrontiersCommands::listTradeIncidents)))
+                .then(Commands.literal("metrics").executes(NewFrontiersCommands::tradeCaravanMetrics))
+                .then(Commands.literal("pass").executes(NewFrontiersCommands::forceTradeCaravanPass));
+    }
+
+    private static int listTradeCaravans(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.tradecaravan.TradeCaravanService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Physical trade caravan service is not available"));
+            return 0;
+        }
+        var shipments = service.data().tradeShipments();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Physical trade shipments (" + shipments.size() + "):"), false);
+        for (var s : shipments) {
+            source.sendSuccess(() -> Component.literal("  [" + s.id() + "] " + s.stage() + " "
+                    + s.sourceSettlementId() + " -> " + s.destinationSettlementId()
+                    + " cargo=" + s.manifestCargo().size() + " stacks payment=" + s.paymentAmount()
+                    + " remaining=" + s.remainingPayment() + " waypoint=" + s.waypointIndex() + "/" + s.route().size()
+                    + " carrier=" + s.caravanEntityId() + " " + s.message()), false);
+        }
+        return shipments.size();
+    }
+
+    private static int inspectTradeCaravan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.tradecaravan.TradeCaravanService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Physical trade caravan service is not available"));
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        var found = service.data().tradeShipment(id);
+        if (found.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "No physical trade shipment with id " + id));
+            return 0;
+        }
+        var s = found.get();
+        var purse = service.data().tradeCaravanPurse(id).orElse(null);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Trade shipment " + s.id() + ": stage=" + s.stage()
+                + " " + s.sourceSettlementId() + " -> " + s.destinationSettlementId()
+                + " dimension=" + s.dimension() + " cargoStacks=" + s.manifestCargo().size()
+                + " stolenStacks=" + s.stolenCargo().size() + " droppedStacks=" + s.droppedCargo().size()
+                + " deliveredStacks=" + s.deliveredCargo().size()
+                + " payment=" + s.paymentAmount() + " delivered=" + s.paymentDelivered()
+                + " refunded=" + s.paymentRefunded() + " stolen=" + s.paymentStolen()
+                + " escrowRemaining=" + (purse == null ? 0L : purse.remaining())
+                + " purseRevision=" + (purse == null ? 0 : purse.revision())
+                + " routePoints=" + s.route().size() + " waypoint=" + s.waypointIndex()
+                + " carrier=" + s.caravanEntityId() + " escorts=" + s.escortNpcIds()
+                + " robberies=" + s.robberyCount() + " message=" + s.message()), false);
+        return 1;
+    }
+
+    private static int dispatchTradeCaravan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.tradecaravan.TradeCaravanService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Physical trade caravan service is not available"));
+            return 0;
+        }
+        UUID origin = UuidArgument.getUuid(context, "origin");
+        UUID destination = UuidArgument.getUuid(context, "destination");
+        var resource = net.minecraft.commands.arguments.ResourceLocationArgument.getId(context, "resource");
+        int quantity = IntegerArgumentType.getInteger(context, "quantity");
+        long payment = LongArgumentType.getLong(context, "payment");
+        int escorts = IntegerArgumentType.getInteger(context, "escorts");
+        try {
+            var shipment = service.dispatch(origin, destination, resource, quantity, payment, escorts);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Dispatched physical trade shipment [" + shipment.id()
+                    + "] " + quantity + "x " + resource + " " + origin + " -> " + destination
+                    + " payment=" + payment + " carrier=" + shipment.caravanEntityId()
+                    + " routePoints=" + shipment.route().size()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int cancelTradeCaravan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.tradecaravan.TradeCaravanService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Physical trade caravan service is not available"));
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            service.cancel(id);
+            var shipment = service.data().tradeShipment(id).orElse(null);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Trade shipment " + id + " cancel reconciled: "
+                    + (shipment == null ? "unknown" : shipment.stage() + " " + shipment.message())), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int recoverTradeCaravan(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.tradecaravan.TradeCaravanService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Physical trade caravan service is not available"));
+            return 0;
+        }
+        UUID id = UuidArgument.getUuid(context, "id");
+        try {
+            service.recover(id);
+            var shipment = service.data().tradeShipment(id).orElse(null);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Trade shipment " + id + " recovery reconciled: "
+                    + (shipment == null ? "unknown" : shipment.stage() + " " + shipment.message())), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int listTradeIncidents(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.tradecaravan.TradeCaravanService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Physical trade caravan service is not available"));
+            return 0;
+        }
+        int limit = IntegerArgumentType.getInteger(context, "limit");
+        var incidents = service.data().tradeIncidents();
+        int start = Math.max(0, incidents.size() - limit);
+        for (int i = start; i < incidents.size(); i++) {
+            var incident = incidents.get(i);
+            source.sendSuccess(() -> Component.literal("  [" + incident.id() + "] " + incident.type()
+                    + " shipment=" + incident.shipmentId() + " cargoStacks=" + incident.cargo().size()
+                    + " money=" + incident.money() + " attacker=" + incident.attackerNpcId()
+                    + " faction=" + incident.attackerFaction() + " tick=" + incident.tick()
+                    + " " + incident.message()), false);
+        }
+        return Math.max(0, incidents.size() - start);
+    }
+
+    private static int tradeCaravanMetrics(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.tradecaravan.TradeCaravanService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Physical trade caravan service is not available"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + service.metricsSummary()), false);
+        return 1;
+    }
+
+    private static int forceTradeCaravanPass(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.tradecaravan.TradeCaravanService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Physical trade caravan service is not available"));
+            return 0;
+        }
+        service.reconcileNow();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Physical trade caravan pass complete: "
+                + service.metricsSummary()), false);
+        return 1;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> walletNode() {

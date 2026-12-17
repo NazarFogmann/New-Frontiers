@@ -12,6 +12,7 @@ Java **21**.
 > **Settlement Generation 2.2** is COMPLETE for its mission scope: Generation 2 remains the default new-settlement path, the NWU acceptance catalogue has three unique production facilities, all three were physically built and operationally verified (real Create processing/output, collection, restart with no duplication), both legacy GameTests are fixed, stony-peaks and rolling-meadow settlements were physically built, and all eight profiling scenarios were measured. See [`docs/SETTLEMENT_GENERATION_2_2.md`](docs/SETTLEMENT_GENERATION_2_2.md).
 > **Settlement Generation 2.3** is COMPLETE for its mission scope: corrected dry/supported road/bridge walkability (including regression audits of the Gen2.2 submerged-deck defect), three additional real Create production facilities (gravel->flint, sandstone->sand, terracotta->red_sand) physically built and operationally accepted through restart, four mine-site presets, two observation towers and two outposts as structural/site presets only, and persistent idempotent inter-settlement dirt-path footpaths with deep-water bridge support accepted in fresh uneven/water-crossing worlds. 570/570 JUnit and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_3.md`](docs/SETTLEMENT_GENERATION_2_3.md).
 > **Settlement Generation 2.4** is COMPLETE for its mission scope: server-authoritative chunk-indexed protection, authoritative persisted-identity population extinction, durable destruction/conquest transfer lifecycle with restart recovery at every boundary, additive schema-13 persistence, and an optional reflection-only WorldEdit 7.3.8 adapter with isolated runtime acceptance. 579/579 JUnit tests and 46/46 required GameTests pass; see [`docs/SETTLEMENT_GENERATION_2_4.md`](docs/SETTLEMENT_GENERATION_2_4.md).
+> **Settlement Generation 2.8 Physical Caravan & Trade Security** is COMPLETE for its mission scope: real physical in-world carrier entities with real `ItemStack` cargo, normal PathNavigation over completed roads/suspension bridges, persistent trade shipments/routes, canonical treasury/purse escrow and exact-once settlement, armory-issued NPC escorts, hostile-NPC robbery with physical cargo/money loss, destruction/cancellation/recovery reconciliation, additive schema-17 persistence, bounded config/scheduler/commands and isolated dedicated-server + real-client evidence; 623/623 JUnit and 59/59 required GameTests pass. See [`docs/SETTLEMENT_GENERATION_2_8.md`](docs/SETTLEMENT_GENERATION_2_8.md).
 > **Settlement Generation 2.7** is COMPLETE for its mission scope: server-authoritative NPC daily routines with real daytime/evening travel to completed settlement worksites, night search/reservation/use of real beds, no bed fabrication, combat/emergency override, safe no-bed/unsafe-dimension fallback, real PathNavigation, synced entity state, bounded scheduler/retries, additive schema-16 persistence and quarantine; 602/602 JUnit tests, 55/55 required GameTests, isolated runtime scenarios, real-client evidence and license/JAR validation pass. See [`docs/SETTLEMENT_GENERATION_2_7.md`](docs/SETTLEMENT_GENERATION_2_7.md).
 > **Pre-Generation 2.8 Bridge Engineering Hardening** is COMPLETE: original data-driven timber/masonry/iron suspension bridge assets, both-bank founded portal bridgeheads/anchors, stiffened deck, railings, sagging cables and hangers, terrain-aware high-bank/ravine/cliff planning, walkability and NPC navigation integration; 616/616 JUnit and 56/56 required GameTests pass with isolated real-client bridge evidence. See [`docs/PRE_2_8_BRIDGE_HARDENING.md`](docs/PRE_2_8_BRIDGE_HARDENING.md).
 > **Settlement Generation 2.6.1** hardens Superb Warfare custom explosions: real per-block protection filtering before SW `CustomExplosion` block mutation and direct `Level.destroyBlock` protection, with entity damage kept independent; see [`docs/SETTLEMENT_GENERATION_2_6_1.md`](docs/SETTLEMENT_GENERATION_2_6_1.md).
@@ -38,6 +39,22 @@ retained **locally and intentionally not committed** (`docs/phases/PHASE_11_*`,
 the verified behavior and limitations.
 
 ## What New Frontiers does
+
+### Physical trade caravans and trade security (Generation 2.8)
+- Real `newfrontiers:trade_caravan` entities carry actual bounded `ItemStack` cargo extracted
+  from loaded central warehouse containers and travel along completed footpath/bridge routes
+  (with bounded road-planner fallback) using normal `PathNavigation`, never teleporting or
+  force-loading chunks.
+- Persistent shipments/routes/purses/incidents debit source treasuries into durable escrow and
+  settle destination payment/cargo exactly once; cancellation, destruction and recovery refund
+  or drop physical cargo without duplication. Canonical supply includes caravan escrow alongside
+  treasuries/wallets/estates/NPC purses/loot.
+- Optional real NPC escorts are issued existing armory weapons/ammunition (no free gear) and
+  follow via normal navigation; hostile-faction NPCs physically target and rob loaded caravans
+  with bounded cooldown/cargo/money loss, physical stolen cargo and persisted robber purses.
+- Additive schema-17 persistence (`tradeShipments`, `tradeCaravanPurses`, `tradeIncidents`,
+  `migrateV16ToV17`); commands `/newfrontiers tradecaravan list|inspect|dispatch|cancel|recover|
+  incidents|metrics|pass`; scheduler `tradecaravan:tick`; configurable bounded defaults.
 
 ### Faction armories and armed NPCs (Generation 2.6)
 - Mandatory **Superb Warfare 0.8.9.2** dependency (not bundled/copied). Real faction warehouses

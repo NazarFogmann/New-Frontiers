@@ -107,10 +107,14 @@ construction project.
   suspension bridge from operations in the GameTest world (verified tower/beam blocks, both
   bridgeheads and anchors), spawns a real `NpcEntity` at the first bank and verifies normal
   `PathNavigation` traverses the complete deck to the opposite bank.
-- **Licensing/build (PASS):** dev/release validation `errors=0 warnings=0`; JAR 2,347,737 bytes,
-  795 entries, SHA-256 `ccf49c4a016dd1ddc5a8047698e39ff02dd5686df2a0255d6c56c3d1ab879a22`;
-  no nested JARs/third-party classes; all three bridge JSON assets and bridge classes packaged;
-  2.6.1 mixin metadata preserved.
+- **Licensing/build (PASS):** dev/release validation `errors=0 warnings=0`; Stage A checkpoint JAR
+  2,347,737 bytes, 795 entries, SHA-256
+  `ccf49c4a016dd1ddc5a8047698e39ff02dd5686df2a0255d6c56c3d1ab879a22`; no nested JARs/third-party
+  classes; all three bridge JSON assets and bridge classes packaged; 2.6.1 mixin metadata
+  preserved. Final Stage B regression refresh: 623/623 JUnit, 59/59 required GameTests, dev/release
+  licensing 0/0, JAR 2,438,005 bytes/814 entries SHA-256
+  `CADAC4AC7923BDA4154AA243669537EB49BDBC332B676DAEC6942FD2652165F2` with all bridge assets and
+  classes still packaged unchanged.
 
 ## 5. Real isolated-world verification (fresh world `NF_Bridge_Hardening`)
 

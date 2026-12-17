@@ -338,6 +338,26 @@ emergency override and publishes synced routine fields. Schema 16 adds `npcSched
 2.6.1 protection/2.6 armory/2.5 cartography/2.4 lifecycle logic; high-bank cliff bridge remains
 NOT VERIFIED/deferred. Evidence: `docs/SETTLEMENT_GENERATION_2_7.md`.
 
+## 15. Generation 2.8 physical trade caravan architecture
+
+`com.newfrontiers.tradecaravan` adds a physical server-authoritative carrier (`TradeCaravanEntity`
+with real `SimpleContainer` cargo, synced entity fields, normal `PathNavigation` travel goal and
+client renderer), persistent records (`TradeCaravanRecords` shipment/purse/incident) and bounded
+`TradeCaravanService` reconciliation (`tradecaravan:tick`). Routes prefer completed
+`FootpathRoute` points (including Stage A suspension bridges) with a bounded `RoadRoutePlanner`
+fallback. Cargo is extracted/inserted only from loaded active/relocated `CentralWarehouse`
+containers; command dispatch validates capacity, destination space and stock atomically. Source
+treasury payment is debited into persisted escrow and credited/refunded exactly once using
+idempotent currency references; robbery transfers canonical money to the hostile NPC purse and
+drops/holds physical stolen cargo; destruction/cancel/recovery reconcile cargo, escrow and
+stale carrier copies. `SettlementLifecycleService.totalCurrencySupply()` includes caravan escrow.
+Escorts are real `NpcRecord`/`NpcEntity` residents issued through `ArmoryService.ensureLoadout`
+(no free gear) with a follow goal yielding to existing combat/routines; hostile NPCs acquire and
+physically pursue caravans through a target goal using existing diplomacy hostility and melee/SW
+firearm combat. Additive schema 17 adds `tradeShipments`, `tradeCaravanPurses`, `tradeIncidents`
+and `migrateV16ToV17`; malformed/orphan records quarantine, settlement removal cleans trade
+stores, and no chunks are force-loaded. See `docs/SETTLEMENT_GENERATION_2_8.md`.
+
 ## 14. Pre-2.8 bridge engineering architecture
 
 `com.newfrontiers.bridge` adds original data-driven `BridgeAssetDefinition`/`BridgeAssetRegistry`/

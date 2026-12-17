@@ -2,8 +2,8 @@
 
 **Status:** Phases 0–12 COMPLETE for their documented/approved scopes (Phase 12 explicit deferred/
 nonblocking limitations); Phase 13 not started.
-**Current world-data schema:** **16** (Generation 2.7). Phase 8–11 and Settlement Generation 2.1–2.5 state is stored in additive tags; missing tags
-load empty and malformed records are quarantined per record; schema-12->13, schema-13->14, schema-14->15 and schema-15->16 migrations are additive with backup-before-write.
+**Current world-data schema:** **17** (Generation 2.8). Phase 8-11 and Settlement Generation 2.1-2.8 state is stored in additive tags; missing tags
+load empty and malformed records are quarantined per record; schema-12->13 through schema-16->17 migrations are additive with backup-before-write.
 
 ## 1. Goals and hard rules
 
@@ -281,6 +281,26 @@ all 7 active bed reservations with identical IDs/beds and the same 7 sleeping NP
 16, with 19 schedules (15 live NPCs + 4 Founders), 0 quarantined records, and restart during work
 and combat preserved worksites/routines/active target. High-bank bridge hardening remains NOT
 VERIFIED/deferred.
+
+## Settlement Generation 2.8 persistence note
+
+Schema advances additively to **17** with real `migrateV16ToV17`: existing data is preserved and
+empty `tradeShipments`, `tradeCaravanPurses` and `tradeIncidents` lists are added when absent; no
+shipments, purses, incidents or cargo are fabricated. `tradeShipments` store bounded manifest/
+stolen/delivered/dropped ItemStack components, payment fields, route points, waypoint index,
+carrier/escort UUIDs, stage, robbery count/cooldown, message and ticks. `tradeCaravanPurses` store
+escrow initial/remaining/delivered/refunded/stolen amounts, status, carrier UUID and revision;
+load validates conservation (`remaining+delivered+refunded+stolen == initial`) and cross-checks
+exactly against shipment payment fields. `tradeIncidents` store bounded robbery/destruction/
+recovery/route/settlement-unavailable records with optional attacker UUID/faction, cargo/money
+and tick. Malformed records or records referencing unknown settlements/shipments are quarantined
+in `rejected`; duplicate IDs are rejected; removing a settlement cleans its trade shipments,
+purses and incidents. `SettlementLifecycleService.totalCurrencySupply()` includes caravan purse
+remaining escrow alongside treasuries, wallets, estates, NPC purses and pending money loot.
+Isolated runtime schema 16->17 migration wrote the migration backup and loaded 0 quarantined
+records; restart mid-shipment restored active shipment/purse/carrier/route and continued exact
+reconciliation; final runtime evidence conserved 30,000 credits across treasuries, NPC purses and
+escrow. See `docs/SETTLEMENT_GENERATION_2_8.md`.
 
 ## Pre-2.8 bridge hardening persistence note
 

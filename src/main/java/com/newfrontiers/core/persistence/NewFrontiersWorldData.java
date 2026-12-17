@@ -97,7 +97,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 16;
+    public static final int CURRENT_SCHEMA_VERSION = 17;
     public static final int MAX_ATTACK_CONTRIBUTIONS = 512;
 
     private static final String TAG_SCHEMA_VERSION = "schemaVersion";
@@ -167,6 +167,9 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_DEATH_RECOVERIES = "deathRecoveries";
     private static final String TAG_NPC_SCHEDULES = "npcSchedules";
     private static final String TAG_BED_RESERVATIONS = "bedReservations";
+    private static final String TAG_TRADE_SHIPMENTS = "tradeShipments";
+    private static final String TAG_TRADE_CARAVAN_PURSES = "tradeCaravanPurses";
+    private static final String TAG_TRADE_INCIDENTS = "tradeIncidents";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -190,7 +193,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(12, NewFrontiersWorldData::migrateV12ToV13),
             Map.entry(13, NewFrontiersWorldData::migrateV13ToV14),
             Map.entry(14, NewFrontiersWorldData::migrateV14ToV15),
-            Map.entry(15, NewFrontiersWorldData::migrateV15ToV16));
+            Map.entry(15, NewFrontiersWorldData::migrateV15ToV16),
+            Map.entry(16, NewFrontiersWorldData::migrateV16ToV17));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -218,6 +222,9 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, ArmoryRecords.DeathRecoveryRecord> deathRecoveries = new LinkedHashMap<>();
     private final Map<UUID, DailyScheduleRecord> npcSchedules = new LinkedHashMap<>();
     private final Map<String, BedReservationRecord> bedReservations = new LinkedHashMap<>();
+    private final Map<UUID, com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord> tradeShipments = new LinkedHashMap<>();
+    private final Map<UUID, com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeCaravanPurseRecord> tradeCaravanPurses = new LinkedHashMap<>();
+    private final Map<UUID, com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeIncidentRecord> tradeIncidents = new LinkedHashMap<>();
     private final Map<UUID, Boolean> protectionBypasses = new LinkedHashMap<>();
     private final List<AttackContribution> attackContributions = new ArrayList<>();
     private long protectionRevision;
@@ -388,6 +395,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readCartographyStores(tag);
         readArmoryStores(tag);
         readDailyLifeStores(tag);
+        readTradeCaravanStores(tag);
         boolean repaired = repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         readRejected(tag.get(TAG_REJECTED));
@@ -1286,7 +1294,7 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
-    /** Real 1→2 migration: keep all Phase 1 data and add empty NPC/economy structures. */
+    /** Real 1в†’2 migration: keep all Phase 1 data and add empty NPC/economy structures. */
     private static CompoundTag migrateV1ToV2(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
         if (!migrated.contains(TAG_NPCS, Tag.TAG_LIST)) {
@@ -1318,7 +1326,7 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
-    /** Real 2→3 migration: preserve NPC/economy/stock state and add empty diplomacy state. */
+    /** Real 2в†’3 migration: preserve NPC/economy/stock state and add empty diplomacy state. */
     private static CompoundTag migrateV2ToV3(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
         if (!migrated.contains(TAG_DIPLOMACY, Tag.TAG_LIST)) {
@@ -1328,7 +1336,7 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
-    /** Real 3→4 migration: preserve all Phase 3 data and add empty construction/farm state. */
+    /** Real 3в†’4 migration: preserve all Phase 3 data and add empty construction/farm state. */
     private static CompoundTag migrateV3ToV4(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
         if (!migrated.contains(TAG_PROJECTS, Tag.TAG_LIST)) {
@@ -1347,7 +1355,7 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
-    /** Real 4→5 migration: preserve all Phase 4 state and add empty Phase 5 diplomacy structures. */
+    /** Real 4в†’5 migration: preserve all Phase 4 state and add empty Phase 5 diplomacy structures. */
     private static CompoundTag migrateV4ToV5(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
         if (!migrated.contains(TAG_REPUTATION, Tag.TAG_LIST)) {
@@ -1366,7 +1374,7 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
-    /** Real 5→6 migration: preserve all Phase 5 state and add empty logistics-core lists. */
+    /** Real 5в†’6 migration: preserve all Phase 5 state and add empty logistics-core lists. */
     private static CompoundTag migrateV5ToV6(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
         if (!migrated.contains(TAG_WAYPOINTS, Tag.TAG_LIST)) {
@@ -1382,7 +1390,7 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
-    /** Real 6→7 migration: preserve all Phase 6 state and add empty infrastructure stores. */
+    /** Real 6в†’7 migration: preserve all Phase 6 state and add empty infrastructure stores. */
     private static CompoundTag migrateV6ToV7(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
         if (!migrated.contains(TAG_INFRASTRUCTURE_PROJECTS, Tag.TAG_LIST)) {
@@ -1395,7 +1403,7 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
-    /** Real 7→8 migration: preserve all Phase 7 state and add empty railway stores. */
+    /** Real 7в†’8 migration: preserve all Phase 7 state and add empty railway stores. */
     private static CompoundTag migrateV7ToV8(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
         if (!migrated.contains(TAG_RAILWAY_STATIONS, Tag.TAG_LIST)) {
@@ -1414,7 +1422,7 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
-    /** Real 8→9 migration: preserve all Phase 8 transport state and add empty expansion stores. */
+    /** Real 8в†’9 migration: preserve all Phase 8 transport state and add empty expansion stores. */
     private static CompoundTag migrateV8ToV9(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
         if (!migrated.contains(TAG_RAILWAY_ROUTES, Tag.TAG_LIST)) {
@@ -1436,7 +1444,7 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
-    /** Real 9→10 migration: preserve all Phase 8 state and add the station survey store. */
+    /** Real 9в†’10 migration: preserve all Phase 8 state and add the station survey store. */
     private static CompoundTag migrateV9ToV10(CompoundTag tag) {
         CompoundTag migrated = tag.copy();
         if (!migrated.contains(TAG_RAILWAY_SURVEYS, Tag.TAG_LIST)) {
@@ -1543,6 +1551,16 @@ public final class NewFrontiersWorldData extends SavedData {
         putEmptyListIfAbsent(migrated, TAG_NPC_SCHEDULES);
         putEmptyListIfAbsent(migrated, TAG_BED_RESERVATIONS);
         migrated.putInt(TAG_SCHEMA_VERSION, 16);
+        return migrated;
+    }
+
+    /** Real 16->17 migration: preserve all state and add empty Generation 2.8 physical trade stores. */
+    private static CompoundTag migrateV16ToV17(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_TRADE_SHIPMENTS);
+        putEmptyListIfAbsent(migrated, TAG_TRADE_CARAVAN_PURSES);
+        putEmptyListIfAbsent(migrated, TAG_TRADE_INCIDENTS);
+        migrated.putInt(TAG_SCHEMA_VERSION, 17);
         return migrated;
     }
 
@@ -3527,6 +3545,21 @@ public final class NewFrontiersWorldData extends SavedData {
                     survey.settlementId().equals(id)
                             || removedWaypoints.contains(survey.waypointId())
                             || removedSegments.contains(survey.segmentId()));
+            java.util.Set<UUID> removedTradeShipments = new java.util.LinkedHashSet<>();
+            tradeShipments.values().removeIf(shipment -> {
+                if (shipment.sourceSettlementId().equals(id)
+                        || shipment.destinationSettlementId().equals(id)) {
+                    removedTradeShipments.add(shipment.id());
+                    return true;
+                }
+                return false;
+            });
+            tradeCaravanPurses.values().removeIf(purse ->
+                    removedTradeShipments.contains(purse.shipmentId())
+                            || purse.sourceSettlementId().equals(id)
+                            || purse.destinationSettlementId().equals(id));
+            tradeIncidents.values().removeIf(incident ->
+                    removedTradeShipments.contains(incident.shipmentId()));
             markDirty();
             protectionChanged();
             bumpMapRevision();
@@ -3795,6 +3828,7 @@ public final class NewFrontiersWorldData extends SavedData {
         saveCartographyStores(root);
         saveArmoryStores(root);
         saveDailyLifeStores(root);
+        saveTradeCaravanStores(root);
     }
 
     private void saveDailyLifeStores(CompoundTag root) {
@@ -3804,6 +3838,160 @@ public final class NewFrontiersWorldData extends SavedData {
         ListTag beds = new ListTag();
         for (BedReservationRecord record : bedReservations.values()) beds.add(record.toTag());
         root.put(TAG_BED_RESERVATIONS, beds);
+    }
+
+    private void saveTradeCaravanStores(CompoundTag root) {
+        ListTag shipments = new ListTag();
+        for (var record : tradeShipments.values()) shipments.add(record.toTag());
+        root.put(TAG_TRADE_SHIPMENTS, shipments);
+        ListTag purses = new ListTag();
+        for (var record : tradeCaravanPurses.values()) purses.add(record.toTag());
+        root.put(TAG_TRADE_CARAVAN_PURSES, purses);
+        ListTag incidents = new ListTag();
+        for (var record : tradeIncidents.values()) incidents.add(record.toTag());
+        root.put(TAG_TRADE_INCIDENTS, incidents);
+    }
+
+    private void readTradeCaravanStores(CompoundTag tag) {
+        forEachCompound(tag.get(TAG_TRADE_SHIPMENTS), raw -> {
+            try {
+                var record = com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord.fromTag(raw);
+                if (!settlements.containsKey(record.sourceSettlementId())
+                        || !settlements.containsKey(record.destinationSettlementId())) {
+                    rejected.add(new RejectedRecord(raw, "trade shipment references unknown settlement"));
+                } else if (tradeShipments.putIfAbsent(record.id(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate trade shipment id"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed trade shipment: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_TRADE_CARAVAN_PURSES), raw -> {
+            try {
+                var record = com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeCaravanPurseRecord.fromTag(raw);
+                var shipment = tradeShipments.get(record.shipmentId());
+                if (shipment == null) {
+                    rejected.add(new RejectedRecord(raw, "caravan purse references unknown shipment"));
+                } else if (shipment.paymentAmount() != record.initialAmount()
+                        || shipment.paymentDelivered() != record.delivered()
+                        || shipment.paymentRefunded() != record.refunded()
+                        || shipment.paymentStolen() != record.stolen()
+                        || shipment.remainingPayment() != record.remaining()) {
+                    rejected.add(new RejectedRecord(raw, "caravan purse escrow does not match shipment"));
+                } else if (tradeCaravanPurses.putIfAbsent(record.shipmentId(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate caravan purse"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed caravan purse: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_TRADE_INCIDENTS), raw -> {
+            try {
+                var record = com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeIncidentRecord.fromTag(raw);
+                if (!tradeShipments.containsKey(record.shipmentId())) {
+                    rejected.add(new RejectedRecord(raw, "trade incident references unknown shipment"));
+                } else if (tradeIncidents.putIfAbsent(record.id(), record) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate trade incident id"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed trade incident: " + e.getMessage()));
+            }
+        });
+    }
+
+    public List<com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord> tradeShipments() {
+        return List.copyOf(tradeShipments.values());
+    }
+
+    public Optional<com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord> tradeShipment(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(tradeShipments.get(id));
+    }
+
+    public void addTradeShipment(com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord record)
+            throws SettlementDataException {
+        ensureWritable();
+        if (record == null) throw new SettlementDataException("trade shipment must not be null");
+        if (!settlements.containsKey(record.sourceSettlementId())
+                || !settlements.containsKey(record.destinationSettlementId())) {
+            throw new SettlementDataException("trade shipment references unknown settlement");
+        }
+        if (tradeShipments.putIfAbsent(record.id(), record) != null) {
+            throw new SettlementDataException("duplicate trade shipment id " + record.id());
+        }
+        markDirty();
+    }
+
+    public void updateTradeShipment(com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord record)
+            throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !tradeShipments.containsKey(record.id())) {
+            throw new SettlementDataException("trade shipment does not exist");
+        }
+        tradeShipments.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeShipmentRecord>
+            removeTradeShipment(UUID id) {
+        if (readOnly) return Optional.empty();
+        var removed = id == null ? null : tradeShipments.remove(id);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+
+    public List<com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeCaravanPurseRecord> tradeCaravanPurses() {
+        return List.copyOf(tradeCaravanPurses.values());
+    }
+
+    public Optional<com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeCaravanPurseRecord>
+            tradeCaravanPurse(UUID shipmentId) {
+        return shipmentId == null ? Optional.empty() : Optional.ofNullable(tradeCaravanPurses.get(shipmentId));
+    }
+
+    public void putTradeCaravanPurse(
+            com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeCaravanPurseRecord record)
+            throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !tradeShipments.containsKey(record.shipmentId())) {
+            throw new SettlementDataException("caravan purse references unknown shipment");
+        }
+        tradeCaravanPurses.put(record.shipmentId(), record);
+        markDirty();
+    }
+
+    public Optional<com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeCaravanPurseRecord>
+            removeTradeCaravanPurse(UUID shipmentId) {
+        if (readOnly) return Optional.empty();
+        var removed = shipmentId == null ? null : tradeCaravanPurses.remove(shipmentId);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+
+    public List<com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeIncidentRecord> tradeIncidents() {
+        return List.copyOf(tradeIncidents.values());
+    }
+
+    public void addTradeIncident(com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeIncidentRecord record)
+            throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !tradeShipments.containsKey(record.shipmentId())) {
+            throw new SettlementDataException("trade incident references unknown shipment");
+        }
+        if (tradeIncidents.size() >= 4096) {
+            throw new SettlementDataException("trade incident store is full");
+        }
+        if (tradeIncidents.putIfAbsent(record.id(), record) != null) {
+            throw new SettlementDataException("duplicate trade incident id " + record.id());
+        }
+        markDirty();
+    }
+
+    public Optional<com.newfrontiers.tradecaravan.TradeCaravanRecords.TradeIncidentRecord>
+            removeTradeIncident(UUID id) {
+        if (readOnly) return Optional.empty();
+        var removed = id == null ? null : tradeIncidents.remove(id);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
     }
 
     private void readDailyLifeStores(CompoundTag tag) {

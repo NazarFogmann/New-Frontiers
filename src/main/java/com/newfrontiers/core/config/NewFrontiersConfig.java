@@ -211,6 +211,71 @@ public final class NewFrontiersConfig {
             .comment("Failed path attempts before reconciling/clearing an unreachable schedule destination.")
             .defineInRange("scheduleMaxPathFailures", 3, 1, 10);
 
+    // --- Generation 2.8 physical trade caravans ---
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_MAX_ACTIVE = BUILDER
+            .comment("Maximum active physical trade shipments simulated at once.")
+            .defineInRange("tradeCaravanMaxActive", 4, 1, 32);
+
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_ESCORTS_PER_CARAVAN = BUILDER
+            .comment("Default number of physical NPC escorts requested per caravan.")
+            .defineInRange("caravanEscortsPerCaravan", 2, 0, 6);
+
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_CARGO_CAPACITY_SLOTS = BUILDER
+            .comment("Usable cargo slots of a physical trade caravan (max 27).")
+            .defineInRange("caravanCargoCapacitySlots", 18, 1, 27);
+
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_MAX_SHIPMENT_ITEMS = BUILDER
+            .comment("Maximum total item quantity in a single caravan shipment.")
+            .defineInRange("caravanMaxShipmentItems", 2048, 1, 16384);
+
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_MAX_ROUTE_POINTS = BUILDER
+            .comment("Maximum persisted route waypoints per caravan shipment.")
+            .defineInRange("caravanMaxRoutePoints", 512, 16, 4096);
+
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_TICK_INTERVAL_TICKS = BUILDER
+            .comment("Ticks between bounded physical caravan reconciliation passes.")
+            .defineInRange("caravanTickIntervalTicks", 20, 5, 200);
+
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_MAX_PER_PASS = BUILDER
+            .comment("Maximum active caravan shipments examined in one scheduled pass.")
+            .defineInRange("caravanMaxPerPass", 8, 1, 32);
+
+    public static final ModConfigSpec.DoubleValue TRADE_CARAVAN_WAYPOINT_RADIUS = BUILDER
+            .comment("Horizontal arrival radius in blocks for caravan route waypoints.")
+            .defineInRange("caravanWaypointRadius", 3.0D, 1.0D, 8.0D);
+
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_PATH_RETRY_TICKS = BUILDER
+            .comment("Cooldown ticks between caravan navigation path retries.")
+            .defineInRange("caravanPathRetryTicks", 40, 5, 400);
+
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_MAX_PATH_FAILURES = BUILDER
+            .comment("Failed path attempts before marking a caravan stuck/recovery-required.")
+            .defineInRange("caravanMaxPathFailures", 5, 1, 20);
+
+    public static final ModConfigSpec.DoubleValue TRADE_CARAVAN_ESCORT_FOLLOW_DISTANCE = BUILDER
+            .comment("Distance in blocks beyond which an escort re-paths toward its caravan.")
+            .defineInRange("caravanEscortFollowDistance", 5.0D, 2.0D, 16.0D);
+
+    public static final ModConfigSpec.DoubleValue TRADE_CARAVAN_HOSTILE_RADIUS = BUILDER
+            .comment("Loaded hostile-NPC search radius around a caravan for robbery/combat processing.")
+            .defineInRange("caravanHostileRadius", 16.0D, 4.0D, 32.0D);
+
+    public static final ModConfigSpec.DoubleValue TRADE_CARAVAN_ROBBERY_RANGE = BUILDER
+            .comment("Physical proximity in blocks required for a hostile NPC to rob a caravan.")
+            .defineInRange("caravanRobberyRange", 4.0D, 1.5D, 12.0D);
+
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_ROBBERY_PERCENT = BUILDER
+            .comment("Percentage of remaining physical cargo/payment stolen per successful robbery (1-100).")
+            .defineInRange("caravanRobberyPercent", 50, 1, 100);
+
+    public static final ModConfigSpec.IntValue TRADE_CARAVAN_ROBBERY_COOLDOWN_TICKS = BUILDER
+            .comment("Minimum ticks between robberies against the same shipment.")
+            .defineInRange("caravanRobberyCooldownTicks", 100, 20, 1200);
+
+    public static final ModConfigSpec.DoubleValue TRADE_CARAVAN_MAX_HEALTH = BUILDER
+            .comment("Maximum health of a physical trade caravan carrier.")
+            .defineInRange("caravanMaxHealth", 60.0D, 10.0D, 500.0D);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private NewFrontiersConfig() {

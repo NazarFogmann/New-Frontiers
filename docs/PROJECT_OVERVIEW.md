@@ -1,9 +1,9 @@
 # New Frontiers — Project Overview
 
 **Document status:** includes Settlement Generation 2.2 production/operational/reliability closure (local mission evidence under `run/asset_pipeline/settlement_generation_2_2/`), Settlement Generation 2.3 bridge correction, four-preset/facility expansion and persistent inter-settlement footpaths (`run/asset_pipeline/settlement_generation_2_3/`), Settlement Generation 2.4 protection, extinction lifecycle, conquest transfer and optional WorldEdit adapter (`run/asset_pipeline/settlement_generation_2_4/`), and Settlement Generation 2.5 authoritative faction territory, settlement markers and optional Xaero World Map/Minimap integration (`run/asset_pipeline/settlement_generation_2_5/`).
-**Date:** 2026-12-16
+**Date:** 2026-12-17
 **Target:** Minecraft Java Edition 1.21.1, NeoForge 21.1.x (verified 21.1.268), Java 21
-**Current world schema:** 14 (Phase 8–11 and Generation 2.1–2.5 state additive; malformed records quarantined; schema 12 migrates to 13 via `migrateV12ToV13`, schema 13 migrates to 14 via `migrateV13ToV14`)
+**Current world schema:** 17 (Phase 8-11 and Settlement Generation 2.1-2.8 state additive; malformed records quarantined; schema 16 migrates to 17 via `migrateV16ToV17`)
 
 ## 1. What New Frontiers is
 

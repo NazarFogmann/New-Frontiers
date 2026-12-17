@@ -167,9 +167,12 @@ public class NpcEntity extends PathfinderMob {
         // Phase 11: faction-aware target selection and real vanilla melee pathfinding combat.
         // Friendly/neutral/unknown targets are rejected before target assignment and damage.
         this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.0D, true));
+        // Generation 2.8: physical caravan escorts follow their carrier unless fighting.
+        this.goalSelector.addGoal(4, new com.newfrontiers.tradecaravan.TradeCaravanEscortGoal(this));
         // Generation 2.7: daily routine movement yields to combat/emergency goals above.
         this.goalSelector.addGoal(6, new NpcDailyRoutineGoal(this));
         this.targetSelector.addGoal(1, new NpcFactionTargetGoal(this));
+        this.targetSelector.addGoal(2, new com.newfrontiers.tradecaravan.TradeCaravanHostileTargetGoal(this));
     }
 
     @Override

@@ -41,6 +41,8 @@ public final class NewFrontiers {
         NpcRegistry.ENTITY_TYPES.register(modEventBus);
         modEventBus.addListener(NpcRegistry::onEntityAttributes);
         modEventBus.addListener(NpcRegistry::onRegisterCapabilities);
+        com.newfrontiers.tradecaravan.TradeCaravanRegistry.ENTITY_TYPES.register(modEventBus);
+        modEventBus.addListener(com.newfrontiers.tradecaravan.TradeCaravanRegistry::onEntityAttributes);
         modEventBus.addListener(com.newfrontiers.network.MapNetwork::registerPayloads);
 
         NeoForge.EVENT_BUS.addListener(ServerLifecycle::onServerStarting);

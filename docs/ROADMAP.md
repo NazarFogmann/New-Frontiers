@@ -295,6 +295,26 @@ public distributions. See `docs/LICENSING_AND_PROVENANCE.md` and `docs/audits/LI
   sleep/work/combat, unsafe dimension, performance), license/JAR validation. See
   `docs/SETTLEMENT_GENERATION_2_7.md`.
 
+## Generation 2.8 - Physical Caravan & Trade Security (COMPLETE)
+**Status:** COMPLETE for the 2.8 mission scope; 2.7/2.6.1/2.6/2.4/2.5 preservation maintained.
+
+- Real registered physical carrier entity with real `ItemStack` cargo container and normal
+  PathNavigation along completed footpath/suspension-bridge routes (bounded road fallback);
+  no teleport, virtual-only movement or chunk force-loading.
+- Persistent trade shipments/routes/purses/incidents; canonical treasury debit escrow and
+  exact-once delivery/refund/robbery transfer; `totalCurrencySupply()` includes caravan escrow.
+- Real armory-issued NPC escorts (existing loadout/combat/routine integration, no free gear),
+  hostile-faction NPC physical targeting/robbery with bounded cooldown and physical cargo/money
+  loss, destruction/cancellation/recovery with stale-carrier duplicate protection.
+- Schema 17 additive migration (`migrateV16ToV17`), validation/quarantine and settlement-removal
+  cleanup; bounded scheduler/config/commands (`newfrontiers tradecaravan ...`); legacy virtual
+  `caravan` remains unchanged.
+- Verification: 623/623 JUnit, 59/59 required GameTests, dev/release licensing 0/0, JAR
+  2,438,005 bytes/814 entries SHA-256 `CADAC4AC7923BDA4154AA243669537EB49BDBC332B676DAEC6942FD2652165F2`,
+  isolated dedicated-server + real-client runtime evidence for bridge delivery with escorts,
+  restart mid-transit, hostile robbery, clean physical robbery and missing-carrier recovery.
+  See `docs/SETTLEMENT_GENERATION_2_8.md`.
+
 ## Pre-Generation 2.8 Bridge Engineering Hardening (COMPLETE)
 **Status:** COMPLETE for the pre-2.8 bridge hardening scope; Generation 2.7 remains COMPLETE.**
 Resolved the deferred high-bank/ravine/cliff bridge gap with original CC-BY-SA-4.0 timber/masonry/

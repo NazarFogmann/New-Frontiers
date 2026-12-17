@@ -24,6 +24,12 @@ public final class NpcFactionTargetGoal extends Goal {
         if (mob.getNpcId() == null || !mob.isAlive()) {
             return false;
         }
+        if (mob.getTarget() instanceof com.newfrontiers.tradecaravan.TradeCaravanEntity caravan) {
+            var trade = com.newfrontiers.tradecaravan.TradeCaravanService.current().orElse(null);
+            if (trade != null && trade.isHostileToCaravan(mob, caravan)) {
+                return false; // keep the physical hostile caravan as current target
+            }
+        }
         if (cooldown > 0) {
             cooldown--;
             return false;
