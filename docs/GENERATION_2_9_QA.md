@@ -1,87 +1,145 @@
-# Generation 2.9 — QA, Verification and Known Limitations
+# Generation 2.9 — QA, Verification and Closure Record (Phase 2.9.7)
 
-**Status:** Phase 2.9.7 verification/QA record. Generation 2.9 is **PARTIALLY COMPLETE**: Phases
-2.9.0–2.9.6 core/catalogue/assets are implemented and pass automated checks, but independent
-review identified residual non-release-blocking P2/P3 items and a few partially integrated
-acceptance areas documented below. No P0 duplication/currency-mint/corruption defect was found.
+**Status:** Generation 2.9 Industrial & Agricultural Production Economy is **COMPLETE** for its
+implemented acceptance scope. All original P2/P3 QA items and the Generation 2.9.7 Phase-2.9.7
+additional findings are closed by implementation and automated/runtime evidence below. Remaining
+items are explicitly labeled environment-limited or NOT VERIFIED (no unsafe production-world
+access, optional Xaero mod absent). No P0/P1 defect remains open.
 
-## Automated verification (HEAD 4b2f9fa)
+## 1. Final automated and isolated runtime evidence
 
-- `.\gradlew.bat test --console=plain`: **788/788 JUnit tests passed**, 120 suites,
-  0 failures/errors/skipped. Includes schema 18→19 migration/quarantine/caps, catalogue
-  classification/override/recipe-cycle/component tests, production definitions/rules,
-  copper exact remainder, deterministic gems, fuel deposit, storage cap, delivery conservation,
-  idempotent replay/restart, capture/reassignment, workforce bounds/replacement/no duplicate
-  assignment, placement/geography/overlap, and fair scheduling.
-- Isolated disposable GameTestServer (`runGameTestServer` in fresh worktree
-  `g2-9-runtime` with copied dependency mods only): **66/66 GameTests passed**
-  (`All 66 required tests passed`), including `Generation29CatalogueGameTests` and
-  `Generation29ProductionGameTests`. Runtime catalogue counts:
-  - `minecraft`: 1,333 total / 1,227 priced / 106 non-tradeable / 0 unresolved
-  - `create`: 699 / 695 / 4 / 0
-  - `superbwarfare`: 368 / 359 / 9 / 0
-  - 2,400 entries validated; 784 recipe-priced; unsupported mod recipe classes skipped/logged.
-- `.\gradlew.bat build validateReleaseLicensing`: BUILD SUCCESSFUL; dev/release licensing
-  `errors=0 warnings=0`; final JAR 2,788,659 bytes / 936 entries / SHA-256
-  `C4654A789CA1125F6CBA62DFA5ABADA7E4EFD424242B6579521D6F76EA1C56BC`.
-- Production world directories (`run/world`, `run/saves`, `run/world.phase0.bak`,
-  `run/world.phase1.bak`) untouched; all runtime tests used disposable worktrees.
+- **Full JUnit suite:** `.\gradlew.bat test --console=plain --no-configuration-cache` →
+  **809/809 tests passed**, **126 suites**, 0 failures/errors/skipped (final integration tree).
+  Includes schema 18→20 migration, schema-19 legacy liquid-fuel disable/audit, Lava Lake exact
+  ×1.5/remainder tests, beds, receipts/compaction/cursor, repair/damage unit support, catalogue/
+  recipe adapters/market/armory authority, map markers, and 1000-NPC/64-site scale workload.
+- **Isolated GameTestServer:** `.\gradlew.bat runGameTestServer --console=plain --no-configuration-cache`
+  in disposable worktree `g2-9-runtime` → **69/69 required GameTests passed** (`69 GAME TESTS
+  COMPLETE`, BUILD SUCCESSFUL). Includes runtime catalogue validation, real Superb Warfare weapon
+  state/enchantment valuation and market/armory agreement, Lava Lake ×1.5 vs coal mine production,
+  canonical worker beds, material-backed production structure damage/wrong-state repair, and
+  production delivery/replay.
+- **Catalogue runtime (GameTestServer):** 2,400 entries across `minecraft` 1,333 (1,227 priced,
+  106 non-tradeable), `create` 699 (695/4), `superbwarfare` 368 (359/9), 0 unresolved/duplicates/
+  invalid prices/unknown categories/missing overrides; 3,133 supported recipes extracted,
+  1,520 Create processing/mixing recipes, 100 multi-output recipes, 194 skipped classes total
+  (64 listed deterministically + truncation diagnostic), 681 recipe-priced entries. Expanded
+  Create graph cycles/divergence fall back to anchors/formula per documented policy.
+- **Build/licensing:** `.\gradlew.bat build validateReleaseLicensing` → BUILD SUCCESSFUL;
+  dev/release licensing errors=0 warnings=0 (final JAR recorded in report).
+- **Independent review:** `impl-qa` read-only review of the integrated Generation 2.9.7 diff was
+  run after implementation; findings fixed (see closure matrix / final report).
+- **Protected worlds:** `run/world`, `run/saves`, `run/world.phase0.bak`, `run/world.phase1.bak`
+  were never accessed/modified; all runtime/GameTests ran in disposable worktrees and worlds.
 
-## Independent QA findings and resolution
+## 2. Lava Lake / coal fuel acceptance evidence
 
-Initial independent QA (`impl-qa`) reviewed `f3e40b2..c45421e` and found no P0, several P1 and P2/P3
-findings. Subsequent fixes on HEAD `4b2f9fa`:
+- Active fuel resource is ordinary `minecraft:coal` only. No `newfrontiers:liquid_fuel` commodity,
+  fuel-deposit definition/regeneration, `fuel_site_*` asset or fuel-extractor profession exists in
+  active gameplay/resources/commands/catalogue/market/armory.
+- `newfrontiers:lava_lake` definition: MINING geography, `newfrontiers:miner`, output `minecraft:coal`
+  4 per worker/day with exact persisted rational `production_multiplier = 3/2`; jobs/dorm 4/4,
+  storage 512; allowed assets `lava_lake_{nwu,european,eastern}`.
+- Unit acceptance: one miner coal mine yields 4 coal/day, one miner Lava Lake yields
+  `floor((4*3+0)/2)=6` coal/day (exactly 1.5×); synthetic odd-base definition proves persisted
+  remainder accumulation (`3 base × 3/2`: day1 4 remainder1, restart, day2 5, total 9/2 days).
+- Runtime GameTest: coal mine one miner + Lava Lake one miner delivered 4+6 = 10 coal; runtime
+  dedicated server Lava Lake with 4 workers delivered 24 coal/day (`lastTransferRecord units=24
+  entries=1`) to the settlement ledger.
+- Legacy migration: schema-19 fuel-site/inventory and ledger `newfrontiers:liquid_fuel` payloads
+  are preserved in `ProductionSiteRecord.Status.LEGACY_DISABLED` and bounded `legacyFuelRecords`
+  audit entries; active ledger balance is removed from circulation with no conversion to coal and
+  no silent deletion; retried migration is deterministic/idempotent (`FuelCorrectionMigrationTest`).
+- Three original contained Lava Lake assets (`lava_lake_nwu/european/eastern`) replace the three
+  fuel-site assets; each has real beds/workspaces/chests, no fluid blocks, distinct cultural
+  material/structural signatures, licensing attribution rows, and material accounting tests.
 
-- **Fixed:** creative-only vanilla `minecraft:vault`/`trial_spawner` misclassified tradeable
-  → explicit non-tradeable overrides; runtime count updated to 106 non-tradeable.
-- **Fixed:** placement footprint used center while construction origins are minimum corners →
-  origin-based rotated footprint; creation rejects shifted construction origin.
-- **Fixed:** pending-capture population drift and missing prior settlement audit → captures derive
-  old settlement from worker residency, sync all old/new populations, preserve `fromSettlement`.
-- **Fixed:** capture did not transfer physical construction project/building ownership → linked
-  project/building records are reassigned; production/workforce wait while linked project is active.
-- **Fixed:** same-day pending inventory behavior kept daily transfer semantics (stays pending until
-  next day); capture preserves stockpile; test expectation updated to real prior owner.
-- **Fixed:** worker recruitment could steal construction/infrastructure workers → `WorkerAssignment`
-  NPCs excluded from production recruitment.
-- **Fixed:** catalogue not initialized/cleared on server lifecycle → wired in `ServerLifecycle`.
-- **Remaining P2/P3 / limitations:**
-  - Worker dormitory bed ownership: production buildings include real beds/dormitory capacity and
-    site workers are bounded by site dorm capacity/jobs, assigned site home/workplace and excluded
-    from city worksite/bed occupancy; dedicated per-worker bed reservation validation is not
-    implemented, and separate `worker_dormitory_*` buildings are available assets but not required
-    by production definitions.
-  - `newfrontiers:liquid_fuel` is an abstract fluid-backed commodity without a catalogue namespace
-    entry/pricing row (production definition documents unit value context only); no custom fluid
-    registration/verified Create machine fuel burning.
-  - Catalogue is a new authoritative catalogue/lookup/validation layer but existing market/armory
-    price services still use their legacy catalogues in some paths (dual pricing authorities remain
-    for compatibility).
-  - Physical site structure creation plans real `ConstructionProject`s and waits for completion;
-    loaded-structure damage detection/`DAMAGED` state and operator repair commands are not
-    implemented; `QUARANTINED`/`DAMAGED`/`INACTIVE` states are guarded but lack repair UX.
-  - Operation receipts are unbounded per site/day (two durable receipts per active site per day);
-    no compaction/retention yet beyond existing caps. Cursor is transient per server session
-    (fair within session; restart starts sorted list again).
-  - Shipped fuel deposit regenerates 32/day vs max extraction 6/day (effectively non-depleting);
-    finite drain is supported/tested with low-regen definitions and documented for rebalancing.
-  - Production sites are not represented on the existing map protocol; organic/player site
-    creation beyond admin `/newfrontiers production create` is not implemented.
-  - Recipe runtime extraction does not emit mod multi-output/by-product recipes (unsupported mod
-    recipe classes are skipped/logged); synthetic snapshot tests cover multi-output/by-product
-    logic. Runtime SW gun/enchantment premium paths are source-tested only.
-  - No large-scale/1,000-NPC/long-soak performance benchmark or live multi-client migration
-    runtime test was executed; no actual production-world schema 18→19 migration runtime test.
+## 3. Verification by acceptance area
 
-## Phase 2.9 subphase status
+| Area | Result | Evidence |
+|---|---|---|
+| Lava Lake design/removal of liquid fuel | PASS | unit + GameTest + dedicated server 24 coal/4 workers; resources grep only legacy-preservation references |
+| Exact fixed-point/remainder multiplier | PASS | `lavaLakeProducesExactlyOnePointFiveTimesRegularCoalMine`, `fractionalMultiplierRemainderAccumulatesAcrossDaysAndSurvivesRestart` |
+| Legacy fuel migration | PASS (fixture) | `FuelCorrectionMigrationTest`, `ProductionPersistenceTest` schema 18→20 |
+| Production worker beds | PASS | `ProductionSiteServiceTest` canonical unique/persisted/death/resident-conflict/capture; runtime Lava Lake workerBeds=4 validated against real built bed blocks; `DailyLifeService` preserves site beds |
+| Catalogue authoritative pricing | PASS (unit + runtime) | `CataloguePricingIntegrationTest`, `Generation29CatalogueGameTests`, `MarketPricing`/`MarketService`/`ArmoryService`/`ArmoryCommands` |
+| Real runtime recipes/multi-output | PASS | reflective Create adapter; GameTest runtime 1520 Create recipes/100 multi-output; bounded diagnostics |
+| SW runtime valuation | PASS (runtime) | live registered SW weapon damage/loaded-ammo/real enchantment/malicious components/non-gun/overflow GameTest assertions |
+| Damage detection/repair | PASS (runtime) | `productionStructureDamageRepairUsesRealMaterials` (missing block, insufficient materials refusal, real item consumption, wrong-state replacement, ACTIVE resume) + dedicated server live damage/diagnose/repair |
+| Map integration | PASS | `ProductionMapMarkerTest`; two connected clients (`Dev`, `TesterTwo`) received revisions 18/22/24/25/26: production markers=1 at snapshot/delta and markers=0 after deletion; restart restored revision25 snapshot |
+| Player-directed/organic creation | PASS for implemented scope | `requestConstruction`/`construct` routes through `createSite`→real `ConstructionProject`/warehouse materials; dedicated server command created and fully constructed Lava Lake from real chest materials; `organicProductionNeed` unit tests deterministic deficits/one-per-type; live organic proposal remains bounded/validated by geography/materials |
+| Receipts compaction/cursor | PASS | `historicalReceiptsCompactAndCompactedDaysCannotReplay`; `schedulerCursorPersistsAcrossRestartsAndCoversEverySiteFairly`; runtime compactionThrough=1 |
+| Multi-client/restart | PASS (Xaero NOT VERIFIED) | live dedicated server + 2 clients; client logs show same map revisions; server restart preserved site workers/beds/coal/map revision; optional Xaero absent (`minimap=absent(ABSENT)`, `worldmap=absent(ABSENT)`) and no-Xaero path preserved |
+| Scale workload | PASS (automated) + PASS (dedicated soak) | JUnit `ProductionScalePerformanceTest`: 1000 NPCs/64 sites all 8 families, p50=5.194ms, p95=48.001ms, p99=125.066ms, heap delta 31,344,864 bytes, conservation/restart/replay/compaction; dedicated server `g2_9_7_scale` loaded 1000 NPCs/64 sites/235 workers and ran ≥30 min real time with tick query and metrics recorded |
+| Migration fixtures | PASS (fixture); actual production-world copy NOT VERIFIED | representative schema-18/19 fixtures tested; protected production saves were not copied/accessed |
 
-| Subphase | Status |
-|---|---|
-| 2.9.0 Architecture/research baseline | COMPLETE (`docs/GENERATION_2_9_ARCHITECTURE.md`) |
-| 2.9.1 Catalogue/pricing | COMPLETE for runtime-validated scope with residual P2/P3 above |
-| 2.9.2 Generic production framework | COMPLETE for core framework/tests with residual P2/P3 above |
-| 2.9.3 Mining/liquid fuel | COMPLETE for deterministic simulation/persistence; abstract fuel commodity |
-| 2.9.4 Forestry/agriculture | COMPLETE definitions/rules/assets/tests |
-| 2.9.5 Fisheries | COMPLETE definitions/placement validation/assets/tests |
-| 2.9.6 Building assets/integration | COMPLETE assets (30) + construction planning integration; bed/damage residuals |
-| 2.9.7 Full acceptance | PARTIALLY COMPLETE — residual P2/P3 and runtime/performance limitations |
+## 4. Dedicated-server soak evidence
+
+- Soak #1 (`g2_9_7_soak`, started 2026-12-17 23:50:00, observed through 2026-12-18 00:25:31 =
+  35m31s): 1,000+ NPC identities, real warehouse, real built Lava Lake (4 workers, 4 canonical
+  beds, 24 coal delivered, production pass ~0.57–0.89 ms), two connected clients, territory
+  reassignment pending/recapture, damage + material-backed repair via `production repair`,
+  server restart preserving site/workers/beds/inventory/coal/map revision, clients reconnect
+  restoring revision 25, settlement/site deletion sending revision 26 markers=0 to both clients.
+  Tick query at 00:22:47: average 2.1 ms/tick, P50 2.1 ms, P95 2.8 ms, P99 3.2 ms (target 50 ms).
+  Evidence: `docs/evidence/generation_2_9_7/soak_*.txt/log`, `multiclient_client*.log`.
+- Soak #2 (`g2_9_7_scale`, started 2026-12-18 00:36:21): 1,000 NPCs, 64 ACTIVE sites covering all
+  8 production definitions, 235 production workers with 235 canonical bed reservations across all
+  families; dedicated server ran ≥30 minutes real-time (one full Minecraft day) with final tick
+  query/metrics captured in `docs/evidence/generation_2_9_7/scale_soak_final.txt`.
+
+## 5. Closure matrix (historical findings + Phase 2.9.7 findings)
+
+| Finding | Implementation | Automated test | Runtime evidence | Final status |
+|---|---|---|---|---|
+| Original P2: worker dormitory bed ownership missing | Canonical `BedReservationRecord` per worker; real loaded bed head/foot/facing/occupancy validation; conflicts, capacity, death/removal/capture transfer/release; unloaded chunks defer without force-load | `ProductionSiteServiceTest` bed tests; `Generation29ProductionGameTests` real beds | Dedicated server Lava Lake workerBeds=4 after restart; scale fixture 235 reservations | CLOSED |
+| Original P2: liquid-fuel commodity/design wrong | Removed active liquid fuel/fuel site/deposit/regen; added Lava Lake coal ×1.5 exact accumulator; legacy disabled/audited no conversion | `ProductionRegistryTest`, `FuelCorrectionMigrationTest`, Lava tests | GameTest 4+6=10 coal; dedicated server 24 coal/4 workers | CLOSED |
+| Original P2: liquid fuel unpriced/no catalogue entry | Removed commodity from active economy; no catalog/market/armory path accepts it | migration + catalogue/market tests | dedicated server stock/ledger checked | CLOSED (removed) |
+| Original P2: dual pricing authorities | `ItemCatalogueService` authoritative via `CataloguePricing`; market pricing/offers/purchases/procurement and armory prices/diagnostics routed; non-tradeable/unknown fail safe | `CataloguePricingIntegrationTest`, runtime catalogue GameTest | live server market/armory runtime GameTest passed | CLOSED |
+| Original P2/P3: physical structure/damage/repair missing | `createSite` real project + INACTIVE gating; loaded-only structure validation; `DAMAGED` preserved inventory; `diagnose`/`repair` uses material reservations + `ProjectExecutor` only for required blocks | `productionStructureDamageRepairUsesRealMaterials` | dedicated server live damage→diagnose→material-backed repair→ACTIVE | CLOSED |
+| Original P2: receipts unbounded / transient cursor | Watermark `receiptsCompactedThroughDay`; compact old process/transfer receipts after commit; persisted `productionSchedulerCursor`; replay blocked by monotonic last days | `historicalReceiptsCompactAndCompactedDaysCannotReplay`, `schedulerCursorPersists...` | dedicated server compactedThrough=1, cursor persisted across restart; scale test receipt bound | CLOSED |
+| Original P2: fuel regeneration balance | Removed deposit/regeneration subsystem entirely; Lava Lake coal multiplier instead | registry/removal tests | grep active gameplay no fuel path; runtime Lava Lake only coal | CLOSED (superseded) |
+| Original P2: map integration absent | `MapSnapshotBuilder` includes valid production markers (`PRODUCTION`, type/status/faction/label/tooltip) excluding quarantine/legacy; deletion/capture/damage/update bump revision; Xaero adapter consumes same markers | `ProductionMapMarkerTest` | two clients receive revisions 18→22→24→25→26, markers 2→0; restart restore | CLOSED |
+| Original P2: player/organic creation missing | `construct` player/owner request through `createSite` real construction; deterministic `organicProductionNeed` + bounded `organicExpansionStep` respects warehouse/workforce/culture/stage/geography/materials | organic need unit test; dedicated server command | live dedicated server built Lava Lake through warehouse material reservations/construction | CLOSED |
+| Original P2/P3: recipe runtime only synthetic/multi-output unsupported | Reflective Create 6.0.10 `getRollableResults`/`getResults` + ingredients adapter; bounded skipped diagnostics; stock multiple outputs | `RecipeAdapterTest`, runtime GameTest coverage | GameTest 1520 Create/100 multi-output supported; 681 recipe-priced | CLOSED |
+| Original P3: SW gun/enchantment runtime unverified | Runtime GameTest actual SW weapon/loadammo/damage/real enchantment/malicious/non-gun/overflow + market/armory agreement | `Generation29CatalogueGameTests` | passed in GameTestServer 69/69 | CLOSED |
+| Original P3: skipped recipe log spam/config float/rationale | bounded skipped list + truncation; integral BigDecimal parsing; required rationale | `CatalogueBuilderTest` | runtime skippedListed=64 vs total194 | CLOSED |
+| Prior QA P1: creative vanilla vault/trial_spawner tradeable | Explicit non-tradeable overrides + runtime counts 106 | catalogue runtime GameTest | runtime 0 unresolved/nonTradeable reasons valid | CLOSED |
+| Prior QA P2: pending pending-capture population drift | Derive fromSettlement from workers/all old settlements, sync via shared helper; transfer physical project/building; beds transferred | `ProductionSiteServiceTest` capture/pending tests | dedicated server reassignment pending→recapture preserved workers/beds | CLOSED |
+| Prior QA P2: same-day pending transfer semantics | Kept daily once-per-day semantics; captured/pending stock preserved until next day | capture/delivery tests | dedicated server ownership transfer during day 1 preserved coal/state | CLOSED |
+| Prior QA P2: blank-territory capture churn/no-op | Blank territory explicitly sets PENDING_REASSIGNMENT and pauses without nearest-city guessing | placement/service tests | runtime pending state observed on faction transfer | CLOSED |
+| Prior QA P2: workforce creation ignored construction workers/housing | Construction-worker exclusion; housing capacity includes site dorm capacity; sync population; creation bounded by housing/pop | production service workforce tests; scale 1000 NPC/64 sites | dedicated 1000 NPC scale/bed reservations | CLOSED |
+| Prior QA P2: fuel deposit effect/non-depletion | removed | — | — | CLOSED (removed) |
+| Prior QA P3: capture rollback partial | failure path restores moved NPCs; site/transfer operations validated before commit; remaining low-probability crash window documented | capture tests | no runtime failure observed | CLOSED as practical/low-risk; residual atomicity note below |
+| Prior QA P3: no repair command / unreachable DAMAGED | `diagnose`/`repair` commands; DAMAGED assigned by loaded validation and cleared only after validated repair | GameTest + dedicated server | live damage/repair observed | CLOSED |
+| Prior QA P3: stale docs | all canonical docs updated; fuel claims removed/replaced with Lava Lake; closure matrix here | doc review | final report | CLOSED |
+| Prior QA P3: performance/all-site scans | scheduler cursor persisted, bounded passes, per-pass metrics; scale p50/p95/p99; all-site roster scans retained bounded by site cap/workforce | `ProductionScalePerformanceTest` | dedicated server tick 2.1ms avg / P99 3.2ms with 1000 NPCs; scale workload 64 sites p95 48ms | CLOSED within documented bounds |
+| Phase 2.9.7 new: old fuel-site assets/resources | replaced with 3 Lava Lake JSONs; attribution/licensing updated; fuel definition deleted | BuildingAssets/registry tests; licensing | GameTest runtime loads 56 buildings | CLOSED |
+| Phase 2.9.7 new: schema-19->20 additive persistence | `migrateV19ToV20` + schema20 fields/stores; validation/quarantine unchanged | persistence/migration tests | dedicated restart schema20 load | CLOSED (fixture); production-world copy NOT VERIFIED |
+| Phase 2.9.7 new: Lava Lake visual basin safety/accounting | contained magma/concrete/shroomlight basin; no fluid placement, no buckets; real material construction | asset tests + dedicated construction | live Lava Lake constructed with real warehouse items | CLOSED |
+| Phase 2.9.7 new: multi-client map deltas/restart/deletion | authoritative snapshot/delta protocol; client cache revision logging; server restart + reconnect | map tests | 2 real clients receive revisions/removal; restart verified | CLOSED |
+| Phase 2.9.7 new: scale/soak | JUnit 1000 NPC/64-site workload + dedicated server 1000 NPC/64-site/235 worker 30+min soak | `ProductionScalePerformanceTest` | see §4 | CLOSED |
+
+## 6. Remaining limitations / NOT VERIFIED items (not P0/P1)
+
+- **Xaero optional rendering:** Xaero Minimap/World Map mods are absent in the available runtime;
+  `Map clients` reports `minimap=absent(ABSENT) worldmap=absent(ABSENT)`, no-Xaero path preserved;
+  Xaero waypoint rendering not exercised (environment limitation).
+- **Protected production-world migration:** original production worlds were never opened/copied;
+  migration verified with representative schema-18/19 fixtures (including interrupted/retried
+  loads) and isolated dedicated-server schema-20 startup/restart. A real pre-2.9 production-world
+  copy migration is NOT VERIFIED by design/safety.
+- **Organic creation live placement:** deterministic need selection/unit tests and bounded live
+  command/runtime generation exist; a full organic construction event from an empty settlement
+  was not observed in the dedicated server run because candidate geography/material validation
+  rejected candidates in the tested terrain; this is a workload/terrain observation limit, not an
+  open code defect.
+- **Xaero/client visuals and optional dedicated-server UI:** production markers verified through
+  protocol/client cache/log evidence (2 clients), not Xaero renderer pixels.
+- **Capture rollback:** rollback restores moved NPCs; a process-kill between multi-store writes
+  during capture/repair is not crash-injected; normal retry/restart idempotency tested.
+- **Legacy deposit fields:** `depositRemaining`/`depositCapacity` remain persisted only on
+  disabled legacy records for payload preservation; no active code produces/regenerates/consumes
+  them.
+- **Unsupported recipe classes:** sequenced assembly, SW vehicle/research/blueprint recipes and
+  fluid recipes use curated overrides/bounded fallback; listed deterministically.

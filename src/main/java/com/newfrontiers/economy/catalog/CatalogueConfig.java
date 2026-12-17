@@ -250,8 +250,7 @@ public final class CatalogueConfig {
                 CatalogueCategory category = object.has("category")
                         ? parseCategory(requireString(object, "category"), "overrides")
                         : null;
-                String rationale = object.has("rationale")
-                        ? requireString(object, "rationale") : "curated price override";
+                String rationale = requireString(object, "rationale");
                 if (rationale.isBlank()) {
                     throw new IllegalArgumentException("override rationale must not be blank for " + id);
                 }
@@ -477,23 +476,24 @@ public final class CatalogueConfig {
     }
 
     private static int requireInt(JsonElement element, String context) {
-        try {
-            if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
-                throw new IllegalArgumentException(context + " must be an integer");
-            }
-            return element.getAsInt();
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(context + " must be an integer");
+        long value = requireLong(element, context);
+        if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException(context + " must be a 32-bit integer");
         }
+        return (int) value;
     }
 
     private static long requireLong(JsonElement element, String context) {
         if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
-            throw new IllegalArgumentException(context + " must be a number");
+            throw new IllegalArgumentException(context + " must be an integer");
         }
         try {
-            return element.getAsLong();
-        } catch (NumberFormatException e) {
+            java.math.BigDecimal decimal = element.getAsBigDecimal();
+            if (decimal.stripTrailingZeros().scale() > 0) {
+                throw new IllegalArgumentException(context + " must be an integral number");
+            }
+            return decimal.longValueExact();
+        } catch (ArithmeticException | NumberFormatException e) {
             throw new IllegalArgumentException(context + " must be an integer");
         }
     }
