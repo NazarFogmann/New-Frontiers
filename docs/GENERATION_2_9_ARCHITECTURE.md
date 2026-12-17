@@ -73,7 +73,7 @@ Superb Warfare 0.8.9.2 (verified mod id/namespace `superbwarfare`), Kotlin for F
   directories must be deliberately classified. Code GPL-3.0-or-later; original JSON assets
   CC-BY-SA-4.0; no third-party Create/SW assets/code may be copied.
 
-## 2. Proposed data model (schema 19, additive)
+## 2. Proposed data model (schema 19, extended additively to schema 20 in Phase 2.9.7)
 
 All new persistent stores are owned by `NewFrontiersWorldData` with `migrateV18ToV19`, backup
 preservation, per-record validation/quarantine, bounded lists/maps and settlement deletion/
@@ -90,8 +90,10 @@ destruction cleanup.
     (sorted bounded entries, positive amounts), `copperRemainder`/production accumulator state,
     `lastProcessedDay`, `lastTransferDay`, `pendingTransferDay`, `createdTick`, `updatedTick`,
     `seed` derived from id for deterministic by-product rolls;
-  - fuel/deposit state for liquid-fuel sites: `depositRemaining`/`depositCapacity` persisted and
-    bounded regeneration per day (finite/controlled model; no world-block draining requirement).
+  - schema 20 adds `productionRemainder` (exact fixed-point/3:2 accumulator for Lava Lake),
+    `receiptsCompactedThroughDay` (durable compaction watermark), persisted scheduler cursor
+    `productionSchedulerCursor`, and `legacyFuelRecords` audit entries. Legacy deposit fields are
+    retained verbatim on disabled legacy records only; no active deposit simulation/regeneration exists.
 - **`productionOwnershipTransfers`** bounded audit list: deterministic id, siteId, fromFaction/
   toFaction, fromSettlement/toSettlement, territoryRevision/ownershipRevision, tick, source,
   inventory summary/outcome.
@@ -106,10 +108,10 @@ destruction cleanup.
   (`data/newfrontiers/production/*.json`) loaded by a validated `ProductionRegistry` (fallback
   to previous valid registry on error, like `BuildingRegistry`): type, category, outputs/by-products
   (ItemResource ids, per-worker/day rates/counts), workforce jobs, dormitory capacity, storage
-  capacity, geography requirement (`FOREST`, `MINING`, `FUEL_DEPOSIT`, `FARMLAND`, `PASTURE`,
-  `RIVER`, `OCEAN`), culture-compatible building ids, fuel deposit bounds/regeneration, special
-  rules (copper 1:5 ratio, gem probabilities and seeds). All generated values are deterministic
-  and validated positive/bounded.
+  capacity, geography requirement (`FOREST`, `MINING`, `FARMLAND`, `PASTURE`, `RIVER`, `OCEAN`),
+  culture-compatible building ids, exact rational `production_multiplier` (3/2 for Lava Lake),
+  special rules (copper 1:5 ratio, gem probabilities and seeds). All generated values are
+  deterministic and validated positive/bounded. The only fuel commodity is ordinary `minecraft:coal`.
 
 ### Production-site state machine
 
@@ -173,7 +175,7 @@ job/dormitory capacity. No state change deletes stored goods except explicit gua
 ### Workforce/housing/profession policy
 
 - New profession ids (normalized content ids): `newfrontiers:lumberjack`, `newfrontiers:miner`,
-  `newfrontiers:fuel_extractor`, `newfrontiers:farmer`, `newfrontiers:rancher`,
+  `newfrontiers:farmer`, `newfrontiers:rancher`,
   `newfrontiers:fisher` (optionally `newfrontiers:mill_worker`). Combat/armory `NpcRole` remains
   separate from civilian profession.
 - Production workers remain parent-settlement residents (`NpcRecord.settlementId = owner`),
@@ -242,11 +244,15 @@ data lives in `ProductionRegistry` JSON definitions:
 - **Iron mine:** `minecraft:raw_iron` + copper by-product exact cumulative 20% (integer
   remainder accumulator; 100 iron => 20 copper regardless of batch size) + rare lapis/gold/
   diamond probabilities (e.g. lapis 1%, gold 1.5%, diamond 0.5%); miner workers.
-- **Fuel site:** custom generated deposit represented as `newfrontiers:liquid_fuel` abstract
-  fluid-backed commodity stored in site fuel deposit state/inventory (no custom fluid registry
-  required; optional Create `fluid_tank`/`fluid_pipe` visual blocks; no vanilla lava-lake
-  dependency, no world-block draining exploit); finite deposit capacity + bounded daily
-  regeneration; fuel_extractor workers; priced commodity.
+- **Lava Lake:** normal coal-producing industrial facility (`newfrontiers:lava_lake`) with three
+  original cultural building assets (`lava_lake_nwu/european/eastern`) containing contained
+  glowing visual basins (magma blocks/concrete/shroomlight; no actual lava fluid placement, no
+  fluid subsystem, no buckets consumed). It produces ordinary `minecraft:coal` at exactly 1.5?
+  the regular coal mine rate through a persisted exact 3/2 remainder accumulator
+  (`produced = floor((base*3 + remainder)/2)`, `remainder = (base*3 + remainder) % 2`), equivalent
+  workforce/geography/storage/scheduling/delivery semantics, no secondary resource. The old
+  liquid-fuel/fuel-deposit concept is removed from active gameplay; schema-19 legacy fuel payloads
+  are preserved disabled/quarantined with audit records and never converted to coal.
 - **Wheat farm:** `minecraft:wheat`, farmland geography, farmer workers.
 - **Dairy:** `minecraft:milk_bucket` (fluid-backed output commodity), pasture/dairy geography,
   rancher workers.
@@ -313,14 +319,14 @@ informed original New Frontiers designs (concepts only; no assets copied):
   checks read loaded chunks and defer/report UNKNOWN when unloaded.
 - **Licensing:** new data resource directories added to validator `functional_prefixes` and
   `REUSE.toml`; all Java files SPDX GPL header; building JSON attribution updated.
-- **Migration:** additive schema 19 only via `migrateV18ToV19`; preserve schema-18 data;
+- **Migration:** additive schema 19 via `migrateV18ToV19`, extended by schema 20 `migrateV19ToV20` (scheduler cursor, legacy fuel audit, production remainder/compaction watermark); preserve schema-18/19 data;
   quarantine malformed production records; never mint defaults; test fixture migration/reload.
 
 ## 7. Phased implementation plan
 
 - 2.9.0 Audit/design (this document) — COMPLETE.
 - 2.9.1 Full item catalogue/pricing + validation/report + component policy + tests.
-- 2.9.2 Schema 19 + generic production site records/definitions/inventory/scheduler/daily
+- 2.9.2 Schema 19/20 + generic production site records/definitions/inventory/scheduler/daily
   production/delivery/receipts/capture/reassignment/workforce/dormitory + commands/tests.
 - 2.9.3 Mining (coal/iron, copper exact remainder, gems) and liquid fuel deposit commodity.
 - 2.9.4 Forestry/sawmill and wheat/dairy/meat agriculture definitions + integration.

@@ -131,10 +131,14 @@ Resource: `src/main/resources/data/newfrontiers/market/item_catalogue_overrides.
 - Multiple outputs and counts are represented in `RecipeSnapshot.RecipeDef`; by-products are
   additional outputs after the primary product. Ingredient groups encode OR alternatives (tags /
   multiple items) combined with AND across groups.
-- Any other recipe class (including unknown mod recipe classes such as Create processing/mixing
+- Reflective Create 6.0.10 processing/mixing adapters (`ReflectiveRecipeAdapter`) read
+  `getRollableResults()`/`getResults()` plus `getIngredients()` without compile-time mod imports,
+  including multi-output/by-product recipes; stochastic outputs are conservatively scaled.
+  Unsupported classes (e.g. sequenced assembly, smithing trim, unsupported SW vehicle/research
   recipes), extraction exceptions, empty/dynamic results, unresolved ingredients and recipes with
-  no ingredients are skipped and recorded in `RecipeSnapshot.skipped()` (reported sorted as
-  `recipeSkipped`). Recipe extraction never force-loads chunks or touches world state.
+  no ingredients are skipped and recorded in bounded `RecipeSnapshot.skipped()` (first 64 sorted
+  entries plus `recipeSkippedTruncated` count in the report). Recipe extraction never force-loads
+  chunks or touches world state.
 
 `RecipeValuator` rules (`RecipeSnapshot` pure input, usable in unit tests without mod jars):
 
@@ -257,25 +261,30 @@ market, armory and pricing services are unchanged.
   reasons, recipe-priced items > 0, representative anchors (bread 5, glock_17 280), hidden SW
   items non-tradeable, lookup/value sanity.
 
-## 8. Integration points and limitations
+## 8. Integration points and limitations (Phase 2.9.7 update)
 
-- Integration points: future market/armory/production code can use `ItemCatalogueService.current()`
-  / `ensure(server)` for prices and `CatalogueLookup` for `ItemResource`/`ItemStack` valuations.
-  `ServerLifecycle` was not edited in this phase (ownership boundary); automatic startup logging
-  happens on the first lazy `ensure(server)` call (command or GameTest), so the orchestrator may
-  add an explicit startup `ItemCatalogueService.ensure(server)` call if desired.
-- Recipe extraction from the live server (`RecipeManager`) is defensive/reflective and compiled,
-  but the GameTest that executes it against Create/Superb Warfare was not run in this phase's
-  local Gradle test task (GameTests require `runGameTestServer`). Unit tests cover the pure
-  snapshot valuation; extraction diagnostics report any unsupported mod recipe class rather than
-  failing.
-- `SmithingTrimRecipe` and non-vanilla recipes (Create processing/mixing/pressing, etc.) are not
-  used for derivation; their outputs rely on curated overrides/category anchors. Mod items whose
-  ids are not in the curated JSON are still classified via namespace heuristics (`create` ->
-  `CREATE_COMPONENT`/`MACHINERY`, `superbwarfare` -> `WEAPON`/`AMMUNITION`/`ATTACHMENT`/`ARMOR`/
-  `MILITARY`, unknown -> `OTHER`) and positive formula/default prices.
-- The component enchantment rule is implemented with bounds but has no unit test using the
-  data-driven enchantment registry (bootstrap does not populate it); the gun-state premium path
-  is only active with the Superb Warfare bridge and falls back safely otherwise.
-- No new economic gameplay, physical conversion, custom currency, schema migration or changes to
-  persistence/stock/armory/market/building/production code were introduced.
+- `ItemCatalogueService` is wired into `ServerLifecycle` at server start/stop and is the runtime
+  authoritative pricing/tradeability source. `CataloguePricing` provides `unitPrice(itemId, fallback)`:
+  when the service is active, tradeable entries return catalogue prices and non-tradeable or
+  unregistered ids return empty; the legacy fallback is consulted only when no catalogue service is
+  initialized (static unit-test contexts).
+- `MarketPricing`, `MarketService` (raw offers, finished-item offers/purchases, pending price checks,
+  military procurement) and `ArmoryService` procurement/pricing diagnostics use `CataloguePricing`;
+  `FinishedItemCatalog` and `ArmoryCatalog` remain curated eligibility/role tables, not conflicting
+  runtime price authorities. Non-tradeable entries are rejected/skipped across consumers and
+  unregistered items fail safely; overflow-safe multiplication is preserved.
+- Runtime recipe extraction supports vanilla shaped/shapeless/cooking/stonecutting/smithing-transform
+  recipes plus reflective Create 6.0.10 processing/mixing/multi-output recipes. Actual GameTest
+  evidence: supported recipes 3133, Create supported 1520, multi-output 100, skipped total 194
+  (64 listed + truncation diagnostic), 681 recipe-priced entries; the expanded Create graph adds
+  legitimate cycles/divergence that fall back safely to anchors/formula per policy.
+- `Generation29CatalogueGameTests` validates real runtime SW weapon/component/gun-state/enchantment
+  valuation, malicious/oversized component safety, and market/armory agreement with the catalogue.
+  Unsupported recipe classes remain curated/fallback-priced; no display-name/creative-tab pricing.
+- Local unit suite at Phase 2.9.7 integration: 807 JUnit tests / 124 suites passing (including
+  catalogue pricing integration and recipe adapter tests). Runtime `runGameTestServer`: 69/69
+  GameTests passing in an isolated worktree.
+- Remaining limitations: unsupported mod recipe classes (sequenced assembly, SW vehicle/research
+  recipes, fluid recipes) use curated/fallback pricing; Xaero is absent in the available runtime so
+  optional Xaero rendering is NOT VERIFIED; runtime live recipe values are validated for coverage
+  and agreement rather than every recipe individually.

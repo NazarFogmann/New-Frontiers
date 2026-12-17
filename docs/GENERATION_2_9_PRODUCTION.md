@@ -1,14 +1,12 @@
 # Generation 2.9 — Production Sites Core (Phases 2.9.2–2.9.5)
 
-Owner: `impl-persistence`. Scope: schema 19 additive persistence, production definitions,
+Owner: `impl-persistence`. Scope: schema 20 (19->20 additive) persistence, production definitions,
 generic site service, daily production/delivery, territory capture/reassignment, workforce
 reconciliation, placement validation, commands, lifecycle wiring and regression tests.
 
-## Persistent model (schema 19)
+## Persistent model (schema 20)
 
-`NewFrontiersWorldData.CURRENT_SCHEMA_VERSION` is `19`. `migrateV18ToV19` is a pure NBT transform
-that preserves every schema-18 field and adds empty lists `productionSites` and
-`productionOwnershipTransfers`. Existing backup-before-write/fail-closed load paths are unchanged:
+`NewFrontiersWorldData.CURRENT_SCHEMA_VERSION` is `20`. `migrateV18ToV19` preserves schema-18 data and adds empty production stores; `migrateV19ToV20` adds `productionSchedulerCursor`, `legacyFuelRecords`, and schema-20 site fields (`productionRemainder`, `receiptsCompactedThroughDay`), disabling legacy `newfrontiers:fuel_site` records while preserving their original payload. The complete schema-18->20 chain is tested. Existing backup-before-write/fail-closed load paths are unchanged:
 wrong-type production store tags fail closed into read-only protection, non-compound entries are
 quarantined, duplicate ids/malformed records are rejected into the bounded `rejected` store, and an
 unknown owner settlement converts the loaded site into `QUARANTINED` while preserving its inventory,
@@ -16,12 +14,14 @@ accumulators, ownership ids and worker roster for operator repair.
 
 - **`ProductionSiteRecord`** (immutable, validated): UUID id, typeId, dimension, position,
   buildingId, rotation (0..3), factionId, nullable ownerSettlementId, cultureId, status
-  (`ACTIVE`, `INACTIVE`, `PENDING_REASSIGNMENT`, `QUARANTINED`, `DAMAGED`), siteRevision,
-  ownershipRevision, bounded `lastTransferRecord`, sorted unique bounded `workerNpcIds` (<=64),
-  dormitoryCapacity/workplaceJobs (0..16), storageCapacity (1..1,000,000), sorted positive
-  `inventory` (`Map<ItemResource,Long>`, total <= storageCapacity), copperRemainder (0..4),
-  depositRemaining/depositCapacity, lastProcessedDay/lastTransferDay/pendingTransferDay (>=-1),
-  createdTick/updatedTick and bounded message.
+  (`ACTIVE`, `INACTIVE`, `PENDING_REASSIGNMENT`, `QUARANTINED`, `DAMAGED`, `LEGACY_DISABLED`),
+  siteRevision, ownershipRevision, bounded `lastTransferRecord`, sorted unique bounded
+  `workerNpcIds` (<=64), dormitoryCapacity/workplaceJobs (0..16), storageCapacity (1..1,000,000),
+  sorted positive `inventory` (`Map<ItemResource,Long>`, total <= storageCapacity), copperRemainder
+  (0..4), productionRemainder (exact 3/2 Lava Lake accumulator), receiptsCompactedThroughDay
+  (monotonic receipt watermark), legacy depositRemaining/depositCapacity (frozen payload only),
+  lastProcessedDay/lastTransferDay/pendingTransferDay (>=-1), createdTick/updatedTick and bounded
+  message. `productionSchedulerCursor` and `legacyFuelRecords` are additive root stores.
 - **`ProductionOwnershipTransferRecord`**: deterministic id
   `UUID.nameUUIDFromBytes("newfrontiers:production-ownership-transfer:"+siteId+":"+newRevision)`,
   siteId, from/to faction, nullable from/to settlement, increasing from/to ownership revisions,
@@ -43,7 +43,7 @@ rejects a candidate with errors while retaining the previous registry. Nine ship
 | `newfrontiers:sawmill` | FOREST | `newfrontiers:lumberjack` | oak_log 4, spruce_log 2, oak_planks 2 | 4/4 | 512 | NONE |
 | `newfrontiers:coal_mine` | MINING | `newfrontiers:miner` | coal 4 | 4/4 | 512 | gems lapis 200bp, gold 100bp, diamond 25bp |
 | `newfrontiers:iron_mine` | MINING | `newfrontiers:miner` | raw_iron 4 | 4/4 | 512 | copper 20% exact remainder; gems 100/150/50bp |
-| `newfrontiers:fuel_site` | FUEL_DEPOSIT | `newfrontiers:fuel_extractor` | liquid_fuel 3 | 2/2 | 512 | deposit cap 512, regen 32/day |
+| `newfrontiers:lava_lake` | MINING | `newfrontiers:miner` | coal 4 ? exact 3/2 multiplier = 6 per worker/day | 4/4 | 512 | exact persisted remainder accumulator; no secondary output |
 | `newfrontiers:wheat_farm` | FARMLAND | `newfrontiers:farmer` | wheat 6 | 4/4 | 512 | NONE |
 | `newfrontiers:dairy_farm` | PASTURE | `newfrontiers:rancher` | milk_bucket 3 | 3/3 | 256 | NONE |
 | `newfrontiers:meat_ranch` | PASTURE | `newfrontiers:rancher` | beef 2, porkchop 2, chicken 1 | 3/3 | 256 | NONE |
@@ -71,11 +71,15 @@ capture/reassign -> workforce reconcile -> bounded missed-day production -> once
   still advance `lastProcessedDay` without output. Outputs are integer per-worker/day totals;
   storage cap accepts resources in deterministic sorted resource-id order and discards excess
   without crediting it. Iron copper uses `(copperRemainder + ironProduced) / 5` copper and
-  `% 5` persisted remainder. Gem rolls use `java.util.Random` seeded by
-  `hash(siteId, day, gemKey)` and are recorded with the day receipt so they never reroll. Fuel
-  deposits regenerate `min(capacity, remaining + regen)` then produce at most `depositRemaining`.
-  Each processed day persists the site record and `production:<siteId>:day:<day>:process`
-  receipt together; reprocessing the day is skipped.
+  `% 5` persisted remainder. Lava Lake applies its exact rational multiplier per day
+  (`(base*numerator + remainder)/denominator`, remainder persisted; 4 coal per worker base ? 3/2 =
+  6 coal per worker/day, identical workforce/storage/scheduling/delivery to the coal mine). Gem
+  rolls use `java.util.Random` seeded by `hash(siteId, day, gemKey)` and are recorded with the day
+  receipt so they never reroll. No liquid-fuel deposit simulation/regeneration exists. Each
+  processed day persists the site record and `production:<siteId>:day:<day>:process` receipt
+  together; reprocessing the day is skipped. After delivery commits, historical day receipts below
+  the durable `lastProcessedDay`/`lastTransferDay` watermarks are compacted; watermarks permanently
+  prevent compacted days from re-running and minting inventory.
 - **Delivery:** after production, once per processed day when inventory is nonempty and the owner is
   active/non-quarantined/territory-matching, the ledger is cloned with
   `StockLedger.fromTag(ledger.toTag())`, one deterministic transaction UUID
@@ -112,28 +116,45 @@ capture/reassign -> workforce reconcile -> bounded missed-day production -> once
   site cap config, faction territory at the target chunk, non-overlap with existing production
   sites, settlement building/project footprints and settlement centre exclusion boxes, then loaded
   terrain via `ServerTerrainProbe`. Pure `PlacementValidator` + `TerrainProbe` cover:
-  FOREST log/leaf density in a bounded 8-block horizontal box, MINING/FUEL_DEPOSIT solid non-water
+  FOREST log/leaf density in a bounded 8-block horizontal box, MINING solid non-water
   ground, FARMLAND/PASTURE solid non-water soil, RIVER/OCEAN nearby water plus river/ocean biome
   path. New sites initialize buildingId by culture, rotation 0, `ACTIVE`, current days, empty
-  roster, and fuel deposit = definition capacity.
+  roster, and `INACTIVE` status until real construction completion. `physicalSiteReady` gates
+  production/workforce on completed linked construction project/building; structure validation
+  only runs in loaded chunks and marks genuinely mismatched sites `DAMAGED`; operator
+  `/newfrontiers production diagnose|repair` plans a material-backed repair project for only the
+  missing/invalid required blocks using real warehouse materials/reservations and existing
+  `ProjectExecutor`, resuming only after validation passes. `construct` supports player-directed
+  requests (settlement owner or permission 4/admin) through the same construction pipeline;
+  deterministic organic expansion (`organicProductionNeed` + bounded pass) proposes a justified
+  missing-capacity facility only after real warehouse/workforce/geography checks. Worker dormitory
+  beds are canonical durable `BedReservationRecord`s validated against real loaded bed blocks
+  (head/foot/facing/occupancy), unique per worker, conflict-checked against ordinary residents,
+  transferred on capture and released on death/removal/site deletion; `createSite` plans the real
+  `ConstructionProject` and initial status is `INACTIVE` until completion.
 
 ## Commands, lifecycle, licensing
 
-`/newfrontiers production list|inspect <id>|create <settlement> <type> <x> <y> <z>|reconcile|transfers|metrics`
+`/newfrontiers production list|inspect <id>|create|construct <settlement> <type> <x> <y> <z>|propose <settlement>|diagnose <id>|repair <id> [blocks]|reconcile|transfers|metrics`
 (permission level 2). `ServerLifecycle` starts/stops the service alongside other simulation
 services. `tools/validate_licensing.py` and `REUSE.toml` classify `data/newfrontiers/production/**`
 as GPL functional game data.
 
 ## Verification
 
-`ProductionPersistenceTest`, `ProductionRegistryTest`, `ProductionPlacementTest` and
-`ProductionSiteServiceTest` cover schema 18->19 migration/reload, quarantine/fail-closed/duplicate/
-cap/unknown-owner/deletion audit, definitions contract, placement geography/territory/overlap,
-production scaling, copper remainder, deterministic gems, fuel deposit, storage cap, delivery
-conservation/idempotency/pending, capture/pending reassignment with save/load, workforce
-reconciliation/creation bounds/dead replacement/no duplicate assignments, and fair cursor
-scheduling. `Generation29ProductionGameTests` drives a live GameTest server through worker
-creation, production, delivery and replay.
+`ProductionPersistenceTest`, `ProductionRegistryTest`, `ProductionPlacementTest`,
+`ProductionSiteServiceTest`, `FuelCorrectionMigrationTest`, `ProductionMapMarkerTest`,
+`ProductionScalePerformanceTest` cover schema 18->20 chain, schema-19 legacy fuel disable/audit
+without conversion, reload/quarantine/fail-closed/caps/deletion audit, definitions/multiplier
+contract, placement geography/territory/overlap, Lava Lake ?1.5 vs coal mine, fractional remainder
+accumulation/restart, copper remainder/gems/storage cap, delivery conservation/idempotency/pending,
+capture/reassignment, canonical worker beds/restart/capture/death/resident conflict, receipt
+compaction/non-replay, persisted fair scheduler cursor across restarts, organic need selection,
+map marker inclusion/capture/removal, and a 1000-NPC/64-site scale workload.
+`Generation29ProductionGameTests` drives a live GameTest server through worker bed validation,
+Lava Lake ?1.5 production vs coal mine, material-backed structure damage/repair (missing + wrong
+state + insufficient materials), delivery and replay; `Generation29CatalogueGameTests` validates
+runtime catalogue/recipe/SW valuation and market/armory pricing agreement.
 
 ## Known limitations (updated at Phase 2.9.7)
 
@@ -141,9 +162,19 @@ creation, production, delivery and replay.
   server/construction service is available) and production/workforce wait for linked project
   completion; live structure damage detection/`DAMAGED` repair UX is not implemented. Models use
   bounded abstract stock/terrain checks and do not spawn livestock entities.
-- Fuel is the abstract `newfrontiers:liquid_fuel` commodity, not a registered fluid.
-- Production workers are excluded from city daily-life worksite/bed assignment and urban occupancy;
-  workers are bounded by site dormitory/job capacity and pinned to the site home/workplace.
-  Per-worker physical bed reservation validation and use of separate `worker_dormitory_*` assets are
-  not yet wired; production building assets themselves include beds matching residential capacity.
-- See `docs/GENERATION_2_9_QA.md` for residual P2/P3 items, QA closure and verification counts.
+- Active fuel is only `minecraft:coal`; no liquid-fuel commodity, deposit/regeneration or custom
+  fluid exists. Legacy schema-19 fuel payloads are preserved disabled with audit records and are
+  never converted to coal. Physical Lava Lake basins use contained magma/concrete/shroomlight
+  visuals (no lava fluid blocks or fluid subsystem).
+- Production workers keep canonical bed reservations and are excluded from city daily-life/urban
+  occupancy. Recovery of a missing bed while its chunk is unloaded is deferred (never force-loaded);
+  loaded missing/occupied beds trigger reassignment/release. The three separate
+  `worker_dormitory_*` assets remain optional catalogue assets; production buildings include real
+  beds matching dormitory capacity.
+- Production sites are in the authoritative map snapshot/delta protocol with `PRODUCTION` markers;
+  Xaero sync consumes the same marker list when a compatible Xaero client is installed (absent in
+  the available runtime environment, so optional Xaero rendering remains NOT VERIFIED).
+- Remote production-world schema-18->20 migration was not run against protected production saves;
+  representative schema-18/19 fixture migration and isolated dedicated-server startup were tested.
+- See `docs/GENERATION_2_9_QA.md` for the full closure matrix, verification counts and remaining
+  limitations.
