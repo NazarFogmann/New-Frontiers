@@ -24,6 +24,9 @@ public final class ClientMapIntegration {
     private static int ticks;
     private static int lastSyncRequestTick = -1000;
     private static long lastHighlightedRevision = Long.MIN_VALUE;
+    private static long lastCacheRevision = Long.MIN_VALUE;
+    private static int lastCacheMarkers = -1;
+    private static int lastCacheProductionMarkers = -1;
     private static String lastWaypointKey = "";
     private static String lastCapabilities = "";
     private static boolean hadPlayer;
@@ -65,6 +68,20 @@ public final class ClientMapIntegration {
             lastSyncRequestTick = ticks;
         }
 
+        long cacheRevision = ClientMapCache.revision();
+        if (cacheRevision >= 0L && cacheRevision != lastCacheRevision) {
+            lastCacheRevision = cacheRevision;
+            List<MapMarker> cached = List.copyOf(ClientMapCache.markerMap().values());
+            int production = (int) cached.stream()
+                    .filter(marker -> MapMarker.CATEGORY_PRODUCTION.equals(marker.category())).count();
+            if (cached.size() != lastCacheMarkers || production != lastCacheProductionMarkers) {
+                NewFrontiers.LOGGER.info("Client map cache updated: revision={} markers={} productionMarkers={}",
+                        cacheRevision, cached.size(), production);
+                lastCacheMarkers = cached.size();
+                lastCacheProductionMarkers = production;
+            }
+        }
+
         BORDER_HIGHLIGHTER.refresh();
         if (detection.worldMapStatus() == XaeroMapBridge.Status.ACTIVE) {
             boolean ready = XaeroMapBridge.ensureWorldMapHighlighter(BORDER_HIGHLIGHTER);
@@ -96,6 +113,9 @@ public final class ClientMapIntegration {
         XaeroMapBridge.clearWaypoints();
         XaeroMapBridge.resetDetection();
         lastHighlightedRevision = Long.MIN_VALUE;
+        lastCacheRevision = Long.MIN_VALUE;
+        lastCacheMarkers = -1;
+        lastCacheProductionMarkers = -1;
         lastWaypointKey = "";
         lastCapabilities = "";
         lastSyncRequestTick = -1000;
