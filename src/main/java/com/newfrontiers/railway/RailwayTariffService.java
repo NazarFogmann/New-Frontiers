@@ -7,10 +7,14 @@ import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.economy.TreasuryOperations;
 import com.newfrontiers.settlement.SettlementDataException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Settlement currency reservations and settlement for railway dispatch.
@@ -25,10 +29,21 @@ import java.util.UUID;
  * concurrent dispatches unable to spend the same credits.</p>
  */
 public final class RailwayTariffService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(RailwayTariffService.class);
+    static final int MAX_RECONCILE_PER_PASS = 64;
+
     private final NewFrontiersWorldData data;
+    private String reconcileCursorKey;
 
     public RailwayTariffService(NewFrontiersWorldData data) {
         this.data = Objects.requireNonNull(data, "data");
+    }
+
+    private boolean isUsableSettlement(UUID settlementId) {
+        return settlementId != null
+                && data.get(settlementId).isPresent()
+                && data.isSettlementActive(settlementId)
+                && !data.isEconomyQuarantined(settlementId);
     }
 
     public long availableBalance(UUID settlementId) throws SettlementDataException {
@@ -108,12 +123,20 @@ public final class RailwayTariffService {
         if (reservation.status().isTerminal()) {
             return reservation;
         }
-        int delivered = Math.max(0, Math.min(deliveredQuantity, reservation.quantity()));
-        long charged = delivered == 0 ? 0L
-                : RailwayOperatingCost.delivered(reservation.distanceBlocks(), delivered);
         UUID payerId = reservation.payerSettlementId();
         UUID payeeId = reservation.payeeSettlementId();
         boolean hasPayee = payeeId != null && !payeeId.equals(payerId);
+        if (!isUsableSettlement(payerId)) {
+            return release(reservationId, tick,
+                    "payer settlement unavailable; tariff reservation released without debit");
+        }
+        if (hasPayee && !isUsableSettlement(payeeId)) {
+            return release(reservationId, tick,
+                    "payee settlement unavailable; tariff reservation released without debit");
+        }
+        int delivered = Math.max(0, Math.min(deliveredQuantity, reservation.quantity()));
+        long charged = delivered == 0 ? 0L
+                : RailwayOperatingCost.delivered(reservation.distanceBlocks(), delivered);
         String payerRef = "tariff:" + reservation.id() + ":payer";
         String payeeRef = "tariff:" + reservation.id() + ":payee";
         SettlementEconomy payerPrev = null;
@@ -211,29 +234,60 @@ public final class RailwayTariffService {
     public void reconcile(long tick) throws SettlementDataException {
         List<RailwayTariffReservation> open = data.railwayTariffReservations().stream()
                 .filter(reservation -> reservation.status().isOpen())
+                .sorted(Comparator.comparing(reservation -> reservation.id().toString()))
                 .toList();
-        for (RailwayTariffReservation reservation : open) {
-            if (reservation.assignmentId() == null) {
-                release(reservation.id(), tick, "dispatch never produced an assignment");
-                continue;
+        if (open.isEmpty()) {
+            reconcileCursorKey = null;
+            return;
+        }
+        List<RailwayTariffReservation> ordered = new ArrayList<>(open.size());
+        String after = reconcileCursorKey;
+        if (after == null) {
+            ordered.addAll(open);
+        } else {
+            int first = 0;
+            while (first < open.size()
+                    && open.get(first).id().toString().compareTo(after) <= 0) {
+                first++;
             }
-            Optional<RailwayAssignment> assignment = data.railwayAssignment(reservation.assignmentId());
-            if (assignment.isEmpty()) {
-                release(reservation.id(), tick, "assignment no longer exists");
-                continue;
+            ordered.addAll(open.subList(first, open.size()));
+            ordered.addAll(open.subList(0, first));
+        }
+        int limit = Math.min(MAX_RECONCILE_PER_PASS, ordered.size());
+        for (int index = 0; index < limit; index++) {
+            RailwayTariffReservation reservation = ordered.get(index);
+            reconcileCursorKey = reservation.id().toString();
+            try {
+                reconcileReservation(reservation, tick);
+            } catch (SettlementDataException | RuntimeException e) {
+                LOGGER.warn("Tariff reservation {} reconcile failed (will retry later): {}",
+                        reservation.id(), e.getMessage());
             }
-            CargoManifest manifest = data.cargoManifest(assignment.get().manifestId()).orElse(null);
-            if (manifest == null) {
-                release(reservation.id(), tick, "assignment manifest is missing");
-                continue;
-            }
-            RailwayAssignmentStatus status = assignment.get().status();
-            if (status == RailwayAssignmentStatus.DELIVERED
-                    || status == RailwayAssignmentStatus.PARTIALLY_DELIVERED) {
-                settle(reservation.id(), manifest.deliveredQuantity(), tick);
-            } else if (status.isTerminal() || status == RailwayAssignmentStatus.RECOVERY_REQUIRED) {
-                release(reservation.id(), tick, "dispatch ended as " + status);
-            }
+        }
+    }
+
+    private void reconcileReservation(RailwayTariffReservation reservation, long tick)
+            throws SettlementDataException {
+        if (reservation.assignmentId() == null) {
+            release(reservation.id(), tick, "dispatch never produced an assignment");
+            return;
+        }
+        Optional<RailwayAssignment> assignment = data.railwayAssignment(reservation.assignmentId());
+        if (assignment.isEmpty()) {
+            release(reservation.id(), tick, "assignment no longer exists");
+            return;
+        }
+        CargoManifest manifest = data.cargoManifest(assignment.get().manifestId()).orElse(null);
+        if (manifest == null) {
+            release(reservation.id(), tick, "assignment manifest is missing");
+            return;
+        }
+        RailwayAssignmentStatus status = assignment.get().status();
+        if (status == RailwayAssignmentStatus.DELIVERED
+                || status == RailwayAssignmentStatus.PARTIALLY_DELIVERED) {
+            settle(reservation.id(), manifest.deliveredQuantity(), tick);
+        } else if (status.isTerminal() || status == RailwayAssignmentStatus.RECOVERY_REQUIRED) {
+            release(reservation.id(), tick, "dispatch ended as " + status);
         }
     }
 

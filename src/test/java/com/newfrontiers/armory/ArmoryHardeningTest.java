@@ -209,6 +209,70 @@ class ArmoryHardeningTest {
     }
 
     @Test
+    void evictedTerminalProcurementReplayFailsClosedWithReceipt() throws Exception {
+        UUID town = settlement("EvictProcureTown");
+        ArmoryService service = armory();
+        ResourceLocation glock = ResourceLocation.parse("superbwarfare:glock_17");
+        UUID deliveredId = UUID.randomUUID();
+        UUID debitId = UUID.randomUUID();
+        BlockPos destination = new BlockPos(1, 64, 1);
+        data.putArmoryProcurement(new ArmoryRecords.ProcurementRecord(deliveredId, town, glock, 1, 280L,
+                280L, destination, true, ArmoryRecords.ProcurementRecord.Status.COMPLETED, 1L, 1L,
+                "old delivered"));
+        data.putArmoryProcurement(new ArmoryRecords.ProcurementRecord(debitId, town, glock, 1, 280L,
+                280L, destination, true, ArmoryRecords.ProcurementRecord.Status.FAILED, 1L, 1L,
+                "old debited"));
+        data.recordOperationApplied("armory-procurement:" + deliveredId + ":delivered",
+                "armory-procurement", 2L);
+        data.recordOperationApplied(TreasuryOperations.currencyKey(town,
+                "armory-procurement:" + debitId + ":debit"), "currency", 2L);
+        for (int i = 0; i < NewFrontiersWorldData.MAX_ARMORY_PROCUREMENTS + 20; i++) {
+            data.putArmoryProcurement(new ArmoryRecords.ProcurementRecord(UUID.randomUUID(), town, glock, 1,
+                    280L, 280L, destination, true, ArmoryRecords.ProcurementRecord.Status.COMPLETED,
+                    10L + i, 10L + i, "eviction filler " + i));
+        }
+        assertTrue(data.armoryProcurement(deliveredId).isEmpty());
+        assertTrue(data.armoryProcurement(debitId).isEmpty());
+        int before = data.armoryProcurements().size();
+        for (UUID oldId : List.of(deliveredId, debitId)) {
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                    () -> service.procure(oldId, town, glock, 1, 100L));
+            assertTrue(error.getMessage().contains("already applied")
+                    || error.getMessage().contains("evicted"), error.getMessage());
+            assertTrue(data.armoryProcurement(oldId).isEmpty());
+        }
+        assertEquals(before, data.armoryProcurements().size());
+    }
+
+    @Test
+    void deathLootBackfillsFromExistingPurseDebitReferenceWithoutDoubleDebit() throws Exception {
+        UUID town = settlement("BackfillLootTown");
+        NpcRecord npc = npc(town);
+        ArmoryService service = armory();
+        UUID txId = UUID.nameUUIDFromBytes(("newfrontiers:npc-death:" + npc.id())
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        ArmoryRecords.PurseRecord purse = ArmoryRecords.PurseRecord.empty(npc.id())
+                .withTxn(100L, "seed", 1L)
+                .withTxn(-30L, "npc-death-loot:" + txId + ":purse", 2L);
+        assertEquals(70L, purse.balance());
+        data.putNpcPurse(purse);
+        data.putDeathRecovery(new ArmoryRecords.DeathRecoveryRecord(txId, npc.id(), town,
+                FACTION.toString(), FACTION.toString(), Level.OVERWORLD, new BlockPos(1, 64, 1),
+                ArmoryRecords.DeathRecoveryRecord.Stage.LOOT_CAPTURED, ItemStack.EMPTY, null, null,
+                List.of(), false, null, 1L, 1L, "legacy partial loot"));
+        service.reconcileAll();
+        ArmoryRecords.DeathRecoveryRecord after = data.deathRecovery(txId).orElseThrow();
+        assertTrue(after.moneyLootId() != null);
+        assertEquals(30L, data.moneyLoot(after.moneyLootId()).orElseThrow().amount());
+        assertEquals(70L, data.npcPurse(npc.id()).orElseThrow().balance());
+        assertEquals(ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED, after.stage());
+        assertTrue(data.isOperationApplied("armory-death:" + txId + ":money"));
+        service.reconcileAll();
+        assertEquals(70L, data.npcPurse(npc.id()).orElseThrow().balance());
+        assertEquals(1, data.moneyLoot().size());
+    }
+
+    @Test
     void fairnessRoundRobinWindowCoversEveryRecordBoundedly() {
         List<String> sorted = List.of("a", "b", "c", "d", "e");
         assertEquals(List.of("d", "e"), ArmoryService.roundRobinWindow(sorted, 3, 2));

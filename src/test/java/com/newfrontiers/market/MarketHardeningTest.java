@@ -14,6 +14,7 @@ import com.newfrontiers.economy.TreasuryOperations;
 import com.newfrontiers.economy.WalletService;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementStage;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -125,14 +126,88 @@ class MarketHardeningTest {
         }
         assertTrue(f.data().marketTransaction(txnId).isEmpty());
 
-        MarketTransaction replay = f.service().tradeWithContainers(txnId, offer.id(), playerId, 2,
-                playerInv, settlement, 11L);
-        assertEquals(txnId, replay.id());
+        // Replay after audit eviction must fail closed, never synthesize a transaction or move items.
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.newfrontiers.settlement.SettlementDataException.class,
+                () -> f.service().tradeWithContainers(txnId, offer.id(), playerId, 2, playerInv, settlement, 11L));
         assertEquals(3, playerInv.count(BREAD));
         assertEquals(2, settlement.count(BREAD));
         assertEquals(treasury, f.data().ensureEconomy(f.settlementId()).currencyBalance());
         assertEquals(wallet, f.data().playerWallet(playerId).orElseThrow().balance());
         assertTrue(f.data().isOperationApplied("market-trade:" + txnId));
+    }
+
+    @Test
+    void evictedTerminalPurchaseReplayFailsClosedWithDeliveryOrDebitReceipt() throws Exception {
+        Fixture f = fixture();
+        UUID deliveredId = UUID.randomUUID();
+        UUID debitId = UUID.randomUUID();
+        UUID refundId = UUID.randomUUID();
+        BlockPos destinationPos = new BlockPos(1, 64, 1);
+        f.data().putFinishedPurchase(new FinishedPurchase(deliveredId, f.settlementId(), SHELL, 1, 24L, 24L,
+                destinationPos, true, FinishedPurchase.PurchaseStatus.COMPLETED, 1L, 1L, "old delivered"));
+        f.data().putFinishedPurchase(new FinishedPurchase(debitId, f.settlementId(), SHELL, 1, 24L, 24L,
+                destinationPos, true, FinishedPurchase.PurchaseStatus.FAILED, 1L, 1L, "old debit"));
+        f.data().putFinishedPurchase(new FinishedPurchase(refundId, f.settlementId(), SHELL, 1, 24L, 24L,
+                destinationPos, false, FinishedPurchase.PurchaseStatus.REFUNDED, 1L, 1L, "old refund"));
+        f.data().recordOperationApplied("market-purchase:" + deliveredId + ":delivered",
+                "market-purchase", 2L);
+        f.data().recordOperationApplied(TreasuryOperations.currencyKey(f.settlementId(),
+                "finished-purchase:" + debitId), "currency", 2L);
+        f.data().recordOperationApplied(TreasuryOperations.currencyKey(f.settlementId(),
+                "finished-purchase-refund:" + refundId), "currency", 2L);
+        for (int i = 0; i < NewFrontiersWorldData.MAX_FINISHED_PURCHASES + 20; i++) {
+            f.data().putFinishedPurchase(new FinishedPurchase(UUID.randomUUID(), f.settlementId(), SHELL, 1,
+                    24L, 24L, destinationPos, true, FinishedPurchase.PurchaseStatus.COMPLETED,
+                    10L + i, 10L + i, "eviction filler " + i));
+        }
+        assertTrue(f.data().finishedPurchase(deliveredId).isEmpty());
+        assertTrue(f.data().finishedPurchase(debitId).isEmpty());
+        assertTrue(f.data().finishedPurchase(refundId).isEmpty());
+        long treasuryBefore = f.data().ensureEconomy(f.settlementId()).currencyBalance();
+        int purchasesBefore = f.data().finishedPurchases().size();
+        for (UUID oldId : List.of(deliveredId, debitId, refundId)) {
+            com.newfrontiers.market.FinishedPurchase attempted = new FinishedPurchase(oldId, f.settlementId(),
+                    SHELL, 1, 24L, 24L, destinationPos, false, FinishedPurchase.PurchaseStatus.PENDING,
+                    99L, 99L, "replay");
+            org.junit.jupiter.api.Assertions.assertThrows(
+                    com.newfrontiers.settlement.SettlementDataException.class,
+                    () -> f.service().completePurchase(attempted, new InMemoryItemContainer(64), 100L));
+            assertTrue(f.data().finishedPurchase(oldId).isEmpty());
+        }
+        assertEquals(treasuryBefore, f.data().ensureEconomy(f.settlementId()).currencyBalance());
+        assertEquals(purchasesBefore, f.data().finishedPurchases().size());
+        // purchaseFinished entry path is also fail-closed before creating any pending record.
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.newfrontiers.settlement.SettlementDataException.class,
+                () -> f.service().purchaseFinished(deliveredId, f.settlementId(), SHELL, 1, destinationPos, 101L));
+        assertTrue(f.data().finishedPurchase(deliveredId).isEmpty());
+    }
+
+    @Test
+    void purchaseRefundsWhenPartialDeliveryRollbackFailsWithoutThrowing() throws Exception {
+        Fixture f = fixture();
+        ItemContainer bad = new ItemContainer() {
+            private int stored;
+            @Override public boolean valid() { return true; }
+            @Override public int count(ResourceLocation id) { return stored; }
+            @Override public boolean canInsert(ResourceLocation id, int q) { return true; }
+            @Override public boolean canExtract(ResourceLocation id, int q) { return false; }
+            @Override public int insert(ResourceLocation id, int q) {
+                int move = Math.max(0, q / 2);
+                stored += move;
+                return move;
+            }
+            @Override public int extract(ResourceLocation id, int q) {
+                throw new IllegalStateException("rollback extract unavailable");
+            }
+        };
+        FinishedPurchase purchase = new FinishedPurchase(UUID.randomUUID(), f.settlementId(), SHELL, 2, 24L,
+                48L, new BlockPos(1, 64, 1), false, FinishedPurchase.PurchaseStatus.PENDING, 1L, 1L, "partial");
+        FinishedPurchase result = f.service().completePurchase(purchase, bad, 2L);
+        assertEquals(FinishedPurchase.PurchaseStatus.REFUNDED, result.status());
+        assertEquals(10_000L, f.data().ensureEconomy(f.settlementId()).currencyBalance());
+        assertEquals(1, bad.count(SHELL));
     }
 
     @Test

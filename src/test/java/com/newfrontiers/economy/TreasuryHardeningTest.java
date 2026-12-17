@@ -261,5 +261,19 @@ class TreasuryHardeningTest {
         assertEquals(0L, WarehouseReservations.available(20L, 30L));
         assertEquals(0L, WarehouseReservations.available(-5L, 0L));
         assertEquals(5_000L, WarehouseReservations.available(5_000L, 0L));
+
+        Map<WarehouseReservations.Key, Long> dimensions = Map.of(
+                new WarehouseReservations.Key("minecraft:overworld", pos, bread), 30L,
+                new WarehouseReservations.Key("minecraft:the_nether", pos, bread), 7L,
+                new WarehouseReservations.Key("minecraft:overworld", pos, sticks), 5L);
+        assertEquals(30L, WarehouseReservations.reserved(dimensions, "minecraft:overworld", pos, bread));
+        assertEquals(7L, WarehouseReservations.reserved(dimensions, "minecraft:the_nether", pos, bread));
+        assertEquals(0L, WarehouseReservations.reserved(dimensions, "minecraft:the_end", pos, bread));
+        assertEquals(30L, WarehouseReservations.reservedForItem(dimensions, "minecraft:overworld", pos, BREAD));
+        assertEquals(7L, WarehouseReservations.reservedForItem(dimensions, "minecraft:the_nether", pos, BREAD));
+        assertEquals(37L, WarehouseReservations.reservedForItem(dimensions, pos, BREAD));
+        assertEquals(0L, WarehouseReservations.reservedForItem(dimensions, "minecraft:the_end", pos, BREAD));
+        assertEquals(5L, WarehouseReservations.reservedForItem(dimensions, "minecraft:overworld", pos,
+                ResourceLocation.parse("minecraft:stick")));
     }
 }

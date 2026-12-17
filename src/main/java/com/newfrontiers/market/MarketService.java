@@ -367,6 +367,10 @@ public final class MarketService {
         if (data.finishedPurchase(purchaseId).isPresent()) {
             return data.finishedPurchase(purchaseId).get();
         }
+        if (hasAnyPurchaseReceipt(purchaseId, settlementId)) {
+            throw new SettlementDataException("purchase transaction already applied and audit record evicted; "
+                    + "refusing replay: " + purchaseId);
+        }
         FinishedItemCatalog.Entry entry = catalog.find(itemId).orElseThrow(() ->
                 new SettlementDataException("unknown or unsupported finished item (no explicit price): " + itemId));
         validateQuantity(quantity);
@@ -394,23 +398,39 @@ public final class MarketService {
         return completePurchase(pending, container, tick);
     }
 
+    private boolean hasAnyPurchaseReceipt(UUID purchaseId, UUID settlementId) {
+        if (purchaseId == null) return false;
+        String id = purchaseId.toString();
+        if (data.isOperationApplied("market-purchase:" + id + ":delivered")) return true;
+        if (data.isOperationApplied(TreasuryOperations.currencyKey(settlementId,
+                "finished-purchase:" + id))) return true;
+        if (data.isOperationApplied(TreasuryOperations.currencyKey(settlementId,
+                "finished-purchase-refund:" + id))) return true;
+        for (var receipt : data.operationReceipts()) {
+            String key = receipt.operationKey();
+            if (key.endsWith(":finished-purchase:" + id)
+                    || key.endsWith(":finished-purchase-refund:" + id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Core completion path shared by command, scheduler and tests. Idempotent by purchase id. */
     public FinishedPurchase completePurchase(FinishedPurchase input, ItemContainer container, long tick)
             throws SettlementDataException {
         Optional<FinishedPurchase> existing = data.finishedPurchase(input.id());
         FinishedPurchase purchase = existing.orElse(input);
-        if (purchase.status() == FinishedPurchase.PurchaseStatus.COMPLETED
-                || purchase.status() == FinishedPurchase.PurchaseStatus.REFUNDED
-                || purchase.status() == FinishedPurchase.PurchaseStatus.FAILED) {
+        if (purchase.status() == FinishedPurchase.PurchaseStatus.COMPLETED) {
             return purchase;
         }
-        FinishedItemCatalog.Entry entry = catalog.require(purchase.itemId());
-        if (entry.basePrice() != purchase.unitPrice()) {
-            throw new SettlementDataException("catalogue price changed for pending purchase " + purchase.id());
-        }
         String deliveredReceipt = "market-purchase:" + purchase.id() + ":delivered";
-        if (purchase.debited()) {
-            if (data.isOperationApplied(deliveredReceipt)) {
+        if (data.isOperationApplied(deliveredReceipt)) {
+            if (existing.isEmpty()) {
+                throw new SettlementDataException("purchase transaction already applied and audit record missing; "
+                        + "refusing replay: " + purchase.id());
+            }
+            if (purchase.status() == FinishedPurchase.PurchaseStatus.PENDING) {
                 FinishedPurchase completed = purchase.withState(true,
                         FinishedPurchase.PurchaseStatus.COMPLETED, tick,
                         "delivery receipt verified; completed without reinserting items");
@@ -418,6 +438,20 @@ public final class MarketService {
                 purchasesCompleted++;
                 return completed;
             }
+        }
+        if (existing.isEmpty() && hasAnyPurchaseReceipt(purchase.id(), purchase.settlementId())) {
+            throw new SettlementDataException("purchase transaction already applied and audit record evicted; "
+                    + "refusing replay: " + purchase.id());
+        }
+        if (purchase.status() == FinishedPurchase.PurchaseStatus.REFUNDED
+                || purchase.status() == FinishedPurchase.PurchaseStatus.FAILED) {
+            return purchase;
+        }
+        FinishedItemCatalog.Entry entry = catalog.require(purchase.itemId());
+        if (entry.basePrice() != purchase.unitPrice()) {
+            throw new SettlementDataException("catalogue price changed for pending purchase " + purchase.id());
+        }
+        if (purchase.debited()) {
             // Legacy persisted PENDING debited purchase without durable delivery proof: refund once
             // instead of blindly reinserting items that may already have been delivered.
             LOGGER.warn("Finished purchase {} was debited without delivery receipt; refunding idempotently",
@@ -466,7 +500,8 @@ public final class MarketService {
                 return completed;
             }
             if (inserted > 0) {
-                container.extract(debitedPurchase.itemId(), inserted);
+                checkRollbackExtract(container, debitedPurchase.itemId(), inserted,
+                        "finished purchase " + purchase.id() + " delivery");
                 inserted = 0;
             }
             FinishedPurchase refunded = refundPurchase(debitedPurchase, tick,
@@ -480,11 +515,8 @@ public final class MarketService {
                 return debitedPurchase;
             }
             if (inserted > 0) {
-                try {
-                    container.extract(debitedPurchase.itemId(), inserted);
-                } catch (RuntimeException rollback) {
-                    e.addSuppressed(rollback);
-                }
+                checkRollbackExtract(container, debitedPurchase.itemId(), inserted,
+                        "finished purchase " + purchase.id() + " catch");
             }
             LOGGER.warn("Finished purchase {} delivery failed after debit; refunding: {}",
                     purchase.id(), e.getMessage());
@@ -492,6 +524,34 @@ public final class MarketService {
                     "physical delivery failed after debit; treasury refunded idempotently");
             data.putFinishedPurchase(refunded);
             return refunded;
+        }
+    }
+
+    private static void checkRollbackExtract(ItemContainer container, ResourceLocation itemId, int expected,
+            String context) {
+        try {
+            int extracted = container.extract(itemId, expected);
+            if (extracted != expected) {
+                LOGGER.error("MARKET ROLLBACK INCOMPLETE ({}): extracted {}/{} of {}; remainder remains in container",
+                        context, extracted, expected, itemId);
+            }
+        } catch (RuntimeException e) {
+            LOGGER.error("MARKET ROLLBACK FAILED ({}): extracting {}x{} failed: {}",
+                    context, expected, itemId, e.getMessage());
+        }
+    }
+
+    private static void checkRollbackInsert(ItemContainer container, ResourceLocation itemId, int expected,
+            String context) {
+        try {
+            int inserted = container.insert(itemId, expected);
+            if (inserted != expected) {
+                LOGGER.error("MARKET ROLLBACK INCOMPLETE ({}): inserted {}/{} of {}; remainder not restored",
+                        context, inserted, expected, itemId);
+            }
+        } catch (RuntimeException e) {
+            LOGGER.error("MARKET ROLLBACK FAILED ({}): restoring {}x{} failed: {}",
+                    context, expected, itemId, e.getMessage());
         }
     }
 
@@ -554,8 +614,14 @@ public final class MarketService {
 
     public MarketTransaction trade(UUID transactionId, UUID offerId, UUID playerId, int units,
             PlayerInventoryAccess playerInventory, long tick) throws SettlementDataException {
+        if (transactionId == null) {
+            throw new SettlementDataException("market transaction id is required");
+        }
         if (data.marketTransaction(transactionId).isPresent()) {
             return data.marketTransaction(transactionId).get();
+        }
+        if (data.isOperationApplied(TradeCaravanServiceKeys.marketTrade(transactionId))) {
+            throw new SettlementDataException("market trade already applied and audit record evicted");
         }
         MarketOffer offer = data.marketOffer(offerId)
                 .orElseThrow(() -> new SettlementDataException("unknown market offer: " + offerId));
@@ -591,20 +657,7 @@ public final class MarketService {
             if (recorded.isPresent()) {
                 return recorded.get();
             }
-            MarketOffer offer = data.marketOffer(offerId).orElse(null);
-            if (offer == null) {
-                throw new SettlementDataException("market transaction " + transactionId
-                        + " already applied and audit record evicted");
-            }
-            int replayedRaw = offer.totalRequestedQuantity(Math.max(1, units));
-            long replayedCredits = offer.creditCost(Math.max(1, units));
-            ResourceLocation replayedReward = offer.type() == OfferType.RAW_FOR_FINISHED
-                    ? offer.rewardItem() : null;
-            int replayedRewardCount = replayedReward == null ? 0 : offer.rewardItemCount() * Math.max(1, units);
-            return new MarketTransaction(transactionId, offer.id(), offer.settlementId(), playerId,
-                    offer.type(), offer.requestItem(), Math.max(1, replayedRaw), replayedReward,
-                    replayedRewardCount, Math.max(0L, replayedCredits), Math.max(0L, tick),
-                    "durable receipt replay; original audit record evicted");
+            throw new SettlementDataException("market trade already applied and audit record evicted");
         }
         if (data.marketTransaction(transactionId).isPresent()) {
             return data.marketTransaction(transactionId).get();
@@ -640,14 +693,17 @@ public final class MarketService {
                     throw new SettlementDataException("could not consume raw goods from player inventory");
                 }
                 if (settlementContainer.insert(offer.requestItem(), totalRaw) != totalRaw) {
-                    playerInventory.insert(offer.requestItem(), totalRaw);
+                    checkRollbackInsert(playerInventory, offer.requestItem(), totalRaw,
+                            "market buys-raw settlement insert");
                     throw new SettlementDataException("could not store raw goods in settlement container");
                 }
                 try {
                     wallets.transferSettlementToPlayer(offer.settlementId(), playerId, credits, reference, tick, true);
                 } catch (SettlementDataException e) {
-                    settlementContainer.extract(offer.requestItem(), totalRaw);
-                    playerInventory.insert(offer.requestItem(), totalRaw);
+                    checkRollbackExtract(settlementContainer, offer.requestItem(), totalRaw,
+                            "market buys-raw wallet failure");
+                    checkRollbackInsert(playerInventory, offer.requestItem(), totalRaw,
+                            "market buys-raw wallet failure");
                     throw e;
                 }
                 txn = new MarketTransaction(transactionId, offer.id(), offer.settlementId(), playerId,
@@ -662,7 +718,8 @@ public final class MarketService {
                                 + walletBalance + ", required " + credits);
                     }
                 }
-                ensureUnreservedStock(settlementContainer, offer.storagePos(), offer.requestItem(), totalRaw);
+                ensureUnreservedStock(settlementContainer, offer.storagePos(),
+                        settlementDimension(offer.settlementId()), offer.requestItem(), totalRaw);
                 if (!settlementContainer.canExtract(offer.requestItem(), totalRaw)
                         || !playerInventory.canInsert(offer.requestItem(), totalRaw)) {
                     throw new SettlementDataException("settlement stock or player capacity unavailable");
@@ -671,14 +728,17 @@ public final class MarketService {
                     throw new SettlementDataException("could not remove raw goods from settlement container");
                 }
                 if (playerInventory.insert(offer.requestItem(), totalRaw) != totalRaw) {
-                    settlementContainer.insert(offer.requestItem(), totalRaw);
+                    checkRollbackInsert(settlementContainer, offer.requestItem(), totalRaw,
+                            "market sells-raw player insert");
                     throw new SettlementDataException("could not deliver raw goods into player inventory");
                 }
                 try {
                     wallets.transferPlayerToSettlement(playerId, offer.settlementId(), credits, reference, tick);
                 } catch (SettlementDataException e) {
-                    playerInventory.extract(offer.requestItem(), totalRaw);
-                    settlementContainer.insert(offer.requestItem(), totalRaw);
+                    checkRollbackExtract(playerInventory, offer.requestItem(), totalRaw,
+                            "market sells-raw wallet failure");
+                    checkRollbackInsert(settlementContainer, offer.requestItem(), totalRaw,
+                            "market sells-raw wallet failure");
                     throw e;
                 }
                 txn = new MarketTransaction(transactionId, offer.id(), offer.settlementId(), playerId,
@@ -691,7 +751,8 @@ public final class MarketService {
                 if (reward == null || !catalog.find(reward).isPresent()) {
                     throw new SettlementDataException("finished market reward is not catalogued");
                 }
-                ensureUnreservedStock(settlementContainer, offer.storagePos(), reward, rewardCount);
+                ensureUnreservedStock(settlementContainer, offer.storagePos(),
+                        settlementDimension(offer.settlementId()), reward, rewardCount);
                 if (!playerInventory.canExtract(offer.requestItem(), totalRaw)
                         || !settlementContainer.canInsert(offer.requestItem(), totalRaw)
                         || !settlementContainer.canExtract(reward, rewardCount)
@@ -702,18 +763,24 @@ public final class MarketService {
                     throw new SettlementDataException("could not take raw goods from player");
                 }
                 if (settlementContainer.insert(offer.requestItem(), totalRaw) != totalRaw) {
-                    playerInventory.insert(offer.requestItem(), totalRaw);
+                    checkRollbackInsert(playerInventory, offer.requestItem(), totalRaw,
+                            "market barter settlement insert");
                     throw new SettlementDataException("could not store raw goods in settlement market");
                 }
                 if (settlementContainer.extract(reward, rewardCount) != rewardCount) {
-                    settlementContainer.extract(offer.requestItem(), totalRaw);
-                    playerInventory.insert(offer.requestItem(), totalRaw);
+                    checkRollbackExtract(settlementContainer, offer.requestItem(), totalRaw,
+                            "market barter reward extract");
+                    checkRollbackInsert(playerInventory, offer.requestItem(), totalRaw,
+                            "market barter reward extract");
                     throw new SettlementDataException("could not take finished item from market stock");
                 }
                 if (playerInventory.insert(reward, rewardCount) != rewardCount) {
-                    settlementContainer.insert(reward, rewardCount);
-                    settlementContainer.extract(offer.requestItem(), totalRaw);
-                    playerInventory.insert(offer.requestItem(), totalRaw);
+                    checkRollbackInsert(settlementContainer, reward, rewardCount,
+                            "market barter player reward");
+                    checkRollbackExtract(settlementContainer, offer.requestItem(), totalRaw,
+                            "market barter player reward");
+                    checkRollbackInsert(playerInventory, offer.requestItem(), totalRaw,
+                            "market barter player reward");
                     throw new SettlementDataException("could not deliver finished item to player");
                 }
                 txn = new MarketTransaction(transactionId, offer.id(), offer.settlementId(), playerId,
@@ -749,12 +816,17 @@ public final class MarketService {
         return txn;
     }
 
-    private void ensureUnreservedStock(ItemContainer container, BlockPos storagePos,
+    private String settlementDimension(UUID settlementId) {
+        return data.get(settlementId).map(SettlementRecord::dimension)
+                .map(key -> key.location().toString()).orElse("");
+    }
+
+    private void ensureUnreservedStock(ItemContainer container, BlockPos storagePos, String dimension,
             ResourceLocation itemId, int required) throws SettlementDataException {
         if (storagePos == null || required <= 0) {
             return;
         }
-        long reserved = WarehouseReservations.reservedForItem(data, storagePos, itemId);
+        long reserved = WarehouseReservations.reservedForItem(data, dimension, storagePos, itemId);
         if (reserved <= 0L) {
             return;
         }
