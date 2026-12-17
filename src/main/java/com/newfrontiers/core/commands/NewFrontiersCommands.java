@@ -1142,7 +1142,45 @@ public final class NewFrontiersCommands {
                                 .executes(NewFrontiersCommands::inspectCurrencyBalance)))
                 .then(Commands.literal("transactions")
                         .then(Commands.argument("settlement", UuidArgument.uuid())
-                                .executes(NewFrontiersCommands::listCurrencyTransactions)));
+                                .executes(NewFrontiersCommands::listCurrencyTransactions)))
+                .then(Commands.literal("catalogue")
+                        .then(Commands.literal("validate")
+                                .executes(NewFrontiersCommands::catalogueValidate))
+                        .then(Commands.literal("dump")
+                                .executes(NewFrontiersCommands::catalogueDump)));
+    }
+
+    private static int catalogueValidate(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        try {
+            var service = com.newfrontiers.economy.catalog.ItemCatalogueService.ensure(source.getServer());
+            var report = service.report();
+            for (String line : report.summaryLines()) {
+                source.sendSuccess(() -> Component.literal(PREFIX + line), false);
+            }
+            return report.valid() ? 1 : 0;
+        } catch (RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Catalogue validation failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int catalogueDump(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        try {
+            var service = com.newfrontiers.economy.catalog.ItemCatalogueService.ensure(source.getServer());
+            var catalogue = service.catalogue();
+            for (String line : catalogue.report().summaryLines()) {
+                source.sendSuccess(() -> Component.literal(PREFIX + line), false);
+            }
+            for (String line : catalogue.dumpLines()) {
+                source.sendSuccess(() -> Component.literal("  " + line), false);
+            }
+            return catalogue.size();
+        } catch (RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Catalogue dump failed: " + e.getMessage()));
+            return 0;
+        }
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> militaryNode() {
