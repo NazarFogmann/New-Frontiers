@@ -9,7 +9,7 @@ access, optional Xaero mod absent). No P0/P1 defect remains open.
 ## 1. Final automated and isolated runtime evidence
 
 - **Full JUnit suite:** `.\gradlew.bat test --console=plain --no-configuration-cache` →
-  **811/811 tests passed**, **127 suites**, 0 failures/errors/skipped (final integration tree).
+  **815/815 tests passed**, **127 suites**, 0 failures/errors/skipped (final integration tree).
   Includes schema 18→20 migration, schema-19 legacy liquid-fuel disable/audit, Lava Lake exact
   ×1.5/remainder tests, beds, receipts/compaction/cursor, repair/damage unit support, catalogue/
   recipe adapters/market/armory authority, map markers, and 1000-NPC/64-site scale workload.
@@ -24,11 +24,20 @@ access, optional Xaero mod absent). No P0/P1 defect remains open.
   invalid prices/unknown categories/missing overrides; 3,133 supported recipes extracted,
   1,520 Create processing/mixing recipes, 100 multi-output recipes, 194 skipped classes total
   (64 listed deterministically + truncation diagnostic), 681 recipe-priced entries. Expanded
-  Create graph cycles/divergence fall back to anchors/formula per documented policy.
+  Create graph cycles/divergence fall back to anchors/formula per documented policy. Evidence:
+  `docs/evidence/generation_2_9_7/gametest_final_summary.txt` (the earlier soak server log was a
+  separate pre-adapter probe with 2,579 considered/679 used/84 multi-output/680 priced; GameTest
+  evidence is authoritative for final runtime extraction).
 - **Build/licensing:** `.\gradlew.bat build validateReleaseLicensing` → BUILD SUCCESSFUL;
-  dev/release licensing errors=0 warnings=0 (final JAR recorded in report).
+  dev/release licensing errors=0 warnings=0. Final JAR `newfrontiers-0.1.0.jar`, 2,845,817 bytes,
+  942 entries, SHA-256 `00B72412376AD0B8C3CAF93E1EEE02479A6DC65769955D0C6C8315BB0C81B7CC`.
 - **Independent review:** `impl-qa` read-only review of the integrated Generation 2.9.7 diff was
-  run after implementation; findings fixed (see closure matrix / final report).
+  run after implementation. It found no P0 and three P1 (same-block property repair, paused-downtime
+  retroactive production, snapped-origin orphan project) plus P2 findings (legacy capture
+  resurrection, removed-worker bed release, zero-worker recapture physical asset/gating, legacy/
+  quarantined worker claims + housing capacity, docs/evidence consistency). All P1/P2 items were
+  fixed on subsequent commits with new unit/GameTest coverage (see closure matrix); release-blocking
+  P0/P1 count is zero at final verification.
 - **Protected worlds:** `run/world`, `run/saves`, `run/world.phase0.bak`, `run/world.phase1.bak`
   were never accessed/modified; all runtime/GameTests ran in disposable worktrees and worlds.
 
@@ -83,10 +92,12 @@ access, optional Xaero mod absent). No P0/P1 defect remains open.
   restoring revision 25, settlement/site deletion sending revision 26 markers=0 to both clients.
   Tick query at 00:22:47: average 2.1 ms/tick, P50 2.1 ms, P95 2.8 ms, P99 3.2 ms (target 50 ms).
   Evidence: `docs/evidence/generation_2_9_7/soak_*.txt/log`, `multiclient_client*.log`.
-- Soak #2 (`g2_9_7_scale`, started 2026-12-18 00:36:21): 1,000 NPCs, 64 ACTIVE sites covering all
-  8 production definitions, 235 production workers with 235 canonical bed reservations across all
-  families; dedicated server ran ≥30 minutes real-time (one full Minecraft day) with final tick
-  query/metrics captured in `docs/evidence/generation_2_9_7/scale_soak_final.txt`.
+- Soak #2 (`g2_9_7_scale`, started 2026-12-18 00:36:21, observed through 01:06:56 = 30m35s):
+  1,000 NPCs, 64 ACTIVE sites covering all 9 production definitions, 235 production workers with
+  235 canonical bed reservations across all families; dedicated server ran ≥30 minutes real-time
+  (one full Minecraft day) with 181 bounded passes / 5,792 site operations, cursor=32, tick query
+  average 0.2 ms/P50 0.1/P95 0.2/P99 0.3 ms, 65 map markers, revision 322, 0 scheduler failures.
+  Evidence: `docs/evidence/generation_2_9_7/scale_soak_final.txt` and `scale_soak_server.log.txt`.
 
 ## 5. Closure matrix (historical findings + Phase 2.9.7 findings)
 
@@ -118,7 +129,16 @@ access, optional Xaero mod absent). No P0/P1 defect remains open.
 | Phase 2.9.7 new: schema-19->20 additive persistence | `migrateV19ToV20` + schema20 fields/stores; validation/quarantine unchanged | persistence/migration tests | dedicated restart schema20 load | CLOSED (fixture); production-world copy NOT VERIFIED |
 | Phase 2.9.7 new: Lava Lake visual basin safety/accounting | contained magma/concrete/shroomlight basin; no fluid placement, no buckets; real material construction | asset tests + dedicated construction | live Lava Lake constructed with real warehouse items | CLOSED |
 | Phase 2.9.7 new: multi-client map deltas/restart/deletion | authoritative snapshot/delta protocol; client cache revision logging; server restart + reconnect | map tests | 2 real clients receive revisions/removal; restart verified | CLOSED |
-| Phase 2.9.7 new: scale/soak | JUnit 1000 NPC/64-site workload + dedicated server 1000 NPC/64-site/235 worker 30+min soak | `ProductionScalePerformanceTest` | see §4 | CLOSED |
+| Phase 2.9.7 new: scale/soak | JUnit 1000 NPC/64-site workload + dedicated server 1000 NPC/64-site(9 defs)/235 worker 30+min soak | `ProductionScalePerformanceTest` | see §4; evidence files committed | CLOSED |
+| Independent QA P1-1: same-block wrong-property repair skipped/completed no-op | `ConstructionWorld.matchesAuthoredState` + `ServerConstructionWorld` explicit-property comparison; ProjectExecutor repair paths use authored matching for skip/final mismatch and skip completion side effects | GameTest damages bed head wrong facing with same block id, repairs, validates ACTIVE | GameTests 69/69 on a8d46fb | CLOSED |
+| Independent QA P1-2: downtime days retroactively produced after INACTIVE/DAMAGED/PENDING | `resumeWithoutCatchUp` advances durable day watermark at activation/mark/resume/capture without output | `inactiveConstructionCompletesWithoutRetroactiveProduction`, `pendingReassignmentPauseDoesNotProduceRetroactiveDaysAfterRecapture`; updated pending test | dedicated recapture and tests | CLOSED |
+| Independent QA P1-3: snapped-origin failed createSite left live project/reservation | `createSite` cancels planned project (releasing reservations) before throwing on shifted origin | construction/project tests + source review | no orphan path | CLOSED |
+| Independent QA P2-4: legacy site resurrected by capture | `captureIfNeeded` early-returns `LEGACY_DISABLED` | `legacyDisabledSiteIsNeverResurrectedByCapture` | — | CLOSED |
+| Independent QA P2-5: removed worker bed not released | `assignedElsewhere` + `releaseBedsForRemovedWorkers` site-head scoped release | `removedDeadWorkerBedReservationIsReleasedWithoutReplacement` | dedicated bed counts | CLOSED |
+| Independent QA P2-6: zero-worker recapture physical ownership/status | preserve INACTIVE/DAMAGED, watermark PENDING->ACTIVE, `physicalAssetOwner` fallback by linked project/building, dimension scoping | capture/pending tests + GameTest repair gating | — | CLOSED |
+| Independent QA P2-7: legacy/quarantined workers still claimed; unbuilt site housing capacity | `isProductionWorker`/`claimedBy` exclude disabled/quarantined; housing counts only ACTIVE production dorm capacity | workforce/bed tests + scale | — | CLOSED |
+| Independent QA P2-8: docs/evidence overstatement/missing scale evidence/inconsistent counts | final counts 815/127, JAR hash, GameTest summary and scale soak evidence committed; docs aligned; catalogue evidence clarified | doc/source check | evidence files present | CLOSED |
+| Independent QA P3: market raw non-tradeable guard, migration component variants/per-economy, watermark validation, map revision churn, unused client fields, bed candidate cleanup | implemented | catalogue/market/migration/production tests | full JUnit | CLOSED (minor observations remain documented below) |
 
 ## 6. Remaining limitations / NOT VERIFIED items (not P0/P1)
 
@@ -133,7 +153,8 @@ access, optional Xaero mod absent). No P0/P1 defect remains open.
   command/runtime generation exist; a full organic construction event from an empty settlement
   was not observed in the dedicated server run because candidate geography/material validation
   rejected candidates in the tested terrain; this is a workload/terrain observation limit, not an
-  open code defect.
+  open code defect. `ProductionSoakFixtureWriter` is a test-only helper that writes a disposable
+  dedicated-server soak fixture only when `NF_WRITE_SOAK_FIXTURE=1`; normal test runs are no-op.
 - **Xaero/client visuals and optional dedicated-server UI:** production markers verified through
   protocol/client cache/log evidence (2 clients), not Xaero renderer pixels.
 - **Capture rollback:** rollback restores moved NPCs; a process-kill between multi-store writes

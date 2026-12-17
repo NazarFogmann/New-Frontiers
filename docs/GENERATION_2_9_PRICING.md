@@ -281,7 +281,7 @@ market, armory and pricing services are unchanged.
 - `Generation29CatalogueGameTests` validates real runtime SW weapon/component/gun-state/enchantment
   valuation, malicious/oversized component safety, and market/armory agreement with the catalogue.
   Unsupported recipe classes remain curated/fallback-priced; no display-name/creative-tab pricing.
-- Local unit suite at Phase 2.9.7 integration: 811 JUnit tests / 127 suites passing (including
+- Local unit suite at Phase 2.9.7 integration: 815 JUnit tests / 127 suites passing (including
   catalogue pricing integration and recipe adapter tests). Runtime `runGameTestServer`: 69/69
   GameTests passing in an isolated worktree.
 - Remaining limitations: unsupported mod recipe classes (sequenced assembly, SW vehicle/research

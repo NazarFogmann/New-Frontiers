@@ -158,10 +158,12 @@ runtime catalogue/recipe/SW valuation and market/armory pricing agreement.
 
 ## Known limitations (updated at Phase 2.9.7)
 
-- `createSite` plans the real external building project through `ConstructionService` (when the
-  server/construction service is available) and production/workforce wait for linked project
-  completion; live structure damage detection/`DAMAGED` repair UX is not implemented. Models use
-  bounded abstract stock/terrain checks and do not spawn livestock entities.
+- `createSite` plans the real external building project through `ConstructionService`; production/
+  workforce wait for linked project completion, loaded-chunk structure validation marks genuinely
+  mismatched structures `DAMAGED`, and `diagnose`/`repair` perform material-backed operator repair
+  through the existing project executor/reservations (only mismatched required blocks, including
+  same-block wrong properties). Models use bounded abstract stock/terrain checks and do not spawn
+  livestock entities.
 - Active fuel is only `minecraft:coal`; no liquid-fuel commodity, deposit/regeneration or custom
   fluid exists. Legacy schema-19 fuel payloads are preserved disabled with audit records and are
   never converted to coal. Physical Lava Lake basins use contained magma/concrete/shroomlight

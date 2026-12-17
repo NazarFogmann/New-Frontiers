@@ -270,7 +270,7 @@ data lives in `ProductionRegistry` JSON definitions:
   family plus worker dormitory, with cultural comprehensibility for North American/NWU, European
   and USSR/China (Chinese/Soviet) families: timber-rural sawmills/barns/grain facilities, stone/
   brick European mills/farms/masonries, utilitarian concrete/brick Soviet/Chinese collective
-  complexes, industrial steel headframes/mine buildings, fuel tank/reservoir sites, coastal/river
+  complexes, industrial steel headframes/mine buildings, contained-visual Lava Lake coal works, coastal/river
   fishery factories and worker dormitories. Shared functional building IDs may serve cultures
   only when visually/architecturally justified; otherwise explicit cultural variants.
 - Definition metadata: culture/bloc compatibility, `workplace_jobs`, `residential_capacity` with
@@ -337,7 +337,7 @@ informed original New Frontiers designs (concepts only; no assets copied):
 
 ## 8. Explicitly deferred / known limitations
 
-- No custom world fluid registration in 2.9 (fluid-backed abstract liquid-fuel commodity with
+- No custom world fluid registration in 2.9; the liquid-fuel concept was removed (only ordinary coal is a fuel; legacy liquid-fuel payloads preserve disabled audit records without conversion). Legacy note:
   Create tank visual composition; no verified Create machine fuel-burning compatibility claimed).
 - No physical livestock entities for ranch simulation (bounded abstract production; no unlimited
   spawning).
