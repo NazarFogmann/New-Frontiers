@@ -61,10 +61,25 @@ class PersistenceRetentionTest {
 
     private static TradeCaravanRecords.TradeShipmentRecord shipment(UUID sourceId, UUID destinationId,
             UUID shipmentId, TradeCaravanRecords.ShipmentStage stage, long payment, long updatedTick) {
+        return shipment(sourceId, destinationId, shipmentId, stage, payment, 0L, 0L, 0L, updatedTick, List.of());
+    }
+
+    private static TradeCaravanRecords.TradeShipmentRecord shipment(UUID sourceId, UUID destinationId,
+            UUID shipmentId, TradeCaravanRecords.ShipmentStage stage, long payment, long delivered,
+            long refunded, long stolen, long updatedTick, List<UUID> escorts) {
         return new TradeCaravanRecords.TradeShipmentRecord(shipmentId, sourceId, destinationId,
                 FACTION.toString(), FACTION.toString(), "minecraft:overworld",
                 List.of(new ItemStack(Items.WHEAT, 1)), List.of(), List.of(), List.of(), payment,
-                0L, 0L, 0L, List.of(), 0, null, List.of(), stage, "retention", 0, 0L, 0L, updatedTick);
+                delivered, refunded, stolen, List.of(), 0, null, escorts, stage, "retention", 0, 0L,
+                0L, updatedTick);
+    }
+
+    private static ArmoryRecords.DeathRecoveryRecord recovery(UUID recoveryId, UUID npcId,
+            UUID settlementId, ArmoryRecords.DeathRecoveryRecord.Stage stage, ItemStack weapon,
+            List<ItemStack> ammo, boolean ammoReleased, long tick, String message) {
+        return new ArmoryRecords.DeathRecoveryRecord(recoveryId, npcId, settlementId, "", "",
+                Level.OVERWORLD, new BlockPos(1, 2, 3), stage, weapon, null, null, ammo,
+                ammoReleased, null, 0L, tick, message);
     }
 
     private static TradeCaravanRecords.TradeIncidentRecord incident(UUID incidentId, UUID shipmentId, long tick) {
@@ -227,7 +242,7 @@ class PersistenceRetentionTest {
             data.putDeathRecovery(new ArmoryRecords.DeathRecoveryRecord(id("recovery:" + i), npcId,
                     town.id(), "", "", Level.OVERWORLD, pos,
                     ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED, ItemStack.EMPTY, null, null,
-                    List.of(), false, null, 0L, i + 1L, "done"));
+                    List.of(), true, null, 0L, i + 1L, "done"));
         }
         assertTrue(data.deathRecovery(pendingRecovery).isPresent());
         assertTrue(data.deathRecovery(id("recovery:0")).isEmpty());
@@ -334,5 +349,172 @@ class PersistenceRetentionTest {
         assertEquals(loaded.tradeIncidents().size(), reloaded.tradeIncidents().size());
         assertEquals(loaded.finishedPurchases().size(), reloaded.finishedPurchases().size());
         assertFalse(reloaded.isDirty());
+    }
+
+    @Test
+    void deathRecoveryEscrowWeaponsSurviveMutatorAndLoadRetention() throws Exception {
+        UUID npcId = UUID.randomUUID();
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = settlement("RecoveryEscrowTown");
+        data.add(town);
+        data.addNpc(new NpcRecord(npcId, town.id(), "EscortGuard", "newfrontiers:north_american",
+                FACTION.toString(), "", Level.OVERWORLD, new BlockPos(1, 2, 3), null, NpcNeeds.initial(),
+                NpcLifeState.ALIVE, null, 1L));
+        UUID escrowId = id("escrow-recovery");
+        ArmoryRecords.DeathRecoveryRecord escrow = recovery(escrowId, npcId, town.id(),
+                ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED, new ItemStack(Items.IRON_SWORD),
+                List.of(), true, 1L, "weapon escrow retained");
+        UUID unreleasedId = id("unreleased-recovery");
+        ArmoryRecords.DeathRecoveryRecord unreleased = recovery(unreleasedId, npcId, town.id(),
+                ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED, ItemStack.EMPTY, List.of(), false, 2L,
+                "ammo pending");
+        UUID pendingId = id("pending-recovery");
+        ArmoryRecords.DeathRecoveryRecord pending = recovery(pendingId, npcId, town.id(),
+                ArmoryRecords.DeathRecoveryRecord.Stage.DEATH_DETECTED, ItemStack.EMPTY, List.of(), false,
+                0L, "pending");
+        data.putDeathRecovery(escrow);
+        data.putDeathRecovery(unreleased);
+        data.putDeathRecovery(pending);
+        for (int i = 0; i <= NewFrontiersWorldData.MAX_DEATH_RECOVERIES; i++) {
+            data.putDeathRecovery(recovery(id("empty-recovery:" + i), npcId, town.id(),
+                    ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED, ItemStack.EMPTY, List.of(), true,
+                    i + 10L, "fully released"));
+        }
+        assertTrue(data.deathRecovery(escrowId).isPresent(),
+                "completed recovery with escrow pendingWeapon must survive eviction");
+        assertFalse(data.deathRecovery(escrowId).orElseThrow().pendingWeapon().isEmpty());
+        assertTrue(data.deathRecovery(unreleasedId).isPresent());
+        assertTrue(data.deathRecovery(pendingId).isPresent());
+        assertTrue(data.deathRecovery(id("empty-recovery:0")).isEmpty());
+        assertTrue(data.deathRecovery(id("empty-recovery:" + NewFrontiersWorldData.MAX_DEATH_RECOVERIES))
+                .isPresent());
+        assertEquals(NewFrontiersWorldData.MAX_DEATH_RECOVERIES + 3, data.deathRecoveries().size());
+
+        // Load trim uses the same escrow-preserving predicate and is deterministic.
+        NewFrontiersWorldData base = NewFrontiersWorldData.empty();
+        SettlementRecord loadTown = settlement("RecoveryLoadTown");
+        base.add(loadTown);
+        UUID loadNpc = UUID.randomUUID();
+        base.addNpc(new NpcRecord(loadNpc, loadTown.id(), "LoadGuard", "newfrontiers:north_american",
+                FACTION.toString(), "", Level.OVERWORLD, new BlockPos(1, 2, 3), null, NpcNeeds.initial(),
+                NpcLifeState.ALIVE, null, 1L));
+        CompoundTag root = base.save(new CompoundTag(), null);
+        ListTag tags = new ListTag();
+        int loadEscrowCount = NewFrontiersWorldData.MAX_DEATH_RECOVERIES + 5;
+        for (int i = 0; i < loadEscrowCount; i++) {
+            tags.add(recovery(id("load-empty-recovery:" + i), loadNpc, loadTown.id(),
+                    ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED, ItemStack.EMPTY, List.of(), true,
+                    i + 1L, "fully released").toTag());
+        }
+        UUID loadEscrowId = id("load-escrow-recovery");
+        tags.add(recovery(loadEscrowId, loadNpc, loadTown.id(),
+                ArmoryRecords.DeathRecoveryRecord.Stage.COMPLETED,
+                new ItemStack(Items.IRON_SWORD, 2), List.of(), true, 0L, "oldest escrow").toTag());
+        UUID loadPendingId = id("load-pending-recovery");
+        tags.add(recovery(loadPendingId, loadNpc, loadTown.id(),
+                ArmoryRecords.DeathRecoveryRecord.Stage.DEATH_DETECTED, ItemStack.EMPTY, List.of(), false,
+                0L, "pending load").toTag());
+        root.put("deathRecoveries", tags);
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(0, loaded.rejectedCount());
+        assertTrue(loaded.deathRecovery(loadEscrowId).isPresent(),
+                "load trim must preserve completed escrow weapon recovery");
+        assertEquals(2, loaded.deathRecovery(loadEscrowId).orElseThrow().pendingWeapon().getCount());
+        assertTrue(loaded.deathRecovery(loadPendingId).isPresent());
+        assertTrue(loaded.deathRecovery(id("load-empty-recovery:0")).isEmpty());
+        assertTrue(loaded.deathRecovery(id("load-empty-recovery:4")).isEmpty());
+        assertTrue(loaded.deathRecovery(id("load-empty-recovery:5")).isPresent());
+        assertTrue(loaded.deathRecovery(id("load-empty-recovery:" + (loadEscrowCount - 1))).isPresent());
+        assertEquals(NewFrontiersWorldData.MAX_DEATH_RECOVERIES + 2, loaded.deathRecoveries().size());
+    }
+
+    @Test
+    void terminalShipmentWithUndismissedEscortSurvivesUntilDismissalReceipt() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord source = settlement("EscortPruneSource");
+        SettlementRecord destination = settlement("EscortPruneDestination");
+        data.add(source);
+        data.add(destination);
+        UUID escortId = UUID.randomUUID();
+        UUID escortedId = id("escorted-terminal");
+        data.addTradeShipment(shipment(source.id(), destination.id(), escortedId,
+                TradeCaravanRecords.ShipmentStage.DELIVERED, 0L, 0L, 0L, 0L, 0L, List.of(escortId)));
+        data.putTradeCaravanPurse(TradeCaravanRecords.TradeCaravanPurseRecord.escrow(
+                escortedId, source.id(), destination.id(), 0L, null, 0L));
+        UUID escortedIncident = id("escorted-terminal-incident");
+        data.addTradeIncident(incident(escortedIncident, escortedId, 0L));
+        for (int i = 1; i <= NewFrontiersWorldData.MAX_TERMINAL_TRADE_SHIPMENTS; i++) {
+            data.addTradeShipment(shipment(source.id(), destination.id(), id("escort-filler:" + i),
+                    TradeCaravanRecords.ShipmentStage.DELIVERED, 0L, i));
+        }
+        assertTrue(data.tradeShipment(escortedId).isPresent(),
+                "terminal shipment with undismissed escort must never be pruned");
+        assertTrue(data.tradeShipment(id("escort-filler:1")).isEmpty());
+        assertTrue(data.tradeShipment(id("escort-filler:" + NewFrontiersWorldData.MAX_TERMINAL_TRADE_SHIPMENTS))
+                .isPresent());
+
+        data.recordOperationApplied("tradecaravan:" + escortedId + ":escort-dismiss:" + escortId,
+                "trade-caravan-escort-dismiss", 0L);
+        data.addTradeShipment(shipment(source.id(), destination.id(), id("escort-filler:last"),
+                TradeCaravanRecords.ShipmentStage.DELIVERED, 0L,
+                NewFrontiersWorldData.MAX_TERMINAL_TRADE_SHIPMENTS + 1L));
+        assertTrue(data.tradeShipment(escortedId).isEmpty(), "dismissed escort shipment becomes prunable");
+        assertTrue(data.tradeCaravanPurse(escortedId).isEmpty());
+        assertTrue(data.tradeIncidents().stream().noneMatch(r -> r.id().equals(escortedIncident)));
+        assertTrue(data.tradeShipment(id("escort-filler:last")).isPresent());
+    }
+
+    @Test
+    void terminalShipmentPruneProtectsRemainingPaymentAndMismatchedPurse() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord source = settlement("SafetySource");
+        SettlementRecord destination = settlement("SafetyDestination");
+        data.add(source);
+        data.add(destination);
+        UUID unpaidId = id("unpaid-terminal");
+        data.addTradeShipment(shipment(source.id(), destination.id(), unpaidId,
+                TradeCaravanRecords.ShipmentStage.DELIVERED, 100L, 0L, 0L, 0L, 0L, List.of()));
+        UUID mismatchId = id("mismatch-purse-terminal");
+        data.addTradeShipment(shipment(source.id(), destination.id(), mismatchId,
+                TradeCaravanRecords.ShipmentStage.DELIVERED, 100L, 100L, 0L, 0L, 1L, List.of()));
+        data.putTradeCaravanPurse(new TradeCaravanRecords.TradeCaravanPurseRecord(mismatchId,
+                source.id(), destination.id(), 100L, 0L, 0L, 100L, 0L,
+                TradeCaravanRecords.PurseStatus.REFUNDED, null, 1, 1L));
+        // The second shipment's purse says refunded=100 while the shipment says delivered=100.
+        for (int i = 2; i <= NewFrontiersWorldData.MAX_TERMINAL_TRADE_SHIPMENTS + 1; i++) {
+            data.addTradeShipment(shipment(source.id(), destination.id(), id("safety-filler:" + i),
+                    TradeCaravanRecords.ShipmentStage.DELIVERED, 0L, i));
+        }
+        assertTrue(data.tradeShipment(unpaidId).isPresent(),
+                "positive remainingPayment must never be pruned");
+        assertTrue(data.tradeShipment(mismatchId).isPresent(),
+                "mismatched purse amounts must never be pruned");
+        assertTrue(data.tradeCaravanPurse(mismatchId).isPresent());
+    }
+
+    @Test
+    void updateTradeShipmentDoesNotRunTerminalPrune() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord source = settlement("HotUpdateSource");
+        SettlementRecord destination = settlement("HotUpdateDestination");
+        data.add(source);
+        data.add(destination);
+        UUID escortId = UUID.randomUUID();
+        for (int i = 0; i <= NewFrontiersWorldData.MAX_TERMINAL_TRADE_SHIPMENTS; i++) {
+            data.addTradeShipment(shipment(source.id(), destination.id(), id("escort-held:" + i),
+                    TradeCaravanRecords.ShipmentStage.DELIVERED, 0L, 0L, 0L, 0L, i,
+                    List.of(escortId)));
+        }
+        assertEquals(NewFrontiersWorldData.MAX_TERMINAL_TRADE_SHIPMENTS + 1, data.tradeShipments().size(),
+                "all terminal shipments are escort-protected, so add does not prune");
+        UUID nowDismissed = id("escort-held:0");
+        data.recordOperationApplied("tradecaravan:" + nowDismissed + ":escort-dismiss:" + escortId,
+                "trade-caravan-escort-dismiss", 0L);
+        data.updateTradeShipment(shipment(source.id(), destination.id(), id("escort-held:1"),
+                TradeCaravanRecords.ShipmentStage.DELIVERED, 0L, 1));
+        assertEquals(NewFrontiersWorldData.MAX_TERMINAL_TRADE_SHIPMENTS + 1, data.tradeShipments().size(),
+                "updateTradeShipment hot path must not prune");
+        assertTrue(data.tradeShipment(nowDismissed).isPresent());
     }
 }
