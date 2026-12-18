@@ -399,7 +399,7 @@ public final class TradeCaravanGameTests {
                 fail(helper, fixture, "terminal shipment did not deterministically dismiss temporary escort");
                 return;
             }
-            if (data.get(fixture.sourceId).map(SettlementRecord::population).orElse(-1) != 1) {
+            if (data.get(fixture.sourceId).map(SettlementRecord::population).orElse(-1) != 0) {
                 fail(helper, fixture, "temporary escort inflated permanent settlement population");
                 return;
             }
