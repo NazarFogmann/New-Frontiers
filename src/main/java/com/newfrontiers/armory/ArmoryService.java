@@ -377,6 +377,19 @@ public final class ArmoryService {
             hydrateIfLoaded(npcId, existing);
             return existing;
         }
+        if (NpcRole.isRailwayMaintainer(npc.professionId())) {
+            if (existing != null && existing.weapon().isEmpty()
+                    && ArmoryRecords.LoadoutRecord.STATUS_ISSUED.equals(existing.status())
+                    && NpcRole.CIVILIAN.name().equals(existing.role())) {
+                return existing;
+            }
+            ArmoryRecords.LoadoutRecord unarmed = new ArmoryRecords.LoadoutRecord(npcId,
+                    settlement.id(), settlement.factionId(), NpcRole.CIVILIAN.name(), ItemStack.EMPTY,
+                    List.of(), null, ArmoryRecords.LoadoutRecord.STATUS_ISSUED, now(),
+                    "railway maintainer is non-combat; no loadout issued");
+            data.putLoadout(unarmed);
+            return unarmed;
+        }
         NpcRole role = roleOverride != null ? roleOverride : existing != null ? NpcRole.parse(existing.role())
                 : NpcRole.fromProfession(npc.professionId());
         boolean modern = ArmoryLoadoutPolicy.isModernEra(settlement);
@@ -523,6 +536,7 @@ public final class ArmoryService {
         UUID npcId = entity.getNpcId();
         NpcRecord npc = data.npc(npcId).orElse(null);
         if (npc == null || !npc.isAlive()) return;
+        if (NpcRole.isRailwayMaintainer(npc.professionId())) return;
         ArmoryRecords.LoadoutRecord record = data.loadout(npcId).orElse(null);
         if (record == null || (record.weapon().isEmpty() && ArmoryRecords.LoadoutRecord.STATUS_ISSUED.equals(record.status()))) {
             // Unarmed retry is bounded to once per second; spawn tick (0) is immediate.

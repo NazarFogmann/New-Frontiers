@@ -270,6 +270,7 @@ public final class DailyLifeService {
             data.removeDailySchedule(npc.id());
             return;
         }
+        boolean railwayDuty = com.newfrontiers.railway.RailwaySecurityService.hasActiveDuty(data, npc.id());
         SettlementRecord settlement = data.get(npc.settlementId()).orElse(null);
         if (settlement == null) {
             releaseBedForNpc(npc.id(), tick, false);
@@ -329,25 +330,34 @@ public final class DailyLifeService {
             }
             return;
         }
-        NpcRole role = resolveRole(npc);
-        // Worksite validation/reassignment is bounded to loaded buildings of the NPC's settlement.
-        boolean worksiteValid = schedule.worksiteId() != null
-                && validateWorksite(npc, settlement, role, level, schedule, tick);
-        if (!worksiteValid && schedule.worksiteId() != null) {
-            schedule = schedule.withWorksite(null, null, DailyScheduleRecord.STATUS_OK, tick);
-            save(schedule);
-        }
-        if (schedule.worksiteId() == null) {
-            WorksiteAssignment assigned = findWorksite(npc, settlement, role, level, tick);
-            if (assigned != null) {
-                schedule = schedule.withWorksite(assigned.buildingId(), assigned.position(),
-                        DailyScheduleRecord.STATUS_OK, tick);
+        if (railwayDuty) {
+            // Active railway patrol/maintenance duty replaces building worksite assignment while
+            // leaving home and bed routines intact.
+            if (schedule.worksiteId() != null || schedule.worksitePos() != null) {
+                schedule = schedule.withWorksite(null, null, DailyScheduleRecord.STATUS_OK, tick);
                 save(schedule);
-            } else {
-                String unavailable = schedule.status().equals(DailyScheduleRecord.STATUS_PATH_UNAVAILABLE)
-                        ? DailyScheduleRecord.STATUS_PATH_UNAVAILABLE : DailyScheduleRecord.STATUS_NO_WORKPLACE;
-                schedule = schedule.withWorksite(null, null, unavailable, tick);
+            }
+        } else {
+            NpcRole role = resolveRole(npc);
+            // Worksite validation/reassignment is bounded to loaded buildings of the NPC's settlement.
+            boolean worksiteValid = schedule.worksiteId() != null
+                    && validateWorksite(npc, settlement, role, level, schedule, tick);
+            if (!worksiteValid && schedule.worksiteId() != null) {
+                schedule = schedule.withWorksite(null, null, DailyScheduleRecord.STATUS_OK, tick);
                 save(schedule);
+            }
+            if (schedule.worksiteId() == null) {
+                WorksiteAssignment assigned = findWorksite(npc, settlement, role, level, tick);
+                if (assigned != null) {
+                    schedule = schedule.withWorksite(assigned.buildingId(), assigned.position(),
+                            DailyScheduleRecord.STATUS_OK, tick);
+                    save(schedule);
+                } else {
+                    String unavailable = schedule.status().equals(DailyScheduleRecord.STATUS_PATH_UNAVAILABLE)
+                            ? DailyScheduleRecord.STATUS_PATH_UNAVAILABLE : DailyScheduleRecord.STATUS_NO_WORKPLACE;
+                    schedule = schedule.withWorksite(null, null, unavailable, tick);
+                    save(schedule);
+                }
             }
         }
         if (phase == SchedulePhase.NIGHT || phase == SchedulePhase.EVENING) {
@@ -372,7 +382,10 @@ public final class DailyLifeService {
         String status = schedule.status();
         if (phase == SchedulePhase.MORNING || phase == SchedulePhase.WORK) {
             if (entity.isSleeping()) wake(entity);
-            if (schedule.worksitePos() != null) {
+            if (railwayDuty) {
+                desired = DailyActivity.IDLE;
+                status = DailyScheduleRecord.STATUS_OK;
+            } else if (schedule.worksitePos() != null) {
                 if (atPosition(entity, schedule.worksitePos(), WORK_ARRIVAL_DISTANCE_SQR)) {
                     desired = DailyActivity.WORKING;
                 } else {
@@ -494,6 +507,7 @@ public final class DailyLifeService {
             if (!worksiteId.equals(other.worksiteId())) continue;
             NpcRecord owner = data.npc(other.npcId()).orElse(null);
             if (owner == null || !owner.isAlive() || !owner.isResident()) continue;
+            if (com.newfrontiers.railway.RailwaySecurityService.hasActiveDuty(data, other.npcId())) continue;
             holders.add(other.npcId());
         }
         return holdsWorksiteSlot(npcId, holders, capacity);
@@ -506,6 +520,7 @@ public final class DailyLifeService {
         Map<UUID, Integer> occupancy = new LinkedHashMap<>();
         for (DailyScheduleRecord other : data.dailySchedules()) {
             if (other.worksiteId() == null || other.npcId().equals(npc.id())) continue;
+            if (com.newfrontiers.railway.RailwaySecurityService.hasActiveDuty(data, other.npcId())) continue;
             if (data.npc(other.npcId()).map(record -> record.isAlive() && record.isResident()).orElse(false)) {
                 occupancy.merge(other.worksiteId(), 1, Integer::sum);
             }
@@ -902,6 +917,7 @@ public final class DailyLifeService {
             if (schedule.worksiteId() == null) continue;
             NpcRecord owner = data.npc(schedule.npcId()).orElse(null);
             if (owner == null || !owner.isAlive() || !owner.isResident()) continue;
+            if (com.newfrontiers.railway.RailwaySecurityService.hasActiveDuty(data, schedule.npcId())) continue;
             holdersByWorksite.computeIfAbsent(schedule.worksiteId(), key -> new ArrayList<>())
                     .add(schedule.npcId());
         }
@@ -1062,7 +1078,10 @@ public final class DailyLifeService {
         BlockPos bedTarget = null;
         String status = DailyScheduleRecord.STATUS_OK;
         if (phase == SchedulePhase.MORNING || phase == SchedulePhase.WORK) {
-            if (schedule.worksitePos() != null) {
+            if (com.newfrontiers.railway.RailwaySecurityService.hasActiveDuty(data, npc.getNpcId())) {
+                activity = DailyActivity.IDLE;
+                status = DailyScheduleRecord.STATUS_OK;
+            } else if (schedule.worksitePos() != null) {
                 activity = atPosition(npc, schedule.worksitePos(), WORK_ARRIVAL_DISTANCE_SQR)
                         ? DailyActivity.WORKING : DailyActivity.TRAVEL_TO_WORK;
                 target = activity == DailyActivity.TRAVEL_TO_WORK ? schedule.worksitePos() : null;
@@ -1104,6 +1123,9 @@ public final class DailyLifeService {
         SchedulePhase phase = SchedulePhase.fromDayTime(level.getDayTime());
         DailyActivity activity = schedule.activity();
         if (activity == DailyActivity.TRAVEL_TO_WORK) {
+            if (com.newfrontiers.railway.RailwaySecurityService.hasActiveDuty(data, npc.getNpcId())) {
+                return;
+            }
             if (phase == SchedulePhase.MORNING || phase == SchedulePhase.WORK) {
                 DailyScheduleRecord updated = schedule.withActivity(DailyActivity.WORKING,
                         DailyScheduleRecord.STATUS_OK, tick);

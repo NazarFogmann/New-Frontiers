@@ -26,7 +26,9 @@ import com.newfrontiers.economy.ItemResource;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.economy.StockLedger;
 import com.newfrontiers.economy.TreasuryOperations;
+import com.newfrontiers.armory.NpcRole;
 import com.newfrontiers.npc.NpcRecord;
+import com.newfrontiers.railway.RailwaySecurityService;
 import com.newfrontiers.npc.NpcService;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
@@ -727,6 +729,11 @@ public final class ProductionSiteService {
                 removedWorkers.add(workerId);
                 continue;
             }
+            if (RailwaySecurityService.hasActiveDuty(data, workerId)) {
+                changed = true;
+                removedWorkers.add(workerId);
+                continue;
+            }
             if (!ensureWorkerBed(site, owner, workerId, usedBeds, nowTick)) {
                 changed = true;
                 removedWorkers.add(workerId);
@@ -764,6 +771,9 @@ public final class ProductionSiteService {
         if (vacancies > 0 && data.isSettlementActive(owner.id())) {
             Set<UUID> constructionWorkers = new HashSet<>();
             for (var assignment : data.workers()) {
+                if (assignment.status() == com.newfrontiers.construction.WorkerAssignment.Status.RELEASED) {
+                    continue;
+                }
                 constructionWorkers.add(assignment.npcId());
             }
             List<NpcRecord> candidates = new ArrayList<>();
@@ -771,6 +781,8 @@ public final class ProductionSiteService {
                 if (!npc.isAlive() || !npc.isResident()) continue;
                 if (!npc.dimension().location().toString().equals(site.dimension())) continue;
                 if (assigned.contains(npc.id()) || constructionWorkers.contains(npc.id())) continue;
+                if (RailwaySecurityService.hasActiveDuty(data, npc.id())) continue;
+                if (protectedDutyProfession(npc.professionId())) continue;
                 candidates.add(npc);
             }
             candidates.sort(Comparator
@@ -1645,10 +1657,16 @@ public final class ProductionSiteService {
         }
         int availableWorkers = 0;
         Set<UUID> construction = new HashSet<>();
-        for (var assignment : data.workers()) construction.add(assignment.npcId());
+        for (var assignment : data.workers()) {
+            if (assignment.status() == com.newfrontiers.construction.WorkerAssignment.Status.RELEASED) {
+                continue;
+            }
+            construction.add(assignment.npcId());
+        }
         for (NpcRecord npc : data.npcsForSettlement(owner.id())) {
             if (!npc.isAlive() || !npc.isResident()) continue;
             if (construction.contains(npc.id()) || isProductionWorker(data, npc.id())) continue;
+            if (RailwaySecurityService.hasActiveDuty(data, npc.id())) continue;
             availableWorkers++;
         }
         if (availableWorkers < 1) {
@@ -1701,6 +1719,12 @@ public final class ProductionSiteService {
     }
 
     /** True when the NPC is currently assigned to any production site workforce. */
+    /** Guards/military and railway duty professions are never overwritten by production conversion. */
+    private static boolean protectedDutyProfession(String professionId) {
+        return NpcRole.fromProfession(professionId) != NpcRole.CIVILIAN
+                || NpcRole.isRailwayMaintainer(professionId);
+    }
+
     public static boolean isProductionWorker(NewFrontiersWorldData data, UUID npcId) {
         if (data == null || npcId == null) return false;
         for (ProductionSiteRecord site : data.productionSites()) {

@@ -34,8 +34,15 @@ public final class NpcDailyRoutineGoal extends Goal {
         if (service == null || npc == null || !npc.isAlive() || npc.getNpcId() == null) return false;
         if (service.isEmergency(npc)) return false;
         DailyActivity activity = npc.routineActivity();
-        return activity != DailyActivity.COMBAT && activity != DailyActivity.IDLE
-                && activity != DailyActivity.WORK_UNAVAILABLE;
+        if (activity == DailyActivity.COMBAT || activity == DailyActivity.IDLE
+                || activity == DailyActivity.WORK_UNAVAILABLE) {
+            return false;
+        }
+        if (com.newfrontiers.railway.RailwaySecurityService.hasActiveDuty(service.data(), npc.getNpcId())
+                && (activity == DailyActivity.TRAVEL_TO_WORK || activity == DailyActivity.WORKING)) {
+            return false;
+        }
+        return true;
     }
 
     @Override
