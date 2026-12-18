@@ -93,6 +93,7 @@ class RailwaySecurityPatrolTest {
     @AfterEach
     void cleanup() {
         RailwaySecurityService.current().ifPresent(RailwaySecurityService::stop);
+        ArmoryService.current().ifPresent(ArmoryService::stop);
         ProtectionService.clear();
     }
 
@@ -205,6 +206,9 @@ class RailwaySecurityPatrolTest {
         assertThrows(SettlementDataException.class,
                 () -> service.assignPatrol(town.id(), npc.id(),
                         List.of(new BlockPos(1, 5000, 1)), 1L));
+        assertThrows(SettlementDataException.class,
+                () -> service.assignPatrol(town.id(), npc.id(),
+                        List.of(new BlockPos(30_000_001, 64, 0)), 1L));
 
         // Wrong settlement.
         assertThrows(SettlementDataException.class,
@@ -309,6 +313,88 @@ class RailwaySecurityPatrolTest {
         assertEquals(released, repeated);
         assertThrows(SettlementDataException.class,
                 () -> service.releasePatrol(UUID.randomUUID(), 300L, "missing"));
+    }
+
+    @Test
+    void releasePatrolAllowsStaleMissingNpcOrSettlementReference() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = addSettlement(data, "StalePatrolTown");
+        NpcRecord npc = addNpc(data, town.id(), "StaleGuard", NpcRecord.NO_PROFESSION);
+        RailwaySecurityService service = new RailwaySecurityService(null, data);
+        RailwayPatrolRecord patrol = service.assignPatrol(town.id(), npc.id(), route(1), 10L);
+        data.removeNpc(npc.id());
+        RailwayPatrolRecord released = service.releasePatrol(patrol.id(), 20L, "stale cleanup");
+        assertEquals(RailwayPatrolStatus.RELEASED, released.status());
+        assertEquals("stale cleanup", released.message());
+        assertFalse(service.hasActiveDuty(npc.id()));
+    }
+
+    @Test
+    void assignWorkerDisarmsConvertedGuardAndRejectsConflicts() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = addSettlement(data, "MaintainerLifecycleTown");
+        RailwaySecurityService security = new RailwaySecurityService(null, data);
+        NpcRecord armed = addNpc(data, town.id(), "ArmedGuard",
+                NpcRole.RAILWAY_GUARD_PROFESSION);
+        data.putLoadout(new ArmoryRecords.LoadoutRecord(armed.id(), town.id(), FACTION,
+                NpcRole.GUARD.name(), new net.minecraft.world.item.ItemStack(
+                        net.minecraft.world.item.Items.IRON_SWORD), List.of(),
+                UUID.randomUUID(), ArmoryRecords.LoadoutRecord.STATUS_ISSUED, 1L, "armed guard"));
+        NpcRecord builder = addNpc(data, town.id(), "BusyBuilder", NpcRecord.NO_PROFESSION);
+        WorkerAssignment assignment = new WorkerAssignment(UUID.randomUUID(), builder.id(),
+                UUID.randomUUID(), "builder", WorkerAssignment.Status.ASSIGNED, 1L);
+        data.addWorker(assignment);
+        NpcRecord patrolNpc = addNpc(data, town.id(), "BusyPatrol", NpcRecord.NO_PROFESSION);
+        security.assignPatrol(town.id(), patrolNpc.id(), route(1), 1L);
+
+        UUID infrastructureId = UUID.randomUUID();
+        data.addRailwayInfrastructure(new RailwayInfrastructureRecord(infrastructureId,
+                RailwayInfrastructureKind.TRACK_SECTION, town.id(), town.factionId(), Level.OVERWORLD,
+                new BlockPos(0, 64, 0), UUID.randomUUID(), RailwayInfrastructureStatus.DAMAGED,
+                1L, 1L, 1L, 1L, "damaged for test"));
+        UUID maintenanceId = UUID.randomUUID();
+        data.addRailwayMaintenance(new RailwayMaintenanceRecord(maintenanceId, infrastructureId, null,
+                town.id(), Level.OVERWORLD, new BlockPos(0, 64, 0), RailwayMaintenanceStatus.OPEN,
+                null, null, 0, 1L, 1L, 0L, "needs repair"));
+
+        Constructor<SettlementService> settlementsCtor =
+                SettlementService.class.getDeclaredConstructor(NewFrontiersWorldData.class);
+        settlementsCtor.setAccessible(true);
+        SettlementService settlements = settlementsCtor.newInstance(data);
+        ArmoryService.start(settlements, null, null);
+        RailwayInfrastructureService infrastructure =
+                new RailwayInfrastructureService(data, null, null);
+        RailwayMaintenanceService maintenance =
+                new RailwayMaintenanceService(data, null, infrastructure);
+        infrastructure.bindMaintenance(maintenance);
+
+        assertThrows(SettlementDataException.class,
+                () -> maintenance.assignWorker(maintenanceId, builder.id(), 2L));
+        assertThrows(SettlementDataException.class,
+                () -> maintenance.assignWorker(maintenanceId, patrolNpc.id(), 2L));
+
+        RailwayMaintenanceRecord assigned = maintenance.assignWorker(maintenanceId, armed.id(), 2L);
+        assertEquals(armed.id(), assigned.workerNpcId());
+        assertEquals(NpcRole.RAILWAY_MAINTAINER_PROFESSION,
+                data.npc(armed.id()).orElseThrow().professionId());
+        ArmoryRecords.LoadoutRecord disarmed = data.loadout(armed.id()).orElseThrow();
+        assertEquals(NpcRole.CIVILIAN.name(), disarmed.role());
+        assertTrue(disarmed.weapon().isEmpty(), "assignment must disarm an armed guard");
+        assertTrue(disarmed.carried().stream().anyMatch(
+                        stack -> stack.is(net.minecraft.world.item.Items.IRON_SWORD)),
+                "unreturnable issued gear remains conserved in the armory record");
+
+        // Stale synthetic source retires infrastructure and restores off-duty profession.
+        infrastructure.syncAssets(5L);
+        assertTrue(data.railwayInfrastructure(infrastructureId).isEmpty());
+        assertEquals(RailwayMaintenanceStatus.CANCELLED,
+                data.railwayMaintenance(maintenanceId).orElseThrow().status());
+        assertEquals(NpcRecord.NO_PROFESSION,
+                data.npc(armed.id()).orElseThrow().professionId());
+        assertThrows(SettlementDataException.class,
+                () -> data.updateRailwayMaintenance(new RailwayMaintenanceRecord(maintenanceId,
+                        infrastructureId, null, town.id(), Level.OVERWORLD, new BlockPos(0, 64, 0),
+                        RailwayMaintenanceStatus.OPEN, null, null, 0, 1L, 6L, 0L, "active again")));
     }
 
     @Test

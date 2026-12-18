@@ -33,7 +33,6 @@ public final class RailwayRollingStockService {
     public static final String TRACK_BLOCK = RailwayTrackBuilder.TRACK_BLOCK;
     public static final String CASING_BLOCK = "create:railway_casing";
     public static final String POSTBOX_BLOCK = "create:white_postbox[facing=south]";
-    private static final String POSTBOX_ID = "create:white_postbox";
     private static final Logger LOGGER = LoggerFactory.getLogger(RailwayRollingStockService.class);
 
     private final NewFrontiersWorldData data;
@@ -101,15 +100,13 @@ public final class RailwayRollingStockService {
             throw new SettlementDataException("station/port/track chunks are not loaded");
         }
         preflightPlaceable(dimension, stationPosition, STATION_BLOCK, "station position");
-        preflightPlaceable(dimension, portPosition, POSTBOX_ID, "station port position");
+        preflightPlaceable(dimension, portPosition, POSTBOX_BLOCK, "station port position");
         java.util.Map<BlockPos, String> originals = new java.util.LinkedHashMap<>();
-        String stationExisting = world.blockIdAt(dimension, stationPosition);
-        if (!stationExisting.equals(STATION_BLOCK)) {
-            originals.put(stationPosition, stationExisting);
+        if (!world.matchesState(dimension, stationPosition, STATION_BLOCK)) {
+            originals.put(stationPosition, world.blockStateAt(dimension, stationPosition));
         }
-        String portExisting = world.blockIdAt(dimension, portPosition);
-        if (!portExisting.equals(POSTBOX_ID)) {
-            originals.put(portPosition, portExisting);
+        if (!world.matchesState(dimension, portPosition, POSTBOX_BLOCK)) {
+            originals.put(portPosition, world.blockStateAt(dimension, portPosition));
         }
         try {
             if (!world.place(dimension, stationPosition, STATION_BLOCK)) {
@@ -271,7 +268,7 @@ public final class RailwayRollingStockService {
     private record GlueSpan(String carriageId, BlockPos first, BlockPos last) {
     }
 
-    private void preflightPlaceable(ResourceKey<Level> dimension, BlockPos position, String expectedId,
+    private void preflightPlaceable(ResourceKey<Level> dimension, BlockPos position, String expectedState,
             String label) throws SettlementDataException {
         if (!world.isChunkLoaded(dimension, position)) {
             throw new SettlementDataException(label + " chunk is not loaded");
@@ -280,13 +277,14 @@ public final class RailwayRollingStockService {
         if (existing.isEmpty()) {
             throw new SettlementDataException(label + " chunk is not loaded");
         }
-        boolean expected = existing.equals(expectedId);
-        if (world.hasBlockEntity(dimension, position) && !expected) {
+        // Existing station/postbox block entities must never be mutated or overwritten.
+        if (world.hasBlockEntity(dimension, position)) {
             throw new SettlementDataException(label + " is occupied by a block entity: " + existing);
         }
+        boolean expected = world.matchesState(dimension, position, expectedState);
         if (!world.isReplaceable(dimension, position) && !expected) {
             throw new SettlementDataException(label + " is obstructed by non-replaceable block "
-                    + existing);
+                    + world.blockStateAt(dimension, position));
         }
     }
 

@@ -92,6 +92,15 @@ final class FakeRailwayWorld implements RailwayWorld {
     }
 
     @Override
+    public String blockStateAt(ResourceKey<Level> dimension, BlockPos pos) {
+        long key = key(pos.getX(), pos.getZ());
+        if (unloaded.contains(key)) {
+            return "";
+        }
+        return states.getOrDefault(keyOf(pos), blockIdAt(dimension, pos));
+    }
+
+    @Override
     public boolean isReplaceable(ResourceKey<Level> dimension, BlockPos pos) {
         String id = blockIdAt(dimension, pos);
         return id.equals("minecraft:air") || id.equals("minecraft:water")

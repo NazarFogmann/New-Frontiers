@@ -118,6 +118,26 @@ class RailwayStationVisitRecorderTest {
     }
 
     @Test
+    void retainStationsPrunesDeletedAssociationsAndTrimClosedBoundsHistory() {
+        UUID secondStation = UUID.randomUUID();
+        recorder.arrive(train, station, journey, 100L);
+        recorder.arrive(UUID.randomUUID(), secondStation, journey, 100L);
+        assertEquals(1, recorder.retainStations(java.util.Set.of(station)));
+        assertEquals(1, recorder.all().size());
+        assertTrue(recorder.all().stream().allMatch(visit -> visit.stationId().equals(station)));
+
+        recorder.depart(train, station, 120L);
+        UUID openTrain = UUID.randomUUID();
+        recorder.arrive(openTrain, station, journey, 130L);
+        UUID closedTrain = UUID.randomUUID();
+        recorder.arrive(closedTrain, station, journey, 140L);
+        recorder.depart(closedTrain, station, 150L);
+        assertEquals(1, recorder.trimClosed(2));
+        assertEquals(2, recorder.all().size());
+        assertTrue(recorder.all().stream().anyMatch(Visit::open));
+    }
+
+    @Test
     void persistedVisitsSurviveASerialisationRoundTrip() {
         recorder.arrive(train, station, journey, 100L);
         recorder.depart(train, station, 160L, new net.minecraft.core.BlockPos(1, 2, 3),

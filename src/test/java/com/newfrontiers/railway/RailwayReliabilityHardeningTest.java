@@ -1621,6 +1621,26 @@ class RailwayReliabilityHardeningTest {
                 "failed port attach must roll back station and port blocks");
         assertEquals("minecraft:air", fixture.world.blockIdAt(Level.OVERWORLD, portPos));
         assertTrue(data.railwayStations().isEmpty());
+
+        // Existing postbox with another facing must not be overwritten or mutated.
+        fixture.adapter.rejectAttachPort = false;
+        fixture.world.setBlock(portPos, "create:white_postbox[facing=north]");
+        assertThrows(SettlementDataException.class,
+                () -> fixture.rolling.buildStation(fixture.settlement.id(), fixture.sourceWaypoint.id(),
+                        stationPos, trackPos, portPos, "Wrong Port State", RailwayStationRole.SOURCE, 5L));
+        assertEquals("create:white_postbox[facing=north]",
+                fixture.world.blockStateAt(Level.OVERWORLD, portPos));
+        fixture.world.setBlock(portPos, "minecraft:air");
+
+        // Rollback restores the full original replaceable block state, not only its block id.
+        fixture.world.setBlock(stationPos, "minecraft:oak_leaves[persistent=true]");
+        fixture.adapter.rejectConfigureStation = true;
+        assertThrows(SettlementDataException.class,
+                () -> fixture.rolling.buildStation(fixture.settlement.id(), fixture.sourceWaypoint.id(),
+                        stationPos, trackPos, portPos, "Leaves Rollback", RailwayStationRole.SOURCE, 6L));
+        assertEquals("minecraft:oak_leaves[persistent=true]",
+                fixture.world.blockStateAt(Level.OVERWORLD, stationPos));
+        assertTrue(data.railwayStations().isEmpty());
     }
 
     @Test

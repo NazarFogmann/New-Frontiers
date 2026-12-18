@@ -25,6 +25,11 @@ public interface RailwayWorld {
     /** Block registry id at {@code pos}, or an empty string when unloaded/unknown. */
     String blockIdAt(ResourceKey<Level> dimension, BlockPos pos);
 
+    /** Full parseable block state including properties at {@code pos}; defaults to the block id. */
+    default String blockStateAt(ResourceKey<Level> dimension, BlockPos pos) {
+        return blockIdAt(dimension, pos);
+    }
+
     /** True when the block is air, a fluid source, or replaceable vegetation. */
     boolean isReplaceable(ResourceKey<Level> dimension, BlockPos pos);
 

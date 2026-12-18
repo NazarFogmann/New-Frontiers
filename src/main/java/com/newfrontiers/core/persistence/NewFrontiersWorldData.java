@@ -3829,12 +3829,14 @@ public final class NewFrontiersWorldData extends SavedData {
         if (previous == null) {
             throw new SettlementDataException("unknown railway maintenance");
         }
-        if (!railwayInfrastructures.containsKey(record.infrastructureId())) {
-            throw new SettlementDataException(
-                    "railway maintenance references unknown infrastructure");
-        }
-        if (!settlements.containsKey(record.settlementId())) {
-            throw new SettlementDataException("railway maintenance references unknown settlement");
+        if (!record.status().isTerminal()) {
+            if (!railwayInfrastructures.containsKey(record.infrastructureId())) {
+                throw new SettlementDataException(
+                        "railway maintenance references unknown infrastructure");
+            }
+            if (!settlements.containsKey(record.settlementId())) {
+                throw new SettlementDataException("railway maintenance references unknown settlement");
+            }
         }
         if (record.status().isActive()
                 && hasActiveMaintenanceFor(record.infrastructureId(), record.id())) {
@@ -3927,11 +3929,13 @@ public final class NewFrontiersWorldData extends SavedData {
         if (previous == null) {
             throw new SettlementDataException("unknown railway patrol");
         }
-        if (!npcs.containsKey(record.npcId())) {
-            throw new SettlementDataException("railway patrol references unknown NPC");
-        }
-        if (!settlements.containsKey(record.settlementId())) {
-            throw new SettlementDataException("railway patrol references unknown settlement");
+        if (record.status() != RailwayPatrolStatus.RELEASED) {
+            if (!npcs.containsKey(record.npcId())) {
+                throw new SettlementDataException("railway patrol references unknown NPC");
+            }
+            if (!settlements.containsKey(record.settlementId())) {
+                throw new SettlementDataException("railway patrol references unknown settlement");
+            }
         }
         if (record.status() == RailwayPatrolStatus.ACTIVE
                 && hasActivePatrolFor(record.npcId(), record.id())) {

@@ -243,6 +243,7 @@ public final class RailwayInfrastructureService {
                 }
             }
             long updatedTick = Math.max(safeTick, maintenance.updatedTick());
+            UUID worker = maintenance.workerNpcId();
             try {
                 data.updateRailwayMaintenance(new RailwayMaintenanceRecord(maintenance.id(),
                         maintenance.infrastructureId(), maintenance.incidentId(),
@@ -250,6 +251,7 @@ public final class RailwayInfrastructureService {
                         RailwayMaintenanceStatus.CANCELLED, maintenance.projectId(), null,
                         maintenance.priority(), maintenance.createdTick(), updatedTick, updatedTick,
                         "backing railway infrastructure source removed; maintenance cancelled"));
+                RailwayMaintenanceService.restoreMaintainerIfOffDuty(data, worker);
             } catch (SettlementDataException | RuntimeException e) {
                 LOGGER.warn("Could not cancel maintenance {} for retired infrastructure {}: {}",
                         maintenance.id(), record.id(), e.getMessage());
@@ -665,7 +667,7 @@ public final class RailwayInfrastructureService {
         ServerConstructionWorld world = new ServerConstructionWorld(server);
         List<RepairTarget> result = new ArrayList<>();
         for (ExpectedBlock target : expected) {
-            if (result.size() >= 512) break;
+            if (result.size() >= RailwayMaintenanceService.MAX_REPAIR_TARGETS) break;
             if (!level.isLoaded(target.position())) continue;
             if (world.matchesAuthoredState(record.dimension(), target.position(), target.expectedState())) {
                 continue;

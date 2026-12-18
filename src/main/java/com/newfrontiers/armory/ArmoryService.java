@@ -406,8 +406,12 @@ public final class ArmoryService {
             hydrateIfLoaded(npcId, existing);
             return existing;
         }
-        NpcRole role = roleOverride != null ? roleOverride : existing != null ? NpcRole.parse(existing.role())
-                : NpcRole.fromProfession(npc.professionId());
+        NpcRole professionRole = NpcRole.fromProfession(npc.professionId());
+        NpcRole role = roleOverride != null ? roleOverride
+                : existing != null
+                        ? (existing.weapon().isEmpty() && !NpcRole.parse(existing.role()).equals(professionRole)
+                                ? professionRole : NpcRole.parse(existing.role()))
+                        : professionRole;
         boolean modern = ArmoryLoadoutPolicy.isModernEra(settlement);
         String factionId = settlement.factionId();
         ResourceKey<Level> dimension = npc.dimension();
@@ -568,7 +572,23 @@ public final class ArmoryService {
         UUID npcId = entity.getNpcId();
         NpcRecord npc = data.npc(npcId).orElse(null);
         if (npc == null || !npc.isAlive()) return;
-        if (NpcRole.isRailwayMaintainer(npc.professionId())) return;
+        if (NpcRole.isRailwayMaintainer(npc.professionId())) {
+            ArmoryRecords.LoadoutRecord record = data.loadout(npcId).orElse(null);
+            boolean compliant = record != null && record.weapon().isEmpty()
+                    && NpcRole.CIVILIAN.name().equals(record.role())
+                    && (record.carried().isEmpty()
+                            ? ArmoryRecords.LoadoutRecord.STATUS_ISSUED.equals(record.status())
+                            : ArmoryRecords.LoadoutRecord.STATUS_PENDING_DISCREPANCY.equals(record.status()));
+            boolean dirtyEntity = !entity.getMainHandItem().isEmpty() || !entity.armoryInventory().isEmpty();
+            if (!compliant || dirtyEntity) {
+                try {
+                    ensureLoadout(npcId, null);
+                } catch (SettlementDataException | RuntimeException e) {
+                    LOGGER.debug("Railway maintainer disarm skipped for {}: {}", npcId, e.getMessage());
+                }
+            }
+            return;
+        }
         ArmoryRecords.LoadoutRecord record = data.loadout(npcId).orElse(null);
         if (record == null || (record.weapon().isEmpty() && ArmoryRecords.LoadoutRecord.STATUS_ISSUED.equals(record.status()))) {
             // Unarmed retry is bounded to once per second; spawn tick (0) is immediate.
@@ -1591,7 +1611,9 @@ public final class ArmoryService {
             work++;
             try {
                 ArmoryRecords.LoadoutRecord record = data.loadout(npc.id()).orElse(null);
-                if (record == null) record = ensureLoadout(npc.id(), null);
+                if (record == null || NpcRole.isRailwayMaintainer(npc.professionId())) {
+                    record = ensureLoadout(npc.id(), null);
+                }
                 if (record != null && !record.weapon().isEmpty() && !npcEntity.armoryHydrated()) {
                     hydrateEntity(npcEntity, record);
                 }

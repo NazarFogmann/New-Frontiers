@@ -121,6 +121,34 @@ public final class ServerRailwayWorld implements RailwayWorld {
     }
 
     @Override
+    public String blockStateAt(ResourceKey<Level> dimension, BlockPos pos) {
+        ServerLevel level = server == null || dimension == null ? null : server.getLevel(dimension);
+        if (level == null || pos == null || !level.isLoaded(pos)) {
+            return "";
+        }
+        BlockState state = level.getBlockState(pos);
+        var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        if (id == null) return "";
+        var values = state.getValues();
+        if (values.isEmpty()) return id.toString();
+        StringBuilder out = new StringBuilder(id.toString()).append('[');
+        boolean first = true;
+        for (var entry : values.entrySet()) {
+            if (!first) out.append(',');
+            first = false;
+            out.append(entry.getKey().getName()).append('=')
+                    .append(propertyValue(entry.getKey(), entry.getValue()));
+        }
+        return out.append(']').toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Comparable<T>> String propertyValue(
+            net.minecraft.world.level.block.state.properties.Property<T> property, Comparable<?> value) {
+        return property.getName((T) value);
+    }
+
+    @Override
     public boolean isReplaceable(ResourceKey<Level> dimension, BlockPos pos) {
         ServerLevel level = server == null || dimension == null ? null : server.getLevel(dimension);
         if (level == null || pos == null || !level.isLoaded(pos)) {

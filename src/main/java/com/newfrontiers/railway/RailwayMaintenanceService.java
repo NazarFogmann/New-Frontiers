@@ -3,6 +3,7 @@
 
 package com.newfrontiers.railway;
 
+import com.newfrontiers.armory.ArmoryService;
 import com.newfrontiers.construction.AdaptationOperation;
 import com.newfrontiers.construction.BuildingRegistry;
 import com.newfrontiers.construction.ConstructionProject;
@@ -120,7 +121,12 @@ public final class RailwayMaintenanceService {
             throw new SettlementDataException("unknown railway infrastructure: " + infrastructureId);
         }
         Optional<RailwayMaintenanceRecord> active = existingRequest(infrastructureId);
-        if (active.isPresent()) return active.get();
+        if (active.isPresent()) {
+            RailwayMaintenanceRecord existing = active.get();
+            if (existing.status() != RailwayMaintenanceStatus.BLOCKED) return existing;
+            // A BLOCKED request needs a fresh repair plan; supersede it atomically before planning.
+            cancel(existing.id(), tick, "superseded by new repair request");
+        }
         SettlementRecord owner = infra.settlementId() == null ? null
                 : data.get(infra.settlementId()).orElse(null);
         if (owner == null || !data.isSettlementActive(owner.id())) {
@@ -307,8 +313,8 @@ public final class RailwayMaintenanceService {
     private RailwayMaintenanceRecord validateCompletion(RailwayMaintenanceRecord record, long tick)
             throws SettlementDataException {
         if (data.railwayInfrastructure(record.infrastructureId()).isEmpty()) {
-            return updateIfChanged(record, RailwayMaintenanceStatus.BLOCKED, tick,
-                    "infrastructure record is missing; repair completion cannot be verified");
+            return updateIfChanged(record, RailwayMaintenanceStatus.CANCELLED, tick,
+                    "infrastructure record is missing; repair cannot be verified");
         }
         RailwayInfrastructureService.AssetInspection inspection =
                 infrastructure.refresh(record.infrastructureId(), tick);
@@ -382,15 +388,15 @@ public final class RailwayMaintenanceService {
                     record.completedTick(), bound("maintenance worker unavailable; reassignment required", 240));
             try {
                 data.updateRailwayMaintenance(cleared);
-                restoreMaintainerIfOffDuty(clearedNpc);
+                restoreMaintainerIfOffDuty(data, clearedNpc);
             } catch (SettlementDataException e) {
                 LOGGER.warn("Could not clear railway worker for {}: {}", record.id(), e.getMessage());
             }
         }
     }
 
-    private void restoreMaintainerIfOffDuty(UUID npcId) {
-        if (npcId == null || RailwaySecurityService.hasActiveDuty(data, npcId)) return;
+    static void restoreMaintainerIfOffDuty(NewFrontiersWorldData data, UUID npcId) {
+        if (data == null || npcId == null || RailwaySecurityService.hasActiveDuty(data, npcId)) return;
         NpcRecord npc = data.npc(npcId).orElse(null);
         if (npc == null || !npc.isAlive() || !npc.isResident()) return;
         if (!RAILWAY_MAINTAINER_PROFESSION.equals(npc.professionId())) return;
@@ -482,8 +488,27 @@ public final class RailwayMaintenanceService {
         if (otherMaintenance) {
             throw new SettlementDataException("NPC is already assigned to another railway maintenance");
         }
-        if (npc.professionId().isEmpty() || !npc.professionId().equals(RAILWAY_MAINTAINER_PROFESSION)) {
+        boolean professionChanged = !RAILWAY_MAINTAINER_PROFESSION.equals(npc.professionId());
+        if (professionChanged) {
             data.updateNpc(npc.withProfession(RAILWAY_MAINTAINER_PROFESSION));
+        }
+        ArmoryService armory = ArmoryService.current().orElse(null);
+        if (armory != null) {
+            try {
+                armory.ensureLoadout(npcId, null);
+            } catch (SettlementDataException | RuntimeException e) {
+                if (professionChanged) {
+                    try {
+                        NpcRecord latest = data.npc(npcId).orElse(npc);
+                        data.updateNpc(latest.withProfession(npc.professionId()));
+                    } catch (SettlementDataException | RuntimeException restore) {
+                        e.addSuppressed(restore);
+                    }
+                }
+                if (e instanceof SettlementDataException sde) throw sde;
+                throw new SettlementDataException("could not disarm railway maintainer: "
+                        + e.getMessage(), e);
+            }
         }
         long safeTick = Math.max(0L, tick);
         RailwayMaintenanceRecord updated = new RailwayMaintenanceRecord(record.id(),
@@ -529,7 +554,7 @@ public final class RailwayMaintenanceService {
                 record.createdTick(), updatedTick, completed, bound(message, 240));
         data.updateRailwayMaintenance(updated);
         if (status.isTerminal() && record.workerNpcId() != null) {
-            restoreMaintainerIfOffDuty(record.workerNpcId());
+            restoreMaintainerIfOffDuty(data, record.workerNpcId());
         }
         return updated;
     }

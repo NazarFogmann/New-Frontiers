@@ -251,7 +251,7 @@ Added original material-accounted facilities with cultural variants:
 
 ### 8.1 Automated suites
 
-- Full JUnit (`gradlew test --console=plain --no-configuration-cache`): **871/871 tests passed,
+- Full JUnit (`gradlew test --console=plain --no-configuration-cache`): **874/874 tests passed,
   135 suites, 0 failures/errors/skipped**. Includes:
   - schema 20→21 migration/fixtures/quarantine/retention/deletion (`RailwayPersistenceSchema21Test`),
   - building assets (`Generation210RailwayAssetsTest`),
@@ -328,40 +328,48 @@ active patrols; 176 infrastructure records (128 explicit + 48 auto junctions). ~
 `impl-qa` read-only review of the integrated tree found **P0 none**, five P1 release-blocking
 findings and P2/P3 gaps; all P1 and actionable P2/P3 items were fixed with regression coverage:
 
-- **P1-1 station construction rollback:** `buildStation` now captures original states and rolls
-  back station/port blocks on any failure after preflight (configure/name/registry/port attach/
-  association failures); test covers configure and port-attach failures.
+- **P1-1 station construction rollback:** `buildStation` captures original full block states
+  (`RailwayWorld.blockStateAt`) and rolls back station/port blocks on any failure after preflight
+  (configure/name/registry/port attach/association failures); test covers configure, port-attach
+  and full-state restore.
 - **P1-2 station/port overwriting stone/dirt structures:** removed the natural-ground exemption;
-  station/port placement requires replaceable/air or expected same block; debug scenario clears
-  the ground strip explicitly (fccfc60); rollback restores originals; test asserts dirt is not
-  replaced.
+  station/port placement requires replaceable/air or matching expected full state; existing block
+  entities are always refused (no mutation of existing stations/postboxes); debug scenario clears
+  the ground strip explicitly (fccfc60); rollback restores originals; tests assert dirt and a
+  wrong-facing postbox are not replaced.
 - **P1-3 wrong-shape existing track accepted:** `RailwayTrackBuilder` compares full expected track
   shape/state through `RailwayWorld.matchesState` (real server full-state parse comparison) and
   rejects wrong-orientation existing track as obstruction without cursor advance; test added.
 - **P1-4 maintenance falsely completed while damaged/unloaded:** `validateCompletion` marks
   COMPLETED only when loaded inspection is OPERATIONAL; UNKNOWN -> VALIDATING (retry after load);
-  DAMAGED/UNAVAILABLE/missing infrastructure -> BLOCKED; project PAUSED (unloaded/obstruction)
-  now retries from IN_PROGRESS; repair target cap raised to cover full segment/bridge 2048;
+  DAMAGED/UNAVAILABLE/missing infrastructure -> CANCELLED (terminal transition allowed without
+  the missing reference); project PAUSED (unloaded/obstruction) now retries from IN_PROGRESS;
+  repair target caps are aligned at 2048 in both infrastructure and maintenance services; a new
+  explicit request supersedes a BLOCKED request (releasing stale reservations) before planning;
   GameTest damages a second block after project planning and asserts maintenance stays BLOCKED.
-- **P1-5 armed NPC bypassed maintainer non-combat:** maintainer branch now precedes armed-loadout
+- **P1-5 armed NPC bypassed maintainer non-combat:** maintainer branch precedes armed-loadout
   return; existing issued gear is reclaimed to warehouses, otherwise conserved as a
-  PENDING_DISCREPANCY record with weapon cleared; loaded entity armory/main hand cleared; test
-  added.
+  PENDING_DISCREPANCY record with weapon cleared; loaded entity armory/main hand cleared;
+  `assignWorker` enforces the disarm immediately (reverting the profession on armory failure),
+  and maintainer tick/reconcile paths clear any stale armed record/entity; test added for the real
+  assignment path plus armory role recovery.
 - **P2 fixes:** all destination ports must be loaded before cargo can infer loss; maintenance
   worker presence checks current repair target (not only anchor), settlement active/faction/
   resident/profession and production/construction/escort/patrol conflicts; patrol incident stores
   patrol reference, resolves on release, and guard profession is restored on release; stale
-  infrastructure retirement cascades to open incidents/active maintenance/project cancellation and
-  missing infrastructure can never complete maintenance; patrol route coordinate bounds validated
-  and update validates references; station visit recorder prunes deleted associations/trimmed
-  closed history before persistence; scheduler tasks guard `active` on reschedule; docs/evidence
-  aligned with final counts.
+  infrastructure retirement cascades to open incidents/active maintenance/project cancellation,
+  restores an off-duty maintainer profession and allows terminal maintenance updates after
+  infrastructure removal; patrol release works when the former NPC/settlement is already missing;
+  route coordinate bounds validated (including X/Z); station visit recorder prunes deleted
+  associations/trimmed closed history and ignores unregistered live stations; scheduler tasks
+  guard `active` on reschedule; docs/evidence aligned with final counts.
 - **Accepted residual / deferred:** `RailwayTrackBuilder` natural terrain carving (stone/dirt/
   deepslate) remains based on block nature rather than player-provenance (existing mechanics
   contract; debug scenario strip is operator-only); load-time cross-reference validation for
   historical railway incident/maintenance references is intentionally lenient where historical
-  targets may have been removed, while write paths validate live references. These are documented
-  limitations rather than unresolved release blockers.
+  targets may have been removed, while active write paths validate live references (terminal
+  transitions and RELEASED patrols remain permitted after source/reference removal). These are
+  documented limitations rather than unresolved release blockers.
 
 ### 8.5 Environment-limited / NOT VERIFIED
 
@@ -372,6 +380,6 @@ findings and P2/P3 gaps; all P1 and actionable P2/P3 items were fixed with regre
 - Automated station rebuild/reassociation and material-backed curve/tunnel repair (deferred;
   station shows MANUAL_REQUIRED).
 - Dedicated-server/two-client logs were captured at `e29a94f` (before final QA hardening commits);
-  final QA fixes were verified by full JUnit 871/135, fresh isolated GameTests 76/76 and a final
+  final QA fixes were verified by full JUnit 874/135, fresh isolated GameTests 76/76 and a final
   dedicated-server scenario smoke check (see `docs/evidence/generation_2_10/`), while the full
   two-client map run was not repeated on the final commit.

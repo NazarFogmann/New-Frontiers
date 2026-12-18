@@ -79,6 +79,9 @@ public final class RailwayStationVisitService {
         boolean changed = pruned;
         int before = recorder.all().size();
         for (CreateRailwayAdapter.StationSnapshot station : live) {
+            if (!currentStationIds.contains(station.id())) {
+                continue;
+            }
             UUID trainId = station.presentTrainId();
             if (trainId == null || !chunkLoaded(station.dimension(), station.position())) {
                 continue;
