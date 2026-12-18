@@ -167,17 +167,26 @@ command framework.
 - JUnit (`MilitarySupportTest` + full suite): records/NBT round trips, schema 25->26 additive
   migration, crew role/capacity validation and no NPC records, vehicle/outpost ownership and
   faction changes, duplicate HQ rejection, invalid ammo rejection, receipt retention cap,
-  settlement deletion cleanup. Current full suite: 940/940 tests, 145 suites, 0 failures/errors/
-  skipped; dev/release licensing 0/0; JAR `newfrontiers-0.1.0.jar` 3,278,410 bytes, 1042 entries,
-  SHA-256 `368574D9B82E38662ED6F6CA8A947B3054BA69DEBB309A1EA6C9328B8C97D6EC`.
-- GameTests (`MilitarySupportGameTests`, real SW dependency; full suite 85/85 in fresh isolated
+  settlement deletion cleanup. Current full suite: 941/941 tests, 145 suites, 0 failures/errors/
+  skipped (10 focused `MilitarySupportTest`); dev/release licensing 0/0; JAR
+  `newfrontiers-0.1.0.jar` 3,285,306 bytes, 1042 entries, SHA-256
+  `D493C630DE474716655F7A9B715B84DA1D51AD268BAC289707BF4BE98AE7190F`.
+- GameTests (`MilitarySupportGameTests`, real SW dependency; full suite 87/87 in fresh isolated
   GameTestServer worktree): real lav_25/ mortar spawn and
   persistent virtual crew/no operator; destruction resolves crew; HQ ~100-block placement and
   duplicate prevention; actual mortar shell replenishment, repeats/limits/exhaustion, native
   firing spawns real `superbwarfare:mortar_shell` and consumes slot0; battle end cleanup; outpost
   friendly full 24000-tick maintenance with health/energy restoration, restart persistence,
-  enemy rejection, leaving radius reset, destruction during maintenance; unloaded safety/faction
-  capture/HQ destruction cleanup.
+  enemy rejection, leaving radius reset, destruction during maintenance; active-combat
+  maintenance reset; unloaded safety/faction capture/HQ destruction/settlement-cleanup deferral;
+  real vehicle partial native-stack top-up without spill; 87 total GameTests passed at d9883a9.
+- QA hardening (bb1a614 review): guarded non-energy vehicle energy reads (zero `getEnergy`
+  warning lines in post-fix dedicated server run4; mortar asset energy 0/0), boundary-safe HQ
+  marker cleanup/persistence and settlement-delete hook, corrected HQ footprint/air checks and
+  atomic marker rollback, spawn failure rollback and terminal/disabled store eviction, partial
+  ammo top-up validation, maintenance pause at progress 0, strict record/load invariants
+  (crew/role/seat, HQ ammo whitelist/cap/marker, receipt validation), 100-tick retry deferral
+  and bounded (16 attempts/pass) HQ ensure.
 - Dedicated disposable server (`docs/evidence/artillery_military_transport/`): real SW lav_25
   and mortar spawned/associated; virtual crew persisted across actual server restart; mortar
   native ammo replenishment (HQ stock 1 -> real slot shell -> repeated request 0 -> exhaustion);

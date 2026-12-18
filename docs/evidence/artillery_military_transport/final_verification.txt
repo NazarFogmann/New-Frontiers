@@ -1,9 +1,19 @@
-﻿Final verification at 1e4a46f (code/evidence reviewed; fresh isolated GameTest worktree g31-support-gt2):
-JUnit: 940/940 tests, 145 suites, 0 failures/errors/skipped (16 focused MilitarySupportTest incl. records/NBT, schema25->26 migration, crew/no-NPC, ownership, duplicate HQ, invalid ammo, receipts cap, settlement deletion cleanup)
-GameTests: 85/85 required passed in 3.092 s (includes 4 real-SW MilitarySupportGameTests; 85 total in fresh isolated worktree)
-Licensing: dev errors=0 warnings=0; release errors=0 warnings=0
-JAR: newfrontiers-0.1.0.jar bytes=3278410 entries=1042 sha256=368574D9B82E38662ED6F6CA8A947B3054BA69DEBB309A1EA6C9328B8C97D6EC
-Dedicated disposable server evidence (docs/evidence/artillery_military_transport/): real lav_25 and mortar; virtual crews persisted across restart; HQ at 600,101,500 (100 blocks from mission 500,100,500) with 8 SW sandbag markers; mortar replenished 1 real superbwarfare:mortar_shell then HQ exhausted and repeats accepted 0; native fire spawned real superbwarfare:mortar_shell count 1 and consumed slot; lav_25 generic ammo replenished 2 real superbwarfare:small_shell_ap; outpost maintenance progressed 1780/24000 before restart persisted -> 2868/24000/597500 energy after restart -> /tick rate 1000 to completion 24000/24000 health 300/300 energy 5000000/5000000 completedAt=43492, maintenanceCompletions=1; mission cancel cleaned HQ markers to air; no failed support ticks.
-Client visual: dispos client (Dev) joined disposable server, spectator view screenshot mortar_client_view3.png shows real SW mortar model with no operator/NPC/player attached.
-Performance: production scheduler every 20 ticks; bounded 16 HQ/64 vehicle window/caps; dedicated support metrics lastTickUs=163.9 worstTickUs=8484.6 under accelerated tick stress, failedTicks=0; no large-scale claim.
-Schema: 26 additive migration from 25.
+﻿Final verification at d9883a9 (QA P1/P2 fixes on top of bb1a614/1e4a46f/df0071b/...):
+JUnit: 941/941 tests, 145 suites, 0 failures/0 errors/0 skipped (MilitarySupportTest 10/10)
+GameTests: 87/87 required passed in 3.356 s in fresh isolated GameTest worktree g31-support-gt3 at d9883a9
+  (one earlier run of 87 had only pre-existing flaky physicalcaravantravelsdeliversrealcargoandsettlespaymentexactlyonce failure; rerun passed all 87)
+Licensing: dev 0/0; release 0/0
+JAR: newfrontiers-0.1.0.jar bytes=3285306 entries=1042 sha256=D493C630DE474716655F7A9B715B84DA1D51AD268BAC289707BF4BE98AE7190F
+QA fixes verified:
+- P1 energy warning flood: ReflectiveSuperbWarfareAdapter.inspectEntity guards getEnergy/getMaxEnergy with hasEnergyStorage; post-fix dedicated server run4_postfix log has ENERGY_WARNINGS=0 and mortar inspect energy=0/0; evidence runtime_postfix_restart.txt + server_run4_postfix.log.txt. (Older pre-fix server logs retained historical contain the previously observed warnings.)
+- P2 HQ markers unloaded marker chunk preserves/defers cleanup without force-load or record drops; cleanupMarkers returns false if any marker chunk unloaded; battle end/cleanup pending; settlement deletion hook prepareSettlementDeletion called by SettlementService.delete before data cleanup (defers deletion if marker chunks unloaded), receipt cleanup also by removed missions.
+- P2 HQ footprint uses origin(-1) 3x3 overlap; air checks fluid/blockentity/replaceable; placement rolls back all 8 markers if persistence add fails.
+- P2 spawn rollback discards real entity + removes newly created asset if vehicle add fails; terminal DEAD/DECOMMISSIONED vehicles, disabled outposts, and cleanup/destroyed/ended HQs are evicted from bounded stores when caps are reached.
+- P2 partial ammo stack top-up validates increment only against VehicleEntity.canPlaceItem then stores combined stack (GameTest vehicleAmmoTopUpFillsPartialNativeStackWithoutSpill passes, no spill to slot1).
+- P2 maintenance unload pause resets lastGameTime on reload when outpost job exists even at progress 0.
+- P2 record validation: vehicle dup crew ids/seats/roles/energy; HQ ammo whitelist/per-item 100000 cap/fixed SW sandbag marker/ring bounds/unique markers; receipt whitelist/UUID and load duplicate/unknown settlement/mission rejection.
+- P2 active combat maintenance reset tested in outpost maintenance GameTest (mission active resets progress/outpost, no repair/fuel).
+- P2 HQ ensure attempts bounded by MAX_HEADQUARTERS_PER_PASS including failures with 100-tick in-memory retry deferral; findSite footprint corrected.
+- Added GameTest unloadedHeadquartersChunkDefersCleanupWithoutForceLoading, vehicleAmmoTopUp..., active-combat reset assertions and JUnit record invariant test (now 87 GameTests, 10 MilitarySupportTest).
+Client visual: mortar_client_view3.png real SW mortar model, no operator/NPC attached.
+Dedicated runtime evidence remains docs/evidence/artillery_military_transport/: real lav_25+mortar, virtual crew persistence across restart, HQ 600,101,500 (100 blocks from battle 500,100,500) with 8 SW sandbag markers, mortar shell replenishment/exhaustion/repeat0/native fire spawns real superbwarfare:mortar_shell & consumes, generic lav_25 ammo 2 real small_shell_ap, maintenance restart 1780->2868->24000 completedAt43492 health300/300 energy5000000/5000000, mission cancel cleans HQ markers, 0 failed support ticks; perf lastTickUs=163.9 worstTickUs=8484.6 under accelerated tick stress; support passes/tick overhead recorded.
