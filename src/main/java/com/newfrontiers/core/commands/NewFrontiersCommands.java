@@ -166,6 +166,7 @@ public final class NewFrontiersCommands {
                 .then(footpathNode())
                 .then(lifecycleNode())
                 .then(liquidationNode())
+                .then(developmentNode())
                 .then(protectionNode())
                 .then(com.newfrontiers.core.commands.MapCommands.node())
                 .then(com.newfrontiers.core.commands.ArmoryCommands.node())
@@ -385,6 +386,116 @@ public final class NewFrontiersCommands {
                                                 .executes(context -> lifecycleForceExtinct(context,
                                                         StringArgumentType.getString(context, "attacker"),
                                                         StringArgumentType.getString(context, "boundary")))))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> developmentNode() {
+        return Commands.literal("development")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("propose")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .then(Commands.argument("building", ResourceLocationArgument.id())
+                                        .executes(context -> developmentPropose(context, 0))
+                                        .then(Commands.argument("priority", IntegerArgumentType.integer(0, 1000))
+                                                .executes(context -> developmentPropose(context,
+                                                        IntegerArgumentType.getInteger(context, "priority")))))))
+                .then(Commands.literal("start")
+                        .then(Commands.argument("request", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::developmentStart)))
+                .then(Commands.literal("status")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::developmentStatus)))
+                .then(Commands.literal("cancel")
+                        .then(Commands.argument("project", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::developmentCancel)))
+                .then(Commands.literal("retry")
+                        .then(Commands.argument("project", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::developmentRetry)));
+    }
+
+    private static int developmentPropose(CommandContext<CommandSourceStack> context, int priority) {
+        CommandSourceStack source = context.getSource();
+        try {
+            com.newfrontiers.economy.SettlementDevelopmentService service =
+                    new com.newfrontiers.economy.SettlementDevelopmentService(settlements());
+            long tick = source.getServer().overworld().getGameTime();
+            var request = service.propose(UuidArgument.getUuid(context, "settlement"),
+                    ResourceLocationArgument.getId(context, "building").toString(), priority, tick);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Development request " + request.id()
+                    + " proposed building=" + request.buildingId() + " status=" + request.status()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Development propose failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int developmentStart(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        try {
+            UUID requestId = UuidArgument.getUuid(context, "request");
+            var service = com.newfrontiers.economy.SettlementDevelopmentService.current()
+                    .orElseGet(() -> new com.newfrontiers.economy.SettlementDevelopmentService(settlements()));
+            long tick = source.getServer().overworld().getGameTime();
+            var request = service.startConstruction(requestId, tick);
+            var project = settlements().worldData().developmentProjectForRequest(requestId).orElse(null);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Development start request=" + request.id()
+                    + " status=" + request.status() + " project=" + (project == null ? "none"
+                    : project.id() + " projectStatus=" + project.status())), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Development start failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int developmentStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        var projects = settlements().worldData().developmentProjectsForSettlement(settlementId);
+        source.sendSuccess(() -> Component.literal(PREFIX + "Development projects for " + settlementId
+                + " (" + projects.size() + "):"), false);
+        for (var project : projects) {
+            source.sendSuccess(() -> Component.literal("  " + project.id() + " request=" + project.requestId()
+                    + " building=" + project.buildingId() + " status=" + project.status()
+                    + " origin=" + project.origin().toShortString() + " rotation=" + project.rotation()
+                    + " progress=" + project.blockIndex() + "/" + project.totalBlocks()
+                    + " reserved=" + project.reservedResources() + " consumed=" + project.consumedResources()
+                    + " message=" + project.message()), false);
+        }
+        return projects.size();
+    }
+
+    private static int developmentCancel(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        try {
+            UUID projectId = UuidArgument.getUuid(context, "project");
+            var service = com.newfrontiers.construction.SettlementDevelopmentConstructionService.current()
+                    .orElseThrow(() -> new SettlementDataException("development executor not loaded"));
+            var project = service.cancelProject(projectId,
+                    source.getServer().overworld().getGameTime(), "admin cancelled");
+            source.sendSuccess(() -> Component.literal(PREFIX + "Development project " + project.id()
+                    + " status=" + project.status() + " message=" + project.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Development cancel failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int developmentRetry(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        try {
+            UUID projectId = UuidArgument.getUuid(context, "project");
+            var service = com.newfrontiers.construction.SettlementDevelopmentConstructionService.current()
+                    .orElseThrow(() -> new SettlementDataException("development executor not loaded"));
+            var project = service.retryProject(projectId, source.getServer().overworld().getGameTime());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Development project " + project.id()
+                    + " retried status=" + project.status()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Development retry failed: " + e.getMessage()));
+            return 0;
+        }
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> liquidationNode() {

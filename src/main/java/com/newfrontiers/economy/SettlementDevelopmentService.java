@@ -78,8 +78,9 @@ public class SettlementDevelopmentService {
         if (priority < 0) {
             throw new SettlementDataException("priority must not be negative");
         }
-        if (data.isSettlementLiquidating(settlementId)) {
-            throw new SettlementDataException("settlement economy is locked for destruction/liquidation");
+        if (data.isSettlementLiquidating(settlementId) || data.isSettlementDestroyed(settlementId)
+                || data.get(settlementId).isEmpty() || !data.isSettlementActive(settlementId)) {
+            throw new SettlementDataException("settlement is not eligible for development");
         }
         // no free materials: validate treasury/stock? keep request pending
         SettlementDevelopmentRequest request = new SettlementDevelopmentRequest(UUID.randomUUID(), settlementId,
@@ -115,6 +116,13 @@ public class SettlementDevelopmentService {
         SettlementDevelopmentRequest updated = new SettlementDevelopmentRequest(req.id(), req.settlementId(),
                 req.buildingId(), req.priority(), req.requestedTick(), SettlementDevelopmentRequest.Status.IN_PROGRESS, "IN_PROGRESS");
         data.updateDevelopmentRequest(updated);
+        Optional<com.newfrontiers.construction.SettlementDevelopmentConstructionService> executor =
+                com.newfrontiers.construction.SettlementDevelopmentConstructionService.current();
+        if (executor.isPresent()) {
+            com.newfrontiers.construction.SettlementDevelopmentProject project =
+                    executor.get().createProject(req.id(), tick);
+            executor.get().advanceProject(project.id(), tick);
+        }
         return updated;
     }
 
@@ -130,6 +138,17 @@ public class SettlementDevelopmentService {
     public SettlementDevelopmentRequest reject(UUID requestId, String message, long tick) throws SettlementDataException {
         SettlementDevelopmentRequest req = data.developmentRequest(requestId)
                 .orElseThrow(() -> new SettlementDataException("unknown development request: " + requestId));
+        data.developmentProjectForRequest(requestId).ifPresent(project -> {
+            if (project.status().isActive()) {
+                try {
+                    com.newfrontiers.construction.SettlementDevelopmentConstructionService service =
+                            com.newfrontiers.construction.SettlementDevelopmentConstructionService.current()
+                                    .orElse(null);
+                    if (service != null) service.cancelProject(project.id(), tick, "development request rejected");
+                } catch (RuntimeException | SettlementDataException ignored) {
+                }
+            }
+        });
         SettlementDevelopmentRequest updated = new SettlementDevelopmentRequest(req.id(), req.settlementId(),
                 req.buildingId(), req.priority(), req.requestedTick(), SettlementDevelopmentRequest.Status.REJECTED,
                 message == null ? "REJECTED" : message);

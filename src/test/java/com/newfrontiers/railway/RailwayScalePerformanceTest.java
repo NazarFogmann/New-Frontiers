@@ -175,7 +175,7 @@ class RailwayScalePerformanceTest {
         assertTrue(loaded.railwayIncidents().size() <= 1024);
         assertTrue(loaded.railwayMaintenances().size() <= 512);
         assertTrue(loaded.railwayPatrols().size() <= 512);
-        assertTrue(loaded.schemaVersion() == 24);
+        assertTrue(loaded.schemaVersion() == 25);
         assertTrue(saveMs + loadMs < 5000L, "railway persistence save/load took " + (saveMs + loadMs) + " ms");
 
         long gateStart = System.nanoTime();

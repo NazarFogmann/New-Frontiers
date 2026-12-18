@@ -15,6 +15,7 @@ import com.newfrontiers.construction.CentralWarehouse;
 import com.newfrontiers.construction.PerimeterSegment;
 import com.newfrontiers.construction.ConstructionDataException;
 import com.newfrontiers.construction.ConstructionProject;
+import com.newfrontiers.construction.SettlementDevelopmentProject;
 import com.newfrontiers.construction.FarmRecord;
 import com.newfrontiers.construction.WorkerAssignment;
 import com.newfrontiers.diplomacy.DiplomaticAgreement;
@@ -110,7 +111,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 24;
+    public static final int CURRENT_SCHEMA_VERSION = 25;
     public static final int MAX_RAILWAY_INFRASTRUCTURES = 2048;
     public static final int MAX_RAILWAY_INCIDENTS = 1024;
     public static final int MAX_RAILWAY_MAINTENANCES = 512;
@@ -135,6 +136,7 @@ public final class NewFrontiersWorldData extends SavedData {
     public static final int MAX_SETTLEMENT_DEVELOPMENT_REQUESTS = 4096;
     public static final int MAX_SETTLEMENT_ECONOMIC_HEALTH_STATES = 4096;
     public static final int MAX_SETTLEMENT_LIQUIDATION_RECORDS = 4096;
+    public static final int MAX_SETTLEMENT_DEVELOPMENT_PROJECTS = 4096;
     /** Operation receipt prefix marking a rejected lifecycle record for a loaded settlement. */
     public static final String LIFECYCLE_QUARANTINE_PREFIX = "lifecycle-quarantine:";
     public static final String LIFECYCLE_QUARANTINE_KIND = "lifecycle-quarantine";
@@ -231,6 +233,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_SETTLEMENT_DEVELOPMENT_REQUESTS = "settlementDevelopmentRequests";
     private static final String TAG_SETTLEMENT_ECONOMIC_HEALTH_STATES = "settlementEconomicHealthStates";
     private static final String TAG_SETTLEMENT_LIQUIDATION_RECORDS = "settlementLiquidationRecords";
+    private static final String TAG_SETTLEMENT_DEVELOPMENT_PROJECTS = "settlementDevelopmentProjects";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -262,7 +265,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(20, NewFrontiersWorldData::migrateV20ToV21),
             Map.entry(21, NewFrontiersWorldData::migrateV21ToV22),
             Map.entry(22, NewFrontiersWorldData::migrateV22ToV23),
-            Map.entry(23, NewFrontiersWorldData::migrateV23ToV24));
+            Map.entry(23, NewFrontiersWorldData::migrateV23ToV24),
+            Map.entry(24, NewFrontiersWorldData::migrateV24ToV25));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -308,6 +312,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, SettlementDevelopmentRequest> settlementDevelopmentRequests = new LinkedHashMap<>();
     private final Map<UUID, SettlementEconomicHealthState> settlementEconomicHealthStates = new LinkedHashMap<>();
     private final Map<UUID, SettlementLiquidationRecord> settlementLiquidationRecords = new LinkedHashMap<>();
+    private final Map<UUID, SettlementDevelopmentProject> settlementDevelopmentProjects = new LinkedHashMap<>();
     private int productionSchedulerCursor;
     private final Map<UUID, Boolean> protectionBypasses = new LinkedHashMap<>();
     private final List<AttackContribution> attackContributions = new ArrayList<>();
@@ -492,11 +497,13 @@ public final class NewFrontiersWorldData extends SavedData {
         boolean productionRepaired = readProductionStores(tag);
         boolean livingSettlementRepaired = readLivingSettlementStores(tag);
         boolean liquidationRepaired = readLiquidationRecords(tag);
+        boolean developmentProjectsRepaired = readDevelopmentProjects(tag);
         boolean legacyFuelMigrated = migrateLegacyFuelPayloads();
         boolean retentionTrimmed = trimRetentionStores();
         boolean trimmedAudits = readSettlementDeletionAudits(tag);
         boolean repaired = quarantinesChanged || lifecycleMarkerChanged || retentionTrimmed
-                || productionRepaired || livingSettlementRepaired || liquidationRepaired || legacyFuelMigrated;
+                || productionRepaired || livingSettlementRepaired || liquidationRepaired
+                || developmentProjectsRepaired || legacyFuelMigrated;
         repaired |= repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         repaired |= trimmedAudits;
@@ -2051,6 +2058,14 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
+    /** Real 24->25 migration: preserve all data and add the empty development construction project store. */
+    private static CompoundTag migrateV24ToV25(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_SETTLEMENT_DEVELOPMENT_PROJECTS);
+        migrated.putInt(TAG_SCHEMA_VERSION, 25);
+        return migrated;
+    }
+
     private static boolean isLegacyFuelSiteTag(CompoundTag site) {
         String type = site.contains("typeId", Tag.TAG_STRING) ? site.getString("typeId") : "";
         String building = site.contains("buildingId", Tag.TAG_STRING) ? site.getString("buildingId") : "";
@@ -2570,6 +2585,7 @@ public final class NewFrontiersWorldData extends SavedData {
         saveProductionStores(root);
         saveLivingSettlementStores(root);
         saveLiquidationStores(root);
+        saveDevelopmentProjectStores(root);
         saveRailwaySecurityStores(root);
 
         ListTag rejectedList = new ListTag();
@@ -4496,6 +4512,57 @@ public final class NewFrontiersWorldData extends SavedData {
     }
     public Optional<SettlementDevelopmentRequest> removeSettlementDevelopmentRequest(UUID id) throws SettlementDataException { return removeDevelopmentRequest(id); }
 
+    public List<SettlementDevelopmentProject> developmentProjects() { return List.copyOf(settlementDevelopmentProjects.values()); }
+    public Optional<SettlementDevelopmentProject> developmentProject(UUID id) { return id == null ? Optional.empty() : Optional.ofNullable(settlementDevelopmentProjects.get(id)); }
+    public List<SettlementDevelopmentProject> developmentProjectsForSettlement(UUID settlementId) {
+        return settlementDevelopmentProjects.values().stream().filter(p -> p.settlementId().equals(settlementId)).toList();
+    }
+    public Optional<SettlementDevelopmentProject> developmentProjectForRequest(UUID requestId) {
+        return requestId == null ? Optional.empty() : settlementDevelopmentProjects.values().stream()
+                .filter(p -> requestId.equals(p.requestId())).findFirst();
+    }
+    public void addDevelopmentProject(SettlementDevelopmentProject project) throws SettlementDataException {
+        ensureWritable();
+        if (project == null) throw new SettlementDataException("development project must not be null");
+        if (!settlements.containsKey(project.settlementId())) throw new SettlementDataException("development project references unknown settlement " + project.settlementId());
+        if (settlementDevelopmentProjects.containsKey(project.id())) throw new SettlementDataException("duplicate development project id");
+        if (project.requestId() != null && settlementDevelopmentProjects.values().stream()
+                .anyMatch(p -> project.requestId().equals(p.requestId()) && p.status().isActive())) {
+            throw new SettlementDataException("active development project already exists for request " + project.requestId());
+        }
+        if (settlementDevelopmentProjects.size() >= MAX_SETTLEMENT_DEVELOPMENT_PROJECTS) {
+            List<SettlementDevelopmentProject> terminal = settlementDevelopmentProjects.values().stream()
+                    .filter(p -> p.status().isTerminal())
+                    .sorted(Comparator.comparingLong(SettlementDevelopmentProject::updatedTick)
+                            .thenComparing(p -> p.id().toString())).toList();
+            if (!terminal.isEmpty()) settlementDevelopmentProjects.remove(terminal.getFirst().id());
+        }
+        if (settlementDevelopmentProjects.size() >= MAX_SETTLEMENT_DEVELOPMENT_PROJECTS) {
+            throw new SettlementDataException("development project limit reached");
+        }
+        settlementDevelopmentProjects.put(project.id(), project);
+        markDirty();
+    }
+    public void updateDevelopmentProject(SettlementDevelopmentProject project) throws SettlementDataException {
+        ensureWritable();
+        if (project == null || !settlementDevelopmentProjects.containsKey(project.id())) {
+            throw new SettlementDataException("unknown development project");
+        }
+        if (project.requestId() != null && settlementDevelopmentProjects.values().stream()
+                .anyMatch(p -> !p.id().equals(project.id()) && project.requestId().equals(p.requestId())
+                        && p.status().isActive() && project.status().isActive())) {
+            throw new SettlementDataException("active development project already exists for request " + project.requestId());
+        }
+        settlementDevelopmentProjects.put(project.id(), project);
+        markDirty();
+    }
+    public Optional<SettlementDevelopmentProject> removeDevelopmentProject(UUID id) throws SettlementDataException {
+        ensureWritable();
+        SettlementDevelopmentProject removed = id == null ? null : settlementDevelopmentProjects.remove(id);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+
     public List<SettlementLiquidationRecord> liquidationRecords() { return List.copyOf(settlementLiquidationRecords.values()); }
     public Optional<SettlementLiquidationRecord> liquidationRecord(UUID settlementId) { return settlementId == null ? Optional.empty() : Optional.ofNullable(settlementLiquidationRecords.get(settlementId)); }
     public boolean hasLiquidationRecord(UUID settlementId) { return settlementId != null && settlementLiquidationRecords.containsKey(settlementId); }
@@ -5245,6 +5312,9 @@ public final class NewFrontiersWorldData extends SavedData {
         int beforeDev = settlementDevelopmentRequests.size();
         settlementDevelopmentRequests.values().removeIf(r -> id.equals(r.settlementId()));
         removed += beforeDev - settlementDevelopmentRequests.size();
+        int beforeDevProjects = settlementDevelopmentProjects.size();
+        settlementDevelopmentProjects.values().removeIf(p -> id.equals(p.settlementId()));
+        removed += beforeDevProjects - settlementDevelopmentProjects.size();
 
         summary.removedStaleRecords += removed;
     }
@@ -6129,6 +6199,41 @@ public final class NewFrontiersWorldData extends SavedData {
         });
         if (rejected.size() > rejectedBefore) changed[0] = true;
         return changed[0];
+    }
+
+    private boolean readDevelopmentProjects(CompoundTag tag) {
+        final boolean[] changed = {false};
+        int rejectedBefore = rejected.size();
+        forEachCompound(tag.get(TAG_SETTLEMENT_DEVELOPMENT_PROJECTS), raw -> {
+            try {
+                SettlementDevelopmentProject project = SettlementDevelopmentProject.fromTag(raw);
+                if (!settlements.containsKey(project.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "development project references unknown settlement " + project.settlementId()));
+                    return;
+                }
+                if (settlementDevelopmentProjects.containsKey(project.id())) {
+                    rejected.add(new RejectedRecord(raw, "duplicate development project " + project.id()));
+                    return;
+                }
+                if (settlementDevelopmentProjects.size() >= MAX_SETTLEMENT_DEVELOPMENT_PROJECTS) {
+                    rejected.add(new RejectedRecord(raw, "development project cap exceeded"));
+                    return;
+                }
+                settlementDevelopmentProjects.put(project.id(), project);
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed development project: " + e.getMessage()));
+            }
+        });
+        if (rejected.size() > rejectedBefore) changed[0] = true;
+        return changed[0];
+    }
+
+    private void saveDevelopmentProjectStores(CompoundTag root) {
+        ListTag list = new ListTag();
+        for (SettlementDevelopmentProject project : settlementDevelopmentProjects.values()) {
+            list.add(project.toTag());
+        }
+        root.put(TAG_SETTLEMENT_DEVELOPMENT_PROJECTS, list);
     }
 
     private void saveLiquidationStores(CompoundTag root) {

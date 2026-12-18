@@ -99,6 +99,8 @@ public final class ServerLifecycle {
                     WaypointService.current().orElseThrow(),
                     NetworkService.current().orElseThrow());
             ConstructionService constructionService = ConstructionService.start(settlements, scheduler, event.getServer());
+            com.newfrontiers.construction.SettlementDevelopmentConstructionService.start(settlements,
+                    event.getServer(), scheduler);
             com.newfrontiers.planning.CityPlanService.start(settlements, constructionService, scheduler, event.getServer());
             com.newfrontiers.footpath.FootpathService.start(settlements, constructionService, event.getServer());
             FarmService.start(settlements, scheduler, event.getServer());
@@ -232,6 +234,9 @@ public final class ServerLifecycle {
         com.newfrontiers.footpath.FootpathService.clear();
         com.newfrontiers.planning.CityPlanService.current().ifPresent(com.newfrontiers.planning.CityPlanService::stop);
         com.newfrontiers.planning.CityPlanService.clear();
+        com.newfrontiers.construction.SettlementDevelopmentConstructionService.current().ifPresent(
+                com.newfrontiers.construction.SettlementDevelopmentConstructionService::stop);
+        com.newfrontiers.construction.SettlementDevelopmentConstructionService.clear();
         ConstructionService.current().ifPresent(ConstructionService::stop);
         EconomyService.current().ifPresent(EconomyService::stop);
         com.newfrontiers.lifecycle.SettlementLifecycleService.current().ifPresent(

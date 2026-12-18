@@ -148,6 +148,10 @@ public final class SettlementLiquidationService {
                 LOGGER.warn("Liquidation request rejected for {}: {}", settlementId, e.getMessage());
                 return null;
             }
+            // Destruction boundary: cancel any active virtual development construction and release
+            // reservations before locking the settlement ledger/snapshot.
+            com.newfrontiers.construction.SettlementDevelopmentConstructionService.cancelActiveForSettlement(
+                    data, settlementId, tick, "settlement destruction");
             SettlementEconomy economy;
             try {
                 economy = data.ensureEconomy(settlementId);
