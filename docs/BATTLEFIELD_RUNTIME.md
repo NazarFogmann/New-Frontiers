@@ -99,3 +99,63 @@ scenario outputs are under `build/runtime-evidence/generation_3_1/` (gitignored)
   ceasefire/peace runtime scenarios remain untested.
 - Integrated multiplayer validation and 1000-NPC scale/soak remain deferred and NOT RUN.
 - Generation 3.0 and Generation 3.1 remain PARTIALLY COMPLETE.
+
+## Functional Closure Pass (2026-12-19) — PARTIALLY COMPLETE
+
+Dedicated-server and real-client campaign on isolated worktrees `g31-fc-server`/`g31-fc-client`
+(fresh flat seed 24680, client `Dev`). Evidence under `build/runtime-evidence/generation_3_1_closure/`.
+
+### Confirmed defects fixed
+
+- **Capture population political reconciliation & atomicity (`a3beb52`)**: `SettlementService.capture`
+  validates capturing faction/lifecycle before mutation, updates settlement ownership plus resident
+  `factionId` atomically with rollback, preserves resident culture and temporary escorts, and records
+  the receipt once. `IdentityValidator` reports known mixed-culture ownership as explicit INFO,
+  keeps NPC/owner mismatch as ERROR, and skips temporary escorts.
+- **Bounded navigation recovery (`a3beb52`)**: marching campaigns use a 6000-tick no-progress
+  deadline, max 3 attempts, PAUSED for 1200-tick retry cooldown; unloaded targets remain
+  WAITING_FOR_LOADED_AREA without force-loading.
+- **Target settlement destroyed during occupation (`6d03846`)**: campaigns fail safely instead of
+  continuing SECURING or stalling capture.
+- **Diagnostic physical armory warehouse (`a3beb52`)**: `/newfrontiers armory warehouse <settlement>
+  <x> <y> <z>` registers an existing physical container for military armory equipment tests;
+  settlement economic `StockLedger` remains virtual.
+
+### Verified runtime outcomes
+
+- Dedicated SW firearm combat: union M4 and eastern AK-47 produced real `superbwarfare:projectile`
+  projectiles, `gunfire`/`gunfire_headshot` damage, kills, authoritative NpcRecord deaths; AK-47
+  magazine loaded 4→0 persisted; engagements persisted across restarts. (FC-01/02/03 PASS.)
+- Mid-battle restart: campaign/battle/formations/83 engagements persisted across graceful stop and
+  restart, resumed with no duplicates. (FC-15/17 PASS.)
+- Mid-occupation restart: GunH SECURING 260/1200 persisted and resumed; captured once; StockLedger
+  iron 5 and development projects preserved; unloaded surviving resident retained Chinese culture
+  with faction reassigned to union. (FC-16/19/20 PASS.)
+- Failed capture atomicity: invalid/same-owner captures rejected with no state/ledger change; valid
+  retry succeeded once; repeat rejected. (FC-06/07 PASS.)
+- Ceasefire/peace: active-battle ceasefire cancelled campaign, disbanded formations, closed conflict
+  (CEASEFIRE), idempotent repeat; peace ended war PEACE_TREATY; no further engagements.
+  (FC-09/11 PASS; FC-08 PARTIAL.)
+- Settlement extinction: all-resident zero-population settlements were legitimately destroyed and
+  liquidated by established lifecycle; campaign target-destroyed now fails safely. (FC-18 documented.)
+- Vehicle driverless movement remains externally BLOCKED: SW 0.8.9.2 forces power 0 without first
+  passenger; no driverless controller; independent crew NPCs forbidden. (FC-21 BLOCKED.)
+
+### Remaining gaps
+
+- FC-04/FC-05 obstacle and unreachable-navigation runtime fixtures not executed (recovery implemented;
+  source/unit only).
+- FC-08 direct peace during active war not separately executed (peace after ceasefire verified).
+- FC-10 peace during occupation NOT RUN.
+- FC-12/13/14 empty battlefield, unattributed death, stale/cross-campaign evidence verified by JUnit
+  attribution/scoping tests only; no dedicated runtime fixture this pass.
+- FC-21 BLOCKED external SW limitation.
+- Integrated multiplayer validation and 1000-NPC scale/soak NOT RUN.
+
+### Final verification (code HEAD `6d03846`)
+
+- JUnit: 949/949 (148 suites), 0 failures/errors/skipped.
+- GameTests: 89/89 required in fresh worktree at `6d03846`.
+- Build success; dev/release licensing 0 errors/0 warnings.
+- JAR: `newfrontiers-0.1.0.jar`, 3,375,517 bytes, 1,063 entries,
+  SHA-256 `5DFD910E5DDF2C9AFED750617161A2D87F289C3882D500722E9722D00551CF37`.
