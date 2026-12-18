@@ -122,6 +122,11 @@ class SettlementDestructionOwnershipTest {
         assertEquals(ENEMY, record.attackerFactionId());
         assertEquals(ENEMY, record.beneficiaryFactionId());
         assertEquals(SettlementLiquidationRecord.PayoutStatus.PENDING, record.payoutStatus());
+        DestructionTransaction tx = data.nonTerminalDestructionFor(town.id()).orElseThrow();
+        assertEquals(DestructionRecipientKind.FACTION_ESTATE, tx.recipientKind(),
+                "explicit hostile attacker must receive the destruction currency attribution");
+        assertEquals("faction:" + ENEMY, tx.recipientKey(),
+                "treasury must not fall back to neutral for explicit hostile attacker");
         forceRecoveryAndProcess(data, town.id(), 5L);
         SettlementLiquidationRecord paid = data.liquidationRecord(town.id()).orElseThrow();
         assertEquals(SettlementLiquidationState.FINALIZED_MONETARILY, paid.state());
@@ -408,5 +413,47 @@ class SettlementDestructionOwnershipTest {
                 () -> development.propose(town.id(), "newfrontiers:house", 1, 4L));
         assertThrows(SettlementDataException.class,
                 () -> services(data).capture(town.id(), OWNER, 5L));
+        assertTrue(data.remove(town.id()).isPresent(),
+                "FINALIZED_MONETARILY settlements are terminal and deletable");
+    }
+
+    @Test
+    void monetaryRecoveryEmptyManifestTerminalStateIsAllowedAndPaidRequiresValuation() {
+        UUID s = UUID.randomUUID();
+        UUID op = UUID.randomUUID();
+        SettlementLiquidationRecord emptyManifest = new SettlementLiquidationRecord(s, op,
+                SettlementLiquidationState.FINALIZED_MONETARILY, "recovered", 1L, 2L,
+                Map.of(IRON, 3L), null, List.of(), 0, 2L, "monetary recovery",
+                DestructionCause.ADMINISTRATIVE, OWNER, "", OWNER,
+                SettlementLiquidationRecord.PayoutStatus.PENDING, "", 0L, 0L, List.of());
+        assertEquals(SettlementLiquidationState.FINALIZED_MONETARILY, emptyManifest.state());
+        assertThrows(IllegalArgumentException.class, () -> new SettlementLiquidationRecord(s, op,
+                SettlementLiquidationState.FINALIZED, "bad", 1L, 2L, Map.of(IRON, 3L), null, List.of(),
+                0, 2L, "bad", DestructionCause.ADMINISTRATIVE, OWNER, "", OWNER,
+                SettlementLiquidationRecord.PayoutStatus.PAID, "receipt", 10L, 2L, List.of()),
+                "positive paid payout requires itemized valuation");
+        assertThrows(IllegalArgumentException.class, () -> new SettlementLiquidationRecord(s, op,
+                SettlementLiquidationState.SNAPSHOT_SAVED, "bad", 1L, 2L, Map.of(), null, List.of(),
+                0, 0L, "bad", DestructionCause.HOSTILE_FACTION, OWNER, "n".repeat(201), "n".repeat(201),
+                SettlementLiquidationRecord.PayoutStatus.PENDING, "", 0L, 0L, List.of()),
+                "overlong faction identifier rejected");
+    }
+
+    @Test
+    void preExistingDestroyedSettlementWithoutRecordBecomesLegacyNoPay() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = addSettlementWithResident(data, OWNER, 5L);
+        data.putLifecycle(com.newfrontiers.lifecycle.SettlementLifecycleRecord.initial(town.id(), 1L)
+                .withState(com.newfrontiers.lifecycle.SettlementLifecycleState.DESTROYED,
+                        UUID.randomUUID(), "legacy destroyed", 2L));
+        SettlementLifecycleService lifecycle = new SettlementLifecycleService(data, null, null);
+        lifecycle.reconcile(town.id());
+        SettlementLiquidationRecord legacy = data.liquidationRecord(town.id()).orElseThrow();
+        assertEquals(DestructionCause.UNRECORDED_LEGACY, legacy.cause());
+        assertEquals(SettlementLiquidationRecord.PayoutStatus.NOT_DETERMINED, legacy.payoutStatus());
+        assertTrue(legacy.beneficiaryFactionId().isBlank());
+        liquidationService(data).process(data, town.id(), 3L);
+        assertTrue(data.conquestEstates().isEmpty(), "legacy destroyed settlement must not auto-pay");
+        assertTrue(data.ensureEconomy(town.id()).ledger().isLocked());
     }
 }

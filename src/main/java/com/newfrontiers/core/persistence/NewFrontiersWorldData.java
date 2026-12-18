@@ -4523,7 +4523,7 @@ public final class NewFrontiersWorldData extends SavedData {
     }
     private void trimFinalizedLiquidationRecords() {
         List<SettlementLiquidationRecord> terminal = settlementLiquidationRecords.values().stream()
-                .filter(r -> r.state() == SettlementLiquidationState.FINALIZED)
+                .filter(r -> r.state().isTerminal())
                 .sorted(Comparator.comparingLong(SettlementLiquidationRecord::finalizedTick)
                         .thenComparing(r -> r.settlementId().toString()))
                 .toList();
@@ -4608,7 +4608,7 @@ public final class NewFrontiersWorldData extends SavedData {
             return Optional.empty();
         }
         SettlementLiquidationRecord liquidation = settlementLiquidationRecords.get(id);
-        if (liquidation != null && liquidation.state() != SettlementLiquidationState.FINALIZED) {
+        if (liquidation != null && !liquidation.state().isTerminal()) {
             throw new SettlementDataException("cannot delete settlement with pending liquidation: " + id
                     + " state=" + liquidation.state());
         }

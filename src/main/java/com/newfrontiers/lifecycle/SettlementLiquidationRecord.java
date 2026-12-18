@@ -169,7 +169,8 @@ public record SettlementLiquidationRecord(
         }
         if (batches.isEmpty() && !snapshot.isEmpty()
                 && state != SettlementLiquidationState.SNAPSHOT_SAVED
-                && state != SettlementLiquidationState.RECOVERY_REQUIRED) {
+                && state != SettlementLiquidationState.RECOVERY_REQUIRED
+                && state != SettlementLiquidationState.FINALIZED_MONETARILY) {
             throw new IllegalArgumentException("non-empty snapshot without manifest batches is invalid in state " + state);
         }
         valuation = valuation == null ? List.of() : List.copyOf(valuation);
@@ -177,6 +178,9 @@ public record SettlementLiquidationRecord(
             throw new IllegalArgumentException("valuation exceeds " + MAX_VALUATION_ENTRIES + " entries");
         }
         if (payoutAmount < 0L) throw new IllegalArgumentException("payout amount must not be negative");
+        if (valuation.isEmpty() && payoutAmount != 0L) {
+            throw new IllegalArgumentException("positive payout amount requires itemized valuation");
+        }
         if (!valuation.isEmpty()) {
             long sum = 0L;
             Map<ResourceLocation, Long> valued = new TreeMap<>(Comparator.comparing(ResourceLocation::toString));
@@ -210,6 +214,9 @@ public record SettlementLiquidationRecord(
         if (previousOwner.isBlank()) {
             throw new IllegalArgumentException("previous owner faction is required");
         }
+        if (previousOwner.length() > 200 || attacker.length() > 200 || beneficiary.length() > 200) {
+            throw new IllegalArgumentException("destruction faction identifier exceeds supported length");
+        }
         ResourceLocation previousId = ResourceLocation.tryParse(previousOwner);
         if (previousId == null) {
             throw new IllegalArgumentException("previous owner faction id is invalid: " + previousOwner);
@@ -238,10 +245,9 @@ public record SettlementLiquidationRecord(
             if (!beneficiary.equals(previousOwner) && !beneficiary.equals(FALLBACK_BENEFICIARY)) {
                 throw new IllegalArgumentException("non-hostile destruction beneficiary must be previous owner or fallback");
             }
-            if (beneficiary.equals(FALLBACK_BENEFICIARY) && !previousOwner.isBlank()) {
-                // Fallback is only valid when the previous owner no longer exists; creator enforces
-                // existence, while legacy/load validation cannot consult live registries here.
-            }
+            // The fallback is chosen only when the previous owner faction no longer exists at
+            // destruction time; load validation deliberately does not consult the live registry so
+            // later registry changes cannot invalidate an authoritative historical beneficiary.
         }
         if (payoutStatus == PayoutStatus.NOT_DETERMINED) {
             throw new IllegalArgumentException("non-legacy destruction must have a determined payout status");

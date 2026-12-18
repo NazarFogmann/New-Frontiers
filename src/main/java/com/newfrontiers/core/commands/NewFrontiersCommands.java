@@ -473,9 +473,15 @@ public final class NewFrontiersCommands {
             }
             if (!batchActual.equals(expected)) anyBatchMismatch = true;
         }
-        boolean match = record.state() == com.newfrontiers.lifecycle.SettlementLiquidationState.FINALIZED
-                && !anyUnloaded && !anyBatchMismatch && actual.equals(record.snapshot());
-        String summary = "Liquidation verify settlement=" + id + " state=" + record.state() + " chests=" + chests
+        boolean monetaryRecovery = record.state()
+                == com.newfrontiers.lifecycle.SettlementLiquidationState.FINALIZED_MONETARILY;
+        boolean match = monetaryRecovery
+                ? record.payoutStatus() == com.newfrontiers.lifecycle.SettlementLiquidationRecord.PayoutStatus.PAID
+                : record.state() == com.newfrontiers.lifecycle.SettlementLiquidationState.FINALIZED
+                        && !anyUnloaded && !anyBatchMismatch && actual.equals(record.snapshot());
+        String summary = "Liquidation verify settlement=" + id + " state=" + record.state()
+                + " payoutStatus=" + record.payoutStatus() + " payoutAmount=" + record.payoutAmount()
+                + " chests=" + chests
                 + " unloadedBatches=" + anyUnloaded + " batchMismatch=" + anyBatchMismatch
                 + " actual=" + actual + " snapshot=" + record.snapshot() + " match=" + match;
         source.sendSuccess(() -> Component.literal(PREFIX + summary), false);

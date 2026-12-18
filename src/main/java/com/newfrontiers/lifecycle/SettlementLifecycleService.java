@@ -193,6 +193,10 @@ public final class SettlementLifecycleService {
             if (data.destructionHistory(settlementId).isEmpty()) {
                 ensureHistoryForDestroyed(settlement, lifecycle, tick);
             }
+            if (data.liquidationRecord(settlementId).isEmpty()) {
+                SettlementLiquidationService.ensureLegacyRequested(data, settlementId, tick,
+                        "migrated destroyed settlement without liquidation metadata");
+            }
             SettlementLiquidationService.current().ifPresent(service -> service.liquidate(settlementId, tick));
             return new ReconcileResult(settlementId, lifecycle.state(), lifeCount(settlementId, true),
                     lifeCount(settlementId, false), 0, lifecycle.destructionTransactionId(), lifecycle.message());
@@ -721,7 +725,7 @@ public final class SettlementLifecycleService {
                 .filter(NpcRecord::isAlive).toList();
         for (NpcRecord npc : living) {
             data.updateNpc(npc.withLifeState(NpcLifeState.DEAD).withEntityUuid(null));
-            if (adminAttackerPlayerId != null) {
+            if (adminAttackerPlayerId != null || (factionId != null && !factionId.isBlank())) {
                 data.addAttackContribution(new AttackContribution(settlementId, npc.id(), adminAttackerPlayerId,
                         factionId == null ? "" : factionId, "admin_force_extinct", now()));
             }
