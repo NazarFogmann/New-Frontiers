@@ -99,8 +99,8 @@ public final class RailwayRollingStockService {
                 || !world.isChunkLoaded(dimension, trackPosition)) {
             throw new SettlementDataException("station/port/track chunks are not loaded");
         }
-        preflightPlaceable(dimension, stationPosition, STATION_BLOCK, "station position");
-        preflightPlaceable(dimension, portPosition, POSTBOX_BLOCK, "station port position");
+        preflightPlaceable(dimension, stationPosition, STATION_BLOCK, "station position", true);
+        preflightPlaceable(dimension, portPosition, POSTBOX_BLOCK, "station port position", true);
         java.util.Map<BlockPos, String> originals = new java.util.LinkedHashMap<>();
         if (!world.matchesState(dimension, stationPosition, STATION_BLOCK)) {
             originals.put(stationPosition, world.blockStateAt(dimension, stationPosition));
@@ -211,7 +211,7 @@ public final class RailwayRollingStockService {
         }
         for (CarriageBlock block : carriageBlocks) {
             preflightPlaceable(dimension, block.position(), block.blockId(),
-                    "carriage block at " + block.position().toShortString());
+                    "carriage block at " + block.position().toShortString(), false);
         }
         List<BlockPos> placed = new ArrayList<>();
         List<BlockPos> newlyPlaced = new ArrayList<>();
@@ -269,7 +269,7 @@ public final class RailwayRollingStockService {
     }
 
     private void preflightPlaceable(ResourceKey<Level> dimension, BlockPos position, String expectedState,
-            String label) throws SettlementDataException {
+            String label, boolean strictStationState) throws SettlementDataException {
         if (!world.isChunkLoaded(dimension, position)) {
             throw new SettlementDataException(label + " chunk is not loaded");
         }
@@ -277,11 +277,16 @@ public final class RailwayRollingStockService {
         if (existing.isEmpty()) {
             throw new SettlementDataException(label + " chunk is not loaded");
         }
+        String expectedId = expectedState;
+        int bracket = expectedId.indexOf('[');
+        if (bracket >= 0) expectedId = expectedId.substring(0, bracket);
+        boolean expected = strictStationState
+                ? world.matchesState(dimension, position, expectedState)
+                : existing.equals(expectedId);
         // Existing station/postbox block entities must never be mutated or overwritten.
-        if (world.hasBlockEntity(dimension, position)) {
+        if (world.hasBlockEntity(dimension, position) && (strictStationState || !expected)) {
             throw new SettlementDataException(label + " is occupied by a block entity: " + existing);
         }
-        boolean expected = world.matchesState(dimension, position, expectedState);
         if (!world.isReplaceable(dimension, position) && !expected) {
             throw new SettlementDataException(label + " is obstructed by non-replaceable block "
                     + world.blockStateAt(dimension, position));

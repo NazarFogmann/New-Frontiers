@@ -276,7 +276,7 @@ Added original material-accounted facilities with cultural variants:
   - Existing 69 required railway/Create/station/train/physical-cargo GameTests remain green:
     final run **76/76 required GameTests passed** in a fresh disposable runtime worktree
     (`docs/evidence/generation_2_10/gametest_final_summary.txt`).
-- Build/licensing: final `gradlew build validateReleaseLicensing` passed; JAR `newfrontiers-0.1.0.jar`, 3,010,925 bytes, 984 entries, SHA-256 `99FA27CB85D3C9C1C2260B42E7501A4CF3F01CA2D6731D663AB69F05CC45DB43` (dev/release license validation errors=0 warnings=0).
+- Build/licensing: final `gradlew build validateReleaseLicensing` passed; JAR `newfrontiers-0.1.0.jar`, 3,011,042 bytes, 984 entries, SHA-256 `32400C20F770A2B26A2BF4F3D2EC34F273F5A51E05AA8091046FF39EEDAEB074` (dev/release license validation errors=0 warnings=0).
 
 ### 8.2 Isolated dedicated-server + two real clients
 
@@ -342,8 +342,8 @@ findings and P2/P3 gaps; all P1 and actionable P2/P3 items were fixed with regre
   rejects wrong-orientation existing track as obstruction without cursor advance; test added.
 - **P1-4 maintenance falsely completed while damaged/unloaded:** `validateCompletion` marks
   COMPLETED only when loaded inspection is OPERATIONAL; UNKNOWN -> VALIDATING (retry after load);
-  DAMAGED/UNAVAILABLE/missing infrastructure -> CANCELLED (terminal transition allowed without
-  the missing reference); project PAUSED (unloaded/obstruction) now retries from IN_PROGRESS;
+  missing infrastructure -> CANCELLED (terminal transition allowed without the missing reference),
+  while DAMAGED/UNAVAILABLE stay BLOCKED; project PAUSED (unloaded/obstruction) now retries from IN_PROGRESS;
   repair target caps are aligned at 2048 in both infrastructure and maintenance services; a new
   explicit request supersedes a BLOCKED request (releasing stale reservations) before planning;
   GameTest damages a second block after project planning and asserts maintenance stays BLOCKED.
