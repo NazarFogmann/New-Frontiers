@@ -24,8 +24,10 @@ completed in this pass.
   authoritative; unsupported entities are not steered.
 - **Real Superb Warfare firearm combat GameTest** (`BattlefieldRuntimeGameTests`): two hostile
   factions with physical armory warehouses (GLOCK + handgun ammo), real residents issued physical
-  loadouts, spawned `NpcEntity`s; verifies native SW firing (`fired:native`), actual damage/death,
-  authoritative NPC record death and `FactionEngagementRecord` damage/death evidence.
+  loadouts, spawned `NpcEntity`s; asserts `fired:native`, participant-scoped
+  `FactionEngagementRecord` damage evidence after the test start tick, and actual entity
+  damage/death with authoritative `NpcRecord` death when killed. Hostility requires the ACTIVE
+  diplomatic conflict now created by war declaration.
 
 ## Verified
 
@@ -40,8 +42,10 @@ completed in this pass.
 
 - Dedicated-server multi-scenario runtime campaign (BR-01..BR-20) was not completed.
 - Visual client screenshots of live autonomous combat/mortar/vehicle participation were not collected.
-- Vehicle autonomous pathing remains limited by Superb Warfare's lack of autonomous driver pathing;
-  native steering reflection may not move vehicles without a driver (documented limitation).
+- Vehicle autonomous pathing remains limited by Superb Warfare: driverless vehicles do not move
+  because native engine power requires a passenger (`VehicleEngineUtils` zeroes power without a
+  first passenger). The bounded native steering reflection therefore does not provide autonomous
+  vehicle movement; BR-08 remains NOT RUN.
 - Integrated multiplayer validation and 1000-NPC scale/soak remain deferred and NOT RUN.
 - Generation 3.0 and Generation 3.1 remain PARTIALLY COMPLETE.
 

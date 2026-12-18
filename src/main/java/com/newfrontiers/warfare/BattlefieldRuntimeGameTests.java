@@ -160,6 +160,9 @@ public final class BattlefieldRuntimeGameTests {
                 helper.fail("real NPC entities are missing");
                 return;
             }
+            long startTick = level.getGameTime();
+            UUID entityUuidA = entityA.getUUID();
+            UUID entityUuidB = entityB.getUUID();
             entityA.moveTo(centerA.getX() + 0.5, centerA.getY(), centerA.getZ() + 0.5, 0F, 0F);
             entityB.moveTo(centerB.getX() + 0.5, centerB.getY(), centerB.getZ() + 0.5, 180F, 0F);
             entityA.setPersistenceRequired();
@@ -171,13 +174,19 @@ public final class BattlefieldRuntimeGameTests {
                     boolean damagedOrDead = entityB.getHealth() < entityB.getMaxHealth() || !entityB.isAlive()
                             || entityA.getHealth() < entityA.getMaxHealth() || !entityA.isAlive();
                     boolean engagement = data.factionEngagements().stream().anyMatch(e ->
-                            "KILL".equals(e.type()) || "DEATH".equals(e.type()) || "NPC_ATTACK".equals(e.type()));
+                            e.tick() >= startTick
+                                    && (entityUuidA.equals(e.actorEntityId())
+                                            || entityUuidA.equals(e.targetEntityId())
+                                            || entityUuidB.equals(e.actorEntityId())
+                                            || entityUuidB.equals(e.targetEntityId()))
+                                    && ("KILL".equals(e.type()) || "DEATH".equals(e.type())
+                                            || "NPC_ATTACK".equals(e.type())));
                     NpcRecord recordA = data.npc(npcA.id()).orElse(null);
                     NpcRecord recordB = data.npc(npcB.id()).orElse(null);
                     boolean deadRecord = (recordA != null && !recordA.isAlive())
                             || (recordB != null && !recordB.isAlive());
-                    if (!engagement || !damagedOrDead) {
-                        helper.fail("hostile NPC combat produced no real damage/death evidence: fired=" + fired
+                    if (!fired || !engagement || !damagedOrDead) {
+                        helper.fail("hostile NPC combat produced no real SW firearm/damage evidence: fired=" + fired
                                 + " damagedOrDead=" + damagedOrDead + " engagement=" + engagement
                                 + " A=" + entityA.armoryLastFireResult() + " hp=" + entityA.getHealth()
                                 + " B=" + entityB.armoryLastFireResult() + " hp=" + entityB.getHealth()
@@ -192,6 +201,8 @@ public final class BattlefieldRuntimeGameTests {
                 } catch (RuntimeException e) {
                     helper.fail("battlefield runtime check failed: " + e);
                 } finally {
+                    entityA.discard();
+                    entityB.discard();
                     cleanup(data, settlements, npcs, activeConflictId);
                 }
             });
