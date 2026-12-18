@@ -33,4 +33,13 @@ public interface RailwayWorld {
 
     /** True when a block entity exists at {@code pos}; used to refuse overwriting player structures. */
     boolean hasBlockEntity(ResourceKey<Level> dimension, BlockPos pos);
+
+    /**
+     * True when the block at {@code pos} is raw natural ground/terrain that an explicitly authored
+     * station or port placement may replace. Crafted building blocks are excluded. Defaults to
+     * false for synthetic worlds.
+     */
+    default boolean isNaturalGround(ResourceKey<Level> dimension, BlockPos pos) {
+        return false;
+    }
 }

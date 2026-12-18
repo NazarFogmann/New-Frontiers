@@ -100,8 +100,8 @@ public final class RailwayRollingStockService {
                 || !world.isChunkLoaded(dimension, trackPosition)) {
             throw new SettlementDataException("station/port/track chunks are not loaded");
         }
-        preflightPlaceable(dimension, stationPosition, STATION_BLOCK, "station position");
-        preflightPlaceable(dimension, portPosition, POSTBOX_ID, "station port position");
+        preflightPlaceable(dimension, stationPosition, STATION_BLOCK, true, "station position");
+        preflightPlaceable(dimension, portPosition, POSTBOX_ID, true, "station port position");
         if (!world.place(dimension, stationPosition, STATION_BLOCK)) {
             throw new SettlementDataException("could not place Create station block");
         }
@@ -199,7 +199,7 @@ public final class RailwayRollingStockService {
             carriageOffset += carriage.length() + carriage.gapAfter();
         }
         for (CarriageBlock block : carriageBlocks) {
-            preflightPlaceable(dimension, block.position(), block.blockId(),
+            preflightPlaceable(dimension, block.position(), block.blockId(), false,
                     "carriage block at " + block.position().toShortString());
         }
         List<BlockPos> placed = new ArrayList<>();
@@ -258,7 +258,7 @@ public final class RailwayRollingStockService {
     }
 
     private void preflightPlaceable(ResourceKey<Level> dimension, BlockPos position, String expectedId,
-            String label) throws SettlementDataException {
+            boolean allowNaturalGround, String label) throws SettlementDataException {
         if (!world.isChunkLoaded(dimension, position)) {
             throw new SettlementDataException(label + " chunk is not loaded");
         }
@@ -270,7 +270,8 @@ public final class RailwayRollingStockService {
         if (world.hasBlockEntity(dimension, position) && !expected) {
             throw new SettlementDataException(label + " is occupied by a block entity: " + existing);
         }
-        if (!world.isReplaceable(dimension, position) && !expected) {
+        if (!world.isReplaceable(dimension, position) && !expected
+                && !(allowNaturalGround && world.isNaturalGround(dimension, position))) {
             throw new SettlementDataException(label + " is obstructed by non-replaceable block "
                     + existing);
         }

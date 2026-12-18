@@ -156,4 +156,25 @@ public final class ServerRailwayWorld implements RailwayWorld {
         ServerLevel level = server == null || dimension == null ? null : server.getLevel(dimension);
         return level != null && pos != null && level.isLoaded(pos) && level.getBlockEntity(pos) != null;
     }
+
+    @Override
+    public boolean isNaturalGround(ResourceKey<Level> dimension, BlockPos pos) {
+        ServerLevel level = server == null || dimension == null ? null : server.getLevel(dimension);
+        if (level == null || pos == null || !level.isLoaded(pos)) {
+            return false;
+        }
+        BlockState state = level.getBlockState(pos);
+        if (state.hasBlockEntity() || state.liquid() || state.isAir()) {
+            return false;
+        }
+        return state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.SNOW)
+                || state.is(BlockTags.BASE_STONE_OVERWORLD)
+                || state.is(Blocks.GRAVEL) || state.is(Blocks.CLAY) || state.is(Blocks.MUD)
+                || state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.COARSE_DIRT)
+                || state.is(Blocks.PODZOL) || state.is(Blocks.MYCELIUM)
+                || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.SANDSTONE)
+                || state.is(Blocks.RED_SANDSTONE) || state.is(Blocks.TERRACOTTA)
+                || state.is(Blocks.DEEPSLATE) || state.is(Blocks.CALCITE) || state.is(Blocks.TUFF)
+                || state.is(Blocks.NETHERRACK) || state.is(Blocks.BASALT) || state.is(Blocks.BLACKSTONE);
+    }
 }
