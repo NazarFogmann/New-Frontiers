@@ -169,6 +169,8 @@ public class NpcEntity extends PathfinderMob {
         this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.0D, true));
         // Generation 2.8: physical caravan escorts follow their carrier unless fighting.
         this.goalSelector.addGoal(4, new com.newfrontiers.tradecaravan.TradeCaravanEscortGoal(this));
+        // Generation 2.10: railway patrol/maintenance duty uses real path navigation below combat.
+        this.goalSelector.addGoal(5, new com.newfrontiers.railway.RailwayPatrolGoal(this));
         // Generation 2.7: daily routine movement yields to combat/emergency goals above.
         this.goalSelector.addGoal(6, new NpcDailyRoutineGoal(this));
         this.targetSelector.addGoal(1, new NpcFactionTargetGoal(this));

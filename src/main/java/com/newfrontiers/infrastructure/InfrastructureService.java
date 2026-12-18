@@ -569,6 +569,10 @@ public final class InfrastructureService {
                 .stream()
                 .filter(npc -> npc.isAlive() && npc.isResident())
                 .filter(npc -> !used.contains(npc.id()))
+                .filter(npc -> !com.newfrontiers.production.ProductionSiteService
+                        .isProductionWorker(data, npc.id()))
+                .filter(npc -> !com.newfrontiers.railway.RailwaySecurityService
+                        .hasActiveDuty(data, npc.id()))
                 .sorted(Comparator.comparing(npc -> npc.id().toString()))
                 .toList();
         for (com.newfrontiers.npc.NpcRecord npc : available) {
@@ -763,6 +767,12 @@ public final class InfrastructureService {
         }
         if (!npc.settlementId().equals(project.settlementId())) {
             throw new SettlementDataException("NPC belongs to a different settlement");
+        }
+        if (com.newfrontiers.production.ProductionSiteService.isProductionWorker(data, npcId)) {
+            throw new SettlementDataException("NPC is already assigned to a production site");
+        }
+        if (com.newfrontiers.railway.RailwaySecurityService.hasActiveDuty(data, npcId)) {
+            throw new SettlementDataException("NPC has active railway duty");
         }
         boolean conflict = data.workers().stream()
                 .filter(worker -> worker.npcId().equals(npcId))

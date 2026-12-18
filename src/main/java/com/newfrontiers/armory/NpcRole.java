@@ -13,8 +13,13 @@ public enum NpcRole {
     SNIPER,
     ANTI_ARMOR;
 
+    public static final String RAILWAY_GUARD_PROFESSION = "newfrontiers:railway_guard";
+    public static final String RAILWAY_MAINTAINER_PROFESSION = "newfrontiers:railway_maintainer";
+
     public static NpcRole fromProfession(String professionId) {
         String value = professionId == null ? "" : professionId.toLowerCase(Locale.ROOT);
+        if (matchesProfession(value, RAILWAY_GUARD_PROFESSION)) return GUARD;
+        if (matchesProfession(value, RAILWAY_MAINTAINER_PROFESSION)) return CIVILIAN;
         if (value.contains("anti_armor") || value.contains("antiarmor") || value.contains("rpg")) {
             return ANTI_ARMOR;
         }
@@ -25,6 +30,17 @@ public enum NpcRole {
         }
         if (value.contains("guard") || value.contains("militia")) return GUARD;
         return CIVILIAN;
+    }
+
+    /** Railway maintainers are explicitly non-combat and never auto-armed. */
+    public static boolean isRailwayMaintainer(String professionId) {
+        String value = professionId == null ? "" : professionId.toLowerCase(Locale.ROOT);
+        return matchesProfession(value, RAILWAY_MAINTAINER_PROFESSION);
+    }
+
+    private static boolean matchesProfession(String value, String canonicalId) {
+        return value.equals(canonicalId)
+                || value.equals(canonicalId.substring(canonicalId.indexOf(':') + 1));
     }
 
     public static NpcRole parse(String raw) {

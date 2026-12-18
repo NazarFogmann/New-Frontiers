@@ -211,6 +211,9 @@ public final class NpcService {
             return Optional.empty();
         }
         NpcRecord npc = record.get();
+        long loopTick = server == null ? 0L : server.overworld().getGameTime();
+        com.newfrontiers.railway.RailwaySecurityService.current()
+                .ifPresent(security -> security.onNpcRemoved(npcId, loopTick));
         discardLoadedEntities(server, npcId);
         com.newfrontiers.dailylife.DailyLifeService.onNpcRemoved(npcId);
         reclaimNpcAssets(npc, server);
@@ -242,8 +245,11 @@ public final class NpcService {
 
     public void deleteForSettlement(UUID settlementId, MinecraftServer server) throws SettlementDataException {
         List<NpcRecord> records = data.npcsForSettlement(settlementId);
+        long loopTick = server == null ? 0L : server.overworld().getGameTime();
         if (!records.isEmpty()) discardLoadedEntitiesForSettlement(settlementId, server);
         for (NpcRecord record : records) {
+            com.newfrontiers.railway.RailwaySecurityService.current()
+                    .ifPresent(security -> security.onNpcRemoved(record.id(), loopTick));
             com.newfrontiers.dailylife.DailyLifeService.onNpcRemoved(record.id());
             reclaimNpcAssets(record, server);
             cleanupNpcRecords(data, record.id());
@@ -370,6 +376,8 @@ public final class NpcService {
                 data.removeWorker(worker.id());
             }
         }
+        com.newfrontiers.railway.RailwaySecurityService.current()
+                .ifPresent(security -> security.onNpcRemoved(npcId, 0L));
     }
 
     /** Discards loaded physical projections whose persisted record is missing or dead. */
@@ -564,6 +572,9 @@ public final class NpcService {
         // through the persistent exactly-once death transaction before the NPC becomes DEAD.
         com.newfrontiers.armory.ArmoryService.onNpcDeath(entity);
         com.newfrontiers.dailylife.DailyLifeService.onNpcDeath(entity.getNpcId());
+        com.newfrontiers.railway.RailwaySecurityService.current().ifPresent(security ->
+                security.onNpcDeath(entity.getNpcId(),
+                        entity.level() == null ? 0L : entity.level().getGameTime()));
         service.markDead(entity.getNpcId());
     }
 

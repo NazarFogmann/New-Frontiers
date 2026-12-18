@@ -12,7 +12,11 @@ import com.newfrontiers.construction.FarmRecord;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.footpath.FootpathRoute;
 import com.newfrontiers.lifecycle.SettlementLifecycleRecord;
+import com.newfrontiers.logistics.Waypoint;
 import com.newfrontiers.npc.NpcEntity;
+import com.newfrontiers.railway.RailwayConstructionProject;
+import com.newfrontiers.railway.RailwaySegment;
+import com.newfrontiers.railway.RailwayStation;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.TerritoryPlan;
 import com.newfrontiers.warfare.FactionCombatRuntime;
@@ -229,7 +233,169 @@ public final class ProtectionService {
                 next.add(entry, point.x(), point.z(), point.x(), point.z());
             }
         }
+        try {
+            indexRailwayClaims(next);
+        } catch (RuntimeException e) {
+            LOGGER.warn("Could not index railway protection claims: {}", e.getMessage());
+        }
         index = next;
+    }
+
+    private static final int MAX_RAILWAY_CLAIM_BOXES = 8192;
+    private static final int RAILWAY_STATION_CLAIM_RADIUS = 3;
+
+    /** Indexes owned railway stations and completed/operational segment paths, bounded and fail-safe. */
+    private void indexRailwayClaims(ClaimIndex next) {
+        int[] budget = {MAX_RAILWAY_CLAIM_BOXES};
+        for (RailwayStation station : data.railwayStations()) {
+            if (budget[0] <= 0) break;
+            try {
+                if (station == null || station.settlementId() == null
+                        || !data.isSettlementActive(station.settlementId())) {
+                    continue;
+                }
+                SettlementRecord settlement = data.get(station.settlementId()).orElse(null);
+                if (settlement == null || station.position() == null) continue;
+                addCenteredRect(next, station.settlementId(),
+                        station.dimension().location().toString(), station.position(),
+                        RAILWAY_STATION_CLAIM_RADIUS, "railway_station");
+                budget[0]--;
+            } catch (RuntimeException e) {
+                LOGGER.warn("Could not index railway station claim: {}", e.getMessage());
+            }
+        }
+        Map<UUID, UUID> segmentOwners = new HashMap<>();
+        java.util.List<RailwayConstructionProject> projects =
+                new ArrayList<>(data.railwayConstructionProjects());
+        projects.sort(java.util.Comparator.comparing(project -> project.id().toString()));
+        for (RailwayConstructionProject project : projects) {
+            if (project.segmentId() != null && project.settlementId() != null) {
+                segmentOwners.putIfAbsent(project.segmentId(), project.settlementId());
+            }
+        }
+        for (RailwaySegment segment : data.railwaySegments()) {
+            if (budget[0] <= 0) break;
+            try {
+                if (segment == null || !segment.isComplete() || segment.path().isEmpty()) continue;
+                UUID owner = railwaySegmentOwner(segment, segmentOwners);
+                if (owner == null) continue;
+                addRailwayPathClaims(next, owner, segment.dimension().location().toString(),
+                        segment.path(), budget);
+            } catch (RuntimeException e) {
+                LOGGER.warn("Could not index railway track claim: {}", e.getMessage());
+            }
+        }
+    }
+
+    private UUID railwaySegmentOwner(RailwaySegment segment, Map<UUID, UUID> segmentOwners) {
+        UUID projectOwner = segmentOwners.get(segment.id());
+        if (projectOwner != null) {
+            SettlementRecord settlement = data.get(projectOwner).orElse(null);
+            if (settlement != null && data.isSettlementActive(projectOwner)
+                    && settlement.dimension().equals(segment.dimension())) {
+                return projectOwner;
+            }
+        }
+        UUID sourceOwner = waypointOwner(data.waypoint(segment.sourceWaypointId()).orElse(null),
+                segment);
+        if (sourceOwner != null) return sourceOwner;
+        return waypointOwner(data.waypoint(segment.destinationWaypointId()).orElse(null), segment);
+    }
+
+    private UUID waypointOwner(Waypoint waypoint, RailwaySegment segment) {
+        if (waypoint == null || waypoint.settlementId() == null
+                || !waypoint.dimension().equals(segment.dimension())
+                || !data.isSettlementActive(waypoint.settlementId())) {
+            return null;
+        }
+        SettlementRecord settlement = data.get(waypoint.settlementId()).orElse(null);
+        if (settlement == null || !settlement.dimension().equals(segment.dimension())) {
+            return null;
+        }
+        return waypoint.settlementId();
+    }
+
+    private void addCenteredRect(ClaimIndex next, UUID settlementId, String dimension, BlockPos center,
+            int radius, String kind) {
+        int r = Math.max(0, radius);
+        RectEntry entry = new RectEntry(settlementId, dimension, center.getX() - r, center.getZ() - r,
+                center.getX() + r, center.getZ() + r, kind);
+        next.add(entry, entry.minX(), entry.minZ(), entry.maxX(), entry.maxZ());
+    }
+
+    /**
+     * Adds bounded 3-wide boxes along a segment path, merging contiguous axis-aligned runs. Each
+     * emitted box consumes one budget slot so malformed or huge networks cannot unboundedly expand.
+     */
+    private void addRailwayPathClaims(ClaimIndex next, UUID owner, String dimension,
+            List<BlockPos> path, int[] budget) {
+        int index = 0;
+        while (index < path.size() && budget[0] > 0) {
+            BlockPos start = path.get(index);
+            if (start == null) {
+                index++;
+                continue;
+            }
+            int minX = start.getX();
+            int maxX = start.getX();
+            int minZ = start.getZ();
+            int maxZ = start.getZ();
+            int nextIndex = index + 1;
+            boolean merged = false;
+            if (nextIndex < path.size()) {
+                BlockPos neighbor = path.get(nextIndex);
+                if (neighbor != null && start.getZ() == neighbor.getZ()
+                        && Math.abs(neighbor.getX() - start.getX()) == 1) {
+                    int direction = Integer.signum(neighbor.getX() - start.getX());
+                    int lastX = neighbor.getX();
+                    nextIndex++;
+                    while (nextIndex < path.size()) {
+                        BlockPos point = path.get(nextIndex);
+                        if (point == null || point.getZ() != start.getZ()
+                                || point.getX() - lastX != direction) {
+                            break;
+                        }
+                        lastX = point.getX();
+                        nextIndex++;
+                    }
+                    minX = Math.min(start.getX(), lastX);
+                    maxX = Math.max(start.getX(), lastX);
+                    minZ -= 1;
+                    maxZ += 1;
+                    merged = true;
+                } else if (neighbor != null && start.getX() == neighbor.getX()
+                        && Math.abs(neighbor.getZ() - start.getZ()) == 1) {
+                    int direction = Integer.signum(neighbor.getZ() - start.getZ());
+                    int lastZ = neighbor.getZ();
+                    nextIndex++;
+                    while (nextIndex < path.size()) {
+                        BlockPos point = path.get(nextIndex);
+                        if (point == null || point.getX() != start.getX()
+                                || point.getZ() - lastZ != direction) {
+                            break;
+                        }
+                        lastZ = point.getZ();
+                        nextIndex++;
+                    }
+                    minZ = Math.min(start.getZ(), lastZ);
+                    maxZ = Math.max(start.getZ(), lastZ);
+                    minX -= 1;
+                    maxX += 1;
+                    merged = true;
+                }
+            }
+            if (!merged) {
+                minX -= 1;
+                maxX += 1;
+                minZ -= 1;
+                maxZ += 1;
+            }
+            RectEntry entry = new RectEntry(owner, dimension, minX, minZ, maxX, maxZ,
+                    "railway_track");
+            next.add(entry, minX, minZ, maxX, maxZ);
+            budget[0]--;
+            index = nextIndex;
+        }
     }
 
     private void addRect(ClaimIndex next, UUID settlementId, String dimension, BlockPos origin,
