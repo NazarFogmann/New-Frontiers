@@ -46,6 +46,11 @@ public final class StockLedger {
         return locked;
     }
 
+    /** Reverses a lock only when persisting the destruction request itself failed. */
+    public void unlockAfterFailedLiquidationRequest() {
+        this.locked = false;
+    }
+
     private void requireUnlocked() throws EconomyDataException {
         if (locked) {
             throw new EconomyDataException("settlement economy is locked for destruction/liquidation");

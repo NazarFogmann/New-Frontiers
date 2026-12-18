@@ -1,30 +1,29 @@
 # Generation 3.0 QA Closure
 
-Baseline: `main` at `b09fc694be47c24c33f5fae27e3c64a3e609da68`
-Status: **PARTIALLY COMPLETE**
+Status: **PARTIALLY COMPLETE** for overall Generation 3.0; liquidation mission scope implemented and verified.
 
-## Verified
-- Full JUnit: **888/888 tests, 141 suites, 0 failures/errors/skipped**.
-- Build and licensing: `gradlew build validateReleaseLicensing` passed, dev and release modes **0 errors / 0 warnings**.
-- Existing GameTests: fresh isolated `runGameTestServer` passed **76/76** at `b09fc69`.
-- Schema 22 migration and living-settlement persistence stores compile and pass migration tests.
-- Population, needs, demand, price, trade, health, and development services compile and pass unit tests.
-- Gen 3.0 services are wired into `ServerLifecycle` and scheduled through `LivingSettlementScheduler`.
+## Implemented in this mission
 
-## Findings and resolution
-- P1: GameTest `physicalCaravanTravelsDeliversRealCargoAndSettlesPaymentExactlyOnce` failed after population centralization because the fixture settlement had cached population `1` but no resident NPC. Resolved by updating the assertion to the authoritative resident count (`0`), preserving the test's intent that temporary escorts do not inflate permanent population.
-- P2: `SettlementPopulationService.unavailableWorkforce(...)` remains a hard-coded `0` placeholder.
-- P2: `SettlementNeedsService.consumeFood()` mutates ledger/economy before recording the durable receipt; crash/replay safety is not transactional.
-- P2: `LivingSettlementScheduler` scheduling is anchored to scheduler interval rather than exact `tick + INTERVAL_TICKS`.
-- P2: `readLivingSettlementStores(...)` only marks dirty when rejected records increase.
+- Removed obsolete physical warehouse projection (`SettlementInventoryService`).
+- Added schema 23 additive liquidation journal store (`settlementLiquidationRecords`) with strict parser, checksum validation, caps, deletion cleanup, migration 22->23.
+- Added durable immutable snapshot, deterministic manifest, tagged chest identity, bounded batch materialization, restart recovery, `RECOVERY_REQUIRED` ambiguity handling, receipt backfill.
+- Added `StockLedger.lock()` and lifecycle guards across economy write paths.
+- Added dedicated GameTests and dedicated-server runtime restart evidence.
 
-## Not verified
-- No dedicated Gen 3.0 GameTests.
-- No dedicated-server runtime scenarios for living settlements.
-- No multiplayer synchronization evidence for Gen 3.0 state.
-- No scale/soak evidence for Gen 3.0 economic simulation.
-- Trade and development services are service-level and not fully connected to physical delivery/construction execution.
-- `unavailableWorkforce`, housing capacity metadata, and physical inventory bridge remain incomplete.
+## Verification
 
-## Conclusion
-Gen 3.0 is not COMPLETE. Core persistence and service scaffolding are implemented and tested, but runtime behavior and several acceptance criteria remain unverified. Report as PARTIALLY COMPLETE.
+- JUnit: **896/896**, 142 suites, 0 failures/errors/skipped.
+- GameTests: **79/79** required in fresh isolated worktree.
+- Build/licensing: dev/release **0 errors / 0 warnings**.
+- Dedicated-server runtime restart evidence: `docs/evidence/generation_3_0_liquidation/`.
+
+## Remaining limitations / not verified
+
+- `SettlementDevelopmentService` still does not validate treasury/materials or invoke the real construction executor.
+- No real-client screenshots or Gen 3.0 multiplayer synchronization evidence.
+- No Gen 3.0 scale/soak (1000 NPC/multi-settlement) runtime test.
+- Cross-save crash ambiguity after chest placement before identity persistence enters `RECOVERY_REQUIRED` (snapshot preserved; manual reconciliation).
+- Protected production-world migration not performed.
+- Generation 3.1 and artillery/military transport have not started.
+
+Overall Generation 3.0 is not marked COMPLETE.

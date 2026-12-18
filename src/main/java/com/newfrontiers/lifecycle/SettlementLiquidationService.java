@@ -130,6 +130,7 @@ public final class SettlementLiquidationService {
             try {
                 data.addLiquidationRecord(record);
             } catch (SettlementDataException | RuntimeException e) {
+                economy.ledger().unlockAfterFailedLiquidationRequest();
                 LOGGER.warn("Could not persist liquidation snapshot for {}: {}", settlementId, e.getMessage());
                 return null;
             }
@@ -182,8 +183,19 @@ public final class SettlementLiquidationService {
         if (record == null) return;
         lockLedger(data, settlementId);
         long safeTick = Math.max(0L, tick);
-        if (record.state() == SettlementLiquidationState.FINALIZED
-                || record.state() == SettlementLiquidationState.RECOVERY_REQUIRED) {
+        if (record.state() == SettlementLiquidationState.FINALIZED) {
+            // Crash after FINALIZED persistence but before receipt persistence: backfill idempotently.
+            String key = "settlement-liquidation:" + settlementId;
+            if (!data.isOperationApplied(key)) {
+                try {
+                    data.recordOperationApplied(key, "settlement-liquidation", safeTick);
+                } catch (SettlementDataException | RuntimeException e) {
+                    LOGGER.warn("Could not backfill liquidation receipt for {}: {}", settlementId, e.getMessage());
+                }
+            }
+            return;
+        }
+        if (record.state() == SettlementLiquidationState.RECOVERY_REQUIRED) {
             return;
         }
         try {
@@ -353,8 +365,16 @@ public final class SettlementLiquidationService {
         SettlementLiquidationRecord finalized = record.withState(SettlementLiquidationState.FINALIZED, tick,
                 "materialization verified; ledger finalized");
         data.updateLiquidationRecord(finalized);
-        data.recordOperationApplied("settlement-liquidation:" + record.settlementId(),
-                "settlement-liquidation", tick);
+        String key = "settlement-liquidation:" + record.settlementId();
+        if (!data.isOperationApplied(key)) {
+            try {
+                data.recordOperationApplied(key, "settlement-liquidation", tick);
+            } catch (SettlementDataException | RuntimeException e) {
+                // The FINALIZED record is already durable; next process() call backfills the receipt.
+                LOGGER.warn("Could not persist liquidation receipt for {}: {}",
+                        record.settlementId(), e.getMessage());
+            }
+        }
     }
 
     private static void update(NewFrontiersWorldData data, SettlementLiquidationRecord record)
