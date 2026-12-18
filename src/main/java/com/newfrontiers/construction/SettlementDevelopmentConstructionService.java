@@ -188,15 +188,15 @@ public final class SettlementDevelopmentConstructionService {
                     .anyMatch(b -> b.buildingId().equals(definition.id()))) continue;
             if (definition.countsTowardSettlementBuildingCap()
                     && buildingUsage(settlement.id()) >= SettlementBuildingCap.limitFor(data, settlement.id())) continue;
+            // Treat a PENDING/APPROVED/IN_PROGRESS request (including one whose project is BLOCKED)
+            // as already requested for this building: blocked projects must not churn duplicates,
+            // while global activeRequest ignores BLOCKED so other buildings can still proceed.
             boolean requested = data.developmentRequests().stream()
                     .filter(r -> r.settlementId().equals(settlement.id()))
                     .filter(r -> r.status() == SettlementDevelopmentRequest.Status.PENDING
                             || r.status() == SettlementDevelopmentRequest.Status.APPROVED
                             || r.status() == SettlementDevelopmentRequest.Status.IN_PROGRESS)
-                    .filter(r -> r.buildingId().equals(definition.id().toString()))
-                    .anyMatch(r -> data.developmentProjectForRequest(r.id())
-                            .map(p -> p.status().isActive())
-                            .orElse(true));
+                    .anyMatch(r -> r.buildingId().equals(definition.id().toString()));
             if (requested) continue;
             candidates.add(definition);
         }
@@ -483,6 +483,12 @@ public final class SettlementDevelopmentConstructionService {
                         + priorPos.toShortString());
             }
             placed++;
+        }
+        if (placed >= BLOCKS_PER_PASS) {
+            SettlementDevelopmentProject updated = project.withMessage(tick,
+                    "recovering missing earlier blocks; construction deferred");
+            data.updateDevelopmentProject(updated);
+            return updated;
         }
         while (index < blocks.size() && placed < BLOCKS_PER_PASS) {
             StructureBlueprint.BlockPlacement placement = blocks.get(index);
