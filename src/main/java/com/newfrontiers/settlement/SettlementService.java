@@ -4,6 +4,7 @@
 package com.newfrontiers.settlement;
 
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.politics.PoliticalRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -266,13 +267,62 @@ public final class SettlementService {
         } catch (IllegalArgumentException e) {
             throw new SettlementDataException("invalid capturing faction id: " + capturingFactionId, e);
         }
+        ResourceLocation faction = ResourceLocation.tryParse(normalized);
+        boolean unaffiliated = com.newfrontiers.cartography.MapSnapshotBuilder.UNAFFILIATED.equals(normalized)
+                || "newfrontiers:neutral".equals(normalized);
+        if (faction == null || (!unaffiliated && PoliticalRegistry.current().bloc(faction).isEmpty())) {
+            throw new SettlementDataException("unknown capturing faction: " + capturingFactionId);
+        }
         if (record.factionId().equals(normalized)) {
             throw new SettlementDataException("capturing faction must differ from current owner: " + normalized);
         }
-        SettlementRecord updated = setFaction(settlementId, normalized);
+        // Prepare all mutations before applying so validation failures never partially mutate state.
+        SettlementRecord updated;
+        try {
+            updated = new SettlementRecord(record.id(), record.name(), record.cultureId(), normalized,
+                    record.dimension(), record.center(), record.stage(), record.population(), record.foundedTick());
+        } catch (IllegalArgumentException e) {
+            throw new SettlementDataException("invalid settlement ownership update: " + e.getMessage(), e);
+        }
+        java.util.List<NpcRecord> originalNpcs = new java.util.ArrayList<>();
+        java.util.List<NpcRecord> updatedNpcs = new java.util.ArrayList<>();
+        for (NpcRecord npc : data.npcsForSettlement(settlementId)) {
+            if (!npc.isResident() || npc.factionId().equals(normalized)) continue;
+            originalNpcs.add(npc);
+            updatedNpcs.add(npc.withFaction(normalized));
+        }
         String key = "settlement-capture:" + settlementId + ":" + record.factionId() + ":" + normalized;
-        if (!data.isOperationApplied(key)) {
-            data.recordOperationApplied(key, "settlement-capture", Math.max(0L, tick));
+        boolean receiptApplied = data.isOperationApplied(key);
+        boolean settlementUpdated = false;
+        int npcsUpdated = 0;
+        try {
+            data.update(updated);
+            settlementUpdated = true;
+            for (NpcRecord npc : updatedNpcs) {
+                data.updateNpc(npc);
+                npcsUpdated++;
+            }
+            if (!receiptApplied) {
+                data.recordOperationApplied(key, "settlement-capture", Math.max(0L, tick));
+            }
+        } catch (SettlementDataException | RuntimeException failure) {
+            // Atomic rollback: restore political affiliation and ownership to their pre-capture state.
+            for (int i = npcsUpdated - 1; i >= 0; i--) {
+                try {
+                    data.updateNpc(originalNpcs.get(i));
+                } catch (SettlementDataException | RuntimeException rollbackError) {
+                    failure.addSuppressed(rollbackError);
+                }
+            }
+            if (settlementUpdated) {
+                try {
+                    data.update(record);
+                } catch (SettlementDataException | RuntimeException rollbackError) {
+                    failure.addSuppressed(rollbackError);
+                }
+            }
+            if (failure instanceof SettlementDataException sde) throw sde;
+            throw new SettlementDataException("capture failed atomically: " + failure.getMessage(), failure);
         }
         return updated;
     }

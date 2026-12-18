@@ -45,6 +45,12 @@ public final class ArmoryCommands {
                 .then(Commands.literal("stock")
                         .then(Commands.argument("faction", StringArgumentType.string())
                                 .executes(ArmoryCommands::stock)))
+                .then(Commands.literal("warehouse")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .then(Commands.argument("x", IntegerArgumentType.integer())
+                                        .then(Commands.argument("y", IntegerArgumentType.integer())
+                                                .then(Commands.argument("z", IntegerArgumentType.integer())
+                                                        .executes(ArmoryCommands::warehouse))))))
                 .then(Commands.literal("procure")
                         .then(Commands.argument("settlement", UuidArgument.uuid())
                                 .then(Commands.argument("item", ResourceLocationArgument.id())
@@ -159,6 +165,26 @@ public final class ArmoryCommands {
             context.getSource().sendSuccess(() -> Component.literal("  " + line), false);
         }
         return lines.size();
+    }
+
+    private static int warehouse(CommandContext<CommandSourceStack> context) {
+        ArmoryService service = serviceOrFail(context.getSource());
+        if (service == null) return 0;
+        UUID settlement = UuidArgument.getUuid(context, "settlement");
+        net.minecraft.core.BlockPos pos = new net.minecraft.core.BlockPos(
+                IntegerArgumentType.getInteger(context, "x"),
+                IntegerArgumentType.getInteger(context, "y"),
+                IntegerArgumentType.getInteger(context, "z"));
+        try {
+            var warehouse = service.registerDiagnosticWarehouse(settlement, pos);
+            context.getSource().sendSuccess(() -> Component.literal(PREFIX + "Diagnostic physical warehouse registered: "
+                    + warehouse.settlementId() + " at " + warehouse.origin().toShortString()
+                    + " status=" + warehouse.status() + " containers=" + warehouse.containers().size()), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            context.getSource().sendFailure(Component.literal(PREFIX + "Warehouse registration failed: " + e.getMessage()));
+            return 0;
+        }
     }
 
     private static int procure(CommandContext<CommandSourceStack> context, UUID explicitTx) {

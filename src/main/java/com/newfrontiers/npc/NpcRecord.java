@@ -148,6 +148,12 @@ public record NpcRecord(
                 homePosition, workplacePosition, needs, lifeState, entityUuid, createdTick);
     }
 
+    /** Political reassignment (settlement capture): culture is preserved; affiliation follows owner. */
+    public NpcRecord withFaction(String faction) {
+        return new NpcRecord(id, settlementId, name, cultureId, faction, professionId, dimension,
+                homePosition, workplacePosition, needs, lifeState, entityUuid, createdTick);
+    }
+
     public CompoundTag toTag() {
         CompoundTag tag = new CompoundTag();
         tag.putUUID(TAG_ID, id);

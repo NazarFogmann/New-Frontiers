@@ -26,7 +26,14 @@ public final class IdentityValidator {
             ResourceLocation culture = ResourceLocation.tryParse(settlement.cultureId());
             ResourceLocation bloc = ResourceLocation.tryParse(settlement.blocId());
             PoliticalRegistry.IdentityResult identity = registry.validateIdentity(culture, bloc);
-            if (!identity.isValid()) {
+            boolean mixedCulture = isMixedCultureIdentity(registry, culture, bloc);
+            if (mixedCulture) {
+                // Captured/mixed-culture settlements: culture is historical identity, ownership is current.
+                diagnostics.add(new Diagnostic(DiagnosticSeverity.INFO, settlement.id().toString(),
+                        "mixed-culture settlement: culture " + culture + " originates in "
+                                + registry.culture(culture).map(profile -> profile.blocId().toString()).orElse("?")
+                                + "; current owner " + bloc));
+            } else if (!identity.isValid()) {
                 diagnostics.add(new Diagnostic(DiagnosticSeverity.WARNING, settlement.id().toString(),
                         "settlement identity " + identity.status() + ": " + identity.message()));
             } else if (identity.status() == PoliticalRegistry.IdentityStatus.LEGACY_RESOLVED) {
@@ -40,22 +47,37 @@ public final class IdentityValidator {
             ResourceLocation culture = ResourceLocation.tryParse(npc.cultureId());
             ResourceLocation bloc = ResourceLocation.tryParse(npc.blocId());
             PoliticalRegistry.IdentityResult identity = registry.validateIdentity(culture, bloc);
-            if (!identity.isValid()) {
+            boolean mixedAffiliation = isMixedCultureIdentity(registry, culture, bloc);
+            if (!mixedAffiliation && !identity.isValid()) {
                 diagnostics.add(new Diagnostic(DiagnosticSeverity.WARNING, npc.id().toString(),
                         "NPC identity " + identity.status() + ": " + identity.message()));
+            }
+            if (!npc.isResident()) {
+                continue;
             }
             data.get(npc.settlementId()).ifPresent(settlement -> {
                 ResourceLocation expectedCulture = ResourceLocation.tryParse(settlement.cultureId());
                 ResourceLocation expectedBloc = ResourceLocation.tryParse(settlement.blocId());
                 PoliticalRegistry.IdentityResult settlementIdentity =
                         registry.validateIdentity(expectedCulture, expectedBloc);
+                boolean settlementMixed = isMixedCultureIdentity(registry, expectedCulture, expectedBloc);
                 ResourceLocation resolvedNpcCulture = registry.resolveCultureId(culture);
                 ResourceLocation resolvedSettlementCulture = registry.resolveCultureId(expectedCulture);
-                if (settlementIdentity.isValid()
-                        && ((resolvedNpcCulture == null || !resolvedNpcCulture.equals(resolvedSettlementCulture))
-                        || !npc.blocId().equals(settlement.blocId()))) {
+                if ((settlementIdentity.isValid() || settlementMixed)
+                        && !npc.blocId().equals(settlement.blocId())) {
                     diagnostics.add(new Diagnostic(DiagnosticSeverity.ERROR, npc.id().toString(),
-                            "NPC identity contradicts its settlement"));
+                            "NPC identity contradicts its settlement: faction " + npc.blocId()
+                                    + ", settlement owner " + settlement.blocId()));
+                } else if ((settlementIdentity.isValid() || settlementMixed)
+                        && resolvedNpcCulture == null) {
+                    diagnostics.add(new Diagnostic(DiagnosticSeverity.ERROR, npc.id().toString(),
+                            "NPC identity contradicts its settlement: unknown culture " + npc.cultureId()));
+                } else if ((settlementIdentity.isValid() || settlementMixed)
+                        && resolvedSettlementCulture != null
+                        && !resolvedNpcCulture.equals(resolvedSettlementCulture)) {
+                    diagnostics.add(new Diagnostic(DiagnosticSeverity.INFO, npc.id().toString(),
+                            "mixed-culture resident: culture " + resolvedNpcCulture
+                                    + "; settlement culture " + resolvedSettlementCulture));
                 }
             });
         }
@@ -76,6 +98,19 @@ public final class IdentityValidator {
 
     public static List<Diagnostic> inspectDefinitions(PoliticalRegistry registry) {
         return registry.diagnostics();
+    }
+
+    /**
+     * Current political affiliation may differ from a known culture's historical origin bloc after
+     * capture or political reassignment. Legacy aliases keep their established validation path.
+     */
+    private static boolean isMixedCultureIdentity(PoliticalRegistry registry, ResourceLocation culture,
+            ResourceLocation bloc) {
+        if (culture == null || bloc == null || registry.isLegacyCultureAlias(culture)) {
+            return false;
+        }
+        CultureProfile profile = registry.culture(culture).orElse(null);
+        return profile != null && registry.bloc(bloc).isPresent() && !profile.blocId().equals(bloc);
     }
 
     public static long count(List<Diagnostic> diagnostics, DiagnosticSeverity severity) {

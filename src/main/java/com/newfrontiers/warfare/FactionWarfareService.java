@@ -48,6 +48,9 @@ public final class FactionWarfareService {
     public static final int MAX_ACTIVE_WARS = 4;
     public static final int MAX_MOBILIZED_PER_FORMATION = 4;
     public static final int BATTLE_RADIUS = 32;
+    public static final int MAX_MARCH_ATTEMPTS = 3;
+    public static final long MARCH_NO_PROGRESS_TIMEOUT_TICKS = 6000L;
+    public static final long MARCH_RETRY_COOLDOWN_TICKS = 1200L;
 
     private static FactionWarfareService current;
 
@@ -555,13 +558,21 @@ public final class FactionWarfareService {
             }
             if (campaign.status() == CampaignRecord.CampaignStatus.PAUSED
                     || campaign.status() == CampaignRecord.CampaignStatus.WAITING_FOR_LOADED_AREA) {
+                if (campaign.status() == CampaignRecord.CampaignStatus.PAUSED
+                        && campaign.retryAfterTick() > now) {
+                    continue;
+                }
                 CampaignRecord.CampaignStatus resumed = campaign.occupationProgressTicks() > 0L
                         ? CampaignRecord.CampaignStatus.SECURING : CampaignRecord.CampaignStatus.MARCHING;
                 if (resumed == CampaignRecord.CampaignStatus.SECURING
                         && formationMissingFromCampaign(campaign)) {
                     resumed = CampaignRecord.CampaignStatus.MARCHING;
                 }
-                updateCampaign(campaign, resumed, now, "resumed after area availability");
+                updateCampaignState(campaign, resumed, now, campaign.attempt(),
+                        campaign.retryAfterTick() > now ? campaign.retryAfterTick() : 0L,
+                        campaign.status() == CampaignRecord.CampaignStatus.PAUSED
+                                ? "resumed after bounded retry cooldown"
+                                : "resumed after area availability");
                 campaign = data.campaign(campaign.id()).orElse(campaign);
             }
             if (campaign.status() == CampaignRecord.CampaignStatus.PLANNING) {
@@ -597,13 +608,31 @@ public final class FactionWarfareService {
                         : enemyFormationPresent(campaign.defenderFaction(), level, campaign.objective(), 64);
                 if (campaign.status() == CampaignRecord.CampaignStatus.MARCHING) {
                     if (!attackerPresent) {
-                        updateCampaign(campaign, CampaignRecord.CampaignStatus.MARCHING, now,
-                                "marching toward " + target.name());
+                        if (campaign.retryAfterTick() == 0L) {
+                            updateCampaignState(campaign, CampaignRecord.CampaignStatus.MARCHING, now,
+                                    campaign.attempt(), now + MARCH_NO_PROGRESS_TIMEOUT_TICKS,
+                                    "marching toward " + target.name() + "; deadline "
+                                            + (now + MARCH_NO_PROGRESS_TIMEOUT_TICKS));
+                        } else if (now >= campaign.retryAfterTick()) {
+                            int attempts = campaign.attempt() + 1;
+                            if (attempts >= MAX_MARCH_ATTEMPTS) {
+                                updateCampaignState(campaign, CampaignRecord.CampaignStatus.PAUSED, now,
+                                        attempts, now + MARCH_RETRY_COOLDOWN_TICKS,
+                                        "navigation made no progress after " + attempts
+                                                + " attempt(s); paused for bounded retry");
+                            } else {
+                                updateCampaignState(campaign, CampaignRecord.CampaignStatus.MARCHING, now,
+                                        attempts, now + MARCH_NO_PROGRESS_TIMEOUT_TICKS,
+                                        "navigation no progress; retry " + attempts + "/"
+                                                + MAX_MARCH_ATTEMPTS + " toward " + target.name());
+                            }
+                        }
                         continue;
                     }
-                    updateCampaign(campaign, CampaignRecord.CampaignStatus.ENGAGING, now,
+                    updateCampaignState(campaign, CampaignRecord.CampaignStatus.ENGAGING, now, 0, 0L,
                             defenderPresent ? "engaging at " + target.name()
                                     : "attacker at objective; no opposing formation detected");
+                    campaign = data.campaign(campaign.id()).orElse(campaign);
                     ensureBattle(campaign, now);
                 }
                 BattleRecord battle = battleFor(campaign);
@@ -907,12 +936,17 @@ public final class FactionWarfareService {
 
     private void updateCampaign(CampaignRecord campaign, CampaignRecord.CampaignStatus status, long now,
             String message) {
+        updateCampaignState(campaign, status, now, campaign.attempt(), campaign.retryAfterTick(), message);
+    }
+
+    private void updateCampaignState(CampaignRecord campaign, CampaignRecord.CampaignStatus status, long now,
+            int attempt, long retryAfterTick, String message) {
         try {
             data.updateCampaign(new CampaignRecord(campaign.id(), campaign.warId(),
                     campaign.attackerFaction(), campaign.defenderFaction(), campaign.type(), status,
                     campaign.targetSettlementId(), campaign.targetOutpostId(), campaign.targetFormationId(),
-                    campaign.dimension(), campaign.objective(), campaign.formationIds(), campaign.attempt(),
-                    campaign.retryAfterTick(), campaign.occupationProgressTicks(),
+                    campaign.dimension(), campaign.objective(), campaign.formationIds(), Math.max(0, attempt),
+                    Math.max(0L, retryAfterTick), campaign.occupationProgressTicks(),
                     campaign.occupationRequiredTicks(), campaign.createdTick(), now,
                     campaign.completedTick(), campaign.outcome(), message));
         } catch (SettlementDataException ignored) {

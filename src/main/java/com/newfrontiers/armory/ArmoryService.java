@@ -186,6 +186,28 @@ public final class ArmoryService {
         return sameDim;
     }
 
+    public synchronized CentralWarehouse registerDiagnosticWarehouse(UUID settlementId, BlockPos pos)
+            throws SettlementDataException {
+        if (server == null || settlementId == null || pos == null) {
+            throw new SettlementDataException("diagnostic warehouse registration requires server, settlement and position");
+        }
+        SettlementRecord settlement = data.get(settlementId)
+                .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+        ServerLevel level = server.getLevel(settlement.dimension());
+        if (level == null || !level.isLoaded(pos)) {
+            throw new SettlementDataException("warehouse position chunk is not loaded: " + pos.toShortString());
+        }
+        if (!(level.getBlockEntity(pos) instanceof Container)) {
+            throw new SettlementDataException("no physical container block entity at " + pos.toShortString());
+        }
+        CentralWarehouse warehouse = new CentralWarehouse(settlement.id(),
+                ResourceLocation.parse("newfrontiers:gen_shared_port_warehouse"), null,
+                level.dimension(), pos.immutable(), List.of(pos.immutable()), CentralWarehouse.Status.ACTIVE,
+                "diagnostic physical military-equipment warehouse container", now());
+        data.putCentralWarehouse(warehouse);
+        return warehouse;
+    }
+
     public int countStock(String factionId, ResourceKey<Level> preferredDimension, ResourceLocation itemId) {
         Item item = BuiltInRegistries.ITEM.get(itemId);
         if (item == null || item == Items.AIR) return 0;
