@@ -355,6 +355,11 @@ public final class SettlementLiquidationService {
 
     private void materializeFinalize(NewFrontiersWorldData data, SettlementLiquidationRecord record,
             ServerLevel level, long tick) throws SettlementDataException {
+        if (record.batches().isEmpty() && !record.snapshot().isEmpty()) {
+            markRecoveryRequired(data, record, tick,
+                    "non-empty snapshot has no manifest batches; refusing to finalize without materialization");
+            return;
+        }
         // Verify every batch, including the final one just written. Unloaded chunks stay pending.
         for (int i = 0; i < record.batches().size(); i++) {
             SettlementLiquidationRecord.Batch batch = record.batches().get(i);

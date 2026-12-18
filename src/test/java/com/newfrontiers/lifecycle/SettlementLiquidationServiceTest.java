@@ -184,6 +184,20 @@ class SettlementLiquidationServiceTest {
     }
 
     @Test
+    void malformedEmptyManifestCannotClaimMaterializedAndStockLockPersists() throws Exception {
+        UUID settlementId = UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class, () -> new SettlementLiquidationRecord(settlementId,
+                UUID.randomUUID(), SettlementLiquidationState.MATERIALIZED, "bad", 1L, 1L,
+                Map.of(IRON, 5L), null, List.of(), 0, 0L, "corrupt"));
+        com.newfrontiers.economy.StockLedger ledger = new com.newfrontiers.economy.StockLedger();
+        ledger.add(ItemResource.of(IRON), 3L);
+        ledger.lock();
+        var restored = com.newfrontiers.economy.StockLedger.fromTag(ledger.toTag());
+        assertTrue(restored.isLocked(), "locked flag must persist in stock ledger NBT");
+        assertThrows(EconomyDataException.class, () -> restored.remove(ItemResource.of(IRON), 1L));
+    }
+
+    @Test
     void failedSnapshotRequestUnlocksLedgerAndLeavesNoRecord() throws Exception {
         NewFrontiersWorldData data = NewFrontiersWorldData.empty();
         SettlementRecord town = addSettlement(data);

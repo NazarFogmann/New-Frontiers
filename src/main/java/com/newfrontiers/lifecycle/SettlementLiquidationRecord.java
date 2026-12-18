@@ -106,6 +106,11 @@ public record SettlementLiquidationRecord(
         if (batches.isEmpty() && materializedBatches != 0) {
             throw new IllegalArgumentException("empty manifest cannot have progress");
         }
+        if (batches.isEmpty() && !snapshot.isEmpty()
+                && state != SettlementLiquidationState.SNAPSHOT_SAVED
+                && state != SettlementLiquidationState.RECOVERY_REQUIRED) {
+            throw new IllegalArgumentException("non-empty snapshot without manifest batches is invalid in state " + state);
+        }
     }
 
     public static String checksum(Map<ResourceLocation, Long> snapshot) {

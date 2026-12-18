@@ -281,6 +281,7 @@ public final class StockLedger {
             transactions.add(transaction);
         }
         tag.put("transactions", transactions);
+        tag.putBoolean("locked", locked);
         return tag;
     }
 
@@ -295,6 +296,12 @@ public final class StockLedger {
         StockLedger ledger = new StockLedger();
         if (tag == null) {
             return ledger;
+        }
+        if (tag.contains("locked")) {
+            if (!tag.contains("locked", Tag.TAG_BYTE)) {
+                throw new EconomyDataException("stock ledger locked flag has the wrong type");
+            }
+            ledger.locked = tag.getBoolean("locked");
         }
 
         for (CompoundTag entry : readList(tag, "balances")) {

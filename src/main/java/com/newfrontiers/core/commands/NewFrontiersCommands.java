@@ -421,28 +421,45 @@ public final class NewFrontiersCommands {
         java.util.Map<net.minecraft.resources.ResourceLocation, Long> actual = new java.util.LinkedHashMap<>();
         int chests = 0;
         boolean anyUnloaded = false;
+        boolean anyBatchMismatch = false;
         for (var batch : record.batches()) {
             BlockPos pos = batch.position();
             if (pos == null || !level.isLoaded(pos)) {
                 anyUnloaded = true;
+                anyBatchMismatch = true;
                 continue;
             }
             var be = level.getBlockEntity(pos);
-            if (!(be instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)) continue;
+            if (!(be instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)) {
+                anyBatchMismatch = true;
+                continue;
+            }
             String expectedName = com.newfrontiers.lifecycle.SettlementLiquidationService.containerName(record, batch);
-            if (chest.getCustomName() == null || !expectedName.equals(chest.getCustomName().getString())) continue;
+            if (chest.getCustomName() == null || !expectedName.equals(chest.getCustomName().getString())) {
+                anyBatchMismatch = true;
+                continue;
+            }
             chests++;
+            java.util.Map<net.minecraft.resources.ResourceLocation, Long> batchActual = new java.util.LinkedHashMap<>();
             for (int slot = 0; slot < chest.getContainerSize(); slot++) {
                 var stack = chest.getItem(slot);
                 if (stack == null || stack.isEmpty()) continue;
+                batchActual.merge(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()),
+                        (long) stack.getCount(), Long::sum);
                 actual.merge(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()),
                         (long) stack.getCount(), Long::sum);
             }
+            java.util.Map<net.minecraft.resources.ResourceLocation, Long> expected = new java.util.LinkedHashMap<>();
+            for (var spec : batch.stacks()) {
+                expected.merge(spec.itemId(), (long) spec.count(), Long::sum);
+            }
+            if (!batchActual.equals(expected)) anyBatchMismatch = true;
         }
-        boolean match = !anyUnloaded && actual.equals(record.snapshot());
+        boolean match = record.state() == com.newfrontiers.lifecycle.SettlementLiquidationState.FINALIZED
+                && !anyUnloaded && !anyBatchMismatch && actual.equals(record.snapshot());
         String summary = "Liquidation verify settlement=" + id + " state=" + record.state() + " chests=" + chests
-                + " unloadedBatches=" + anyUnloaded + " actual=" + actual + " snapshot=" + record.snapshot()
-                + " match=" + match;
+                + " unloadedBatches=" + anyUnloaded + " batchMismatch=" + anyBatchMismatch
+                + " actual=" + actual + " snapshot=" + record.snapshot() + " match=" + match;
         source.sendSuccess(() -> Component.literal(PREFIX + summary), false);
         return match ? 1 : 0;
     }
