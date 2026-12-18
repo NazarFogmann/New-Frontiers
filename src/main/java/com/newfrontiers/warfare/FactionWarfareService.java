@@ -104,7 +104,17 @@ public final class FactionWarfareService {
 
     private void schedule() {
         if (!active || scheduler == null) return;
+        scheduleDirector();
+        scheduleBattle();
+    }
+
+    private void scheduleDirector() {
+        if (!active || scheduler == null) return;
         scheduler.scheduleUnique(DIRECTOR_INTERVAL, 20, DIRECTOR_TASK, "warfare", this::directorTick);
+    }
+
+    private void scheduleBattle() {
+        if (!active || scheduler == null) return;
         scheduler.scheduleUnique(BATTLE_INTERVAL, 21, BATTLE_TASK, "warfare", this::battleTick);
     }
 
@@ -116,7 +126,7 @@ public final class FactionWarfareService {
             failedTicks++;
             LOGGER.error("Faction warfare director pass failed", e);
         } finally {
-            schedule();
+            scheduleDirector();
         }
     }
 
@@ -128,7 +138,7 @@ public final class FactionWarfareService {
             failedTicks++;
             LOGGER.error("Faction warfare battle pass failed", e);
         } finally {
-            schedule();
+            scheduleBattle();
         }
     }
 
