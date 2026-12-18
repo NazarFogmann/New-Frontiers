@@ -170,5 +170,5 @@ Dedicated-server and real-client campaign on isolated worktrees `g31-fc-server`/
 - JUnit: 949/949 (148 suites), 0 failures/errors/skipped.
 - GameTests: 89/89 required in fresh worktree at `6d03846`.
 - Build success; dev/release licensing 0 errors/0 warnings.
-- JAR: `newfrontiers-0.1.0.jar`, 3,375,517 bytes, 1,063 entries,
-  SHA-256 `5DFD910E5DDF2C9AFED750617161A2D87F289C3882D500722E9722D00551CF37`.
+- JAR: `newfrontiers-0.1.0.jar`, 3,375,870 bytes, 1,063 entries,
+  SHA-256 `BF4E136EB15DD8F96A95252DC094F287B2A31DDBE2EFA07A1DA14EAA0F4697E2`.
