@@ -240,7 +240,7 @@ class SettlementDevelopmentConstructionTest {
         assertEquals(3L, loaded.ensureEconomy(town.id()).ledger().balance(PLANKS));
         assertEquals(0L, loaded.ensureEconomy(town.id()).ledger().reserved(PLANKS));
         assertEquals(1, loaded.buildings().size());
-        assertEquals(25, loaded.schemaVersion());
+        assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
     }
 
     @Test
@@ -307,8 +307,8 @@ class SettlementDevelopmentConstructionTest {
         tag.putInt("schemaVersion", 24);
         tag.remove("settlementDevelopmentProjects");
         NewFrontiersWorldData migrated = NewFrontiersWorldData.load(tag, null);
-        assertEquals(25, migrated.schemaVersion());
-        assertEquals(25, migrated.save(new net.minecraft.nbt.CompoundTag(), null).getInt("schemaVersion"));
+        assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, migrated.schemaVersion());
+        assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, migrated.save(new net.minecraft.nbt.CompoundTag(), null).getInt("schemaVersion"));
         assertTrue(migrated.developmentProjects().isEmpty());
         assertTrue(migrated.get(town.id()).isPresent());
     }

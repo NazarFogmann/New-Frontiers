@@ -63,7 +63,7 @@ class FuelCorrectionMigrationTest {
         assertTrue(loaded.isWritable());
         assertTrue(loaded.wasMigrated());
         assertEquals(19, loaded.migratedFromVersion());
-        assertEquals(25, loaded.schemaVersion());
+        assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
         assertEquals(0, loaded.rejectedCount());
 
         ProductionSiteRecord migrated = loaded.productionSite(siteId).orElseThrow();
@@ -88,12 +88,12 @@ class FuelCorrectionMigrationTest {
         assertTrue(loaded.isDirty());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(25, saved.getInt("schemaVersion"));
+        assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, saved.getInt("schemaVersion"));
         assertTrue(saved.contains("productionSchedulerCursor", Tag.TAG_LONG));
         assertTrue(saved.contains("legacyFuelRecords", Tag.TAG_LIST));
         NewFrontiersWorldData reloaded = NewFrontiersWorldData.load(saved.copy(), null);
         assertFalse(reloaded.wasMigrated());
-        assertEquals(25, reloaded.schemaVersion());
+        assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, reloaded.schemaVersion());
         assertEquals(0, reloaded.rejectedCount());
         assertEquals(2, reloaded.legacyFuelRecords().size());
         assertEquals(ProductionSiteRecord.Status.LEGACY_DISABLED,

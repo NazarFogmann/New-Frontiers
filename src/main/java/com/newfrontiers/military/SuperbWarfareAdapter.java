@@ -9,6 +9,7 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Narrow boundary over Superb Warfare 0.8.9.2. The core military domain consumes only these
@@ -37,6 +38,52 @@ public interface SuperbWarfareAdapter {
 
     /** True when the entity belongs to the Superb Warfare mod. */
     boolean isSuperbWarfareEntity(Entity entity);
+
+    /** Observes a real Superb Warfare vehicle or mortar installation (never loads chunks). */
+    default Optional<VehicleSnapshot> inspectVehicle(ServerLevel level, UUID entityId) {
+        return Optional.empty();
+    }
+
+    default Optional<VehicleSnapshot> inspectVehicleEntity(Entity entity) {
+        return Optional.empty();
+    }
+
+    /** Spawns a real registered Superb Warfare vehicle at a loaded position. */
+    default Optional<VehicleSnapshot> spawnVehicle(ServerLevel level, String vehicleTypeId, BlockPos pos) {
+        return Optional.empty();
+    }
+
+    /** Actual container/ammo compatibility check; returns the number of items loaded. */
+    default int replenishAmmo(ServerLevel level, UUID entityId, String ammoId, int requested) {
+        return 0;
+    }
+
+    /** Raises (never lowers) native health/energy toward the supplied targets. */
+    default Optional<VehicleSnapshot> raiseCondition(ServerLevel level, UUID entityId, float targetHealth,
+            int targetEnergy) {
+        return Optional.empty();
+    }
+
+    /** Issues a mortar shot through the native server-side firing path. */
+    default FireResult fireMortar(ServerLevel level, UUID entityId, BlockPos target) {
+        return new FireResult(false, false, "Superb Warfare mortar integration unavailable");
+    }
+
+    /** True for real Superb Warfare ammunition item identifiers verified by this adapter. */
+    default boolean isAmmunitionItem(ItemStack stack) {
+        return false;
+    }
+
+    record VehicleSnapshot(UUID entityId, String entityTypeId, BlockPos position, float health,
+            float maxHealth, int energy, int maxEnergy, boolean hasEnergyStorage, boolean wreck,
+            boolean mortar, int seatCapacity, List<String> supportedRoles, int ammoCount) {
+        public VehicleSnapshot {
+            supportedRoles = supportedRoles == null ? List.of() : List.copyOf(supportedRoles);
+        }
+    }
+
+    record FireResult(boolean supported, boolean fired, String detail) {
+    }
 
     record AssetSnapshot(UUID entityId, String entityTypeId, BlockPos position, float health,
             float maxHealth, int energy, int maxEnergy, boolean active, boolean wreck,

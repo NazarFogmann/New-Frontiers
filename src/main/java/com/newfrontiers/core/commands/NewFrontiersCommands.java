@@ -1461,7 +1461,7 @@ public final class NewFrontiersCommands {
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> militaryNode() {
-        return Commands.literal("military")
+        LiteralArgumentBuilder<CommandSourceStack> node = Commands.literal("military")
                 .requires(NewFrontiersCommands::hasPermission)
                 .then(Commands.literal("status").executes(NewFrontiersCommands::militaryStatus))
                 .then(Commands.literal("org")
@@ -1527,6 +1527,7 @@ public final class NewFrontiersCommands {
                         .executes(NewFrontiersCommands::militaryEngagements)
                         .then(Commands.argument("mission", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::militaryEngagementsMission)));
+        return com.newfrontiers.core.commands.MilitarySupportCommands.attach(node);
     }
 
     private static MilitaryService militaryServiceOrFail(CommandSourceStack source) {

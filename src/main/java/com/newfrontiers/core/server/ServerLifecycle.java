@@ -125,6 +125,8 @@ public final class ServerLifecycle {
             MilitaryRuntime.set(militaryService);
             SuperbWarfareEventBridge.register(militaryService);
             militaryService.start();
+            com.newfrontiers.military.MilitarySupportService.start(settlements, scheduler,
+                    event.getServer());
             NewFrontiers.LOGGER.info("Military service ready: Superb Warfare available={}",
                     militaryService.adapter().available());
 
@@ -226,6 +228,9 @@ public final class ServerLifecycle {
         com.newfrontiers.market.MarketService.clear();
         com.newfrontiers.urban.UrbanService.current().ifPresent(com.newfrontiers.urban.UrbanService::stop);
         com.newfrontiers.urban.UrbanService.clear();
+        com.newfrontiers.military.MilitarySupportService.current().ifPresent(
+                com.newfrontiers.military.MilitarySupportService::stop);
+        com.newfrontiers.military.MilitarySupportService.clear();
         MilitaryRuntime.current().ifPresent(MilitaryService::stop);
         MilitaryRuntime.clear();
         FarmService.current().ifPresent(FarmService::stop);

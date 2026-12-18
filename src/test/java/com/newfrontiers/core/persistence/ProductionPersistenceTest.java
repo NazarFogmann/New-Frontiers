@@ -75,8 +75,8 @@ class ProductionPersistenceTest {
         assertTrue(loaded.isWritable());
         assertTrue(loaded.wasMigrated());
         assertEquals(18, loaded.migratedFromVersion());
-        assertEquals(25, loaded.schemaVersion());
-        assertEquals(25, NewFrontiersWorldData.CURRENT_SCHEMA_VERSION);
+        assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
+        assertEquals(26, NewFrontiersWorldData.CURRENT_SCHEMA_VERSION);
         assertTrue(loaded.isDirty());
         assertEquals(town, loaded.get(town.id()).orElseThrow());
         assertEquals(resident, loaded.npc(resident.id()).orElseThrow());
@@ -87,12 +87,12 @@ class ProductionPersistenceTest {
         assertEquals(0, loaded.rejectedCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(25, saved.getInt("schemaVersion"));
+        assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, saved.getInt("schemaVersion"));
         assertTrue(saved.contains("productionSites", Tag.TAG_LIST));
         assertTrue(saved.contains("productionOwnershipTransfers", Tag.TAG_LIST));
         NewFrontiersWorldData reloaded = NewFrontiersWorldData.load(saved, null);
         assertFalse(reloaded.wasMigrated());
-        assertEquals(25, reloaded.schemaVersion());
+        assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, reloaded.schemaVersion());
         assertEquals(town, reloaded.get(town.id()).orElseThrow());
         assertEquals(15L, reloaded.economy(town.id()).orElseThrow().ledger().balance(WHEAT));
         assertEquals(0, reloaded.rejectedCount());

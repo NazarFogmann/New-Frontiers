@@ -6,15 +6,21 @@ package com.newfrontiers.military;
 import com.newfrontiers.integration.IntegrationRegistry;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +41,25 @@ public final class ReflectiveSuperbWarfareAdapter implements SuperbWarfareAdapte
     private static final Logger LOGGER = LoggerFactory.getLogger(ReflectiveSuperbWarfareAdapter.class);
     private static final List<String> TOWER_TYPES = List.of("hpj_11", "laser_tower", "waveforce_tower");
     private static final String SW_PACKAGE_PREFIX = "com.atsuishio.superbwarfare";
+    private static final String VEHICLE_BASE = "com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity";
+    private static final String MORTAR_CLASS = "com.atsuishio.superbwarfare.entity.vehicle.MortarEntity";
+    private static final String MORTAR_SHELL_ITEM = "com.atsuishio.superbwarfare.item.projectile.MortarShellItem";
+    /** Actual ammunition item ids referenced by Superb Warfare 0.8.9.2 vehicle/mortar configs. */
+    private static final Set<String> SW_AMMUNITION_IDS = Set.of(
+            "superbwarfare:small_shell_ap", "superbwarfare:small_shell_he",
+            "superbwarfare:small_shell_gs", "superbwarfare:small_shell_aa",
+            "superbwarfare:medium_shell_ap", "superbwarfare:medium_shell_he",
+            "superbwarfare:large_shell_ap", "superbwarfare:large_shell_he",
+            "superbwarfare:large_shell_cm", "superbwarfare:large_shell_gs",
+            "superbwarfare:large_shell_wp", "superbwarfare:small_rocket",
+            "superbwarfare:medium_rocket_ap", "superbwarfare:medium_rocket_he",
+            "superbwarfare:mortar_shell", "superbwarfare:mortar_shell_smoke",
+            "superbwarfare:mortar_shell_wp", "superbwarfare:potion_mortar_shell",
+            "superbwarfare:medium_anti_air_missile", "superbwarfare:medium_anti_ground_missile",
+            "superbwarfare:large_anti_air_missile", "superbwarfare:large_anti_ground_missile",
+            "superbwarfare:extra_large_anti_ground_missile", "superbwarfare:small_aerial_bomb",
+            "superbwarfare:medium_aerial_bomb", "superbwarfare:large_aerial_bomb",
+            "superbwarfare:swarm_drone");
 
     private final boolean available;
 
@@ -236,6 +261,397 @@ public final class ReflectiveSuperbWarfareAdapter implements SuperbWarfareAdapte
             return get.invoke(gunData, prop);
         } catch (Throwable e) {
             return null;
+        }
+    }
+
+    @Override
+    public Optional<VehicleSnapshot> inspectVehicle(ServerLevel level, UUID entityId) {
+        if (!available || level == null || entityId == null) {
+            return Optional.empty();
+        }
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved()) {
+                return Optional.empty();
+            }
+            return inspectVehicleEntity(entity);
+        } catch (Throwable e) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public Optional<VehicleSnapshot> inspectVehicleEntity(Entity entity) {
+        if (!available || entity == null || entity.isRemoved() || !isVehicleEntity(entity)) {
+            return Optional.empty();
+        }
+        try {
+            String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
+            boolean mortar = isMortar(entity);
+            boolean hasEnergy = Boolean.TRUE.equals(invokeOptional(entity, "hasEnergyStorage"));
+            float health = readFloat(entity, "getHealth", 0.0f);
+            float maxHealth = readFloat(entity, "getMaxHealth", 0.0f);
+            int energy = hasEnergy ? readInt(entity, "getEnergy", 0) : 0;
+            int maxEnergy = hasEnergy ? readInt(entity, "getMaxEnergy", 0) : 0;
+            boolean wreck = Boolean.TRUE.equals(invokeOptional(entity, "isWreck"));
+            int seats = mortar ? 1 : Math.max(0, Math.min(64, readInt(entity, "getMaxPassengers", 0)));
+            List<String> roles = seatRoles(entity, mortar, seats);
+            int ammo = mortar ? mortarAmmoCount(entity) : readInventoryCount(entity);
+            return Optional.of(new VehicleSnapshot(entity.getUUID(), typeId, entity.blockPosition(),
+                    health, maxHealth, energy, maxEnergy, hasEnergy, wreck, mortar, seats,
+                    roles, ammo));
+        } catch (Throwable e) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public Optional<VehicleSnapshot> spawnVehicle(ServerLevel level, String vehicleTypeId, BlockPos pos) {
+        if (!available || level == null || pos == null || vehicleTypeId == null
+                || !vehicleTypeId.startsWith("superbwarfare:")) {
+            return Optional.empty();
+        }
+        if (!level.isLoaded(pos)) {
+            return Optional.empty();
+        }
+        try {
+            EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(
+                    ResourceLocation.parse(vehicleTypeId)).orElse(null);
+            if (type == null) {
+                return Optional.empty();
+            }
+            Object created = create(type, level);
+            if (!(created instanceof Entity entity) || !isVehicleEntity(entity)) {
+                return Optional.empty();
+            }
+            entity.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0.0f, 0.0f);
+            if (!level.addFreshEntity(entity)) {
+                return Optional.empty();
+            }
+            return inspectVehicleEntity(entity);
+        } catch (Throwable e) {
+            LOGGER.warn("Could not spawn Superb Warfare vehicle {}: {}", vehicleTypeId, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public int replenishAmmo(ServerLevel level, UUID entityId, String ammoId, int requested) {
+        if (!available || level == null || entityId == null || ammoId == null || requested <= 0) {
+            return 0;
+        }
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)
+                    || Boolean.TRUE.equals(invokeOptional(entity, "isWreck"))) {
+                return 0;
+            }
+            ResourceLocation id = ResourceLocation.tryParse(ammoId);
+            if (id == null || !"superbwarfare".equals(id.getNamespace())
+                    || !SW_AMMUNITION_IDS.contains(id.toString())) {
+                return 0;
+            }
+            Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+            if (item == null) {
+                return 0;
+            }
+            boolean mortar = isMortar(entity);
+            if (mortar && !isInstanceOf(item, MORTAR_SHELL_ITEM)) {
+                return 0;
+            }
+            ItemStack probe = new ItemStack(item, 1);
+            if (!mortar && !vehicleWeaponAcceptsAmmo(entity, probe)) {
+                return 0;
+            }
+            int slots = Math.max(0, Math.min(256, readInt(entity, "getContainerSize", 0)));
+            if (slots <= 0) {
+                return 0;
+            }
+            Method getItem = method(entity.getClass(), "getItem", int.class);
+            Method canPlace = method(entity.getClass(), "canPlaceItem", int.class, ItemStack.class);
+            Object rawItems = invokeOptional(entity, "getItems");
+            if (getItem == null || canPlace == null || !(rawItems instanceof NonNullList<?> items)) {
+                return 0;
+            }
+            int itemMax = probe.getMaxStackSize();
+            int entityMax = readInt(entity, "getMaxStackSize", itemMax);
+            int slotLimit = Math.max(1, Math.min(entityMax <= 0 ? itemMax : entityMax, itemMax));
+            int remaining = requested;
+            int accepted = 0;
+            int firstSlot = mortar ? 0 : 0;
+            int lastSlot = mortar ? 1 : slots;
+            for (int slot = firstSlot; slot < lastSlot && remaining > 0; slot++) {
+                Object currentValue = getItem.invoke(entity, slot);
+                ItemStack current = currentValue instanceof ItemStack stack ? stack : ItemStack.EMPTY;
+                if (!current.isEmpty() && !ItemStack.isSameItemSameComponents(current, probe)) {
+                    continue;
+                }
+                int have = current.getCount();
+                int add = Math.min(remaining, Math.max(0, slotLimit - have));
+                if (add <= 0) {
+                    continue;
+                }
+                ItemStack candidate = current.isEmpty() ? new ItemStack(item, add)
+                        : current.copyWithCount(have + add);
+                Object allowed = canPlace.invoke(entity, slot, candidate);
+                if (!Boolean.TRUE.equals(allowed)) {
+                    continue;
+                }
+                @SuppressWarnings("unchecked")
+                NonNullList<ItemStack> mutable = (NonNullList<ItemStack>) items;
+                mutable.set(slot, candidate);
+                accepted += add;
+                remaining -= add;
+                if (mortar) {
+                    // Mirror MortarEntity.interact: mutate the real slot without calling
+                    // setChanged(), because setChanged() auto-fires non-intelligent mortars.
+                    break;
+                }
+            }
+            if (accepted > 0 && !mortar) {
+                Method setChanged = method(entity.getClass(), "setChanged");
+                if (setChanged != null) setChanged.invoke(entity);
+            }
+            return accepted;
+        } catch (Throwable e) {
+            LOGGER.warn("Could not replenish Superb Warfare ammo {}: {}", ammoId, e.getMessage());
+            return 0;
+        }
+    }
+
+    @Override
+    public Optional<VehicleSnapshot> raiseCondition(ServerLevel level, UUID entityId, float targetHealth,
+            int targetEnergy) {
+        if (!available || level == null || entityId == null) {
+            return Optional.empty();
+        }
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)
+                    || Boolean.TRUE.equals(invokeOptional(entity, "isWreck"))) {
+                return Optional.empty();
+            }
+            float currentHealth = readFloat(entity, "getHealth", 0.0f);
+            if (currentHealth > 0.0f && targetHealth > currentHealth) {
+                Method setHealth = method(entity.getClass(), "setHealth", float.class);
+                if (setHealth != null) setHealth.invoke(entity, targetHealth);
+            }
+            if (Boolean.TRUE.equals(invokeOptional(entity, "hasEnergyStorage"))) {
+                int currentEnergy = readInt(entity, "getEnergy", 0);
+                if (targetEnergy > currentEnergy) {
+                    Method setEnergy = method(entity.getClass(), "setEnergy", int.class);
+                    if (setEnergy != null) setEnergy.invoke(entity, targetEnergy);
+                }
+            }
+            return inspectVehicleEntity(entity);
+        } catch (Throwable e) {
+            LOGGER.warn("Could not adjust Superb Warfare vehicle condition: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public FireResult fireMortar(ServerLevel level, UUID entityId, BlockPos target) {
+        if (!available || level == null || entityId == null || target == null) {
+            return new FireResult(false, false, "mortar integration unavailable or missing arguments");
+        }
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isMortar(entity)) {
+                return new FireResult(true, false, "entity is not a loaded Superb Warfare mortar");
+            }
+            if (Boolean.TRUE.equals(invokeOptional(entity, "isWreck"))) {
+                return new FireResult(true, false, "mortar is wrecked");
+            }
+            if (!level.isLoaded(entity.blockPosition())) {
+                return new FireResult(true, false, "mortar chunk is not loaded");
+            }
+            Object items = invokeOptional(entity, "getItems");
+            if (!(items instanceof NonNullList<?> stacks) || stacks.isEmpty()) {
+                return new FireResult(true, false, "mortar container unavailable");
+            }
+            Object first = stacks.getFirst();
+            if (!(first instanceof ItemStack shell) || shell.isEmpty()
+                    || !isInstanceOf(shell.getItem(), MORTAR_SHELL_ITEM)) {
+                return new FireResult(true, false, "no mortar shell loaded in native slot");
+            }
+            Class<?> mortarClass = Class.forName(MORTAR_CLASS);
+            Field fireTimeField = mortarClass.getField("FIRE_TIME");
+            Object accessor = fireTimeField.get(null);
+            Object entityData = invokeOptional(entity, "getEntityData");
+            if (entityData == null) {
+                return new FireResult(true, false, "mortar entity data unavailable");
+            }
+            Method getData = method(entityData.getClass(), "get",
+                    Class.forName("net.minecraft.network.syncher.EntityDataAccessor"));
+            Object fireTime = getData == null ? null : getData.invoke(entityData, accessor);
+            if (fireTime instanceof Number number && number.intValue() > 0) {
+                return new FireResult(true, false, "mortar is already cycling a shot");
+            }
+            Method setTargetPos = method(entity.getClass(), "setTargetPos", BlockPos.class);
+            Method resetTarget = method(entity.getClass(), "resetTarget", String.class);
+            Method vehicleShoot = method(entity.getClass(), "vehicleShoot",
+                    net.minecraft.world.entity.LivingEntity.class, String.class,
+                    net.minecraft.world.phys.Vec3.class);
+            if (setTargetPos == null || resetTarget == null || vehicleShoot == null) {
+                return new FireResult(false, false, "verified mortar firing methods are unavailable");
+            }
+            setTargetPos.invoke(entity, target);
+            resetTarget.invoke(entity, "Main");
+            vehicleShoot.invoke(entity, null, "Main", target.getCenter());
+            return new FireResult(true, true,
+                    "native mortar cycle started for target " + target.toShortString());
+        } catch (Throwable e) {
+            Throwable cause = e.getCause() == null ? e : e.getCause();
+            return new FireResult(false, false, "native mortar firing failed: " + cause.getClass().getSimpleName()
+                    + ": " + cause.getMessage());
+        }
+    }
+
+    @Override
+    public boolean isAmmunitionItem(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return false;
+        }
+        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return "superbwarfare".equals(id.getNamespace()) && SW_AMMUNITION_IDS.contains(id.toString());
+    }
+
+    private static boolean isVehicleEntity(Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        return isInstanceOf(entity, VEHICLE_BASE);
+    }
+
+    private static boolean isMortar(Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        if (isInstanceOf(entity, MORTAR_CLASS)) {
+            return true;
+        }
+        for (Class<?> type = entity.getClass(); type != null; type = type.getSuperclass()) {
+            if ("com.atsuishio.superbwarfare.entity.vehicle.MortarEntity".equals(type.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isInstanceOf(Object value, String className) {
+        if (value == null) {
+            return false;
+        }
+        for (Class<?> type = value.getClass(); type != null; type = type.getSuperclass()) {
+            if (className.equals(type.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int mortarAmmoCount(Entity entity) {
+        try {
+            Object raw = invokeOptional(entity, "getItems");
+            if (raw instanceof NonNullList<?> stacks && !stacks.isEmpty()
+                    && stacks.getFirst() instanceof ItemStack stack && !stack.isEmpty()) {
+                return stack.getCount();
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0;
+    }
+
+    private List<String> seatRoles(Entity entity, boolean mortar, int seats) {
+        if (seats <= 0) {
+            return List.of();
+        }
+        if (mortar) {
+            return List.of("GUNNER");
+        }
+        boolean fixed = isFixedEngine(entity);
+        List<String> roles = new ArrayList<>();
+        Method getSeat = method(entity.getClass(), "getSeat", int.class);
+        for (int index = 0; index < seats; index++) {
+            boolean armed = false;
+            if (getSeat != null) {
+                try {
+                    Object seat = getSeat.invoke(entity, index);
+                    if (seat != null) {
+                        Object weapons = invokeOptional(seat, "weapons");
+                        if (weapons instanceof List<?> list) {
+                            armed = !list.isEmpty();
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (index == 0) {
+                roles.add(armed ? (fixed ? "GUNNER" : "DRIVER_GUNNER") : (fixed ? "CREW" : "DRIVER"));
+            } else {
+                roles.add(armed ? "GUNNER" : "CREW");
+            }
+        }
+        return List.copyOf(roles);
+    }
+
+    private boolean isFixedEngine(Entity entity) {
+        try {
+            Class<?> vehicleDataClass = Class.forName(
+                    "com.atsuishio.superbwarfare.data.vehicle.VehicleData");
+            Class<?> vehicleBase = Class.forName(VEHICLE_BASE);
+            Method from = vehicleDataClass.getMethod("from", vehicleBase);
+            Object vehicleData = from.invoke(null, entity);
+            Object defaults = vehicleDataClass.getMethod("getDefault").invoke(vehicleData);
+            Object engine = defaults.getClass().getMethod("getEngineType").invoke(defaults);
+            if (engine == null) {
+                return true;
+            }
+            String name = engine.toString();
+            return name.equalsIgnoreCase("Fixed") || name.equalsIgnoreCase("None");
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    private boolean vehicleWeaponAcceptsAmmo(Entity entity, ItemStack probe) {
+        try {
+            Object map = invokeOptional(entity, "getGunDataMap");
+            if (map instanceof Map<?, ?> gunDataMap) {
+                for (Object value : gunDataMap.values()) {
+                    if (gunDataAccepts(value, probe)) {
+                        return true;
+                    }
+                }
+            }
+            Method mainMethod = method(entity.getClass(), "getGunData", String.class);
+            if (mainMethod != null) {
+                return gunDataAccepts(mainMethod.invoke(entity, "Main"), probe);
+            }
+            return false;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    private static boolean gunDataAccepts(Object gunData, ItemStack probe) {
+        if (gunData == null) {
+            return false;
+        }
+        try {
+            Method selected = method(gunData.getClass(), "selectedAmmoConsumer");
+            if (selected == null) {
+                return false;
+            }
+            Object consumer = selected.invoke(gunData);
+            if (consumer == null) {
+                return false;
+            }
+            Method isAmmoItem = method(consumer.getClass(), "isAmmoItem", ItemStack.class);
+            return isAmmoItem != null && Boolean.TRUE.equals(isAmmoItem.invoke(consumer, probe));
+        } catch (Throwable e) {
+            return false;
         }
     }
 

@@ -400,7 +400,7 @@ class SettlementDestructionOwnershipTest {
             raw.remove("valuation");
         }
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(saved, null);
-        assertEquals(25, loaded.schemaVersion());
+        assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
         SettlementRecord migrated = loaded.get(town.id()).orElseThrow();
         assertEquals(OWNER, migrated.factionId());
         assertEquals(9L, loaded.ensureEconomy(town.id()).ledger().balance(ItemResource.of(IRON)));
