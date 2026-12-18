@@ -1,0 +1,116 @@
+﻿>>> tick query
+The game is running normally
+Target tick rate: 20,0 per second.
+Average time per tick: 0,2ms (Target: 50,0ms)
+Percentiles: P50: 0,2ms P95: 0,2ms P99: 0,3ms, sample: 100
+
+>>> newfrontiers simulation metrics
+[New Frontiers] New Frontiers simulation metrics
+  scheduler: passes=5245 executed=4944 failed=0 cancelled=0 lastExecuted=4 lastFailed=0 deferred=0 maxExecutedPerTick=8/64 queue=25 maxQueue=25 longestWaitTicks=5 lastPassUs=364.701 avgTaskUs=180.87305987055018 worstTaskUs=14888.299
+  category cartography: executed=1048 failed=0
+  category general: executed=1548 failed=0
+  category armory: executed=262 failed=0
+  category dailylife: executed=262 failed=0
+  category tradecaravan: executed=262 failed=0
+  category urban: executed=262 failed=0
+  category background: executed=262 failed=0
+  category warfare: executed=262 failed=0
+  category lifecycle: executed=262 failed=0
+  category military: executed=262 failed=0
+  category market: executed=87 failed=0
+  category regional: executed=87 failed=0
+  category operations: executed=52 failed=0
+  category production: executed=26 failed=0
+  background: passes=262 settlementsProcessed=1042 deferred=6 maxBatch=4 productionApplied=0 consumptionApplied=0 insufficientInput=156 eventsProcessed=108 eventsPending=0 eventsFailed=0 caravanPasses=262 caravanErrors=0 caravansInRecovery=0 worstPassUs=5003.2
+  runtime: samples=5244 tickAvgMs=49,991 tickMedianMs=49,996 tickP95Ms=51,456 tickP99Ms=51,869 tickWorstMs=86,349 workAvgMs=0,631 workMedianMs=0,256 workP95Ms=1,039 workP99Ms=1,524 workWorstMs=79,885 taskOpsAvg=0,94 taskOpsMax=8 schedulerAvgUs=178,3 schedulerWorstUs=14896,9 backgroundPasses=262 backgroundAvgUs=169,7 backgroundWorstUs=5003,2 loadMs=45,9 lastSaveMs=0,0 saveCount=0 heapUsedMB=882,4
+  worldDataFileBytes=98166 settlements=4
+
+>>> newfrontiers map status
+[New Frontiers] Map status: revision=1268 publishedRevision=1268 markers=164 territories=0 totalTerritoryRecords=0 onlineClients=0 syncPasses=1056 lastSyncMs=0.009 lastSnapshotBytes=30426 lastDeltaBytes=282 lastPackets=0 snapshots=45 deltas=45 encodeFailures=0
+
+>>> newfrontiers railway infrastructure list
+[New Frontiers] Railway infrastructure (176): infrastructures=176 scanned=264 lastPassScanned=4 lastPassMs=1 damagedObserved=0 openIncidents=256 cursor=88
+  02628541-1359-347c-b7d0-e06bc8419971 kind=STATION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1000, 64, 0 source=745f5984-c98a-3f35-8603-c431af843d6a checked=4292
+  02c654f8-8c53-3a99-8aaa-60b60b09d566 kind=TRACK_SECTION status=UNKNOWN owner=e6020172-d756-34a8-951b-4eefa30b2184 minecraft:overworld@2240, 64, 0 source=41d87e12-4aac-3f75-b7b1-2f8eb15b04f9 checked=4292
+  033653b1-e601-3406-a8f0-04fb750b6597 kind=JUNCTION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1080, 64, 2 source=9b6543d6-2bd6-3186-8cbf-aa3820b0a4d5 checked=4292
+  043e26f3-7bca-3b75-9ffe-a2231adf465a kind=JUNCTION status=UNKNOWN owner=35a5b5e7-7446-3854-8fdd-227619c49278 minecraft:overworld@400, 64, 0 source=41f11f73-b078-3e07-96b0-5eb3fe35b994 checked=4292
+  071ddeeb-3248-3710-8bf5-42081c54bcb0 kind=TRACK_SECTION status=UNKNOWN owner=e6020172-d756-34a8-951b-4eefa30b2184 minecraft:overworld@2000, 64, 0 source=48227b4f-9785-34e9-a035-a377db3c1b71 checked=4372
+  09994593-ca16-3988-b28d-3d7a0576d344 kind=TRACK_SECTION status=UNKNOWN owner=35a5b5e7-7446-3854-8fdd-227619c49278 minecraft:overworld@440, 64, 0 source=d06fab40-d3a7-3182-8142-dc1803c88109 checked=4372
+  09c26ad8-8b6c-3714-b7d5-ff1dcf65b045 kind=JUNCTION status=UNKNOWN owner=35a5b5e7-7446-3854-8fdd-227619c49278 minecraft:overworld@240, 64, 0 source=691285a9-e3ce-3cd5-94d3-45b1a67ec35f checked=4372
+  0a8de4e4-22cb-34aa-bc78-906ac3306313 kind=STATION status=UNKNOWN owner=e6020172-d756-34a8-951b-4eefa30b2184 minecraft:overworld@2320, 64, 0 source=6ee7d626-5599-3a92-87c5-49d01b7eb87a checked=4372
+  0adcdee2-2f42-32da-b1af-b73792830d26 kind=JUNCTION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1520, 64, 2 source=172e2293-dfcc-30fd-82a0-766a3983f299 checked=4452
+  0d789824-8f70-31f1-b6c9-2efb56ad7e6d kind=STATION status=UNKNOWN owner=e6020172-d756-34a8-951b-4eefa30b2184 minecraft:overworld@2040, 64, 0 source=f6f2b196-165b-3ec0-8caf-f13c91515790 checked=4452
+  0e8ade69-da49-3554-bf97-8cf402216abb kind=JUNCTION status=UNKNOWN owner=35a5b5e7-7446-3854-8fdd-227619c49278 minecraft:overworld@520, 64, 0 source=2ba5dc9f-69d9-36e9-99c0-ec88d0a9014b checked=4452
+  14fb5322-48cb-3cbb-a944-79b53d38116f kind=JUNCTION status=UNKNOWN owner=e6020172-d756-34a8-951b-4eefa30b2184 minecraft:overworld@2120, 64, 4 source=0b906262-5278-3f05-8ced-54d59cf47985 checked=4452
+  1730ebb6-11b1-36b7-b316-9d02ffd28db7 kind=STATION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1560, 64, 0 source=1e1108dd-8dfe-3ec2-b68b-b73dc928366f checked=4532
+  17f08262-71fb-3936-b83c-db606890023b kind=JUNCTION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1000, 64, 2 source=1cf7d66c-d292-3b8d-a73b-2a24d093b079 checked=4532
+  191e4159-b281-38f0-b615-00e672e297bb kind=TRACK_SECTION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1280, 64, 0 source=1325e54b-aa7d-3fe5-8df3-0732c7766175 checked=4532
+  19ca3ae5-7c41-3c26-9ba7-47848ae14c65 kind=STATION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1200, 64, 0 source=a76bf5ad-18b4-35ab-a4a5-5c97ce614066 checked=4532
+  1ba2dbb2-4cdb-3ef2-bb17-e3e1ac7e2bb8 kind=JUNCTION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1600, 64, 2 source=06485202-4118-3444-993d-f1f98c53d54b checked=4612
+  1dc14915-aa8c-3c7b-883c-b2decc2e267c kind=STATION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1400, 64, 0 source=63c839bf-d823-3b9d-b639-b363612f8f3a checked=4612
+  1f32d3b2-90a8-3331-b643-4e42773ed0a9 kind=JUNCTION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1280, 64, 2 source=c09ec3d0-0df7-3ce5-b9f5-561668c30165 checked=4612
+  21b235eb-830f-327b-9cb4-37d355337940 kind=TRACK_SECTION status=UNKNOWN owner=cc736e30-22c5-378d-be30-0427f56c6e3e minecraft:overw
+orld@3320, 64, 0 source=6144eb64-600a-31af-b951-30e015f6571b checked=4612
+  22871710-a40d-3eb4-bb75-50d98a71d2b5 kind=TRACK_SECTION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1400, 64, 0 source=f78768da-ad4b-364f-a39b-2178451d2815 checked=4692
+  263d6583-57e0-351d-8ee4-cd36a2bed51e kind=JUNCTION status=UNKNOWN owner=35a5b5e7-7446-3854-8fdd-227619c49278 minecraft:overworld@40, 64, 0 source=ee179cbc-add4-3eae-b33e-95fdaf6861a3 checked=4692
+  2b0f638f-ec5d-3914-aaf6-18d5ab4c8215 kind=JUNCTION status=UNKNOWN owner=e6020172-d756-34a8-951b-4eefa30b2184 minecraft:overworld@2000, 64, 4 source=106e559f-de1d-36f7-aad1-18e190a12bae checked=4692
+  2b80d687-23fe-3c4a-9761-1e8620ab1b0d kind=JUNCTION status=UNKNOWN owner=416be9cb-11de-3c15-af22-b5e2a8a97281 minecraft:overworld@1040, 64, 2 source=f7f33a7e-b9b2-3757-95fa-d01c2173f407 checked=4692
+  ... 152 more; use infrastructure inspect <id>
+
+>>> newfrontiers railway patrol list
+[New Frontiers] Railway patrols (64): passes=134 lastPassMs=0.078 lastPassWork=8 patrols=64 activePatrols=64 assigned=0 released=0 maintenanceWorkersCleared=0 incidentsCreated=0 incidentsResolved=0
+  f943375f-f0a2-3457-aba2-d7f631897761 status=ACTIVE npc=33904df2-ba12-3be1-8487-8370f04318b1 settlement=35a5b5e7-7446-3854-8fdd-227619c49278 dimension=minecraft:overworld route=6 index=0 anchor=0, 128, 64
+  e3702307-b398-39a1-9c58-606c9aa528ff status=ACTIVE npc=5acd8179-aa89-3b97-8ca2-537abf3b3fc8 settlement=416be9cb-11de-3c15-af22-b5e2a8a97281 dimension=minecraft:overworld route=6 index=1 anchor=1008, 128, 64
+  cde38f1f-9626-3f82-87f5-e6a62dddd50d status=ACTIVE npc=b55cabea-a0e6-3b99-8901-73e6e8c6c082 settlement=e6020172-d756-34a8-951b-4eefa30b2184 dimension=minecraft:overworld route=6 index=2 anchor=2016, 128, 64
+  4af9a10b-31c0-3c4d-aa3c-6869ad17f836 status=ACTIVE npc=13a566e1-6e75-37e2-8623-4edadc15eeb6 settlement=cc736e30-22c5-378d-be30-0427f56c6e3e dimension=minecraft:overworld route=6 index=3 anchor=3024, 128, 64
+  eb0d0040-0760-34e9-96f8-2595ac9080cf status=ACTIVE npc=4b5fe2c3-eac8-3a23-ac75-b665d956fe31 settlement=35a5b5e7-7446-3854-8fdd-227619c49278 dimension=minecraft:overworld route=6 index=4 anchor=32, 128, 64
+  ec5e27c8-c6c4-3ff1-9a50-92654228ba9f status=ACTIVE npc=d47f11e8-fb18-3497-9098-38c1149f955e settlement=416be9cb-11de-3c15-af22-b5e2a8a97281 dimension=minecraft:overworld route=6 index=5 anchor=1040, 128, 64
+  af4a5ca2-7be0-343c-b000-1e00aa992e97 status=ACTIVE npc=461924dd-7eb3-39e8-b5e3-2a30ede0597d settlement=e6020172-d756-34a8-951b-4eefa30b2184 dimension=minecraft:overworld route=6 index=0 anchor=2048, 128, 64
+  0414888a-ce59-3ad6-9a53-f30a8f4d45cb status=ACTIVE npc=0a28af91-1a50-3ea5-b924-25ad7699c958 settlement=cc736e30-22c5-378d-be30-0427f56c6e3e dimension=minecraft:overworld route=6 index=1 anchor=3056, 128, 64
+  99c7e4e4-0f81-379c-8007-cf8d880807e1 status=ACTIVE npc=3b0fb79b-d51f-3803-af79-94de27d71766 settlement=35a5b5e7-7446-3854-8fdd-227619c49278 dimension=minecraft:overworld route=6 index=2 anchor=0, 128, 72
+  1f3e5ecb-dca9-3849-8ad8-be8329f5afce status=ACTIVE npc=dcbb3e23-131f-3107-a023-1fe92c8d87ed settlement=416be9cb-11de-3c15-af22-b5e2a8a97281 dimension=minecraft:overworld route=6 index=3 anchor=1008, 128, 72
+  12e23a99-1776-3f94-977d-e98f5f16c496 status=ACTIVE npc=3ccbad2c-e16a-3937-973a-10637017504d settlement=e6020172-d756-34a8-951b-4eefa30b2184 dimension=minecraft:overworld route=6 index=4 anchor=2016, 128, 72
+  23d0c93d-545b-3bce-9b11-773bd162117a status=ACTIVE npc=cd13e56b-81e2-301f-a1ce-cd8894bd53ba settlement=cc736e30-22c5-378d-be30-0427f56c6e3e dimension=minecraft:overworld route=6 index=5 anchor=3024, 128, 72
+  611eb62e-4ebe-3ecc-b03a-6c08186909db status=ACTIVE npc=c5fe2ad9-26f5-3848-9cad-4cbb3be57e7a settlement=35a5b5e7-7446-3854-8fdd-227619c49278 dimension=minecraft:overworld route=6 index=0 anchor=32, 128, 72
+  477ed8c8-dbeb-35ef-a682-294cf67c52be status=ACTIVE npc=e630769c-2aa7-36c9-a45f-641228695958 settlement=416be9cb-11de-3c15-af22-b5e2a8a97281 dimension=minecraft:overworld route=6 index=1 anchor=1040, 128, 72
+  2d60a151-f267-3a44-9e61-708a3b2b65fb status=ACTIVE npc=6d2dedef-2271-3893-8d1c-c1221d62061f settlement=e6020172-d756-34a8-951b-4eefa30b2184 dimension=minecraft:overworld route=6 index=2 anchor=2048, 128, 72
+  8ed523a0-053b-390e-bcb1-023135ada10b status=ACTIVE npc=c8d7067c-0134-353f-b11a-a52d288f18c1 settlement=cc736e30-22c5-378d-be30-0427f56c6e3e dimension=minecraft:overworld route=6 index=3 anchor=3056, 128, 72
+  029b5556-5efe-3642-865b-dd53dd63cf2a status=ACTIVE npc=b7f4ae4a-4a88-381e-805b-c8110c794f9d settlement=35a5b5e7-7446-3854-8fdd-227619c49278 dimension=minecraft:overworld route=6 index=4 anchor=0, 128, 80
+  8ccfae1e-3e38-31fd-ab8a-e90f963ae93c status=ACTIVE npc=850a3492-88a1-30a6-bbff-f660ce907312 settlement=416be9cb-11de-3c15-af22-b5e2a8a97281 dimension=minecraft:overworld route=6 index=5 anchor=1008, 128, 80
+  32493b38-89e8-32aa-a6c5-ea9a7db5df90 status=ACTIVE npc=68d6e42c-b9cc-3942-b134-6138d2242e50 settlement=e6020172-d756-34a8-951b-4eefa30b2184 dimensi
+on=minecraft:overworld route=6 index=0 anchor=2016, 128, 80
+  fef7d9b5-a43b-3067-9ad6-b4be640f1530 status=ACTIVE npc=527e325b-7a53-344e-98ad-9cefc1e45941 settlement=cc736e30-22c5-378d-be30-0427f56c6e3e dimension=minecraft:overworld route=6 index=1 anchor=3024, 128, 80
+  8dd9e2bd-1ca1-3b76-b231-898d1b5baec0 status=ACTIVE npc=28d9f0b5-b1e7-300d-bd59-9ca4b4f3ae95 settlement=35a5b5e7-7446-3854-8fdd-227619c49278 dimension=minecraft:overworld route=6 index=2 anchor=32, 128, 80
+  cc41b6b0-e944-3633-8964-2062d5521431 status=ACTIVE npc=75bc5675-dcdf-3bcb-b843-c74260341545 settlement=416be9cb-11de-3c15-af22-b5e2a8a97281 dimension=minecraft:overworld route=6 index=3 anchor=1040, 128, 80
+  2a79611e-321d-3aac-af89-9e7715e4c794 status=ACTIVE npc=970bf9ba-7847-3060-b590-a464df03ff23 settlement=e6020172-d756-34a8-951b-4eefa30b2184 dimension=minecraft:overworld route=6 index=4 anchor=2048, 128, 80
+  e2359ce1-c78f-31ae-9ecc-4ee89e100a04 status=ACTIVE npc=23ca3623-2cf3-30a3-b25b-1f1fb65b3fc4 settlement=cc736e30-22c5-378d-be30-0427f56c6e3e dimension=minecraft:overworld route=6 index=5 anchor=3056, 128, 80
+  ... 40 more
+
+>>> newfrontiers railway incident list
+[New Frontiers] Railway incidents (512):
+  caa42aff-481a-3e73-874f-a18ee65fa9a9 OPEN HIGH HOSTILE_PRESENCE infra=5253cdde-b838-3cd9-ae65-ec8d23902560 at minecraft:overworld@0, 128, 0 tick=5
+  7219c3d9-65c2-3940-aa2e-57f4e88954e5 RESOLVED MEDIUM TRACK_DAMAGE infra=02628541-1359-347c-b7d0-e06bc8419971 at minecraft:overworld@1, 128, 2 tick=5
+  e8cb7305-fcf4-3326-b3b8-3a218a9c7e3d OPEN MEDIUM HOSTILE_PRESENCE infra=f3cf94f3-1b02-34f9-84e6-a70f084fa93f at minecraft:overworld@2, 128, 4 tick=5
+  8614f8cb-6213-3523-bff9-d83f057283ca RESOLVED HIGH TRACK_DAMAGE infra=4caf7435-9f82-3ccb-bc6e-bf4cacab3472 at minecraft:overworld@3, 128, 6 tick=5
+  5d577851-8b20-3d9a-933a-70b451770775 OPEN MEDIUM HOSTILE_PRESENCE infra=a252bea7-7a02-3450-95ad-071284768db3 at minecraft:overworld@4, 128, 8 tick=5
+  eba9d9a7-4edd-3c0c-b323-0151bc6977e6 RESOLVED MEDIUM TRACK_DAMAGE infra=7bed7d52-77f5-3ff0-9081-1c78731b6a82 at minecraft:overworld@5, 128, 10 tick=5
+  59cca526-573b-34c7-9a5d-b5a0365c2a8d OPEN HIGH HOSTILE_PRESENCE infra=0d789824-8f70-31f1-b6c9-2efb56ad7e6d at minecraft:overworld@6, 128, 12 tick=5
+  29e40d39-0dcc-372d-9e9b-fe607d795c65 RESOLVED MEDIUM TRACK_DAMAGE infra=3764e721-7972-318e-bf3f-498ab9e8edf1 at minecraft:overworld@7, 128, 14 tick=5
+  0df0329f-5c8f-30b9-9604-986754df6c3e OPEN MEDIUM HOSTILE_PRESENCE infra=dfbdc878-7500-334f-9ea4-eb9b59c5be17 at minecraft:overworld@8, 128, 16 tick=5
+  3e272691-1470-36e0-b3b9-23fdc52dcc6d RESOLVED HIGH TRACK_DAMAGE infra=2ceb6829-ba1d-33ad-bdda-92c42fbaeba1 at minecraft:overworld@9, 128, 18 tick=5
+  cd08b91a-33ce-373d-b14c-cc0471d33cb7 OPEN MEDIUM HOSTILE_PRESENCE infra=db87780e-336c-3f30-ab57-f9b6d971a9c5 at minecraft:overworld@10, 128, 20 tick=5
+  faea8665-f9c2-3f92-8852-11a67f00c604 RESOLVED MEDIUM TRACK_DAMAGE infra=3d14d140-7052-3f47-8934-05a931407790 at minecraft:overworld@11, 128, 22 tick=5
+  83855c18-a9c9-30bd-ab64-bdff4725d1e0 OPEN HIGH HOSTILE_PRESENCE infra=d06789a1-f283-347e-9b70-d9edfadf2459 at minecraft:overworld@12, 128, 24 tick=5
+  f830680c-5a57-3ca6-8511-02c06a93835f RESOLVED MEDIUM TRACK_DAMAGE infra=6f2930a4-8c2f-3703-929c-81a998bc99bb at minecraft:overworld@13, 128, 26 tick=5
+  c2509852-6ff7-3a32-8f7d-3752dc8999ee OPEN MEDIUM HOSTILE_PRESENCE infra=4b2e2c64-ebee-33bb-84e1-754aeebb4636 at minecraft:overworld@14, 128, 28 tick=5
+  81619014-129a-38eb-a4d5-65a2fcd8e4df RESOLVED HIGH TRACK_DAMAGE infra=5b35b66d-d537-33b3-abe0-33e696326b76 at minecraft:overworld@15, 128, 30 tick=5
+  748682f2-d89e-3f9b-99cd-38a1bad221f9 OPEN MEDIUM HOSTILE_PRESENCE infra=58c5dfc6-c60e-3748-b39c-2c0af97fd726 at minecraft:overworld@16, 128, 32 tick=5
+  d8c87748-7c0b-33be-9425-c69cb608bc31 RESOLVED MEDIUM TRACK_DAMAGE infra=f2731b26-ad17-3449-9ef7-1d7567aed637 at minecraft:overworld@17, 128, 34 tick=5
+  962125ab-be5b-3f2d-a453-62f393310929 OPEN HIGH HOSTILE_PRESENCE infra=96d2db4d-c425-37d9-a3b7-6ef5c1cd27ba at minecraft:overworld@18, 128, 36 tick=5
+  58b690d9-e08a-3e78-9e22-b7ad300ca88a RESOLVED MEDIUM TRACK_DAMAGE infra=ccc36b49-4fb0-3377-bb1d-6695f6205fb9 at minecraft:overworld@19, 128, 38 tick=5
+  d4ef12b7-efc6-32f5-b5ca-334bf8fc9063 OPEN MEDIUM HOSTILE_PRESENCE infra=b9eea021-0ea4-3056-8420-480969a9ae06 at minecraft:overworld@20, 128, 40 tick=5
+  16309724-25d8-3d7f-9e6a-45b45c1e375c RESOLVED HIGH TRACK_DAMAGE infra=19ca3ae5-7c41-3c26-9ba7-47848ae14c65 at minecraft:overworld@21, 128, 42 tick=5
+  c9d3ae3f-91ec-32e2-897a-eafc684564ad OPEN MEDIUM HOSTILE_PRESENCE infra=3abf0bdc-5d08-3e7f-90d1-e832e8b91186 at minecraft:overworld@22, 128, 44 tick=5
+  88505c1b-1dee-3ffe-bb19-0016f8cd216c RESOLVED MEDIUM TRACK_DAMAGE infra=c21d384b-f66d-35bf-b485-e85b0532d35a at minecraft:overworld@23, 128, 46 tick=5
+  ... 488 more
+

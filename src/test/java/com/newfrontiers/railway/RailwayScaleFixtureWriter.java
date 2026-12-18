@@ -107,19 +107,6 @@ class RailwayScaleFixtureWriter {
                     source.position(), segmentId, RailwayInfrastructureStatus.OPERATIONAL,
                     2L, 2L, 1L, 2L, "railway scale fixture segment"));
         }
-        for (int index = 0; index < 16; index++) {
-            UUID settlementId = settlements.get(index % settlements.size());
-            BlockPos pos = origin.offset((index % 4) * 1000 + 500, 0, 500 + index * 4);
-            UUID infraId = UUID.nameUUIDFromBytes(("rail-soak-infra-facility:" + index)
-                    .getBytes(StandardCharsets.UTF_8));
-            infrastructureIds.add(infraId);
-            data.addRailwayInfrastructure(new RailwayInfrastructureRecord(infraId,
-                    index % 2 == 0 ? RailwayInfrastructureKind.DEPOT
-                            : RailwayInfrastructureKind.SECURITY_POST,
-                    settlementId, UNION, Level.OVERWORLD, pos, null,
-                    RailwayInfrastructureStatus.OPERATIONAL, 2L, 2L, 1L, 2L,
-                    "railway scale fixture facility"));
-        }
         for (int index = 0; index < incidentCount; index++) {
             UUID infraId = infrastructureIds.get(index % infrastructureIds.size());
             boolean open = index % 2 == 0;

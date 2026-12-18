@@ -1,0 +1,1 @@
+﻿[18дек.2026 03:30:52.564] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=38 markers=6 productionMarkers=0 railwayMarkers=4

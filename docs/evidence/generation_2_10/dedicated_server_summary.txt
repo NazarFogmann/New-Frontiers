@@ -1,0 +1,114 @@
+Generation 2.10 dedicated-server + two-client railway verification
+=================================================================
+Worktrees (disposable, isolated):
+- server: C:\Users\NFogmann\.local\share\opencode\worktree\2f32be\g2-10-server2
+- client1 (Dev): ...\g2-10-client1
+- client2 (TesterTwo): ...\g2-10-client2
+Code revision: e29a94f (server/clients); protected main run/world never used.
+
+Run 1 — real Create scenario, monitoring, incident, maintenance request, patrol, 2 clients
+---------------------------------------------------------------------------------------
+Server started fresh (world created in disposable worktree); RCON enabled on 127.0.0.1:25575.
+Both clients joined ("Dev joined the game", "TesterTwo joined the game").
+
+1) `/newfrontiers railway scenario prepare`
+   Response: `[New Frontiers] Railway scenario: building ground-level line at 16, 82, 48`
+   Note: the first attempt at base 16,82,48 was rejected by the new physical-safety preflight
+   because the station cell contained `minecraft:oak_leaves`; the operator cleared the strip with
+   `/fill 16 82 47 99 87 51 air` and re-ran prepare. That aborted attempt left one persisted
+   settlement/segment pair, so the final world contains 2 stations, 2 operational segment records
+   and 1 registered real Create train (Scenario Train, 2 carriages, conductor present).
+   (Follow-up commit fccfc60 clears the full ground-level scenario strip automatically.)
+
+2) `/newfrontiers railway scenario status`
+   settlement=a369f646-a481-4094-b61b-55bfd08d68d6
+   sourceStation=c9189a28-e122-4763-b165-c026cbf2e06f
+   destinationStation=87962885-8945-475c-838b-eb64b2fd3768
+   train=f3d138d8-378b-45ed-9386-a99ab77f3e44
+   live=TrainSnapshot[... name=Scenario Train ... hasConductor=true, carriageCount=2 ...]
+   segment=49772b22-1368-4e62-9562-d74a3c487e57
+
+3) `/newfrontiers railway infrastructure scan 512` → `scanned=4 infrastructures=4 scanned=31 ...`
+   `/newfrontiers railway infrastructure list`:
+   - 299afb15... kind=TRACK_SECTION status=OPERATIONAL owner=a369f646... @16,82,48
+   - 7f4e24de... kind=STATION status=OPERATIONAL owner=a369f646... @95,82,49
+   - b07232bd... kind=STATION status=OPERATIONAL owner=a369f646... @16,82,49
+   - dfe827b8... kind=TRACK_SECTION status=OPERATIONAL owner=1a5f2592... @16,82,48
+   All required blocks verified loaded (80 track positions for real scenario segment; station block
+   and live Create edge point verified for both real stations).
+
+4) Patrol / security
+   `/newfrontiers npc create <settlement> "Rail Guard"` → NPC a94c1b9c-1552-4580-9b45-8ba4378617ab
+   `/newfrontiers npc spawn ...` → entity 4818a9b6-52ba-4ef8-80e6-ac3fb6399039
+   `/newfrontiers railway patrol assign <settlement> <npc>` →
+     patrol 62e64c6d-6abc-4dff-b965-915a634f6db8 assigned with 3 anchors
+   `/newfrontiers railway patrol list` → status=ACTIVE route=3 anchor=95,82,49;
+     scheduler metrics: passes=77 lastPassMs=1.219 ... incidentsCreated=1
+   Actual loaded hostile observation created:
+     incident 1c26b4c9-0d03-4184-98e2-3076f7185b9a OPEN HIGH HOSTILE_PRESENCE
+     infra=299afb15... at 1,84,32 tick=3083
+   (Later patrol loaded scan resolved it: incidentsResolved=1; open incidents=0.)
+
+5) Real track damage → monitoring/incident/maintenance request
+   `/setblock 56 82 48 air`
+   `/newfrontiers railway infrastructure scan 512` →
+     `scanned=4 ... damagedObserved=5 openIncidents=2`
+   `/newfrontiers railway infrastructure inspect 299afb15...`:
+     status=DAMAGED message=`1 required block(s) missing or changed ... expected
+     create:track[shape=xo,waterlogged=false] actual air`, live mismatch MISSING_TRACK at 56,82,48
+   `/newfrontiers railway incident open`:
+     3d71e854... OPEN HIGH MISSING_TRACK infra=299afb15... @56,82,48 tick=3441
+     (plus corresponding incident on second operational segment record at same position)
+   `/newfrontiers railway maintenance request 299afb15...`:
+     maintenance 4c93aca0-ca1f-48f9-85d5-edbdd70464be status=AWAITING_MATERIALS
+     project=9dda4ba2-94ce-4059-afbf-229d75f7efea
+     message=`owner settlement has no central warehouse material source` (no free track fabricated)
+
+6) Real world restoration → verification/resolution/cancel
+   `/setblock 56 82 48 create:track[shape=xo,waterlogged=false]`
+   `/newfrontiers railway infrastructure scan 512` → damagedObserved incremental, openIncidents=0
+   `/newfrontiers railway infrastructure inspect 299afb15...`:
+     status=OPERATIONAL `all 80 required block(s) verified in loaded chunks`
+   `/newfrontiers railway incident open` → 0 open incidents (scan incidents auto-resolved)
+   `/newfrontiers railway maintenance cancel <id>` (both active requests):
+     status=CANCELLED message=`cancelled by command; unconsumed reservations released`
+   `/newfrontiers railway maintenance list` → active=0 awaitingMaterials=0
+
+7) Two-client authoritative map updates (client logs in this directory)
+   Both Dev and TesterTwo logged identical revisions from the server snapshot/delta protocol:
+     17 markers=7 railwayMarkers=5 (scenario stations/segments)
+     18 markers=8 railwayMarkers=6 (patrol marker added)
+     19 markers=9 railwayMarkers=7 (HOSTILE_PRESENCE incident marker added)
+     24 markers=12 railwayMarkers=10 (damage damage/maintenance markers)
+     25 markers=11 railwayMarkers=9
+     29 markers=9 railwayMarkers=7
+     30 markers=8 railwayMarkers=6 (maintenance cancelled/incident resolved)
+     31 markers=7 railwayMarkers=5
+     32 markers=6 railwayMarkers=4 (patrol RELEASED marker removed)
+   Server `/newfrontiers map status` ended at revision=32 publishedRevision=32 markers=6
+   onlineClients=2 snapshots=15 deltas=14 encodeFailures=0.
+   Patrol release:
+     `/newfrontiers railway patrol release 62e64c6d...` → status=RELEASED
+     map status revision ->32 markers 7->6.
+
+Restart and reconnect (server stopped via RCON `stop`, restarted on same disposable world)
+---------------------------------------------------------------------------------------
+- Restart startup log: `Loaded New Frontiers world data: schema 21, 2 settlement(s), 1 NPC(s), ...
+  railway buildings ...` and
+  `Railway service ready: ... 2 station(s), 1 train(s), ..., 4 infrastructure(s), 2 maintenance(s),
+  4 incident(s), 1 patrol(s)`
+- After restart before clients: distant infrastructure statuses UNKNOWN (unloaded chunks are not
+  declared damaged); loaded station OPERATIONAL. Map revision advanced due status/monitor changes.
+- `/newfrontiers railway maintenance list`: both requests persisted CANCELLED
+- `/newfrontiers railway incident list`: all 4 RESOLVED incidents persisted
+- `/newfrontiers railway patrol list`: patrol persisted RELEASED; activePatrols=0
+- Both clients rejoined; each logged:
+    `Client map cache updated: revision=38 markers=6 productionMarkers=0 railwayMarkers=4`
+- Server `/newfrontiers map status`: revision=38 publishedRevision=38 markers=6 onlineClients=2
+  snapshots=2 deltas=2 encodeFailures=0.
+- Loaded infrastructure scan after reconnect returned all 4 records OPERATIONAL again.
+
+Evidence files:
+- dedicated_server_run1.log.txt / dedicated_server_restart.log.txt
+- client1_run1.log.txt / client2_run1.log.txt / *_map_revisions.txt
+- client1_restart.log.txt / client2_restart.log.txt / *_map_revisions.txt

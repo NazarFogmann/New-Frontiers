@@ -1,0 +1,15 @@
+﻿[18дек.2026 03:26:14.792] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=0 markers=0 productionMarkers=0 railwayMarkers=0
+[18дек.2026 03:26:24.303] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=1 markers=1 productionMarkers=0 railwayMarkers=0
+[18дек.2026 03:26:28.049] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=3 markers=2 productionMarkers=0 railwayMarkers=1
+[18дек.2026 03:26:52.051] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=6 markers=4 productionMarkers=0 railwayMarkers=3
+[18дек.2026 03:26:53.805] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=8 markers=6 productionMarkers=0 railwayMarkers=4
+[18дек.2026 03:26:54.305] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=9 markers=7 productionMarkers=0 railwayMarkers=5
+[18дек.2026 03:26:56.062] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=17 markers=7 productionMarkers=0 railwayMarkers=5
+[18дек.2026 03:27:45.802] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=18 markers=8 productionMarkers=0 railwayMarkers=6
+[18дек.2026 03:27:46.304] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=19 markers=9 productionMarkers=0 railwayMarkers=7
+[18дек.2026 03:28:04.052] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=24 markers=12 productionMarkers=0 railwayMarkers=10
+[18дек.2026 03:28:04.305] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=25 markers=11 productionMarkers=0 railwayMarkers=9
+[18дек.2026 03:28:24.042] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=29 markers=9 productionMarkers=0 railwayMarkers=7
+[18дек.2026 03:28:35.547] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=30 markers=8 productionMarkers=0 railwayMarkers=6
+[18дек.2026 03:28:37.550] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=31 markers=7 productionMarkers=0 railwayMarkers=5
+[18дек.2026 03:28:54.798] [Render thread/INFO] [com.newfrontiers.NewFrontiers/]: Client map cache updated: revision=32 markers=6 productionMarkers=0 railwayMarkers=4

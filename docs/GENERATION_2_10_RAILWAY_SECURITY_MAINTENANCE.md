@@ -248,5 +248,84 @@ Added original material-accounted facilities with cultural variants:
 
 ## 8. Verification and evidence
 
-*(Final automated, GameTest, dedicated-server, two-client and scale measurements will be recorded
-here and under `docs/evidence/generation_2_10/` after final integration.)*
+### 8.1 Automated suites
+
+- Full JUnit (`gradlew test --console=plain --no-configuration-cache`): **870/870 tests passed,
+  135 suites, 0 failures/errors/skipped**. Includes:
+  - schema 20→21 migration/fixtures/quarantine/retention/deletion (`RailwayPersistenceSchema21Test`),
+  - building assets (`Generation210RailwayAssetsTest`),
+  - map markers/codec/delta/cache (`RailwayMapMarkerTest`),
+  - economy/dispatch/cargo/verifier/tariff/funding/construction/physical safety
+    (`RailwayReliabilityHardeningTest` plus existing railway suites),
+  - security patrols/lifecycle/protection/armory/recruitment (`RailwaySecurityPatrolTest`),
+  - scheduler cadence regression (`RailwaySchedulerCadenceTest`),
+  - large railway network workload (`RailwayScalePerformanceTest`: 64 stations/64 segments/144
+    infrastructure/512 incidents/256 maintenances/64 patrols; latest observed map build+roundtrip
+    3 ms / snapshot 30,416 bytes, save 1 ms, load 4 ms, 100 gate scans 16 ms, 160 capped railway
+    markers).
+- Isolated GameTestServer in disposable worktrees:
+  - `RailwayMaintenanceGameTests` (3 required): real `create:track` monitoring/repair with real
+    warehouse material consumption/insufficient-material refusal, foreign-block no-overwrite,
+    station damage MANUAL_REQUIRED without fabrication, unloaded infrastructure UNKNOWN not
+    damaged.
+  - `RailwaySecurityGameTests` (3 required): real spawned NPC patrol movement with actual
+    PathNavigation/no teleport, loaded hostile detection incident/dedupe/resolution, death/release.
+  - Existing 69 required railway/Create/station/train/physical-cargo GameTests remain green:
+    final run **75/75 required GameTests passed** (see final evidence file).
+- Build/licensing: final `gradlew build validateReleaseLicensing` and JAR hash recorded in final
+  report/evidence (dev/release license validation errors=0 warnings=0).
+
+### 8.2 Isolated dedicated-server + two real clients
+
+Evidence: `docs/evidence/generation_2_10/dedicated_server_summary.txt`,
+`dedicated_server_run1.log.txt`, `dedicated_server_restart.log.txt`,
+`client1_run1.log.txt`, `client2_run1.log.txt`, `client*_restart.log.txt` and
+`client*_map_revisions.txt`.
+
+- Real Create scenario: 2 real Create stations + 1 real assembled Create train (2 carriages,
+  conductor present) on a real 80-block `create:track` line; monitoring verified both stations
+  (live Create edge point + station block) and operational track section.
+- Damage a real track block with `/setblock` -> monitoring DAMAGED + MISSING_TRACK incident +
+  maintenance AWAITING_MATERIALS (no warehouse) with no fabricated block; restore block -> scan
+  OPERATIONAL and open scan incidents auto-resolved; cancel maintenance releases reservations.
+- Security patrol: real spawned NPC assigned 3-anchor route; active patrol marker; loaded hostile
+  `HOSTILE_PRESENCE` incident created once and later resolved by loaded patrol observation;
+  command release persisted RELEASED and removed patrol marker.
+- Two clients (`Dev`, `TesterTwo`) received identical map revisions from snapshot/delta protocol:
+  17 markers7 railway5 -> 18/6 -> 19/7 -> 24/10 -> 25/9 -> 29/7 -> 30/6 -> 31/5 -> 32/4 after
+  patrol release; server onlineClients=2, 0 encode failures.
+- Server restart on same disposable world: schema 21 loaded 2 stations/1 train/4 infrastructure/
+  2 maintenance/4 incidents/1 patrol; unloaded infrastructure became UNKNOWN (not damaged);
+  maintenance/incidents/patrol persisted; both clients reconnected and received revision 38
+  snapshot markers6 railway4 (`onlineClients=2`, encodeFailures=0).
+- Note: scenario preparation initially hit a tree/leaf obstruction under the new physical-safety
+  preflight; operator cleared the strip and re-ran; that aborted attempt left one retained legacy
+  segment record, so the world showed 2 segment infrastructure records (both real and
+  OPERATIONAL). Follow-up commit fccfc60 clears the scenario ground strip automatically.
+
+### 8.3 Dedicated-server large railway workload
+
+Evidence: `docs/evidence/generation_2_10/scale_soak_summary.txt`,
+`scale_server_metrics.txt`, `scale_server.log.txt`.
+
+Disposable world loaded a 98 KB schema-21 fixture: 4 settlements, 1000 NPCs, 64 stations,
+64 operational segments, 512 incidents (256 open), 320 maintenance records (64 active), 64
+active patrols; 176 infrastructure records (128 explicit + 48 auto junctions). ~4 min real run:
+- `tick query`: average **0.2 ms**, P50 0.2 / P95 0.2 / P99 0.3 ms (sample 100, target 50 ms).
+- scheduler: passes 5245, executed 4944, failed 0, cancelled 0, queue 25, longest wait 5 ticks,
+  avg task 180.9 µs, worst task 14.9 ms; category general 1548 executed 0 failed.
+- map: revision 1268, markers 164 (4 settlements + 160 capped railway), snapshots 45, deltas 45,
+  encodeFailures 0, snapshot 30,426 bytes.
+- infrastructure scans bounded: 4 assets per pass, 176 records -> 264 scanned, open incidents 256,
+  damaged observed 0; unloaded assets UNKNOWN (not damaged); no forced chunk load.
+- fixture saved world data 98 KB; heapUsedMB 882 (1000 NPC identities/schedules).
+
+### 8.4 Independent QA and environment limitations
+
+Independent read-only QA review (`impl-qa`) is run against the final integrated tree; findings and
+closure are recorded in the final mission report/QA evidence. Environment-limited / NOT VERIFIED:
+Xaero rendering (mods absent; no-Xaero client map verified), real pre-2.10 protected production
+world copy migration (fixtures only), live organic creation event on tested terrain, process-kill
+mid-write crash injection (normal restart/retry/idempotency verified), automated station rebuild/
+reassociation and material-backed curve/tunnel repair (deliberately deferred; station shows
+MANUAL_REQUIRED).

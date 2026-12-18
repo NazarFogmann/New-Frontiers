@@ -583,5 +583,30 @@ active reservation keys; visit cleanup/cap; strict new-record parsing; planner a
 
 ## 14. Stage B implementation status log
 
-Updated after integration; see `docs/GENERATION_2_10_RAILWAY_SECURITY_MAINTENANCE.md` for final
-implementation/verification records and this document remains the historical audit baseline.
+The Stage A audit above remains the historical baseline record. Stage B implementation and final
+verification are recorded in `docs/GENERATION_2_10_RAILWAY_SECURITY_MAINTENANCE.md` and
+`docs/evidence/generation_2_10/`.
+
+Implemented/resolved from this audit:
+
+- F1 scheduler starvation fixed (`railway:poll` only reschedules itself; independent
+  poll/visits/construction/infrastructure/maintenance/security tasks; cadence regression test).
+- F2–F5 tariff receipt rollback, partial/recovery/cancel settlement, verifier idempotency, cargo
+  duplicate/rollback/all-port/unloaded deferral/destination invariant, recovery convergence.
+- F6 physical safety (rail/station/train obstruction preflight/rollback, funding/crew/plan/
+  reconcile/cursor hardening, natural tunnel excavation preserved) and dimension-aware material
+  reservation keys.
+- F7 station/waypoint ownership validation, terminal-only unregister references, active-conflict
+  route denial, infrastructure dispatch safety gate + revalidation.
+- F8 schema 21 additive stores/migration/caps/retention/cleanup/strict parsers; station-visit
+  deletion key fix/cap; scenario debug strip clearing; map revision/protection revision triggers.
+- F9 railway guard/maintainer professions, real PathNavigation patrol goal, durable patrol/duty
+  lifecycle, loaded-only hostile observation incidents, non-combat maintainer armory policy,
+  production/infrastructure recruitment conflict exclusions, railway protection claims.
+- New monitoring/incident/maintenance/map/commands/facilities/scale workload capabilities.
+
+Deferred/unverified items are listed in §12 and in the final implementation document (automated
+station rebuild/reassociation, material-backed curve/tunnel repair, train HP/attack model,
+signal/turnout control, theft/unauthorized-access or sabotage attribution mechanics, Xaero
+rendering absent in runtime, pre-2.10 protected production-world copy migration not performed,
+mid-write process-kill crash injection residual).
