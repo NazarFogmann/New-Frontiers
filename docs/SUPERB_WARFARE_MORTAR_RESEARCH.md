@@ -51,9 +51,15 @@ No visible mortar operator entity is assumed, spawned, or required by New Fronti
   seat/operator position in the native implementation.
 - Dedicated-server runtime confirms only one `superbwarfare:mortar` entity exists; New
   Frontiers creates no operator NPC and no additional entity when associating/crew-assigning
-  the mortar. A disposable client visual check is documented in the mission evidence section
-  when the client runtime is available; the renderer/model evidence above is the source-level
-  ground truth and is sufficient to reject the previous visible-operator assumption.
+  the mortar.
+- **Disposable client visual verification:** a real client joined the disposable dedicated
+  server (`Dev` player, spectator camera) and a screenshot of the real mortar on a cleared
+  stone pad was captured at
+  `docs/evidence/artillery_military_transport/mortar_client_view3.png` (client log
+  `client_join_mortar_view.log.txt`). The screenshot shows the native Superb Warfare mortar
+  model and bipod/barrel/tube, with **no visible operator model and no player/NPC attached**;
+  only the single `superbwarfare:mortar` entity exists. This confirms the renderer/model/code
+  finding above in an actual render runtime.
 
 ## Control and firing call flow
 

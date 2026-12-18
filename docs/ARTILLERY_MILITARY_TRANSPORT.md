@@ -167,8 +167,11 @@ command framework.
 - JUnit (`MilitarySupportTest` + full suite): records/NBT round trips, schema 25->26 additive
   migration, crew role/capacity validation and no NPC records, vehicle/outpost ownership and
   faction changes, duplicate HQ rejection, invalid ammo rejection, receipt retention cap,
-  settlement deletion cleanup; full suite counts recorded in final build evidence.
-- GameTests (`MilitarySupportGameTests`, real SW dependency): real lav_25/ mortar spawn and
+  settlement deletion cleanup. Current full suite: 940/940 tests, 145 suites, 0 failures/errors/
+  skipped; dev/release licensing 0/0; JAR `newfrontiers-0.1.0.jar` 3,278,410 bytes, 1042 entries,
+  SHA-256 `368574D9B82E38662ED6F6CA8A947B3054BA69DEBB309A1EA6C9328B8C97D6EC`.
+- GameTests (`MilitarySupportGameTests`, real SW dependency; full suite 85/85 in fresh isolated
+  GameTestServer worktree): real lav_25/ mortar spawn and
   persistent virtual crew/no operator; destruction resolves crew; HQ ~100-block placement and
   duplicate prevention; actual mortar shell replenishment, repeats/limits/exhaustion, native
   firing spawns real `superbwarfare:mortar_shell` and consumes slot0; battle end cleanup; outpost
@@ -189,9 +192,10 @@ command framework.
   chunk scan. Dedicated server metrics at 2 real vehicles/1 outpost/active HQ: 0 failed ticks;
   steady-state last pass ~164 µs, worst observed ~8.5 ms during accelerated `/tick rate 1000`
   stress/chunk loading (normal rate worst ~2.9–5.9 ms early settling). No large-scale claim.
-- Visual check: mortar renderer/model/source evidence is in the research document; see the
-  mission final report for disposable-client screenshot status. No fake/visible operator was
-  ever spawned.
+- Visual check: disposable client joined the disposable dedicated server and captured
+  `docs/evidence/artillery_military_transport/mortar_client_view3.png` showing the real SW
+  mortar model with no visible operator/player/NPC attached; renderer/model/source evidence is
+  in `docs/SUPERB_WARFARE_MORTAR_RESEARCH.md`. No fake/visible operator was ever spawned.
 
 ## Known limitations
 
