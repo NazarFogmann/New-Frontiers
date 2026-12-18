@@ -168,6 +168,11 @@ public final class ArmoryCommands {
     }
 
     private static int warehouse(CommandContext<CommandSourceStack> context) {
+        if (!context.getSource().hasPermission(3)) {
+            context.getSource().sendFailure(Component.literal(PREFIX
+                    + "Diagnostic armory warehouse registration requires permission level 3"));
+            return 0;
+        }
         ArmoryService service = serviceOrFail(context.getSource());
         if (service == null) return 0;
         UUID settlement = UuidArgument.getUuid(context, "settlement");

@@ -617,10 +617,9 @@ public final class FactionWarfareService {
                         } else if (now >= campaign.retryAfterTick()) {
                             int attempts = campaign.attempt() + 1;
                             if (attempts >= MAX_MARCH_ATTEMPTS) {
-                                updateCampaignState(campaign, CampaignRecord.CampaignStatus.PAUSED, now,
-                                        attempts, now + MARCH_RETRY_COOLDOWN_TICKS,
-                                        "navigation made no progress after " + attempts
-                                                + " attempt(s); paused for bounded retry");
+                                failCampaign(campaign, now, "STRATEGIC_DEFEAT",
+                                        "navigation failed: no progress after " + attempts
+                                                + " attempt(s); campaign terminated safely");
                             } else {
                                 updateCampaignState(campaign, CampaignRecord.CampaignStatus.MARCHING, now,
                                         attempts, now + MARCH_NO_PROGRESS_TIMEOUT_TICKS,

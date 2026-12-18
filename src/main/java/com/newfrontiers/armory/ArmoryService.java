@@ -193,6 +193,12 @@ public final class ArmoryService {
         }
         SettlementRecord settlement = data.get(settlementId)
                 .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+        if (data.isSettlementDestroyed(settlementId) || data.isSettlementLiquidating(settlementId)) {
+            throw new SettlementDataException("cannot register diagnostic warehouse for destroyed/liquidating settlement");
+        }
+        if (data.centralWarehouse(settlementId).isPresent()) {
+            throw new SettlementDataException("settlement already has a central warehouse; diagnostic registration refuses to overwrite it");
+        }
         ServerLevel level = server.getLevel(settlement.dimension());
         if (level == null || !level.isLoaded(pos)) {
             throw new SettlementDataException("warehouse position chunk is not loaded: " + pos.toShortString());

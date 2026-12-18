@@ -7,6 +7,12 @@ verified. Remaining gaps are listed below (notably dedicated SW firearm infantry
 movement BLOCKED by SW driver requirement, failed navigation/capture, peace/ceasefire runtime,
 empty-battlefield runtime).
 
+> **Historical scope note:** The sections above describe the *previous* runtime campaign and are
+> superseded by "Functional Closure Pass (2026-12-19)" at the end of this document. In particular,
+> dedicated-server SW firearm combat, mid-battle/mid-occupation restart, failed capture atomicity,
+> ceasefire/peace runtime and capture population consistency have since been exercised and are
+> recorded in that final section.
+
 ## Runtime defect fixed in this mission
 
 - **Scheduler starvation (P1)**: `FactionWarfareService.battleTick()` rescheduled *both* the battle
@@ -110,11 +116,14 @@ Dedicated-server and real-client campaign on isolated worktrees `g31-fc-server`/
 - **Capture population political reconciliation & atomicity (`a3beb52`)**: `SettlementService.capture`
   validates capturing faction/lifecycle before mutation, updates settlement ownership plus resident
   `factionId` atomically with rollback, preserves resident culture and temporary escorts, and records
-  the receipt once. `IdentityValidator` reports known mixed-culture ownership as explicit INFO,
-  keeps NPC/owner mismatch as ERROR, and skips temporary escorts.
-- **Bounded navigation recovery (`a3beb52`)**: marching campaigns use a 6000-tick no-progress
-  deadline, max 3 attempts, PAUSED for 1200-tick retry cooldown; unloaded targets remain
-  WAITING_FOR_LOADED_AREA without force-loading.
+  the receipt once. `NpcService.createRecord` now allows creating residents in a captured
+  mixed-culture settlement with a known owner. `IdentityValidator` reports known mixed-culture
+  ownership as explicit INFO, keeps NPC/owner mismatch as ERROR, and skips temporary escorts.
+- **Bounded navigation recovery (`a3beb52`, tightened after QA)**: marching campaigns use a
+  6000-tick no-progress deadline; after 3 no-progress attempts the campaign fails safely
+  (`STRATEGIC_DEFEAT`, formations disbanded) instead of retrying forever. Unloaded targets remain
+  WAITING_FOR_LOADED_AREA without force-loading; recovery after terrain changes is by a new
+  campaign.
 - **Target settlement destroyed during occupation (`6d03846`)**: campaigns fail safely instead of
   continuing SECURING or stalling capture.
 - **Diagnostic physical armory warehouse (`a3beb52`)**: `/newfrontiers armory warehouse <settlement>
@@ -124,8 +133,10 @@ Dedicated-server and real-client campaign on isolated worktrees `g31-fc-server`/
 ### Verified runtime outcomes
 
 - Dedicated SW firearm combat: union M4 and eastern AK-47 produced real `superbwarfare:projectile`
-  projectiles, `gunfire`/`gunfire_headshot` damage, kills, authoritative NpcRecord deaths; AK-47
-  magazine loaded 4→0 persisted; engagements persisted across restarts. (FC-01/02/03 PASS.)
+  projectiles, `gunfire`/`gunfire_headshot` damage, kills, authoritative NpcRecord deaths; engagements
+  persisted across restarts. (FC-01/03 PASS; FC-02 PARTIAL: magazine 4→0 and out_of_ammo were observed
+  live in the terminal output but not saved as a raw transcript file; only Founder M4 loaded=10
+  persisted evidence was saved.)
 - Mid-battle restart: campaign/battle/formations/83 engagements persisted across graceful stop and
   restart, resumed with no duplicates. (FC-15/17 PASS.)
 - Mid-occupation restart: GunH SECURING 260/1200 persisted and resumed; captured once; StockLedger
@@ -143,8 +154,10 @@ Dedicated-server and real-client campaign on isolated worktrees `g31-fc-server`/
 
 ### Remaining gaps
 
-- FC-04/FC-05 obstacle and unreachable-navigation runtime fixtures not executed (recovery implemented;
-  source/unit only).
+- FC-04/FC-05 obstacle and unreachable-navigation runtime fixtures not executed. Bounded navigation
+  is implemented in source but has no dedicated JUnit/GameTest coverage.
+- Capture rollback branch after partial mutation is implemented but not fault-injected in tests;
+  JUnit covers pre-mutation rejection (invalid/same owner).
 - FC-08 direct peace during active war not separately executed (peace after ceasefire verified).
 - FC-10 peace during occupation NOT RUN.
 - FC-12/13/14 empty battlefield, unattributed death, stale/cross-campaign evidence verified by JUnit

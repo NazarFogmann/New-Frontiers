@@ -121,8 +121,13 @@ public final class NpcService {
                 .orElseThrow(() -> new NpcDataException("settlement culture is not defined: " + cultureId));
         PoliticalRegistry.IdentityResult identity = PoliticalRegistry.current().validateIdentity(
                 profile.id(), blocId);
-        if (!identity.isValid()) {
+        // Captured/mixed-culture settlements keep their historical culture under a new known owner.
+        if (!identity.isValid() && identity.status() != PoliticalRegistry.IdentityStatus.CONTRADICTORY) {
             throw new NpcDataException("settlement identity is unresolved: " + identity.message());
+        }
+        if (identity.status() == PoliticalRegistry.IdentityStatus.CONTRADICTORY
+                && PoliticalRegistry.current().bloc(blocId).isEmpty()) {
+            throw new NpcDataException("settlement identity is unresolved: unknown owner bloc " + blocId);
         }
         NpcRecord record = new NpcRecord(
                 UUID.randomUUID(),
