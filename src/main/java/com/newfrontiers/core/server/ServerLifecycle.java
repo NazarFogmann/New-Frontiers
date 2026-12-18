@@ -133,6 +133,7 @@ public final class ServerLifecycle {
                     settlements, scheduler, event.getServer(), ConstructionService.current().orElse(null));
             com.newfrontiers.regional.RegionalService regionalService =
                     com.newfrontiers.regional.RegionalService.start(settlements, scheduler, event.getServer());
+            com.newfrontiers.lifecycle.SettlementLiquidationService.start(settlements, event.getServer());
             com.newfrontiers.warfare.FactionCombatService factionCombatService =
                     com.newfrontiers.warfare.FactionCombatService.start(settlements, scheduler, event.getServer());
             com.newfrontiers.settlement.SettlementPopulationService.load(settlements);
@@ -209,6 +210,9 @@ public final class ServerLifecycle {
         com.newfrontiers.regional.RegionalService.current().ifPresent(
                 com.newfrontiers.regional.RegionalService::stop);
         com.newfrontiers.regional.RegionalService.clear();
+        com.newfrontiers.lifecycle.SettlementLiquidationService.current().ifPresent(
+                com.newfrontiers.lifecycle.SettlementLiquidationService::stop);
+        com.newfrontiers.lifecycle.SettlementLiquidationService.clear();
         com.newfrontiers.economy.SettlementNeedsService.clear();
         com.newfrontiers.economy.SettlementDemandService.clear();
         com.newfrontiers.economy.SettlementMarketPriceService.clear();

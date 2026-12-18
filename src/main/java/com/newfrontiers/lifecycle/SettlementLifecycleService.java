@@ -189,6 +189,7 @@ public final class SettlementLifecycleService {
             if (data.destructionHistory(settlementId).isEmpty()) {
                 ensureHistoryForDestroyed(settlement, lifecycle, tick);
             }
+            SettlementLiquidationService.current().ifPresent(service -> service.liquidate(settlementId, tick));
             return new ReconcileResult(settlementId, lifecycle.state(), lifeCount(settlementId, true),
                     lifeCount(settlementId, false), 0, lifecycle.destructionTransactionId(), lifecycle.message());
         }

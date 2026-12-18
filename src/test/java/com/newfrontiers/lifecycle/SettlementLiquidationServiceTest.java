@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 New Frontiers contributors
 
-package com.newfrontiers.economy;
+package com.newfrontiers.lifecycle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.newfrontiers.economy.ItemResource;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-class SettlementInventoryServiceTest {
+class SettlementLiquidationServiceTest {
     @BeforeAll
     static void bootstrap() {
         try {
@@ -37,30 +38,22 @@ class SettlementInventoryServiceTest {
     }
 
     @Test
-    void measureCountsRealContainerStacksWithoutCreatingItems() {
-        SimpleContainer container = new SimpleContainer(4);
-        container.setItem(0, new ItemStack(Items.IRON_INGOT, 12));
-        container.setItem(1, new ItemStack(Items.IRON_INGOT, 8));
-        container.setItem(2, new ItemStack(Items.BREAD, 3));
-        Map<ItemResource, Long> measured = SettlementInventoryService.measure(container);
+    void toStacksSplitsLargeQuantitiesByMaxStackSize() {
         ItemResource iron = ItemResource.of(ResourceLocation.withDefaultNamespace("iron_ingot"));
-        ItemResource bread = ItemResource.of(ResourceLocation.withDefaultNamespace("bread"));
-        assertEquals(20L, measured.get(iron));
-        assertEquals(3L, measured.get(bread));
-        assertEquals(2, measured.size());
+        List<ItemStack> stacks = SettlementLiquidationService.toStacks(Map.of(iron, 100L));
+        int total = 0;
+        for (ItemStack stack : stacks) {
+            total += stack.getCount();
+            assertTrue(stack.getCount() <= stack.getMaxStackSize());
+        }
+        assertEquals(100, total);
+        assertTrue(stacks.size() > 1);
     }
 
     @Test
-    void projectionSeparatesPhysicalReservedAndAvailable() {
-        SettlementInventoryService.Projection projection = new SettlementInventoryService.Projection(
-                Map.of(ItemResource.of(ResourceLocation.withDefaultNamespace("iron_ingot")), 100L),
-                Map.of(ItemResource.of(ResourceLocation.withDefaultNamespace("iron_ingot")), 20L),
-                Map.of(ItemResource.of(ResourceLocation.withDefaultNamespace("iron_ingot")), 80L),
-                1, 0);
-        ItemResource iron = ItemResource.of(ResourceLocation.withDefaultNamespace("iron_ingot"));
-        assertEquals(100L, projection.physical(iron));
-        assertEquals(20L, projection.reserved(iron));
-        assertEquals(80L, projection.available(iron));
-        assertTrue(projection.physical(ItemResource.of(ResourceLocation.withDefaultNamespace("coal"))) == 0L);
+    void toStacksRejectsUnsupportedResource() {
+        ItemResource unknown = ItemResource.of(ResourceLocation.parse("newfrontiers:totally_unknown"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> SettlementLiquidationService.toStacks(Map.of(unknown, 1L)));
     }
 }
