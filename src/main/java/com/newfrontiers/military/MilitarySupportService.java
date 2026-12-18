@@ -1016,15 +1016,33 @@ public final class MilitarySupportService {
         for (MilitaryOrganization org : data.militaryOrganizations()) {
             if (settlementId.equals(org.settlementId())) orgs.add(org.id());
         }
-        for (ForwardHeadquartersRecord hq : new ArrayList<>(data.forwardHeadquarters())) {
-            if (!settlementId.equals(hq.settlementId()) && !orgs.contains(hq.organizationId())) continue;
+        List<ForwardHeadquartersRecord> relevant = new ArrayList<>();
+        for (ForwardHeadquartersRecord hq : data.forwardHeadquarters()) {
+            if (settlementId.equals(hq.settlementId()) || orgs.contains(hq.organizationId())) {
+                relevant.add(hq);
+            }
+        }
+        // Preflight every HQ before mutating any markers so deletion cleanup is atomic.
+        for (ForwardHeadquartersRecord hq : relevant) {
+            if (hq.markers().isEmpty()) continue;
+            ServerLevel level = server == null ? null : server.getLevel(hq.dimension());
+            if (level == null || BuiltInRegistries.BLOCK.getOptional(
+                    ResourceLocation.tryParse(hq.markerBlockId())).isEmpty()
+                    || hq.markers().stream().anyMatch(marker -> !level.isLoaded(marker))) {
+                throw new SettlementDataException("settlement deletion deferred: forward headquarters "
+                        + hq.id() + " marker chunks are not loaded/cleanable");
+            }
+        }
+        for (ForwardHeadquartersRecord hq : relevant) {
             if (!hq.markers().isEmpty()) {
-                ServerLevel level = server == null ? null : server.getLevel(hq.dimension());
-                if (level == null || !cleanupMarkers(level, hq)) {
+                ServerLevel level = server.getLevel(hq.dimension());
+                if (!cleanupMarkers(level, hq)) {
                     throw new SettlementDataException("settlement deletion deferred: forward headquarters "
-                            + hq.id() + " marker chunks are not loaded/cleanable");
+                            + hq.id() + " marker cleanup failed");
                 }
             }
+        }
+        for (ForwardHeadquartersRecord hq : relevant) {
             data.removeForwardHeadquarters(hq.id());
         }
     }

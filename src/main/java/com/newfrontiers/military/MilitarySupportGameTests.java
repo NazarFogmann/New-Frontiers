@@ -666,6 +666,84 @@ public final class MilitarySupportGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "gametest_large_empty", timeoutTicks = 160, required = true)
+    public static void settlementDeletionHookCleansLoadedMarkersAndPreflightsUnloadedAtomically(
+            GameTestHelper helper) throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        ServerLevel level = helper.getLevel();
+        BlockPos area = helper.absolutePos(new BlockPos(8, 4, 8));
+        preparePad(level, area);
+        prepareHeadquartersPad(level, area);
+        SettlementRecord town = settlement(data, "GT DeleteHook", FACTION_A, level, area);
+        MilitaryOrganization org = org(data, town, "GT Delete Guard");
+        MilitaryMission mission = activeMission(data, org, town, level, area);
+        MilitarySupportService service = new MilitarySupportService(data, level.getServer(),
+                adapter(), null).withClock(() -> level.getGameTime());
+        ForwardHeadquartersRecord loadedHq = service.ensureForwardHeadquarters(mission.id());
+        Block sandbag = BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(MARKER_BLOCK))
+                .orElseThrow();
+        if (!level.getBlockState(loadedHq.markers().getFirst()).is(sandbag)) {
+            helper.fail("loaded HQ markers were not placed for deletion hook test");
+            return;
+        }
+        MilitaryMission secondMission = activeMission(data, org, town, level, area);
+        BlockPos far = new BlockPos(2_000_000, 100, 2_000_000);
+        List<BlockPos> farMarkers = new java.util.ArrayList<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                farMarkers.add(far.offset(dx, 0, dz));
+            }
+        }
+        ForwardHeadquartersRecord unloadedHq = new ForwardHeadquartersRecord(UUID.randomUUID(),
+                secondMission.id(), org.id(), town.id(), level.dimension(), far, FACTION_A,
+                ForwardHeadquartersRecord.Status.ACTIVE, Map.of(), farMarkers, MARKER_BLOCK,
+                1L, 1L, "unloaded deletion hook hq");
+        data.addForwardHeadquarters(unloadedHq);
+        try {
+            boolean deferred = false;
+            try {
+                service.prepareSettlementDeletion(town.id());
+            } catch (com.newfrontiers.settlement.SettlementDataException expected) {
+                deferred = expected.getMessage().contains("deferred");
+            }
+            if (!deferred
+                    || data.forwardHeadquartersRecord(loadedHq.id()).isEmpty()
+                    || data.forwardHeadquartersRecord(unloadedHq.id()).isEmpty()
+                    || !level.getBlockState(loadedHq.markers().getFirst()).is(sandbag)
+                    || level.getChunkSource().hasChunk(far.getX() >> 4, far.getZ() >> 4)) {
+                helper.fail("unloaded HQ preflight was not atomic: deferred=" + deferred);
+                return;
+            }
+            data.removeForwardHeadquarters(unloadedHq.id());
+            service.prepareSettlementDeletion(town.id());
+            if (data.forwardHeadquartersRecord(loadedHq.id()).isPresent()) {
+                helper.fail("settlement deletion hook did not remove cleaned loaded HQ");
+                return;
+            }
+            for (BlockPos marker : loadedHq.markers()) {
+                if (!level.getBlockState(marker).isAir()) {
+                    helper.fail("settlement deletion hook leaked loaded HQ marker at "
+                            + marker.toShortString());
+                    return;
+                }
+            }
+        } finally {
+            if (data.forwardHeadquartersRecord(loadedHq.id()).isPresent()) {
+                removeHqMarkers(level, loadedHq);
+                try {
+                    data.removeForwardHeadquarters(loadedHq.id());
+                } catch (Exception ignored) {
+                }
+            }
+            try {
+                data.removeForwardHeadquarters(unloadedHq.id());
+            } catch (Exception ignored) {
+            }
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "gametest_large_empty", timeoutTicks = 120, required = true)
     public static void unloadedSafetyFactionOwnershipAndHeadquartersDestruction(
             GameTestHelper helper) throws Exception {

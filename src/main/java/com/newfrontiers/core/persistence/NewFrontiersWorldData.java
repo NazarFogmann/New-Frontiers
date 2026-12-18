@@ -4419,9 +4419,12 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         if (militaryForwardHeadquarters.size() >= MAX_MILITARY_FORWARD_HEADQUARTERS) {
             ForwardHeadquartersRecord evictable = militaryForwardHeadquarters.values().stream()
-                    .filter(existing -> existing.status() != ForwardHeadquartersRecord.Status.ACTIVE
-                            && !militaryMissions.containsKey(existing.missionId())
-                                    || (existing.status() == ForwardHeadquartersRecord.Status.CLEANUP_PENDING))
+                    .filter(existing -> existing.markers().isEmpty()
+                            && (existing.status() == ForwardHeadquartersRecord.Status.CLEANUP_PENDING
+                                    || existing.status() == ForwardHeadquartersRecord.Status.DESTROYED)
+                            && (militaryMissions.get(existing.missionId()) == null
+                                    || militaryMissions.get(existing.missionId()).status()
+                                            != com.newfrontiers.military.MilitaryMissionStatus.ACTIVE))
                     .sorted(Comparator.comparingLong(ForwardHeadquartersRecord::updatedGameTime)
                             .thenComparing(existing -> existing.id().toString()))
                     .findFirst().orElse(null);
