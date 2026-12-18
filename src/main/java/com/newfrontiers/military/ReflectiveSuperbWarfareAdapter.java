@@ -451,6 +451,35 @@ public final class ReflectiveSuperbWarfareAdapter implements SuperbWarfareAdapte
     }
 
     @Override
+    public Optional<VehicleSnapshot> setCondition(ServerLevel level, UUID entityId, float health,
+            int energy) {
+        if (!available || level == null || entityId == null) {
+            return Optional.empty();
+        }
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)
+                    || Boolean.TRUE.equals(invokeOptional(entity, "isWreck"))) {
+                return Optional.empty();
+            }
+            if (health > 0.0f) {
+                Method setHealth = method(entity.getClass(), "setHealth", float.class);
+                if (setHealth == null) return Optional.empty();
+                setHealth.invoke(entity, health);
+            }
+            if (Boolean.TRUE.equals(invokeOptional(entity, "hasEnergyStorage"))) {
+                Method setEnergy = method(entity.getClass(), "setEnergy", int.class);
+                if (setEnergy == null) return Optional.empty();
+                setEnergy.invoke(entity, Math.max(0, energy));
+            }
+            return inspectVehicleEntity(entity);
+        } catch (Throwable e) {
+            LOGGER.warn("Could not set diagnostic vehicle condition: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @Override
     public FireResult fireMortar(ServerLevel level, UUID entityId, BlockPos target) {
         if (!available || level == null || entityId == null || target == null) {
             return new FireResult(false, false, "mortar integration unavailable or missing arguments");

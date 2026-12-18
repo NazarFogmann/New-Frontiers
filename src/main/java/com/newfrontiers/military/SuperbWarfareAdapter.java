@@ -64,6 +64,12 @@ public interface SuperbWarfareAdapter {
         return Optional.empty();
     }
 
+    /** Administrative test fixture: sets native health/energy after service bounds validation. */
+    default Optional<VehicleSnapshot> setCondition(ServerLevel level, UUID entityId, float health,
+            int energy) {
+        return Optional.empty();
+    }
+
     /** Issues a mortar shot through the native server-side firing path. */
     default FireResult fireMortar(ServerLevel level, UUID entityId, BlockPos target) {
         return new FireResult(false, false, "Superb Warfare mortar integration unavailable");

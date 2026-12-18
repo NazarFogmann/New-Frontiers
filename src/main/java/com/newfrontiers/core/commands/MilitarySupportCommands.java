@@ -3,6 +3,7 @@
 
 package com.newfrontiers.core.commands;
 
+import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -60,7 +61,7 @@ public final class MilitarySupportCommands {
                                                                         .executes(MilitarySupportCommands::vehicleSpawn)))))))
                         .then(Commands.literal("crew")
                                 .then(Commands.argument("vehicle", UuidArgument.uuid())
-                                        .then(Commands.argument("roles", StringArgumentType.string())
+                                        .then(Commands.argument("roles", StringArgumentType.greedyString())
                                                 .executes(MilitarySupportCommands::vehicleCrew))))
                         .then(Commands.literal("crew-clear")
                                 .then(Commands.argument("vehicle", UuidArgument.uuid())
@@ -69,6 +70,11 @@ public final class MilitarySupportCommands {
                                 .then(Commands.argument("vehicle", UuidArgument.uuid())
                                         .then(Commands.argument("org", UuidArgument.uuid())
                                                 .executes(MilitarySupportCommands::vehicleReassign))))
+                        .then(Commands.literal("condition")
+                                .then(Commands.argument("vehicle", UuidArgument.uuid())
+                                        .then(Commands.argument("health", FloatArgumentType.floatArg(0.1f))
+                                                .then(Commands.argument("energy", IntegerArgumentType.integer(0))
+                                                        .executes(MilitarySupportCommands::vehicleCondition)))))
                         .then(Commands.literal("fire")
                                 .then(Commands.argument("vehicle", UuidArgument.uuid())
                                         .then(Commands.argument("x", IntegerArgumentType.integer())
@@ -266,6 +272,24 @@ public final class MilitarySupportCommands {
             MilitaryVehicleRecord v = service.reassignVehicle(UuidArgument.getUuid(context, "vehicle"),
                     UuidArgument.getUuid(context, "org"));
             source.sendSuccess(() -> Component.literal(PREFIX + "Reassigned " + vehicleSummary(v)), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int vehicleCondition(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        MilitarySupportService service = serviceOrFail(source);
+        if (service == null) return 0;
+        try {
+            MilitaryVehicleRecord v = service.setVehicleConditionForDiagnostics(
+                    UuidArgument.getUuid(context, "vehicle"),
+                    FloatArgumentType.getFloat(context, "health"),
+                    IntegerArgumentType.getInteger(context, "energy"));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Diagnostic condition set: "
+                    + vehicleSummary(v)), false);
             return 1;
         } catch (Exception e) {
             source.sendFailure(Component.literal(PREFIX + e.getMessage()));

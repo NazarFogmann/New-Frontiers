@@ -409,6 +409,41 @@ public final class MilitarySupportService {
         return updated;
     }
 
+    /** Administrative deterministic condition fixture; clamps/validates against live limits. */
+    public MilitaryVehicleRecord setVehicleConditionForDiagnostics(UUID vehicleId, float health,
+            int energy) throws SettlementDataException {
+        MilitaryVehicleRecord vehicle = vehicleOrThrow(vehicleId);
+        if (vehicle.status() != MilitaryVehicleRecord.Status.ACTIVE) {
+            throw new SettlementDataException("vehicle is not active: " + vehicle.status());
+        }
+        if (health <= 0.0f || health > vehicle.maxHealth()
+                || Float.isNaN(health) || Float.isInfinite(health)) {
+            throw new SettlementDataException("diagnostic health must be in (0, maxHealth]");
+        }
+        if (!vehicle.hasEnergyStorage()) {
+            if (energy != 0) {
+                throw new SettlementDataException("vehicle has no supported energy/fuel storage");
+            }
+        } else if (energy < 0 || energy > vehicle.maxEnergy()) {
+            throw new SettlementDataException("diagnostic energy must be in [0, maxEnergy]");
+        }
+        requireOwnership(vehicle.organizationId());
+        ServerLevel level = server == null ? null : server.getLevel(vehicle.dimension());
+        if (level == null || !level.isLoaded(vehicle.position())) {
+            throw new SettlementDataException("vehicle chunk is not loaded; no force-loading");
+        }
+        SuperbWarfareAdapter.VehicleSnapshot snapshot = sw.setCondition(level, vehicle.entityId(),
+                health, energy).orElseThrow(() -> new SettlementDataException(
+                        "Superb Warfare vehicle condition could not be set"));
+        MilitaryVehicleRecord updated = vehicle.withObservation(MilitaryVehicleRecord.Status.ACTIVE,
+                snapshot.position(), snapshot.health(), snapshot.maxHealth(), snapshot.energy(),
+                snapshot.maxEnergy(), snapshot.hasEnergyStorage(), snapshot.ammoCount(),
+                vehicle.factionId(), vehicle.seatCapacity(), vehicle.supportedRoles(), now(),
+                "administrative diagnostic condition set for maintenance testing");
+        data.updateMilitaryVehicle(updated);
+        return updated;
+    }
+
     public SuperbWarfareAdapter.FireResult fireMortar(UUID vehicleId, BlockPos target)
             throws SettlementDataException {
         MilitaryVehicleRecord vehicle = vehicleOrThrow(vehicleId);
