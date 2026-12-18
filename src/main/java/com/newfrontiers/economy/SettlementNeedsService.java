@@ -200,6 +200,10 @@ public class SettlementNeedsService {
     }
 
     public SettlementNeedsState consumeFood(UUID settlementId, long tick) {
+        String key = "settlement-needs:consume:" + settlementId + ":" + tick;
+        if (data.isOperationApplied(key)) {
+            return needsState(settlementId).orElse(ensure(settlementId, tick));
+        }
         SettlementNeedsState needs = ensure(settlementId, tick);
         int demand = needs.foodDemand();
         SettlementEconomy economy;
@@ -232,12 +236,11 @@ public class SettlementNeedsService {
         SettlementNeedsState updated = new SettlementNeedsState(settlementId, needs.population(), needs.foodDemand(),
                 needs.essentialDemand(), needs.reserveTarget(), shortage, surplus, tick, needs.lastDemandTick(),
                 tick);
-        persist(updated);
         try {
             data.updateEconomy(economy);
         } catch (SettlementDataException ignored) {
         }
-        String key = "settlement-needs:consume:" + settlementId + ":" + tick;
+        persist(updated);
         try { data.recordOperationApplied(key, "settlement-needs-consume", tick); } catch (SettlementDataException ignored) { }
         return updated;
     }

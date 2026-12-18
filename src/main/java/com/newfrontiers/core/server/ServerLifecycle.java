@@ -145,6 +145,8 @@ public final class ServerLifecycle {
             com.newfrontiers.economy.SettlementEconomicHealthService.start(settlements);
             com.newfrontiers.economy.SettlementDevelopmentService.start(settlements,
                     ConstructionService.current().orElse(null));
+            com.newfrontiers.economy.LivingSettlementScheduler.start(settlements, scheduler,
+                    () -> event.getServer().overworld().getGameTime());
             NewFrontiers.LOGGER.info("Phase 11 world simulation ready: urban={}, market={}, regional={}, warfare={}",
                     urbanService != null, marketService != null, regionalService != null,
                     factionCombatService != null);
@@ -213,6 +215,7 @@ public final class ServerLifecycle {
         com.newfrontiers.economy.SettlementTradeService.clear();
         com.newfrontiers.economy.SettlementEconomicHealthService.clear();
         com.newfrontiers.economy.SettlementDevelopmentService.clear();
+        com.newfrontiers.economy.LivingSettlementScheduler.clear();
         com.newfrontiers.market.MarketService.current().ifPresent(com.newfrontiers.market.MarketService::stop);
         com.newfrontiers.market.MarketService.clear();
         com.newfrontiers.urban.UrbanService.current().ifPresent(com.newfrontiers.urban.UrbanService::stop);

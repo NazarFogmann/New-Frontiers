@@ -154,7 +154,7 @@ public class SettlementTradeService {
                 caravans.dispatch(record.sourceSettlementId(), record.destinationSettlementId(),
                         record.sourceSettlementId(), java.util.Map.of(resource, record.quantity()), tick);
             } catch (Exception e) {
-                // continue; mark transit anyway
+                throw new SettlementDataException("caravan dispatch failed: " + e.getMessage(), e);
             }
         } else {
             // debit stock directly
@@ -163,7 +163,8 @@ public class SettlementTradeService {
                 SettlementEconomy economy = data.ensureEconomy(record.sourceSettlementId());
                 economy.ledger().remove(resource, record.quantity());
                 data.updateEconomy(economy);
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                throw new SettlementDataException("trade dispatch failed: " + e.getMessage(), e);
             }
         }
         SettlementTradeRecord updated = new SettlementTradeRecord(record.id(), record.sourceSettlementId(),
@@ -187,21 +188,27 @@ public class SettlementTradeService {
         if (record.status() != SettlementTradeRecord.Status.IN_TRANSIT) {
             // allow direct delivery from pending? 
         }
-        // credit destination if not already
-        if (caravans == null) {
+        String deliverKey = "trade:deliver:" + tradeId;
+        if (data.isOperationApplied(deliverKey)) {
+            // already applied; do not credit again
+        } else if (caravans == null) {
             try {
                 ItemResource resource = ItemResource.parse(record.itemId());
                 SettlementEconomy economy = data.ensureEconomy(record.destinationSettlementId());
                 economy.ledger().add(resource, record.quantity());
                 data.updateEconomy(economy);
-            } catch (Exception ignored) {
+                data.recordOperationApplied(deliverKey, "settlement-trade-deliver", tick);
+            } catch (Exception e) {
+                throw new SettlementDataException("trade delivery failed: " + e.getMessage(), e);
             }
+        } else {
+            // Caravan arrival credits destination through CaravanService; record idempotency only.
+            data.recordOperationApplied(deliverKey, "settlement-trade-deliver", tick);
         }
         SettlementTradeRecord updated = new SettlementTradeRecord(record.id(), record.sourceSettlementId(),
                 record.destinationSettlementId(), record.itemId(), record.quantity(), record.currency(),
                 SettlementTradeRecord.Status.DELIVERED, record.createdTick(), tick, tick, "DELIVERED");
         data.updateTradeRecord(updated);
-        data.recordOperationApplied("trade:deliver:" + tradeId, "settlement-trade-deliver", tick);
         return updated;
     }
 

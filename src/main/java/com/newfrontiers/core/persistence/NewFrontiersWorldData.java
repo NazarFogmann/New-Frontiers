@@ -5773,6 +5773,7 @@ public final class NewFrontiersWorldData extends SavedData {
 
     private boolean readLivingSettlementStores(CompoundTag tag) {
         final boolean[] changed = {false};
+        int rejectedBefore = rejected.size();
         forEachCompound(tag.get(TAG_SETTLEMENT_POPULATION_STATES), raw -> {
             try {
                 SettlementPopulationState record = SettlementPopulationState.fromTag(raw);
@@ -5914,6 +5915,9 @@ public final class NewFrontiersWorldData extends SavedData {
                 rejected.add(new RejectedRecord(raw, "malformed settlement economic health state: " + e.getMessage()));
             }
         });
+        if (rejected.size() > rejectedBefore) {
+            changed[0] = true;
+        }
         return changed[0];
     }
 
