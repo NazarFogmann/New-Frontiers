@@ -109,12 +109,20 @@ public final class BattlefieldRuntimeGameTests {
             settlements.add(b.id());
             armoryChest(helper, new BlockPos(2, 2, 2), a, level);
             armoryChest(helper, new BlockPos(14, 2, 2), b, level);
-            DiplomaticConflict conflict = DiplomacyService.current().orElseThrow().conflicts().create(
-                    ConflictType.DIPLOMATIC_TENSION, BLOC_A,
-                    new LinkedHashSet<>(List.of(BLOC_A, BLOC_B)), "battlefield runtime gametest");
-            DiplomacyService.current().orElseThrow().conflicts().activate(conflict.id());
-            conflictId = conflict.id();
-            final UUID activeConflictId = conflictId;
+            DiplomaticConflict existing = DiplomacyService.current().orElseThrow().conflicts()
+                    .ongoingBetween(BLOC_A, BLOC_B).orElse(null);
+            UUID resolvedConflictId;
+            if (existing != null) {
+                resolvedConflictId = existing.id();
+            } else {
+                DiplomaticConflict conflict = DiplomacyService.current().orElseThrow().conflicts().create(
+                        ConflictType.DIPLOMATIC_TENSION, BLOC_A,
+                        new LinkedHashSet<>(List.of(BLOC_A, BLOC_B)), "battlefield runtime gametest");
+                DiplomacyService.current().orElseThrow().conflicts().activate(conflict.id());
+                resolvedConflictId = conflict.id();
+                conflictId = resolvedConflictId;
+            }
+            final UUID activeConflictId = resolvedConflictId;
             NpcRecord npcA = npc(data, a, "GT_Battle_Shooter", "guard", centerA);
             NpcRecord npcB = npc(data, b, "GT_Battle_Target", "guard", centerB);
             npcs.add(npcA.id());
