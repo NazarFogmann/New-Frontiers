@@ -325,6 +325,13 @@ public final class SettlementLifecycleService {
     }
 
     private Attribution resolveAttribution(SettlementRecord settlement) {
+        DestructionCauseHint explicitHint = causeHints.get(settlement.id());
+        if (explicitHint != null && explicitHint.cause() == DestructionCause.HOSTILE_FACTION
+                && !explicitHint.attackerFactionId().isBlank()) {
+            String attackerFaction = explicitHint.attackerFactionId();
+            return new Attribution(null, attackerFaction, DestructionRecipientKind.FACTION_ESTATE,
+                    "faction:" + attackerFaction);
+        }
         List<AttackContribution> contributions = data.attackContributionsForSettlement(settlement.id());
         Set<UUID> players = new LinkedHashSet<>();
         Set<String> factions = new LinkedHashSet<>();
@@ -676,7 +683,7 @@ public final class SettlementLifecycleService {
         }
         SettlementRecord settlement = data.get(settlementId).orElseThrow();
         String owner = settlement.factionId() == null ? "" : settlement.factionId().trim();
-        String attacker = attackerFactionId == null ? "" : attackerFactionId.trim();
+        String attacker = normalizeFactionOrThrow(attackerFactionId);
         if (cause == DestructionCause.HOSTILE_FACTION) {
             if (attacker.isBlank() || attacker.equals(owner)) {
                 throw new SettlementDataException("hostile destruction requires an attacking faction distinct from owner");
@@ -695,7 +702,7 @@ public final class SettlementLifecycleService {
     public int forceExtinguish(UUID settlementId, UUID adminAttackerPlayerId, String factionId,
                                String pauseAfterState) throws SettlementDataException {
         SettlementRecord existingSettlement = data.get(settlementId).orElseThrow();
-        String requestedFaction = factionId == null ? "" : factionId.trim();
+        String requestedFaction = normalizeFactionOrThrow(factionId);
         String ownerFaction = existingSettlement.factionId() == null ? "" : existingSettlement.factionId().trim();
         if (!requestedFaction.isBlank()) {
             if (requestedFaction.equals(ownerFaction)) {
@@ -706,7 +713,8 @@ public final class SettlementLifecycleService {
             String playerFaction = adminAttackerPlayerId == null ? ""
                     : FactionCombatRuntime.blocOfPlayerAssetOwner(adminAttackerPlayerId);
             if (playerFaction != null && !playerFaction.isBlank() && !playerFaction.equals(ownerFaction)) {
-                causeHints.put(settlementId, new DestructionCauseHint(DestructionCause.HOSTILE_FACTION, playerFaction));
+                causeHints.put(settlementId, new DestructionCauseHint(DestructionCause.HOSTILE_FACTION,
+                        normalizeFactionOrThrow(playerFaction)));
             } else {
                 causeHints.put(settlementId, new DestructionCauseHint(DestructionCause.ADMINISTRATIVE, ""));
             }
@@ -715,6 +723,15 @@ public final class SettlementLifecycleService {
             return forceExtinguishInternal(settlementId, adminAttackerPlayerId, requestedFaction, pauseAfterState);
         } finally {
             causeHints.remove(settlementId);
+        }
+    }
+
+    private static String normalizeFactionOrThrow(String factionId) throws SettlementDataException {
+        if (factionId == null || factionId.isBlank()) return "";
+        try {
+            return com.newfrontiers.settlement.ContentIds.normalize(factionId);
+        } catch (IllegalArgumentException e) {
+            throw new SettlementDataException("invalid faction id: " + factionId, e);
         }
     }
 

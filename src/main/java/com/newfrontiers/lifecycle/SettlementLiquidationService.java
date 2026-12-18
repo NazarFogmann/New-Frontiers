@@ -322,7 +322,8 @@ public final class SettlementLiquidationService {
             } catch (SettlementDataException | RuntimeException e) {
                 LOGGER.warn("Monetary recovery failed for {}: {}", settlementId, e.getMessage());
                 try {
-                    update(data, record.withMessage(safeTick, "monetary recovery pending: " + e.getMessage()));
+                    SettlementLiquidationRecord currentRecord = data.liquidationRecord(settlementId).orElse(record);
+                    update(data, currentRecord.withMessage(safeTick, "monetary recovery pending: " + e.getMessage()));
                 } catch (SettlementDataException | RuntimeException ignored) {
                 }
             }

@@ -214,7 +214,7 @@ public record SettlementLiquidationRecord(
         if (previousOwner.isBlank()) {
             throw new IllegalArgumentException("previous owner faction is required");
         }
-        if (previousOwner.length() > 200 || attacker.length() > 200 || beneficiary.length() > 200) {
+        if (previousOwner.length() > 120 || attacker.length() > 120 || beneficiary.length() > 120) {
             throw new IllegalArgumentException("destruction faction identifier exceeds supported length");
         }
         ResourceLocation previousId = ResourceLocation.tryParse(previousOwner);

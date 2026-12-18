@@ -139,6 +139,23 @@ class SettlementDestructionOwnershipTest {
     }
 
     @Test
+    void hostileForceDestroyWithZeroLivingResidentsStillAttributesAttackerFaction() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = addSettlementWithResident(data, OWNER, 4L);
+        NpcRecord resident = data.npcsForSettlement(town.id()).getFirst();
+        data.updateNpc(resident.withLifeState(NpcLifeState.DEAD).withEntityUuid(null));
+        SettlementLifecycleService lifecycle = new SettlementLifecycleService(data, null, null);
+        // Bare identifier is normalized consistently for both liquidation beneficiary and treasury attribution.
+        lifecycle.forceDestroy(town.id(), DestructionCause.HOSTILE_FACTION, "eastern_pact", "");
+        DestructionTransaction tx = data.nonTerminalDestructionFor(town.id()).orElseThrow();
+        assertEquals(DestructionRecipientKind.FACTION_ESTATE, tx.recipientKind());
+        assertEquals("faction:" + ENEMY, tx.recipientKey());
+        SettlementLiquidationRecord record = data.liquidationRecord(town.id()).orElseThrow();
+        assertEquals(ENEMY, record.attackerFactionId());
+        assertEquals(ENEMY, record.beneficiaryFactionId());
+    }
+
+    @Test
     void nonHostileDestructionCreditsPreviousOwnerFaction() throws Exception {
         NewFrontiersWorldData data = NewFrontiersWorldData.empty();
         SettlementRecord town = addSettlementWithResident(data, OWNER, 7L);
