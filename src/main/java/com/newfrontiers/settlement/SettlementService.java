@@ -179,6 +179,7 @@ public final class SettlementService {
                 com.newfrontiers.npc.NpcNeeds.initial(), com.newfrontiers.npc.NpcLifeState.ALIVE, null,
                 foundedTick);
         data.addNpc(founder);
+        SettlementPopulationService.syncPopulation(data, id, foundedTick);
         return record;
     }
 
