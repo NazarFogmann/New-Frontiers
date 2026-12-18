@@ -302,6 +302,42 @@ class MilitarySupportTest {
     }
 
     @Test
+    void settlementDeletionCleansVehiclesCrewsHeadquartersOutpostsAndReceipts() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = settlement(data, "Cleanup", FACTION_A, 0);
+        MilitaryOrganization org = org(data, town, "CleanupGuard");
+        UUID missionId = UUID.randomUUID();
+        data.addMilitaryMission(new MilitaryMission(missionId, org.id(), town.id(), "DEFENSE",
+                Level.OVERWORLD, new BlockPos(0, 64, 0), 16, null, Map.of(), false, false,
+                MilitaryMissionStatus.ACTIVE, List.of(), 0, 0, 0, 0, 0L, 0L, 0L, 0L, "cleanup"));
+        MilitaryVehicleRecord vehicle = vehicle(data, org, town, UUID.randomUUID(),
+                "superbwarfare:lav_25", "VEHICLE", List.of("DRIVER_GUNNER"),
+                List.of(new VirtualCrewMember(UUID.randomUUID(), 0, "DRIVER_GUNNER")));
+        ForwardHeadquartersRecord hq = new ForwardHeadquartersRecord(UUID.randomUUID(), missionId,
+                org.id(), town.id(), Level.OVERWORLD, new BlockPos(100, 64, 0), FACTION_A,
+                ForwardHeadquartersRecord.Status.ACTIVE, Map.of("superbwarfare:mortar_shell", 1),
+                List.of(new BlockPos(101, 64, 0)), "superbwarfare:sandbag", 1L, 1L, "cleanup");
+        data.addForwardHeadquarters(hq);
+        MilitaryOutpostRecord outpost = new MilitaryOutpostRecord(UUID.randomUUID(), org.id(), town.id(),
+                Level.OVERWORLD, new BlockPos(2, 64, 2), 8, FACTION_A, true, 1L, 1L, "cleanup");
+        data.addMilitaryOutpost(outpost);
+        data.addMilitarySupplyReceipt(new MilitarySupplyReceipt(UUID.randomUUID(), hq.id(), missionId,
+                vehicle.id(), vehicle.entityId(), town.id().toString(), "superbwarfare:mortar_shell", 1,
+                1L, "cleanup"));
+        assertEquals(1, data.militaryVehicles().size());
+        assertEquals(1, data.forwardHeadquarters().size());
+        assertEquals(1, data.militaryOutposts().size());
+        assertEquals(1, data.militarySupplyReceipts().size());
+        data.remove(town.id());
+        assertTrue(data.militaryVehicles().isEmpty(), "vehicle/crew records cleaned on settlement deletion");
+        assertTrue(data.forwardHeadquarters().isEmpty(), "forward HQ cleaned on settlement deletion");
+        assertTrue(data.militaryOutposts().isEmpty(), "outpost cleaned on settlement deletion");
+        assertTrue(data.militarySupplyReceipts().isEmpty(), "receipt cleaned on settlement deletion");
+        assertTrue(data.militaryOrganizations().isEmpty());
+        assertTrue(data.npcs().isEmpty());
+    }
+
+    @Test
     void duplicateEntityAssociationAndSupplyReceiptRetentionAreBounded() throws Exception {
         NewFrontiersWorldData data = NewFrontiersWorldData.empty();
         SettlementRecord town = settlement(data, "Bound", FACTION_A, 0);
