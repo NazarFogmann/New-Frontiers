@@ -18,6 +18,7 @@ import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.npc.NpcRegistry;
 import com.newfrontiers.protection.ProtectionService;
 import com.newfrontiers.settlement.SettlementDataException;
+import com.newfrontiers.settlement.SettlementPopulationService;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
 import java.util.ArrayList;
@@ -163,6 +164,7 @@ public final class DailyLifeService {
         long tick = now();
         cleanupReservations(tick);
         enforceWorksiteCapacity(tick);
+        enforceHousingCapacity(tick);
         List<NpcRecord> npcs = new ArrayList<>(data.npcs());
         npcs.sort(Comparator.comparing(record -> record.id().toString()));
         if (npcs.isEmpty()) return 0;
@@ -935,6 +937,27 @@ public final class DailyLifeService {
                 DailyScheduleRecord schedule = data.dailySchedule(npcId).orElse(null);
                 if (schedule == null || !entry.getKey().equals(schedule.worksiteId())) continue;
                 save(schedule.withWorksite(null, null, DailyScheduleRecord.STATUS_NO_WORKPLACE, tick));
+            }
+        }
+    }
+
+    private void enforceHousingCapacity(long tick) {
+        Map<UUID, List<BedReservationRecord>> reservationsBySettlement = new LinkedHashMap<>();
+        for (BedReservationRecord reservation : data.bedReservations()) {
+            if (!reservation.active()) continue;
+            reservationsBySettlement.computeIfAbsent(reservation.settlementId(), key -> new ArrayList<>())
+                    .add(reservation);
+        }
+        if (reservationsBySettlement.isEmpty()) return;
+        for (Map.Entry<UUID, List<BedReservationRecord>> entry : reservationsBySettlement.entrySet()) {
+            UUID settlementId = entry.getKey();
+            int capacity = SettlementPopulationService.housingCapacity(data, settlementId);
+            List<BedReservationRecord> reservations = new ArrayList<>(entry.getValue());
+            reservations.sort(Comparator.comparing(r -> r.npcId().toString()));
+            if (capacity < 0) capacity = 0;
+            if (reservations.size() <= capacity) continue;
+            for (int i = capacity; i < reservations.size(); i++) {
+                releaseReservation(reservations.get(i), "housing_capacity", tick);
             }
         }
     }

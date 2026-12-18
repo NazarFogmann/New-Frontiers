@@ -13,6 +13,7 @@ import com.newfrontiers.dailylife.BedReservationRecord;
 import com.newfrontiers.politics.CultureProfile;
 import com.newfrontiers.politics.PoliticalRegistry;
 import com.newfrontiers.settlement.SettlementDataException;
+import com.newfrontiers.settlement.SettlementPopulationService;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
 import java.util.ArrayList;
@@ -186,13 +187,7 @@ public final class NpcService {
     }
 
     private void syncSettlementPopulation(UUID settlementId, long tick) throws SettlementDataException {
-        int alive = residentPopulation(data, settlementId);
-        SettlementRecord settlement = data.get(settlementId).orElse(null);
-        if (settlement != null && settlement.population() != alive) {
-            data.update(new SettlementRecord(settlement.id(), settlement.name(), settlement.cultureId(),
-                    settlement.factionId(), settlement.dimension(), settlement.center(), settlement.stage(),
-                    alive, settlement.foundedTick()));
-        }
+        new SettlementPopulationService(data).update(settlementId, tick);
         com.newfrontiers.lifecycle.SettlementLifecycleService.current()
                 .ifPresent(service -> service.requestReconcile(settlementId));
     }
@@ -660,6 +655,43 @@ public final class NpcService {
         for (NpcEntity entity : findLoadedEntities(server, npcId)) {
             entity.discard();
         }
+    }
+
+    /** Bounded reconciliation of alive unlinked records when their home chunks are already loaded. */
+    public int reconcileUnlinkedRecords(MinecraftServer server) {
+        return reconcileUnlinkedRecords(server, 32);
+    }
+
+    public int reconcileUnlinkedRecords(MinecraftServer server, int max) {
+        return reconcileAliveUnlinked(server, max);
+    }
+
+    public int reconcileAliveUnlinked(MinecraftServer server) {
+        return reconcileAliveUnlinked(server, 32);
+    }
+
+    public int reconcileAliveUnlinked(MinecraftServer server, int max) {
+        if (server == null || data == null || !data.isWritable()) return 0;
+        List<NpcRecord> candidates = data.npcs().stream()
+                .filter(NpcRecord::isAlive).filter(record -> !record.hasEntityLink()).toList();
+        int limit = Math.min(Math.max(0, max), candidates.size());
+        int processed = 0;
+        for (int i = 0; i < limit; i++) {
+            NpcRecord record = candidates.get(i);
+            ServerLevel level = server.getLevel(record.dimension());
+            if (level == null || !level.isLoaded(record.homePosition())) continue;
+            spawn(server, record.id());
+            processed++;
+        }
+        return processed;
+    }
+
+    public int reconcileChunkLoadedEntities(MinecraftServer server, int max) {
+        return reconcileAliveUnlinked(server, max);
+    }
+
+    public int reconcileUnlinked(MinecraftServer server, int max) {
+        return reconcileAliveUnlinked(server, max);
     }
 
     /** Result of a physical representation operation. */

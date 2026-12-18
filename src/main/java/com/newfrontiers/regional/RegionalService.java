@@ -20,6 +20,7 @@ import com.newfrontiers.npc.NpcNeeds;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.settlement.ContentIds;
 import com.newfrontiers.settlement.SettlementDataException;
+import com.newfrontiers.settlement.SettlementPopulationService;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
 import com.newfrontiers.settlement.SettlementStage;
@@ -310,6 +311,7 @@ public final class RegionalService {
                     settlement.blocId(), "", settlement.dimension(), settlement.center(), null, NpcNeeds.initial(),
                     NpcLifeState.ALIVE, null, now);
             data.addNpc(resident);
+            SettlementPopulationService.syncPopulation(data, settlement.id(), now);
             addEvent(settlement.id(), "POPULATION_GREW", decision.reason(),
                     "population " + (newPop - 1) + " -> " + newPop + "; durable resident identity created",
                     "housing and food must keep pace with population", now);
@@ -512,6 +514,8 @@ public final class RegionalService {
             transferOrCreateResident(origin.id(), destination, "Migrant",
                     newDestination.population() - migration.population() + i + 1, now);
         }
+        SettlementPopulationService.syncPopulation(data, origin.id(), now);
+        SettlementPopulationService.syncPopulation(data, destination.id(), now);
         data.putMigration(migration.withProgress(0, MigrationStatus.COMPLETED, now,
                 "migration arrived; population moved once; no entity teleported"));
         addEvent(destination.id(), "MIGRATION_COMPLETED", "migration " + migration.id() + " arrived",
@@ -674,6 +678,8 @@ public final class RegionalService {
                     Math.max(0, source.population() - 1), source.foundedTick());
             data.update(updatedSource);
             transferOrCreateFounder(source.id(), founded, founding.name(), now);
+            SettlementPopulationService.syncPopulation(data, source.id(), now);
+            SettlementPopulationService.syncPopulation(data, founded.id(), now);
             data.putFounding(founding.withProgress(index, FoundingStatus.COMPLETED, now,
                     "founding completed: physical camp verified; settlement " + newId + " created"));
             addEvent(newId, "SETTLEMENT_FOUNDED", "founding expedition from " + source.id(),
