@@ -135,6 +135,16 @@ public final class ServerLifecycle {
                     com.newfrontiers.regional.RegionalService.start(settlements, scheduler, event.getServer());
             com.newfrontiers.warfare.FactionCombatService factionCombatService =
                     com.newfrontiers.warfare.FactionCombatService.start(settlements, scheduler, event.getServer());
+            com.newfrontiers.settlement.SettlementPopulationService.load(settlements);
+            com.newfrontiers.economy.SettlementNeedsService.start(settlements,
+                    com.newfrontiers.economy.catalog.ItemCatalogueService.current()
+                            .map(com.newfrontiers.economy.catalog.ItemCatalogueService::catalogue).orElse(null));
+            com.newfrontiers.economy.SettlementDemandService.start(settlements);
+            com.newfrontiers.economy.SettlementMarketPriceService.start(settlements);
+            com.newfrontiers.economy.SettlementTradeService.start(settlements, caravanService);
+            com.newfrontiers.economy.SettlementEconomicHealthService.start(settlements);
+            com.newfrontiers.economy.SettlementDevelopmentService.start(settlements,
+                    ConstructionService.current().orElse(null));
             NewFrontiers.LOGGER.info("Phase 11 world simulation ready: urban={}, market={}, regional={}, warfare={}",
                     urbanService != null, marketService != null, regionalService != null,
                     factionCombatService != null);
@@ -197,6 +207,12 @@ public final class ServerLifecycle {
         com.newfrontiers.regional.RegionalService.current().ifPresent(
                 com.newfrontiers.regional.RegionalService::stop);
         com.newfrontiers.regional.RegionalService.clear();
+        com.newfrontiers.economy.SettlementNeedsService.clear();
+        com.newfrontiers.economy.SettlementDemandService.clear();
+        com.newfrontiers.economy.SettlementMarketPriceService.clear();
+        com.newfrontiers.economy.SettlementTradeService.clear();
+        com.newfrontiers.economy.SettlementEconomicHealthService.clear();
+        com.newfrontiers.economy.SettlementDevelopmentService.clear();
         com.newfrontiers.market.MarketService.current().ifPresent(com.newfrontiers.market.MarketService::stop);
         com.newfrontiers.market.MarketService.clear();
         com.newfrontiers.urban.UrbanService.current().ifPresent(com.newfrontiers.urban.UrbanService::stop);
