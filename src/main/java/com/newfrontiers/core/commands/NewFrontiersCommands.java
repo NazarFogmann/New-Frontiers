@@ -265,7 +265,7 @@ public final class NewFrontiersCommands {
                                         .executes(NewFrontiersCommands::setSettlementFaction))))
                 .then(Commands.literal("capture")
                         .then(Commands.argument("id", UuidArgument.uuid())
-                                .then(Commands.argument("faction", StringArgumentType.string())
+                                .then(Commands.argument("faction", ResourceLocationArgument.id())
                                         .executes(NewFrontiersCommands::captureSettlement))))
                 .then(Commands.literal("delete")
                         .then(Commands.argument("id", UuidArgument.uuid())
@@ -4504,7 +4504,7 @@ public final class NewFrontiersCommands {
         SettlementService service = settlementServiceOrFail(source);
         if (service == null) return 0;
         UUID id = UuidArgument.getUuid(context, "id");
-        String faction = StringArgumentType.getString(context, "faction");
+        String faction = ResourceLocationArgument.getId(context, "faction").toString();
         try {
             long tick = source.getServer().overworld() == null ? 0L
                     : source.getServer().overworld().getGameTime();
