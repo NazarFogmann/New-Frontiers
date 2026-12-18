@@ -292,6 +292,7 @@ public final class FactionWarfareService {
         }
         ensureFactionRelation(attacker, defender, FactionRelationRecord.RelationState.WAR, -100, warId,
                 now, "war declared");
+        ensureActiveConflict(attacker, defender, now);
         CampaignRecord campaign = new CampaignRecord(UUID.randomUUID(), warId, attacker, defender,
                 CampaignRecord.CampaignType.CAPTURE_SETTLEMENT, CampaignRecord.CampaignStatus.PLANNING,
                 target.id(), null, null, target.dimension(), target.center(),
@@ -309,19 +310,71 @@ public final class FactionWarfareService {
             data.updateCampaign(new CampaignRecord(campaign.id(), campaign.warId(),
                     campaign.attackerFaction(), campaign.defenderFaction(), campaign.type(),
                     CampaignRecord.CampaignStatus.MOBILIZING, campaign.targetSettlementId(),
-                    campaign.targetOutpostId(), campaign.targetFormationId(), campaign.dimension(),
+                    campaign.targetOutpostId(),
+                    defenderFormation == null ? null : defenderFormation.id(), campaign.dimension(),
                     campaign.objective(), List.of(attackerFormation.id()), campaign.attempt(),
                     campaign.retryAfterTick(), campaign.occupationProgressTicks(),
                     campaign.occupationRequiredTicks(), campaign.createdTick(), now,
                     campaign.completedTick(), campaign.outcome(), campaign.message()));
         }
-        if (defenderFormation != null) {
-            // defender formation is not assigned to attacker campaign; keep it available for defense
-        }
         warsDeclared++;
         campaignsCreated++;
         LOGGER.info("Faction warfare: {} declared war on {} over settlement {} (campaign {})",
                 attacker, defender, target.id(), campaign.id());
+    }
+
+    /** Creates or activates the diplomatic conflict that FactionCombatRuntime treats as hostile. */
+    private void ensureActiveConflict(ResourceLocation attacker, ResourceLocation defender, long now) {
+        try {
+            DiplomacyService diplomacy = DiplomacyService.current().orElse(null);
+            if (diplomacy == null) return;
+            var conflicts = diplomacy.conflicts();
+            var existing = conflicts.ongoingBetween(attacker, defender).orElse(null);
+            if (existing != null) {
+                if (existing.status() == com.newfrontiers.diplomacy.ConflictStatus.ACTIVE) return;
+                if (existing.status() == com.newfrontiers.diplomacy.ConflictStatus.PROPOSED
+                        || existing.status() == com.newfrontiers.diplomacy.ConflictStatus.CEASEFIRE) {
+                    // Re-activate via a fresh conflict if transition is not allowed.
+                    try {
+                        conflicts.terminate(existing.id(), "replaced by war");
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+            java.util.Set<ResourceLocation> participants = new java.util.LinkedHashSet<>();
+            participants.add(attacker);
+            participants.add(defender);
+            var created = conflicts.create(
+                    com.newfrontiers.diplomacy.ConflictType.TERRITORIAL_DISPUTE, attacker, participants,
+                    "faction war declaration");
+            conflicts.activate(created.id());
+        } catch (RuntimeException | SettlementDataException e) {
+            LOGGER.warn("Could not activate diplomatic conflict for {} vs {}: {}",
+                    attacker, defender, e.getMessage());
+        }
+    }
+
+    private void closeConflict(ResourceLocation attacker, ResourceLocation defender,
+            com.newfrontiers.diplomacy.ConflictStatus target, String reason) {
+        try {
+            DiplomacyService diplomacy = DiplomacyService.current().orElse(null);
+            if (diplomacy == null) return;
+            var conflicts = diplomacy.conflicts();
+            var existing = conflicts.ongoingBetween(attacker, defender).orElse(null);
+            if (existing == null) return;
+            if (target == com.newfrontiers.diplomacy.ConflictStatus.CEASEFIRE
+                    && existing.status() == com.newfrontiers.diplomacy.ConflictStatus.ACTIVE) {
+                conflicts.ceasefire(existing.id(), reason);
+            } else if (existing.status() == com.newfrontiers.diplomacy.ConflictStatus.ACTIVE
+                    || existing.status() == com.newfrontiers.diplomacy.ConflictStatus.CEASEFIRE) {
+                conflicts.resolve(existing.id(), reason);
+            } else if (existing.status() == com.newfrontiers.diplomacy.ConflictStatus.PROPOSED) {
+                conflicts.terminate(existing.id(), reason);
+            }
+        } catch (RuntimeException | SettlementDataException e) {
+            LOGGER.warn("Could not close diplomatic conflict for {} vs {}: {}",
+                    attacker, defender, e.getMessage());
+        }
     }
 
     private MilitaryFormationRecord mobilize(ResourceLocation faction, UUID homeSettlementId,
@@ -476,21 +529,80 @@ public final class FactionWarfareService {
             if (campaign.status() == CampaignRecord.CampaignStatus.MARCHING
                     || campaign.status() == CampaignRecord.CampaignStatus.ENGAGING
                     || campaign.status() == CampaignRecord.CampaignStatus.SECURING) {
-                boolean attackerPresent = formationMembersPresent(campaign.formationIds(), level, campaign.objective(), 48);
-                boolean defenderPresent = enemyFormationPresent(campaign.defenderFaction(), level, campaign.objective(), 48);
-                if (!attackerPresent) {
-                    updateCampaign(campaign, CampaignRecord.CampaignStatus.PAUSED, now,
-                            "no loaded attacking formation members; campaign paused");
-                    continue;
-                }
+                boolean attackerPresent = formationMembersPresent(campaign.formationIds(), level, campaign.objective(), 64);
+                boolean defenderPresent = campaign.targetFormationId() != null
+                        ? formationMembersPresent(List.of(campaign.targetFormationId()), level,
+                                campaign.objective(), 64)
+                        : enemyFormationPresent(campaign.defenderFaction(), level, campaign.objective(), 64);
                 if (campaign.status() == CampaignRecord.CampaignStatus.MARCHING) {
+                    if (!attackerPresent) {
+                        updateCampaign(campaign, CampaignRecord.CampaignStatus.MARCHING, now,
+                                "marching toward " + target.name());
+                        continue;
+                    }
                     updateCampaign(campaign, CampaignRecord.CampaignStatus.ENGAGING, now,
-                            "engaging at " + target.name());
+                            defenderPresent ? "engaging at " + target.name()
+                                    : "attacker at objective; no opposing formation detected");
                     ensureBattle(campaign, now);
                 }
-                if (defenderPresent) {
-                    updateCampaignProgress(campaign, 0L, now, "defenders present; occupation reset");
-                } else {
+                BattleRecord battle = battleFor(campaign);
+                if (battle == null) {
+                    ensureBattle(campaign, now);
+                    battle = battleFor(campaign);
+                }
+                int attackerLiving = livingFormationMembers(campaign.formationIds());
+                int defenderLiving = campaign.targetFormationId() == null ? 0
+                        : livingFormationMembers(List.of(campaign.targetFormationId()));
+                long evidence = battleEvidence(campaign, battle);
+                if (battle != null && battle.status() == BattleRecord.BattleStatus.ACTIVE) {
+                    boolean attackerWon = campaign.targetFormationId() != null && defenderLiving == 0
+                            && attackerLiving > 0 && evidence > 0;
+                    boolean defenderWon = attackerLiving == 0 && defenderLiving > 0 && evidence > 0;
+                    if (attackerWon) {
+                        resolveBattle(battle, BattleRecord.BattleStatus.RESOLVED, "ATTACKER_VICTORY",
+                                "defending formation eliminated with " + evidence + " combat event(s)", now);
+                        updateCampaignProgress(campaign, 0L, now,
+                                "battle won; beginning occupation of " + target.name());
+                        campaign = data.campaign(campaign.id()).orElse(campaign);
+                    } else if (defenderWon) {
+                        resolveBattle(battle, BattleRecord.BattleStatus.RESOLVED, "DEFENDER_VICTORY",
+                                "attacking formation eliminated with " + evidence + " combat event(s)", now);
+                        failCampaign(campaign, now, "STRATEGIC_DEFEAT",
+                                "attacking formation eliminated in battle");
+                        continue;
+                    } else if (attackerLiving == 0 && defenderLiving == 0 && evidence > 0) {
+                        resolveBattle(battle, BattleRecord.BattleStatus.RESOLVED, "INCONCLUSIVE",
+                                "both formations eliminated", now);
+                        failCampaign(campaign, now, "STRATEGIC_DEFEAT",
+                                "inconclusive battle: both formations eliminated");
+                        continue;
+                    } else if (defenderLiving == 0 && evidence == 0) {
+                        // Empty/no-combat encounter: keep battle active and never fabricate victory.
+                        if (campaign.status() != CampaignRecord.CampaignStatus.ENGAGING) {
+                            updateCampaign(campaign, CampaignRecord.CampaignStatus.ENGAGING, now,
+                                    "no combat evidence; encounter inconclusive");
+                        }
+                        continue;
+                    }
+                }
+                if (campaign.status() == CampaignRecord.CampaignStatus.SECURING) {
+                    if (!attackerPresent) {
+                        updateCampaign(campaign, CampaignRecord.CampaignStatus.PAUSED, now,
+                                "no loaded attacking formation members during occupation; paused");
+                        continue;
+                    }
+                    if (defenderLiving > 0) {
+                        updateCampaignProgress(campaign, 0L, now,
+                                "defenders returned; occupation reset");
+                        continue;
+                    }
+                    boolean attackerWonBattle = battle != null && battle.status() == BattleRecord.BattleStatus.RESOLVED
+                            && "ATTACKER_VICTORY".equals(battle.outcome());
+                    if (!attackerWonBattle) {
+                        updateCampaign(campaign, CampaignRecord.CampaignStatus.ENGAGING, now,
+                                "occupation requires verified battle victory");
+                        continue;
+                    }
                     long progress = campaign.occupationProgressTicks() + 20L;
                     if (progress >= campaign.occupationRequiredTicks()) {
                         boolean[] captured = {false};
@@ -512,22 +624,19 @@ public final class FactionWarfareService {
                             settlementsCaptured++;
                             updateCampaign(campaign, CampaignRecord.CampaignStatus.COMPLETED, now,
                                     "settlement captured: " + target.name());
-                            for (BattleRecord battle : new ArrayList<>(data.battles())) {
-                                if (campaign.id().equals(battle.campaignId())
-                                        && battle.status() == BattleRecord.BattleStatus.ACTIVE) {
-                                    try {
-                                        data.updateBattle(new BattleRecord(battle.id(), battle.campaignId(),
-                                                battle.attackerFaction(), battle.defenderFaction(),
-                                                BattleRecord.BattleStatus.RESOLVED, battle.dimension(),
-                                                battle.center(), battle.radius(), battle.formationIds(),
-                                                battle.forwardHeadquartersId(), battle.startTick(), now, now,
-                                                "OBJECTIVES_COMPLETED", "settlement captured"));
-                                    } catch (SettlementDataException ignored) {
-                                    }
+                            for (BattleRecord b : new ArrayList<>(data.battles())) {
+                                if (campaign.id().equals(b.campaignId())
+                                        && b.status() == BattleRecord.BattleStatus.ACTIVE) {
+                                    resolveBattle(b, BattleRecord.BattleStatus.RESOLVED,
+                                            "OBJECTIVES_COMPLETED", "settlement captured", now);
                                 }
                             }
                             for (UUID formationId : campaign.formationIds()) {
                                 data.militaryFormation(formationId).ifPresent(formation ->
+                                        disband(formation, now, "campaign completed"));
+                            }
+                            if (campaign.targetFormationId() != null) {
+                                data.militaryFormation(campaign.targetFormationId()).ifPresent(formation ->
                                         disband(formation, now, "campaign completed"));
                             }
                         }
@@ -538,6 +647,79 @@ public final class FactionWarfareService {
                     }
                 }
             }
+        }
+    }
+
+    private BattleRecord battleFor(CampaignRecord campaign) {
+        if (campaign == null) return null;
+        for (BattleRecord battle : data.battles()) {
+            if (campaign.id().equals(battle.campaignId())) return battle;
+        }
+        return null;
+    }
+
+    private void resolveBattle(BattleRecord battle, BattleRecord.BattleStatus status, String outcome,
+            String message, long now) {
+        if (battle == null) return;
+        try {
+            data.updateBattle(new BattleRecord(battle.id(), battle.campaignId(), battle.attackerFaction(),
+                    battle.defenderFaction(), status, battle.dimension(), battle.center(), battle.radius(),
+                    battle.formationIds(), battle.forwardHeadquartersId(), battle.startTick(), now,
+                    now, outcome, message));
+        } catch (SettlementDataException ignored) {
+        }
+    }
+
+    private int livingFormationMembers(List<UUID> formationIds) {
+        if (formationIds == null || formationIds.isEmpty()) return 0;
+        int living = 0;
+        for (UUID formationId : formationIds) {
+            MilitaryFormationRecord formation = data.militaryFormation(formationId).orElse(null);
+            if (formation == null) continue;
+            if (formation.status() == MilitaryFormationRecord.FormationStatus.DISBANDED
+                    || formation.status() == MilitaryFormationRecord.FormationStatus.DESTROYED) continue;
+            for (MilitaryFormationRecord.FormationMember member : formation.members()) {
+                NpcRecord npc = data.npc(member.npcId()).orElse(null);
+                if (npc != null && npc.isAlive()) living++;
+            }
+        }
+        return living;
+    }
+
+    private long battleEvidence(CampaignRecord campaign, BattleRecord battle) {
+        if (campaign == null || battle == null) return 0L;
+        String attacker = campaign.attackerFaction().toString();
+        String defender = campaign.defenderFaction().toString();
+        long count = 0L;
+        for (FactionEngagementRecord e : data.factionEngagements()) {
+            if (e.tick() < battle.startTick()) continue;
+            if ("AMMO_CONSUMED".equals(e.type())) continue;
+            boolean cross = (attacker.equals(e.actorBloc()) && defender.equals(e.targetBloc()))
+                    || (defender.equals(e.actorBloc()) && attacker.equals(e.targetBloc()));
+            if (cross) count++;
+            else if ((attacker.equals(e.targetBloc()) || defender.equals(e.targetBloc()))
+                    && ("DEATH".equals(e.type()) || "KILL".equals(e.type()))) count++;
+        }
+        return count;
+    }
+
+    private void failCampaign(CampaignRecord campaign, long now, String outcome, String message) {
+        if (campaign == null) return;
+        try {
+            data.updateCampaign(new CampaignRecord(campaign.id(), campaign.warId(),
+                    campaign.attackerFaction(), campaign.defenderFaction(), campaign.type(),
+                    CampaignRecord.CampaignStatus.FAILED, campaign.targetSettlementId(),
+                    campaign.targetOutpostId(), campaign.targetFormationId(), campaign.dimension(),
+                    campaign.objective(), campaign.formationIds(), campaign.attempt(),
+                    campaign.retryAfterTick(), campaign.occupationProgressTicks(),
+                    campaign.occupationRequiredTicks(), campaign.createdTick(), now, now, outcome, message));
+        } catch (SettlementDataException ignored) {
+        }
+        for (UUID formationId : campaign.formationIds()) {
+            data.militaryFormation(formationId).ifPresent(f -> disband(f, now, "campaign failed"));
+        }
+        if (campaign.targetFormationId() != null) {
+            data.militaryFormation(campaign.targetFormationId()).ifPresent(f -> disband(f, now, "campaign failed"));
         }
     }
 
@@ -705,13 +887,29 @@ public final class FactionWarfareService {
             ServerLevel formationLevel = server == null || formationDimension == null ? null
                     : server.getLevel(formationDimension);
             if (formationLevel == null || !formationLevel.isLoaded(target)) continue;
+            int spawned = 0;
             for (MilitaryFormationRecord.FormationMember member : formation.members()) {
                 NpcRecord npc = data.npc(member.npcId()).orElse(null);
                 if (npc == null || !npc.isAlive() || npc.isTemporaryEscort()) continue;
                 ServerLevel level = server == null ? null : server.getLevel(npc.dimension());
                 if (level == null || !level.isLoaded(npc.homePosition())) continue;
-                Entity entity = level.getEntity(npc.entityUuid());
+                Entity entity = npc.entityUuid() == null ? null : level.getEntity(npc.entityUuid());
+                if (!(entity instanceof NpcEntity) && npc.entityUuid() == null && spawned < 4) {
+                    // Spawn unlinked resident only in an already loaded chunk; never force-load.
+                    NpcService.current().ifPresent(service -> {
+                        try {
+                            service.spawn(server, member.npcId());
+                        } catch (RuntimeException ignored) {
+                        }
+                    });
+                    spawned++;
+                    NpcRecord refreshed = data.npc(member.npcId()).orElse(null);
+                    entity = refreshed == null || refreshed.entityUuid() == null ? null
+                            : level.getEntity(refreshed.entityUuid());
+                }
                 if (entity instanceof NpcEntity npcEntity) {
+                    // Active hostile target/combat AI owns movement; do not overwrite it.
+                    if (npcEntity.getTarget() != null && npcEntity.getTarget().isAlive()) continue;
                     try {
                         npcEntity.getNavigation().moveTo(target.getX(), target.getY(), target.getZ(), 1.0D);
                     } catch (RuntimeException ignored) {
@@ -722,20 +920,36 @@ public final class FactionWarfareService {
                 MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
                 if (vehicle == null || vehicle.status() != MilitaryVehicleRecord.Status.ACTIVE) continue;
                 ServerLevel level = server == null ? null : server.getLevel(vehicle.dimension());
-                if (level == null || !level.isLoaded(vehicle.position())) continue;
+                if (level == null || !level.isLoaded(vehicle.position()) || !level.isLoaded(target)) continue;
                 Entity entity = level.getEntity(vehicle.entityId());
                 if (entity == null || entity.isRemoved()) continue;
-                try {
-                    double dx = target.getX() + 0.5 - entity.getX();
-                    double dz = target.getZ() + 0.5 - entity.getZ();
-                    double dist = Math.sqrt(dx * dx + dz * dz);
-                    if (dist < 1.0) continue;
-                    double speed = Math.min(0.2, dist / 40.0);
-                    entity.setDeltaMovement(new Vec3(dx / dist * speed, entity.getDeltaMovement().y, dz / dist * speed));
-                    entity.setYRot((float) (Math.toDegrees(Math.atan2(-dx, dz))));
-                } catch (RuntimeException ignored) {
-                }
+                guideVehicleNative(entity, target);
             }
+        }
+    }
+
+    /**
+     * Bounded native vehicle steering: uses Superb Warfare's own setTargetSpeed/setRudderRot so the
+     * vehicle's native physics and collision handling remain authoritative. Never teleports or
+     * writes raw delta movement.
+     */
+    private static void guideVehicleNative(Entity entity, BlockPos target) {
+        try {
+            double dx = target.getX() + 0.5 - entity.getX();
+            double dz = target.getZ() + 0.5 - entity.getZ();
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist < 2.0) {
+                entity.getClass().getMethod("setTargetSpeed", double.class).invoke(entity, 0.0D);
+                return;
+            }
+            double desiredYaw = Math.toDegrees(Math.atan2(-dx, dz));
+            double diff = net.minecraft.util.Mth.wrapDegrees(desiredYaw - entity.getYRot());
+            float rudder = (float) Math.max(-1.0D, Math.min(1.0D, diff / 45.0D));
+            entity.getClass().getMethod("setRudderRot", float.class).invoke(entity, rudder);
+            entity.getClass().getMethod("setTargetSpeed", double.class).invoke(entity,
+                    Math.min(0.35D, dist / 80.0D));
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // Non-SW or unsupported entity: no autonomous steering is fabricated.
         }
     }
 
@@ -851,6 +1065,8 @@ public final class FactionWarfareService {
                 ensureFactionRelation(war.aggressorFaction(), war.defenderFaction(),
                         FactionRelationRecord.RelationState.NEUTRAL, completed ? 0 : -20, war.id(), now,
                         completed ? "peace after objectives" : "war ended without objectives");
+                closeConflict(war.aggressorFaction(), war.defenderFaction(),
+                        com.newfrontiers.diplomacy.ConflictStatus.RESOLVED, "war concluded");
             } catch (SettlementDataException ignored) {
             }
         }
@@ -895,6 +1111,10 @@ public final class FactionWarfareService {
         for (UUID formationId : campaign.formationIds()) {
             data.militaryFormation(formationId).ifPresent(formation -> disband(formation, now, "campaign cancelled"));
         }
+        if (campaign.targetFormationId() != null) {
+            data.militaryFormation(campaign.targetFormationId())
+                    .ifPresent(formation -> disband(formation, now, "campaign cancelled"));
+        }
     }
 
     public void ceasefire(UUID warId, long now) throws SettlementDataException {
@@ -914,6 +1134,8 @@ public final class FactionWarfareService {
         });
         ensureFactionRelation(war.aggressorFaction(), war.defenderFaction(),
                 FactionRelationRecord.RelationState.CEASEFIRE, -25, war.id(), now, "ceasefire");
+        closeConflict(war.aggressorFaction(), war.defenderFaction(),
+                com.newfrontiers.diplomacy.ConflictStatus.CEASEFIRE, "ceasefire");
     }
 
     public void peace(UUID warId, long now) throws SettlementDataException {
@@ -933,6 +1155,8 @@ public final class FactionWarfareService {
         });
         ensureFactionRelation(war.aggressorFaction(), war.defenderFaction(),
                 FactionRelationRecord.RelationState.NEUTRAL, 0, war.id(), now, "peace");
+        closeConflict(war.aggressorFaction(), war.defenderFaction(),
+                com.newfrontiers.diplomacy.ConflictStatus.RESOLVED, "peace");
     }
 
     public void prepareSettlementDeletion(UUID settlementId) throws SettlementDataException {
