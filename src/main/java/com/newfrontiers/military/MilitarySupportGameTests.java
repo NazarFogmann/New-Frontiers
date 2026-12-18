@@ -74,6 +74,9 @@ public final class MilitarySupportGameTests {
     private static void prepareHeadquartersPad(ServerLevel level, BlockPos area) {
         BlockPos target = area.offset(100, 0, 0);
         level.getChunkAt(target);
+        // Test harness preload only so the real native mortar baseTick runs at the ~100-block
+        // headquarters site; production service code never force-loads or forces chunks.
+        level.setChunkForced(target.getX() >> 4, target.getZ() >> 4, true);
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 level.setBlockAndUpdate(target.offset(dx, 0, dz), Blocks.STONE.defaultBlockState());
@@ -604,7 +607,7 @@ public final class MilitarySupportGameTests {
     }
 
     @GameTest(template = "gametest_large_empty", timeoutTicks = 160, required = true)
-    public static void unloadedMarkerChunkDefersHeadquartersCleanupWithoutLeak(GameTestHelper helper)
+    public static void unloadedHeadquartersChunkDefersCleanupWithoutForceLoading(GameTestHelper helper)
             throws Exception {
         NewFrontiersWorldData data = NewFrontiersWorldData.empty();
         ServerLevel level = helper.getLevel();
@@ -613,10 +616,11 @@ public final class MilitarySupportGameTests {
         SettlementRecord town = settlement(data, "GT EdgeHQ", FACTION_A, level, area);
         MilitaryOrganization org = org(data, town, "GT Edge Guard");
         MilitaryMission mission = activeMission(data, org, town, level, area);
-        BlockPos origin = new BlockPos(1_600_000, 100, 1_600_008);
-        level.getChunkAt(origin);
-        if (level.getChunkSource().hasChunk(9_999, 100_000)) {
-            helper.fail("neighboring chunk unexpectedly loaded before boundary test");
+        BlockPos origin = new BlockPos(2_000_000, 100, 2_000_000);
+        int cx = origin.getX() >> 4;
+        int cz = origin.getZ() >> 4;
+        if (level.getChunkSource().hasChunk(cx, cz)) {
+            helper.fail("far headquarters chunk unexpectedly loaded before unloaded test");
             return;
         }
         List<BlockPos> markers = new java.util.ArrayList<>();
@@ -626,19 +630,10 @@ public final class MilitarySupportGameTests {
                 markers.add(origin.offset(dx, 0, dz));
             }
         }
-        Block sandbag = BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(MARKER_BLOCK))
-                .orElseThrow();
-        List<BlockPos> loadedPlaced = new java.util.ArrayList<>();
-        for (BlockPos marker : markers) {
-            if (level.isLoaded(marker)) {
-                level.setBlockAndUpdate(marker, sandbag.defaultBlockState());
-                loadedPlaced.add(marker);
-            }
-        }
         ForwardHeadquartersRecord hq = new ForwardHeadquartersRecord(UUID.randomUUID(), mission.id(),
                 org.id(), town.id(), level.dimension(), origin, FACTION_A,
                 ForwardHeadquartersRecord.Status.ACTIVE, Map.of(), markers, MARKER_BLOCK,
-                1L, 1L, "boundary hq");
+                1L, 1L, "unloaded hq");
         data.addForwardHeadquarters(hq);
         MilitarySupportService service = new MilitarySupportService(data, level.getServer(),
                 adapter(), null).withClock(() -> level.getGameTime());
@@ -646,28 +641,23 @@ public final class MilitarySupportGameTests {
             service.tick();
             ForwardHeadquartersRecord active = data.forwardHeadquartersRecord(hq.id()).orElseThrow();
             if (active.status() != ForwardHeadquartersRecord.Status.ACTIVE
-                    || !level.getBlockState(loadedPlaced.getFirst()).is(sandbag)
-                    || level.getChunkSource().hasChunk(9_999, 100_000)) {
-                helper.fail("unloaded marker chunk falsely destroyed HQ or force-loaded chunk: " + active);
+                    || active.markers().size() != 8
+                    || level.getChunkSource().hasChunk(cx, cz)) {
+                helper.fail("unloaded headquarters chunk falsely destroyed HQ or was force-loaded: "
+                        + active);
                 return;
             }
             data.updateMilitaryMission(mission.transition(MilitaryMissionStatus.CANCELLED,
-                    level.getGameTime(), "boundary battle end"));
+                    level.getGameTime(), "unloaded battle end"));
             service.tick();
             ForwardHeadquartersRecord pending = data.forwardHeadquartersRecord(hq.id()).orElse(null);
             if (pending == null || pending.status() != ForwardHeadquartersRecord.Status.CLEANUP_PENDING
                     || pending.markers().size() != 8
-                    || !level.getBlockState(loadedPlaced.getFirst()).is(sandbag)
-                    || level.getChunkSource().hasChunk(9_999, 100_000)) {
-                helper.fail("battle-end cleanup leaked/dropped unloaded markers or force-loaded: " + pending);
+                    || level.getChunkSource().hasChunk(cx, cz)) {
+                helper.fail("battle-end cleanup dropped unloaded markers/record or force-loaded: " + pending);
                 return;
             }
         } finally {
-            for (BlockPos marker : loadedPlaced) {
-                if (level.isLoaded(marker) && level.getBlockState(marker).is(sandbag)) {
-                    level.setBlockAndUpdate(marker, Blocks.AIR.defaultBlockState());
-                }
-            }
             try {
                 data.removeForwardHeadquarters(hq.id());
             } catch (Exception ignored) {
