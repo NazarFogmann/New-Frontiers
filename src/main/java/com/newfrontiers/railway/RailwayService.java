@@ -210,7 +210,9 @@ public final class RailwayService {
         } catch (Exception e) {
             LOGGER.error("Railway station visit observation failed", e);
         } finally {
-            scheduler.scheduleUnique(10L, 14, "railway:visits", this::pollVisits);
+            if (active && scheduler != null) {
+                scheduler.scheduleUnique(10L, 14, "railway:visits", this::pollVisits);
+            }
         }
     }
 
@@ -250,7 +252,9 @@ public final class RailwayService {
                         }
                     });
         } finally {
-            scheduler.scheduleUnique(60L, 15, "railway:construction", this::advanceConstruction);
+            if (active && scheduler != null) {
+                scheduler.scheduleUnique(60L, 15, "railway:construction", this::advanceConstruction);
+            }
         }
     }
 

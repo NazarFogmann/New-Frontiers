@@ -3927,6 +3927,12 @@ public final class NewFrontiersWorldData extends SavedData {
         if (previous == null) {
             throw new SettlementDataException("unknown railway patrol");
         }
+        if (!npcs.containsKey(record.npcId())) {
+            throw new SettlementDataException("railway patrol references unknown NPC");
+        }
+        if (!settlements.containsKey(record.settlementId())) {
+            throw new SettlementDataException("railway patrol references unknown settlement");
+        }
         if (record.status() == RailwayPatrolStatus.ACTIVE
                 && hasActivePatrolFor(record.npcId(), record.id())) {
             throw new SettlementDataException("active railway patrol already exists for NPC");

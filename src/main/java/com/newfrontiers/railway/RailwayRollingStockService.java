@@ -100,31 +100,45 @@ public final class RailwayRollingStockService {
                 || !world.isChunkLoaded(dimension, trackPosition)) {
             throw new SettlementDataException("station/port/track chunks are not loaded");
         }
-        preflightPlaceable(dimension, stationPosition, STATION_BLOCK, true, "station position");
-        preflightPlaceable(dimension, portPosition, POSTBOX_ID, true, "station port position");
-        if (!world.place(dimension, stationPosition, STATION_BLOCK)) {
-            throw new SettlementDataException("could not place Create station block");
+        preflightPlaceable(dimension, stationPosition, STATION_BLOCK, "station position");
+        preflightPlaceable(dimension, portPosition, POSTBOX_ID, "station port position");
+        java.util.Map<BlockPos, String> originals = new java.util.LinkedHashMap<>();
+        String stationExisting = world.blockIdAt(dimension, stationPosition);
+        if (!stationExisting.equals(STATION_BLOCK)) {
+            originals.put(stationPosition, stationExisting);
         }
-        boolean primaryEast = primaryPositive;
-        if (!adapter.configureStationAt(dimension, stationPosition, trackPosition, primaryEast)) {
-            throw new SettlementDataException("could not configure Create station track target");
+        String portExisting = world.blockIdAt(dimension, portPosition);
+        if (!portExisting.equals(POSTBOX_ID)) {
+            originals.put(portPosition, portExisting);
         }
-        if (!adapter.nameStationAt(dimension, stationPosition, name)) {
-            throw new SettlementDataException("could not name Create station");
+        try {
+            if (!world.place(dimension, stationPosition, STATION_BLOCK)) {
+                throw new SettlementDataException("could not place Create station block");
+            }
+            boolean primaryEast = primaryPositive;
+            if (!adapter.configureStationAt(dimension, stationPosition, trackPosition, primaryEast)) {
+                throw new SettlementDataException("could not configure Create station track target");
+            }
+            if (!adapter.nameStationAt(dimension, stationPosition, name)) {
+                throw new SettlementDataException("could not name Create station");
+            }
+            Optional<CreateRailwayAdapter.StationSnapshot> snapshot = adapter.stationAt(dimension,
+                    stationPosition);
+            if (snapshot.isEmpty()) {
+                throw new SettlementDataException("Create did not register the constructed station");
+            }
+            if (!world.place(dimension, portPosition, POSTBOX_BLOCK)
+                    || !adapter.setPackagePortAddressAt(dimension, portPosition, name)
+                    || !adapter.attachPackagePortAt(dimension, stationPosition, portPosition)) {
+                throw new SettlementDataException("could not construct and attach the station package port");
+            }
+            RailwayStation association = stations.register(settlementId, waypointId, snapshot.get().id(),
+                    role, tick);
+            return new StationBuildResult(association, snapshot.get(), portPosition);
+        } catch (SettlementDataException | RuntimeException e) {
+            rollbackToOriginals(dimension, originals, e);
+            throw e;
         }
-        Optional<CreateRailwayAdapter.StationSnapshot> snapshot = adapter.stationAt(dimension,
-                stationPosition);
-        if (snapshot.isEmpty()) {
-            throw new SettlementDataException("Create did not register the constructed station");
-        }
-        if (!world.place(dimension, portPosition, POSTBOX_BLOCK)
-                || !adapter.setPackagePortAddressAt(dimension, portPosition, name)
-                || !adapter.attachPackagePortAt(dimension, stationPosition, portPosition)) {
-            throw new SettlementDataException("could not construct and attach the station package port");
-        }
-        RailwayStation association = stations.register(settlementId, waypointId, snapshot.get().id(),
-                role, tick);
-        return new StationBuildResult(association, snapshot.get(), portPosition);
     }
 
     public TrainBuildResult buildTrain(UUID segmentId, boolean fromStart, UUID settlementId,
@@ -199,7 +213,7 @@ public final class RailwayRollingStockService {
             carriageOffset += carriage.length() + carriage.gapAfter();
         }
         for (CarriageBlock block : carriageBlocks) {
-            preflightPlaceable(dimension, block.position(), block.blockId(), false,
+            preflightPlaceable(dimension, block.position(), block.blockId(),
                     "carriage block at " + block.position().toShortString());
         }
         List<BlockPos> placed = new ArrayList<>();
@@ -258,7 +272,7 @@ public final class RailwayRollingStockService {
     }
 
     private void preflightPlaceable(ResourceKey<Level> dimension, BlockPos position, String expectedId,
-            boolean allowNaturalGround, String label) throws SettlementDataException {
+            String label) throws SettlementDataException {
         if (!world.isChunkLoaded(dimension, position)) {
             throw new SettlementDataException(label + " chunk is not loaded");
         }
@@ -270,10 +284,27 @@ public final class RailwayRollingStockService {
         if (world.hasBlockEntity(dimension, position) && !expected) {
             throw new SettlementDataException(label + " is occupied by a block entity: " + existing);
         }
-        if (!world.isReplaceable(dimension, position) && !expected
-                && !(allowNaturalGround && world.isNaturalGround(dimension, position))) {
+        if (!world.isReplaceable(dimension, position) && !expected) {
             throw new SettlementDataException(label + " is obstructed by non-replaceable block "
                     + existing);
+        }
+    }
+
+    private void rollbackToOriginals(ResourceKey<Level> dimension,
+            java.util.Map<BlockPos, String> originals, Throwable cause) {
+        List<BlockPos> positions = new ArrayList<>(originals.keySet());
+        for (int index = positions.size() - 1; index >= 0; index--) {
+            BlockPos position = positions.get(index);
+            String original = originals.get(position);
+            try {
+                if (!world.place(dimension, position, original)) {
+                    LOGGER.error("Railway station rollback could not restore {} at {} after {}",
+                            original, position.toShortString(), cause.getMessage());
+                }
+            } catch (RuntimeException rollback) {
+                LOGGER.error("Railway station rollback threw restoring {} at {}: {}", original,
+                        position.toShortString(), rollback.getMessage());
+            }
         }
     }
 

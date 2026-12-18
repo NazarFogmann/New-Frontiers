@@ -216,6 +216,32 @@ public final class RailwayStationVisitRecorder {
         open.entrySet().removeIf(entry -> entry.getValue().trainId().equals(trainId));
     }
 
+    /** Removes visits for stations that no longer have a persisted railway association. */
+    public int retainStations(java.util.Set<UUID> stationIds) {
+        int removed = 0;
+        var iterator = open.entrySet().iterator();
+        while (iterator.hasNext()) {
+            if (!stationIds.contains(iterator.next().getValue().stationId())) {
+                iterator.remove();
+                removed++;
+            }
+        }
+        int before = closed.size();
+        closed.removeIf(visit -> !stationIds.contains(visit.stationId()));
+        return removed + (before - closed.size());
+    }
+
+    /** Bounds total in-memory history, evicting oldest closed visits while keeping open visits. */
+    public int trimClosed(int maxVisits) {
+        int removed = 0;
+        int limit = Math.max(0, maxVisits);
+        while (open.size() + closed.size() > limit && !closed.isEmpty()) {
+            closed.removeFirst();
+            removed++;
+        }
+        return removed;
+    }
+
     public void clear() {
         open.clear();
         closed.clear();

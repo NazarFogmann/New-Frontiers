@@ -373,22 +373,38 @@ public final class ArmoryService {
             throw new SettlementDataException("settlement is not active: " + settlement.id());
         }
         ArmoryRecords.LoadoutRecord existing = data.loadout(npcId).orElse(null);
-        if (existing != null && !existing.weapon().isEmpty() && ArmoryRecords.LoadoutRecord.STATUS_ISSUED.equals(existing.status())) {
-            hydrateIfLoaded(npcId, existing);
-            return existing;
-        }
         if (NpcRole.isRailwayMaintainer(npc.professionId())) {
             if (existing != null && existing.weapon().isEmpty()
                     && ArmoryRecords.LoadoutRecord.STATUS_ISSUED.equals(existing.status())
                     && NpcRole.CIVILIAN.name().equals(existing.role())) {
+                clearHydratedEntity(npcId);
                 return existing;
             }
-            ArmoryRecords.LoadoutRecord unarmed = new ArmoryRecords.LoadoutRecord(npcId,
-                    settlement.id(), settlement.factionId(), NpcRole.CIVILIAN.name(), ItemStack.EMPTY,
-                    List.of(), null, ArmoryRecords.LoadoutRecord.STATUS_ISSUED, now(),
-                    "railway maintainer is non-combat; no loadout issued");
+            List<ItemStack> remainder = List.of();
+            if (existing != null && (!existing.weapon().isEmpty() || !existing.carried().isEmpty())) {
+                remainder = reclaimIssuedLoadout(npcId);
+            }
+            clearHydratedEntity(npcId);
+            ArmoryRecords.LoadoutRecord unarmed;
+            if (remainder.isEmpty()) {
+                unarmed = new ArmoryRecords.LoadoutRecord(npcId,
+                        settlement.id(), settlement.factionId(), NpcRole.CIVILIAN.name(), ItemStack.EMPTY,
+                        List.of(), null, ArmoryRecords.LoadoutRecord.STATUS_ISSUED, now(),
+                        "railway maintainer is non-combat; no loadout issued");
+            } else {
+                // Never discard gear that could not be returned to a warehouse; retain it as
+                // recorded carried remainder without arming the maintainer's main hand.
+                unarmed = new ArmoryRecords.LoadoutRecord(npcId,
+                        settlement.id(), settlement.factionId(), NpcRole.CIVILIAN.name(), ItemStack.EMPTY,
+                        remainder, null, ArmoryRecords.LoadoutRecord.STATUS_PENDING_DISCREPANCY, now(),
+                        "railway maintainer converted to non-combat; unreturned gear retained for recovery");
+            }
             data.putLoadout(unarmed);
             return unarmed;
+        }
+        if (existing != null && !existing.weapon().isEmpty() && ArmoryRecords.LoadoutRecord.STATUS_ISSUED.equals(existing.status())) {
+            hydrateIfLoaded(npcId, existing);
+            return existing;
         }
         NpcRole role = roleOverride != null ? roleOverride : existing != null ? NpcRole.parse(existing.role())
                 : NpcRole.fromProfession(npc.professionId());
@@ -497,6 +513,22 @@ public final class ArmoryService {
         }
         data.removeDeathRecovery(recoveryId);
         return List.copyOf(remainder);
+    }
+
+    private void clearHydratedEntity(UUID npcId) {
+        if (server == null) return;
+        NpcRecord npc = data.npc(npcId).orElse(null);
+        if (npc == null || npc.entityUuid() == null) return;
+        ServerLevel level = server.getLevel(npc.dimension());
+        if (level == null) return;
+        Entity entity = level.getEntity(npc.entityUuid());
+        if (entity instanceof NpcEntity npcEntity) {
+            for (int i = 0; i < npcEntity.armoryInventory().getContainerSize(); i++) {
+                npcEntity.armoryInventory().setItem(i, ItemStack.EMPTY);
+            }
+            npcEntity.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            npcEntity.setArmoryHydrated(true);
+        }
     }
 
     private void hydrateIfLoaded(UUID npcId, ArmoryRecords.LoadoutRecord record) {

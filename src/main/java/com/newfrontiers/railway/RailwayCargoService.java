@@ -187,9 +187,11 @@ public final class RailwayCargoService {
                     "source or destination package port is unavailable");
         }
         boolean destinationObserved = false;
+        boolean allDestinationPortsObserved = true;
         CreateRailwayAdapter.PackageSnapshot atDestination = null;
         for (CreateRailwayAdapter.PortSnapshot port : destinationPorts) {
             if (!adapter.packagePortLoaded(destination.createStationId(), port.position())) {
+                allDestinationPortsObserved = false;
                 continue;
             }
             destinationObserved = true;
@@ -246,9 +248,9 @@ public final class RailwayCargoService {
         if (inSource) {
             return manifest;
         }
-        if (!sourceObserved) {
+        if (!sourceObserved || !allDestinationPortsObserved) {
             // A loaded train/destination snapshot did not show the package, but an unloaded source
-            // port is unknown state, never evidence of loss.
+            // or destination port is unknown state, never evidence of loss.
             return manifest;
         }
         return transition(manifest, RailwayCargoState.RECOVERY_REQUIRED, tick,

@@ -53,6 +53,10 @@ public record RailwayPatrolRecord(
             if (point == null) {
                 throw new IllegalArgumentException("railway patrol route position is required");
             }
+            if (Math.abs(point.getX()) > 30_000_000 || point.getY() < -2048
+                    || point.getY() > 2048 || Math.abs(point.getZ()) > 30_000_000) {
+                throw new IllegalArgumentException("railway patrol route position is out of bounds");
+            }
             if (!unique.add(point)) {
                 throw new IllegalArgumentException("railway patrol route positions must be unique");
             }

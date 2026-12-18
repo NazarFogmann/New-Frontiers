@@ -239,6 +239,86 @@ public final class RailwayMaintenanceGameTests {
         }
     }
 
+    @GameTest(template = "gametest_large_empty", timeoutTicks = 240, required = true)
+    public static void maintenanceStaysBlockedWhenNewDamageRemainsAfterProjectCompletion(
+            GameTestHelper helper) throws Exception {
+        NewFrontiersWorldData data = SettlementService.current().orElseThrow().worldData();
+        ServerLevel level = helper.getLevel();
+        ServerConstructionWorld world = new ServerConstructionWorld(level.getServer());
+        BlockPos origin = helper.absolutePos(new BlockPos(5, 3, 5));
+        BlockPos chestPos = helper.absolutePos(new BlockPos(10, 3, 10));
+        UUID settlementId = UUID.randomUUID();
+        UUID sourceWaypoint = UUID.randomUUID();
+        UUID destinationWaypoint = UUID.randomUUID();
+        UUID decisionId = UUID.randomUUID();
+        UUID segmentId = UUID.randomUUID();
+        List<BlockPos> path = new ArrayList<>();
+        for (int index = 0; index < 4; index++) path.add(origin.offset(index, 0, 0));
+        try {
+            data.add(new SettlementRecord(settlementId, "GT Rail ReDamage",
+                    "newfrontiers:north_american", "newfrontiers:new_world_union", level.dimension(),
+                    origin.offset(2, 0, 2), SettlementStage.TOWN, 0, 0L));
+            data.addWaypoint(new Waypoint(sourceWaypoint, "GT ReDamage Source", level.dimension(),
+                    origin, settlementId, WaypointCategory.STORAGE, true, 0L, 0L, ""));
+            data.addWaypoint(new Waypoint(destinationWaypoint, "GT ReDamage Dest", level.dimension(),
+                    origin.offset(3, 0, 0), settlementId, WaypointCategory.PRODUCTION, true, 0L, 0L, ""));
+            data.addRailwayRouteDecision(new RailwayRouteDecision(decisionId, sourceWaypoint,
+                    destinationWaypoint, level.dimension(), origin, origin.offset(3, 0, 0), List.of(),
+                    "", Map.of(), 1, 0L, RailwayRouteStatus.APPROVED, "gametest redamage"));
+            data.addRailwaySegment(new RailwaySegment(segmentId, decisionId, sourceWaypoint,
+                    destinationWaypoint, level.dimension(), RailwaySegmentKind.TRACK,
+                    RailwaySegmentStatus.OPERATIONAL, path, 3, 0, 0, path.size(), 0L, 0L,
+                    "gametest redamage segment"));
+            for (BlockPos point : path) {
+                world.place(level.dimension(), point.below(), "minecraft:stone");
+                world.place(level.dimension(), point, TRACK_BLOCK_STATE);
+            }
+            level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+            var chest = (net.minecraft.world.Container) level.getBlockEntity(chestPos);
+            data.putCentralWarehouse(new CentralWarehouse(settlementId,
+                    ResourceLocation.parse("newfrontiers:settlement_warehouse"), UUID.randomUUID(),
+                    level.dimension(), origin, List.of(chestPos), CentralWarehouse.Status.ACTIVE,
+                    "gametest redamage warehouse", 0L));
+            RailwayInfrastructureService infrastructure = new RailwayInfrastructureService(data,
+                    level.getServer(), new CreateRailwayAdapterImpl(level.getServer()));
+            RailwayMaintenanceService maintenance = new RailwayMaintenanceService(data,
+                    level.getServer(), infrastructure);
+            infrastructure.bindMaintenance(maintenance);
+            infrastructure.syncAssets(1L);
+            RailwayInfrastructureRecord record = infrastructure.forSource(segmentId).orElseThrow();
+            infrastructure.scanBatch(2L, 512);
+            // Damage A; request repair while only A is damaged.
+            level.setBlockAndUpdate(path.get(1), Blocks.AIR.defaultBlockState());
+            maintenance.requestRepair(record.id(), 3L, 0);
+            RailwayMaintenanceRecord request = data.railwayMaintenancesForInfrastructure(record.id())
+                    .stream().filter(candidate -> candidate.status().isActive())
+                    .findFirst().orElseThrow();
+            Item trackItem = BuiltInRegistries.ITEM.get(TRACK_STATE);
+            chest.setItem(0, new ItemStack(trackItem, 1));
+            chest.setChanged();
+            // Damage B after the project was planned -> original project can only repair A.
+            level.setBlockAndUpdate(path.get(2), Blocks.AIR.defaultBlockState());
+            RailwayMaintenanceRecord after = maintenance.advance(request.id(), 16, 4L, false);
+            if (after.status() != RailwayMaintenanceStatus.BLOCKED) {
+                helper.fail("maintenance marked " + after.status()
+                        + " although infrastructure remained DAMAGED: " + after.message());
+                return;
+            }
+            RailwayInfrastructureRecord latest = infrastructure.get(record.id()).orElseThrow();
+            if (latest.status() != RailwayInfrastructureStatus.DAMAGED) {
+                helper.fail("infrastructure should remain DAMAGED after only A was repaired: "
+                        + latest.status());
+                return;
+            }
+            helper.succeed();
+        } finally {
+            try {
+                data.remove(settlementId);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     @GameTest(template = "gametest_large_empty", timeoutTicks = 120, required = true)
     public static void stationDamageCreatesIncidentAndManualRepairWithoutFabrication(GameTestHelper helper)
             throws Exception {

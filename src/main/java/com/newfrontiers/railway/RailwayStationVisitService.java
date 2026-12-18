@@ -26,6 +26,7 @@ import net.minecraft.server.level.ServerLevel;
  * point is unavailable the open visit is left open and no departure is invented.</p>
  */
 public final class RailwayStationVisitService {
+    private static final int MAX_VISITS = 4096;
     private final NewFrontiersWorldData data;
     private final CreateRailwayAdapter adapter;
     private final RailwayStationVisitRecorder recorder;
@@ -49,10 +50,22 @@ public final class RailwayStationVisitService {
      * One observation pass. Returns true when the recorder changed and its snapshot was persisted.
      */
     public boolean poll(long tick) throws SettlementDataException {
+        boolean pruned = false;
+        java.util.Set<UUID> currentStationIds = new java.util.HashSet<>();
+        for (RailwayStation association : data.railwayStations()) {
+            currentStationIds.add(association.createStationId());
+        }
+        pruned = recorder.retainStations(currentStationIds) > 0;
+        if (recorder.trimClosed(MAX_VISITS) > 0) {
+            pruned = true;
+        }
         List<CreateRailwayAdapter.StationSnapshot> live = adapter.stations();
         if (live.isEmpty()) {
             // No Create graph is loaded: absence must not be read as a departure.
-            return false;
+            if (pruned) {
+                data.setRailwayStationVisits(recorder.all());
+            }
+            return pruned;
         }
         Map<UUID, CreateRailwayAdapter.StationSnapshot> byStation = new HashMap<>();
         Map<UUID, UUID> presentTrain = new HashMap<>();
@@ -63,7 +76,7 @@ public final class RailwayStationVisitService {
             }
         }
 
-        boolean changed = false;
+        boolean changed = pruned;
         int before = recorder.all().size();
         for (CreateRailwayAdapter.StationSnapshot station : live) {
             UUID trainId = station.presentTrainId();

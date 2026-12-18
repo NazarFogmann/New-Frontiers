@@ -253,8 +253,50 @@ public final class RailwaySecurityService {
                 boundedMessage(reason, "released"));
         data.updateRailwayPatrol(released);
         stopNavigation(record.npcId(), record.dimension());
+        restoreGuardProfession(record.npcId());
+        resolveOpenHostileIncidentsForPatrol(record.id(), Math.max(0L, tick),
+                "railway patrol released; hostile presence requires re-observation");
         patrolsReleased++;
         return released;
+    }
+
+    private void restoreGuardProfession(UUID npcId) {
+        NpcRecord npc = data.npc(npcId).orElse(null);
+        if (npc == null || !npc.isAlive() || !npc.isResident()) {
+            return;
+        }
+        if (!NpcRole.RAILWAY_GUARD_PROFESSION.equals(npc.professionId())) {
+            return;
+        }
+        try {
+            data.updateNpc(npc.withProfession(NpcRecord.NO_PROFESSION));
+        } catch (SettlementDataException | RuntimeException e) {
+            LOGGER.warn("Could not clear railway guard profession for {}: {}", npcId, e.getMessage());
+        }
+    }
+
+    private void resolveOpenHostileIncidentsForPatrol(UUID patrolId, long tick, String resolution) {
+        if (patrolId == null) {
+            return;
+        }
+        for (RailwayIncidentRecord incident : List.copyOf(data.railwayIncidents())) {
+            if (incident.status() != RailwayIncidentStatus.OPEN
+                    || incident.type() != RailwayIncidentType.HOSTILE_PRESENCE
+                    || incident.source() != RailwayIncidentSource.PATROL_OBSERVATION) {
+                continue;
+            }
+            if (!patrolId.equals(incident.referenceId())) {
+                continue;
+            }
+            try {
+                data.updateRailwayIncident(incident.resolved(Math.max(tick, incident.detectedTick()),
+                        resolution));
+                incidentsResolved++;
+            } catch (SettlementDataException | RuntimeException e) {
+                LOGGER.warn("Could not resolve patrol incident {} after patrol release: {}",
+                        incident.id(), e.getMessage());
+            }
+        }
     }
 
     private static String boundedMessage(String value, String fallback) {
@@ -399,7 +441,7 @@ public final class RailwaySecurityService {
                         RailwayIncidentSource.PATROL_OBSERVATION,
                         RailwayIncidentStatus.OPEN,
                         infrastructure == null ? null : infrastructure.id(),
-                        infrastructure == null ? patrol.id() : null,
+                        patrol.id(),
                         patrol.settlementId(),
                         patrol.factionId(),
                         patrol.dimension(),
@@ -481,9 +523,6 @@ public final class RailwaySecurityService {
                 continue;
             }
             double distance = entityPos.distSqr(infrastructure.anchor());
-            for (BlockPos anchor : patrol.route()) {
-                distance = Math.min(distance, anchor.distSqr(infrastructure.anchor()));
-            }
             if (distance > limitSqr) {
                 continue;
             }

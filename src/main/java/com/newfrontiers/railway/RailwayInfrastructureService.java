@@ -101,12 +101,7 @@ public final class RailwayInfrastructureService {
         // Remove records whose backing source no longer exists.
         for (RailwayInfrastructureRecord record : List.copyOf(data.railwayInfrastructures())) {
             if (!sourceExists(record)) {
-                try {
-                    data.removeRailwayInfrastructure(record.id());
-                } catch (SettlementDataException e) {
-                    LOGGER.warn("Could not remove stale railway infrastructure {}: {}", record.id(),
-                            e.getMessage());
-                }
+                retireInfrastructure(record, safeTick);
             }
         }
         for (RailwayStation station : data.railwayStations()) {
@@ -213,6 +208,59 @@ public final class RailwayInfrastructureService {
             return destination.get().settlementId();
         }
         return null;
+    }
+
+    private void retireInfrastructure(RailwayInfrastructureRecord record, long tick) {
+        long safeTick = Math.max(0L, tick);
+        for (RailwayIncidentRecord incident : List.copyOf(data.railwayIncidents())) {
+            if (incident.status() != RailwayIncidentStatus.OPEN
+                    || !record.id().equals(incident.infrastructureId())) continue;
+            try {
+                data.updateRailwayIncident(incident.resolved(Math.max(safeTick, incident.detectedTick()),
+                        "backing railway infrastructure source removed"));
+            } catch (SettlementDataException | RuntimeException e) {
+                LOGGER.warn("Could not resolve incident {} for retired infrastructure {}: {}",
+                        incident.id(), record.id(), e.getMessage());
+            }
+        }
+        for (RailwayMaintenanceRecord maintenance
+                : List.copyOf(data.railwayMaintenancesForInfrastructure(record.id()))) {
+            if (!maintenance.status().isActive()) continue;
+            if (maintenance.projectId() != null) {
+                var project = data.project(maintenance.projectId()).orElse(null);
+                if (project != null && !project.status().isTerminal()) {
+                    var next = project.status().canTransitionTo(
+                            com.newfrontiers.construction.ProjectStatus.CANCELLED)
+                            ? com.newfrontiers.construction.ProjectStatus.CANCELLED
+                            : com.newfrontiers.construction.ProjectStatus.FAILED;
+                    try {
+                        data.updateProject(project.withStatusAndReservations(next, List.of(),
+                                "backing railway infrastructure source removed", safeTick));
+                    } catch (SettlementDataException | RuntimeException e) {
+                        LOGGER.warn("Could not cancel project {} for retired infrastructure {}: {}",
+                                project.id(), record.id(), e.getMessage());
+                    }
+                }
+            }
+            long updatedTick = Math.max(safeTick, maintenance.updatedTick());
+            try {
+                data.updateRailwayMaintenance(new RailwayMaintenanceRecord(maintenance.id(),
+                        maintenance.infrastructureId(), maintenance.incidentId(),
+                        maintenance.settlementId(), maintenance.dimension(), maintenance.anchor(),
+                        RailwayMaintenanceStatus.CANCELLED, maintenance.projectId(), null,
+                        maintenance.priority(), maintenance.createdTick(), updatedTick, updatedTick,
+                        "backing railway infrastructure source removed; maintenance cancelled"));
+            } catch (SettlementDataException | RuntimeException e) {
+                LOGGER.warn("Could not cancel maintenance {} for retired infrastructure {}: {}",
+                        maintenance.id(), record.id(), e.getMessage());
+            }
+        }
+        try {
+            data.removeRailwayInfrastructure(record.id());
+        } catch (SettlementDataException | RuntimeException e) {
+            LOGGER.warn("Could not remove stale railway infrastructure {}: {}", record.id(),
+                    e.getMessage());
+        }
     }
 
     private boolean sourceExists(RailwayInfrastructureRecord record) {

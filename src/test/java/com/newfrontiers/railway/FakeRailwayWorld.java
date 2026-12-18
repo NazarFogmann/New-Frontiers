@@ -19,6 +19,7 @@ final class FakeRailwayWorld implements RailwayWorld {
     private final Set<Long> obstructed = new HashSet<>();
     private final Set<Long> water = new HashSet<>();
     private final Map<Long, String> blocks = new LinkedHashMap<>();
+    private final Map<Long, String> states = new LinkedHashMap<>();
     private final Set<Long> blockEntities = new HashSet<>();
     private int minY = -64;
     private int maxY = 320;
@@ -109,7 +110,25 @@ final class FakeRailwayWorld implements RailwayWorld {
             id = id.substring(0, bracket);
         }
         blocks.put(keyOf(pos), id);
+        states.put(keyOf(pos), blockState);
         return true;
+    }
+
+    @Override
+    public boolean matchesState(ResourceKey<Level> dimension, BlockPos pos, String expectedState) {
+        if (expectedState == null) return false;
+        String expectedId = expectedState;
+        int expectedBracket = expectedId.indexOf('[');
+        if (expectedBracket >= 0) expectedId = expectedId.substring(0, expectedBracket);
+        String actual = states.get(keyOf(pos));
+        if (actual == null) {
+            return blockIdAt(dimension, pos).equals(expectedId);
+        }
+        if (actual.equals(expectedState)) return true;
+        if (actual.indexOf('[') < 0) {
+            return actual.equals(expectedId);
+        }
+        return false;
     }
 
     @Override
@@ -122,7 +141,13 @@ final class FakeRailwayWorld implements RailwayWorld {
     }
 
     void setBlock(BlockPos pos, String id) {
-        blocks.put(keyOf(pos), id);
+        String blockId = id;
+        int bracket = blockId.indexOf('[');
+        if (bracket >= 0) {
+            blockId = blockId.substring(0, bracket);
+        }
+        blocks.put(keyOf(pos), blockId);
+        states.put(keyOf(pos), id);
     }
 
     private static long keyOf(BlockPos pos) {

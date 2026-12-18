@@ -35,11 +35,14 @@ public interface RailwayWorld {
     boolean hasBlockEntity(ResourceKey<Level> dimension, BlockPos pos);
 
     /**
-     * True when the block at {@code pos} is raw natural ground/terrain that an explicitly authored
-     * station or port placement may replace. Crafted building blocks are excluded. Defaults to
-     * false for synthetic worlds.
+     * True when the loaded block at {@code pos} matches the expected block state. Implementations
+     * that cannot resolve properties fall back to block-id matching.
      */
-    default boolean isNaturalGround(ResourceKey<Level> dimension, BlockPos pos) {
-        return false;
+    default boolean matchesState(ResourceKey<Level> dimension, BlockPos pos, String expectedState) {
+        if (expectedState == null) return false;
+        String expectedId = expectedState;
+        int bracket = expectedId.indexOf('[');
+        if (bracket >= 0) expectedId = expectedId.substring(0, bracket);
+        return blockIdAt(dimension, pos).equals(expectedId);
     }
 }

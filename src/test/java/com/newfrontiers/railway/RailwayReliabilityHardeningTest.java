@@ -96,6 +96,8 @@ class RailwayReliabilityHardeningTest {
         boolean rejectRestoreSchedule;
         boolean rejectCreatePackage;
         boolean rejectInsertPackage;
+        boolean rejectConfigureStation;
+        boolean rejectAttachPort;
 
         @Override public boolean available() { return delegate.available(); }
         @Override public List<TrainSnapshot> trains() { return delegate.trains(); }
@@ -155,6 +157,7 @@ class RailwayReliabilityHardeningTest {
         }
         @Override public boolean attachPackagePortAt(ResourceKey<Level> dimension, BlockPos stationPosition,
                 BlockPos portPosition) {
+            if (rejectAttachPort) return false;
             return delegate.attachPackagePortAt(dimension, stationPosition, portPosition);
         }
         @Override public boolean setPackagePortAddressAt(ResourceKey<Level> dimension, BlockPos portPosition,
@@ -163,6 +166,7 @@ class RailwayReliabilityHardeningTest {
         }
         @Override public boolean configureStationAt(ResourceKey<Level> dimension, BlockPos stationPosition,
                 BlockPos trackPosition, boolean primaryEast) {
+            if (rejectConfigureStation) return false;
             return delegate.configureStationAt(dimension, stationPosition, trackPosition, primaryEast);
         }
         @Override public boolean glueArea(ResourceKey<Level> dimension, BlockPos first, BlockPos second) {
@@ -1483,7 +1487,12 @@ class RailwayReliabilityHardeningTest {
         assertEquals("minecraft:stone", world.blockIdAt(Level.OVERWORLD, rail));
         assertEquals("minecraft:air", world.blockIdAt(Level.OVERWORLD, rail.below()),
                 "obstruction check must run before any terrain placement");
-        world.setBlock(rail, RailwayTrackBuilder.TRACK_BLOCK);
+        world.setBlock(rail, "create:track[shape=zo,waterlogged=false]");
+        RailwayTrackBuilder.Result wrongShape = builder.placeStraight(Level.OVERWORLD,
+                RailwaySegmentKind.TRACK, rail, false, 0);
+        assertEquals(RailwayTrackBuilder.Outcome.BLOCKED_OBSTRUCTION, wrongShape.outcome(),
+                "wrong-orientation existing track must not be accepted as already present");
+        world.setBlock(rail, "create:track[shape=xo,waterlogged=false]");
         assertEquals(RailwayTrackBuilder.Outcome.ALREADY_PRESENT,
                 builder.placeStraight(Level.OVERWORLD, RailwaySegmentKind.TRACK, rail, false, 0).outcome());
     }
@@ -1576,6 +1585,42 @@ class RailwayReliabilityHardeningTest {
                         destroyed.sourceWaypoint.id(), stationPos, trackPos, portPos, "Destroyed",
                         RailwayStationRole.SOURCE, 4L));
         assertEquals("minecraft:air", destroyed.world.blockIdAt(Level.OVERWORLD, stationPos));
+    }
+
+    @Test
+    void buildStationRollsBackPlacedBlocksWhenCreateConfigurationOrPortAttachFails() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        RollingFixture fixture = new RollingFixture(data);
+        BlockPos stationPos = new BlockPos(5, 64, 5);
+        BlockPos trackPos = new BlockPos(5, 64, 4);
+        BlockPos portPos = new BlockPos(7, 64, 5);
+        fixture.world.setBlock(stationPos, "minecraft:dirt");
+        SettlementDataException naturalGround = assertThrows(SettlementDataException.class,
+                () -> fixture.rolling.buildStation(fixture.settlement.id(), fixture.sourceWaypoint.id(),
+                        stationPos, trackPos, portPos, "Ground Station", RailwayStationRole.SOURCE, 2L));
+        assertTrue(naturalGround.getMessage().contains("obstructed"));
+        assertEquals("minecraft:dirt", fixture.world.blockIdAt(Level.OVERWORLD, stationPos),
+                "station placement must not overwrite player/terrain dirt");
+
+        fixture.world.setBlock(stationPos, "minecraft:air");
+        fixture.adapter.rejectConfigureStation = true;
+        assertThrows(SettlementDataException.class,
+                () -> fixture.rolling.buildStation(fixture.settlement.id(), fixture.sourceWaypoint.id(),
+                        stationPos, trackPos, portPos, "Broken Config", RailwayStationRole.SOURCE, 3L));
+        assertEquals("minecraft:air", fixture.world.blockIdAt(Level.OVERWORLD, stationPos),
+                "failed station configuration must roll back the placed station block");
+        assertEquals("minecraft:air", fixture.world.blockIdAt(Level.OVERWORLD, portPos));
+        assertTrue(data.railwayStations().isEmpty());
+
+        fixture.adapter.rejectConfigureStation = false;
+        fixture.adapter.rejectAttachPort = true;
+        assertThrows(SettlementDataException.class,
+                () -> fixture.rolling.buildStation(fixture.settlement.id(), fixture.sourceWaypoint.id(),
+                        stationPos, trackPos, portPos, "Broken Port", RailwayStationRole.SOURCE, 4L));
+        assertEquals("minecraft:air", fixture.world.blockIdAt(Level.OVERWORLD, stationPos),
+                "failed port attach must roll back station and port blocks");
+        assertEquals("minecraft:air", fixture.world.blockIdAt(Level.OVERWORLD, portPos));
+        assertTrue(data.railwayStations().isEmpty());
     }
 
     @Test

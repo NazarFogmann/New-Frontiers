@@ -46,7 +46,7 @@ import org.slf4j.LoggerFactory;
 public final class RailwayMaintenanceService {
     private static final Logger LOGGER = LoggerFactory.getLogger(RailwayMaintenanceService.class);
     public static final String RAILWAY_MAINTAINER_PROFESSION = "newfrontiers:railway_maintainer";
-    public static final int MAX_REPAIR_TARGETS = 512;
+    public static final int MAX_REPAIR_TARGETS = 2048;
     public static final double WORKER_RANGE = 24.0D;
 
     private final NewFrontiersWorldData data;
@@ -256,6 +256,20 @@ public final class RailwayMaintenanceService {
                     "repair project is missing from persistence");
         }
         long safeTick = Math.max(0L, tick);
+        if (project.status() == ProjectStatus.COMPLETED) {
+            return validateCompletion(record, safeTick);
+        }
+        if (project.status() == ProjectStatus.CANCELLED || project.status() == ProjectStatus.FAILED) {
+            return updateIfChanged(record, RailwayMaintenanceStatus.CANCELLED, safeTick,
+                    bound("repair project ended " + project.status() + ": " + project.message(), 240));
+        }
+        if (project.status() == ProjectStatus.PAUSED) {
+            // A later unloaded target or temporary obstruction must not permanently strand the
+            // request: retry from IN_PROGRESS so the executor can revalidate/block with current state.
+            project = project.withStatus(ProjectStatus.IN_PROGRESS,
+                    "railway maintenance retry after blocked state", safeTick);
+            data.updateProject(project);
+        }
         int budget = Math.max(1, Math.min(maxBlocks, 256));
         long stepTick = project.status() == ProjectStatus.WAITING_FOR_MATERIALS
                 && project.reservations().isEmpty()
@@ -272,13 +286,7 @@ public final class RailwayMaintenanceService {
         }
         ConstructionProject updated = result.project();
         if (result.completed() || updated.status() == ProjectStatus.COMPLETED) {
-            RailwayInfrastructureService.AssetInspection inspection =
-                    infrastructure.refresh(record.infrastructureId(), safeTick);
-            String message = bound("repair targets validated against actual world state; infrastructure "
-                    + inspection.status()
-                    + (inspection.damaged() ? " with " + inspection.mismatches().size()
-                            + " remaining mismatch(es)" : ""), 240);
-            return updateIfChanged(record, RailwayMaintenanceStatus.COMPLETED, safeTick, message);
+            return validateCompletion(record, safeTick);
         }
         if (updated.status() == ProjectStatus.WAITING_FOR_MATERIALS) {
             return updateIfChanged(record, RailwayMaintenanceStatus.AWAITING_MATERIALS, safeTick,
@@ -294,6 +302,30 @@ public final class RailwayMaintenanceService {
         }
         return updateIfChanged(record, RailwayMaintenanceStatus.IN_PROGRESS, safeTick,
                 bound(updated.message(), 240));
+    }
+
+    private RailwayMaintenanceRecord validateCompletion(RailwayMaintenanceRecord record, long tick)
+            throws SettlementDataException {
+        if (data.railwayInfrastructure(record.infrastructureId()).isEmpty()) {
+            return updateIfChanged(record, RailwayMaintenanceStatus.BLOCKED, tick,
+                    "infrastructure record is missing; repair completion cannot be verified");
+        }
+        RailwayInfrastructureService.AssetInspection inspection =
+                infrastructure.refresh(record.infrastructureId(), tick);
+        if (inspection.status() == RailwayInfrastructureStatus.OPERATIONAL) {
+            return updateIfChanged(record, RailwayMaintenanceStatus.COMPLETED, tick,
+                    bound("repair targets validated; infrastructure OPERATIONAL", 240));
+        }
+        if (inspection.status() == RailwayInfrastructureStatus.UNKNOWN) {
+            return updateIfChanged(record, RailwayMaintenanceStatus.VALIDATING, tick,
+                    bound("repair targets validated but infrastructure has unloaded positions ("
+                            + inspection.unloadedBlocks()
+                            + "); awaiting loaded verification", 240));
+        }
+        return updateIfChanged(record, RailwayMaintenanceStatus.BLOCKED, tick,
+                bound("repair project completed but infrastructure is " + inspection.status()
+                        + " with " + inspection.mismatches().size()
+                        + " remaining mismatch(es); another repair request is required", 240));
     }
 
     /** Bounded scheduled pass: reconciles dead/moved workers and advances at most one staffed repair. */
@@ -324,16 +356,25 @@ public final class RailwayMaintenanceService {
         return 0;
     }
 
+    private boolean workerInvalid(RailwayMaintenanceRecord record, NpcRecord npc) {
+        if (npc == null || !npc.isAlive() || !npc.isResident()) return true;
+        if (!Objects.equals(npc.settlementId(), record.settlementId())) return true;
+        if (!Objects.equals(npc.dimension(), record.dimension())) return true;
+        SettlementRecord settlement = data.get(record.settlementId()).orElse(null);
+        if (settlement == null || !data.isSettlementActive(record.settlementId())) return true;
+        if (!settlement.dimension().equals(record.dimension())) return true;
+        if (!Objects.equals(npc.factionId(), settlement.blocId())) return true;
+        if (!RAILWAY_MAINTAINER_PROFESSION.equals(npc.professionId())) return true;
+        return false;
+    }
+
     public void reconcileWorkers(long tick) {
         long safeTick = Math.max(0L, tick);
         for (RailwayMaintenanceRecord record : List.copyOf(data.railwayMaintenances())) {
             if (!record.status().isActive() || record.workerNpcId() == null) continue;
             NpcRecord npc = data.npc(record.workerNpcId()).orElse(null);
-            boolean invalid = npc == null || !npc.isAlive()
-                    || !Objects.equals(npc.settlementId(), record.settlementId())
-                    || !Objects.equals(npc.dimension().location().toString(),
-                            record.dimension().location().toString());
-            if (!invalid) continue;
+            if (!workerInvalid(record, npc)) continue;
+            UUID clearedNpc = record.workerNpcId();
             RailwayMaintenanceRecord cleared = new RailwayMaintenanceRecord(record.id(),
                     record.infrastructureId(), record.incidentId(), record.settlementId(),
                     record.dimension(), record.anchor(), record.status(), record.projectId(), null,
@@ -341,19 +382,42 @@ public final class RailwayMaintenanceService {
                     record.completedTick(), bound("maintenance worker unavailable; reassignment required", 240));
             try {
                 data.updateRailwayMaintenance(cleared);
+                restoreMaintainerIfOffDuty(clearedNpc);
             } catch (SettlementDataException e) {
                 LOGGER.warn("Could not clear railway worker for {}: {}", record.id(), e.getMessage());
             }
         }
     }
 
+    private void restoreMaintainerIfOffDuty(UUID npcId) {
+        if (npcId == null || RailwaySecurityService.hasActiveDuty(data, npcId)) return;
+        NpcRecord npc = data.npc(npcId).orElse(null);
+        if (npc == null || !npc.isAlive() || !npc.isResident()) return;
+        if (!RAILWAY_MAINTAINER_PROFESSION.equals(npc.professionId())) return;
+        try {
+            data.updateNpc(npc.withProfession(NpcRecord.NO_PROFESSION));
+        } catch (SettlementDataException | RuntimeException e) {
+            LOGGER.warn("Could not clear railway maintainer profession for {}: {}", npcId, e.getMessage());
+        }
+    }
+
+    private BlockPos currentRepairTarget(RailwayMaintenanceRecord record) {
+        if (record.projectId() != null) {
+            ConstructionProject project = data.project(record.projectId()).orElse(null);
+            if (project != null && !project.adaptationOperations().isEmpty()) {
+                int index = Math.max(0, Math.min(project.blockIndex(),
+                        project.adaptationOperations().size() - 1));
+                AdaptationOperation operation = project.adaptationOperations().get(index);
+                return project.origin().offset(operation.x(), operation.y(), operation.z());
+            }
+        }
+        return record.anchor();
+    }
+
     public boolean workerPresent(RailwayMaintenanceRecord record) {
         if (record == null || record.workerNpcId() == null) return false;
         NpcRecord npc = data.npc(record.workerNpcId()).orElse(null);
-        if (npc == null || !npc.isAlive()) return false;
-        if (!Objects.equals(npc.settlementId(), record.settlementId())) return false;
-        if (!Objects.equals(npc.dimension().location().toString(),
-                record.dimension().location().toString())) return false;
+        if (workerInvalid(record, npc)) return false;
         if (server == null) return true;
         ServerLevel level = server.getLevel(record.dimension());
         if (level == null) return false;
@@ -361,10 +425,11 @@ public final class RailwayMaintenanceService {
         var entity = level.getEntity(npc.entityUuid());
         if (!(entity instanceof NpcEntity npcEntity) || !npcEntity.isAlive()) return false;
         if (!level.isLoaded(npcEntity.blockPosition())) return false;
-        BlockPos anchor = record.anchor();
+        BlockPos target = currentRepairTarget(record);
+        if (!level.isLoaded(target)) return false;
         double rangeSqr = WORKER_RANGE * WORKER_RANGE;
-        return npcEntity.distanceToSqr(anchor.getX() + 0.5, anchor.getY() + 0.5, anchor.getZ() + 0.5)
-                <= rangeSqr;
+        return npcEntity.distanceToSqr(target.getX() + 0.5, target.getY() + 0.5,
+                target.getZ() + 0.5) <= rangeSqr;
     }
 
     public RailwayMaintenanceRecord assignWorker(UUID maintenanceId, UUID npcId, long tick)
@@ -375,19 +440,39 @@ public final class RailwayMaintenanceService {
         if (record.status().isTerminal()) {
             throw new SettlementDataException("maintenance is already " + record.status());
         }
+        SettlementRecord settlement = data.get(record.settlementId()).orElse(null);
+        if (settlement == null || !data.isSettlementActive(record.settlementId())) {
+            throw new SettlementDataException("maintenance settlement is not active");
+        }
         NpcRecord npc = npcId == null ? null : data.npc(npcId).orElse(null);
-        if (npc == null || !npc.isAlive()) {
+        if (npc == null || !npc.isAlive() || !npc.isResident()) {
             throw new SettlementDataException("maintenance worker must be a living resident NPC");
         }
         if (!Objects.equals(npc.settlementId(), record.settlementId())) {
             throw new SettlementDataException("maintenance worker belongs to another settlement");
         }
-        if (!Objects.equals(npc.dimension().location().toString(),
-                record.dimension().location().toString())) {
+        if (!Objects.equals(npc.dimension(), record.dimension())
+                || !settlement.dimension().equals(record.dimension())) {
             throw new SettlementDataException("maintenance worker is in another dimension");
         }
-        if (data.railwayPatrolForNpc(npcId).filter(patrol -> patrol.status() == RailwayPatrolStatus.ACTIVE)
-                .isPresent()) {
+        if (!Objects.equals(npc.factionId(), settlement.blocId())) {
+            throw new SettlementDataException("maintenance worker faction does not match the settlement");
+        }
+        if (NpcRecord.CARAVAN_ESCORT_PROFESSION.equals(npc.professionId()) || npc.isTemporaryEscort()) {
+            throw new SettlementDataException("NPC is busy with a trade caravan escort");
+        }
+        if (com.newfrontiers.production.ProductionSiteService.isProductionWorker(data, npcId)) {
+            throw new SettlementDataException("NPC is assigned to a production site");
+        }
+        for (com.newfrontiers.construction.WorkerAssignment assignment : data.workers()) {
+            if (npcId.equals(assignment.npcId())
+                    && assignment.status() != com.newfrontiers.construction.WorkerAssignment.Status.RELEASED) {
+                throw new SettlementDataException("NPC holds an active construction worker assignment");
+            }
+        }
+        if (data.isSettlementActive(record.settlementId())
+                && data.railwayPatrolForNpc(npcId)
+                        .filter(patrol -> patrol.status() == RailwayPatrolStatus.ACTIVE).isPresent()) {
             throw new SettlementDataException("NPC already has an active railway patrol assignment");
         }
         boolean otherMaintenance = data.railwayMaintenances().stream()
@@ -443,6 +528,9 @@ public final class RailwayMaintenanceService {
                 record.anchor(), status, record.projectId(), record.workerNpcId(), record.priority(),
                 record.createdTick(), updatedTick, completed, bound(message, 240));
         data.updateRailwayMaintenance(updated);
+        if (status.isTerminal() && record.workerNpcId() != null) {
+            restoreMaintainerIfOffDuty(record.workerNpcId());
+        }
         return updated;
     }
 

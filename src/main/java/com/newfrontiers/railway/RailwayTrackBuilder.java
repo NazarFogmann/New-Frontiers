@@ -70,8 +70,14 @@ public final class RailwayTrackBuilder {
             return Result.failed(Outcome.BLOCKED_UNLOADED, index, "chunk is not loaded");
         }
         String railBlock = world.blockIdAt(dimension, rail);
+        String shape = northSouth ? "zo" : "xo";
+        String state = TRACK_BLOCK + "[shape=" + shape + ",waterlogged=false]";
         if (railBlock.equals(TRACK_BLOCK)) {
-            return new Result(Outcome.ALREADY_PRESENT, index, "track already present");
+            if (world.matchesState(dimension, rail, state)) {
+                return new Result(Outcome.ALREADY_PRESENT, index, "track already present");
+            }
+            return Result.failed(Outcome.BLOCKED_OBSTRUCTION, index,
+                    "existing Create track has wrong shape/state; repair required");
         }
         if (world.hasBlockEntity(dimension, rail) || world.hasBlockEntity(dimension, rail.above())) {
             return Result.failed(Outcome.BLOCKED_OBSTRUCTION, index, "block entity at rail position");
@@ -109,8 +115,6 @@ public final class RailwayTrackBuilder {
         if (clear != null) {
             return clear;
         }
-        String shape = northSouth ? "zo" : "xo";
-        String state = TRACK_BLOCK + "[shape=" + shape + ",waterlogged=false]";
         if (!world.place(dimension, rail, state)) {
             return Result.failed(Outcome.FAILED, index, "could not place Create track");
         }

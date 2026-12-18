@@ -637,6 +637,23 @@ class RailwaySecurityPatrolTest {
         assertEquals(NpcRole.GUARD.name(), guardLoadout.role());
         assertTrue(guardLoadout.weapon().isEmpty(),
                 "no warehouse stock means guard receives an unarmed GUARD loadout");
+
+        // An already-armed NPC converted to railway maintainer must be disarmed; returned gear
+        // remains conserved in the armory record rather than being silently deleted.
+        NpcRecord armed = addNpc(data, town.id(), "FormerGuard", "newfrontiers:railway_guard");
+        data.putLoadout(new ArmoryRecords.LoadoutRecord(armed.id(), town.id(), FACTION,
+                NpcRole.GUARD.name(), new net.minecraft.world.item.ItemStack(
+                        net.minecraft.world.item.Items.IRON_SWORD), List.of(),
+                UUID.nameUUIDFromBytes(("issued-armed:" + armed.id()).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                ArmoryRecords.LoadoutRecord.STATUS_ISSUED, 1L, "armed guard"));
+        data.updateNpc(armed.withProfession(NpcRole.RAILWAY_MAINTAINER_PROFESSION));
+        ArmoryRecords.LoadoutRecord disarmed = armory.ensureLoadout(armed.id(), NpcRole.GUARD);
+        assertEquals(NpcRole.CIVILIAN.name(), disarmed.role());
+        assertTrue(disarmed.weapon().isEmpty(), "converted maintainer must not keep an issued weapon");
+        assertTrue(disarmed.carried().size() == 1
+                        && disarmed.carried().getFirst().is(net.minecraft.world.item.Items.IRON_SWORD),
+                "unreturnable issued gear is conserved in the armory record");
+        assertEquals(ArmoryRecords.LoadoutRecord.STATUS_PENDING_DISCREPANCY, disarmed.status());
     }
 
     private static final class InfrastructureFakeWorld implements ConstructionWorld {
