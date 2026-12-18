@@ -82,11 +82,11 @@ scenario outputs are under `build/runtime-evidence/generation_3_1/` (gitignored)
 
 ## Automated verification (code/test HEAD `d764af7`; docs HEAD `af33b3a` + post-QA fixes)
 
-- JUnit: **946/946**, 147 suites, 0 failures/errors/skipped.
+- JUnit: **947/947**, 147 suites, 0 failures/errors/skipped.
 - GameTests: **89/89** required tests in fresh isolated worktree (`g31-bf-ded-gt`), 3.431 s.
 - Build: success; dev/release licensing 0 errors/0 warnings.
-- JAR: `newfrontiers-0.1.0.jar`, 3,372,184 bytes, 1,063 entries,
-  SHA-256 `350464EA9195D312CC22C36DA970F50D087DC27CCDD515D625424773555963C0`.
+- JAR: `newfrontiers-0.1.0.jar`, 3,372,271 bytes, 1,063 entries,
+  SHA-256 `466FB54345CF3735F5A81800676D783778A8D95E56EF880FF69BA5A198FB95E7`.
 
 ## Known limitations
 
