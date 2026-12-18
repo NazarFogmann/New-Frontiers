@@ -169,9 +169,9 @@ command framework.
   faction changes, duplicate HQ rejection, invalid ammo rejection, receipt retention cap,
   settlement deletion cleanup. Current full suite: 941/941 tests, 145 suites, 0 failures/errors/
   skipped (10 focused `MilitarySupportTest`); dev/release licensing 0/0; JAR
-  `newfrontiers-0.1.0.jar` 3,285,306 bytes, 1042 entries, SHA-256
-  `D493C630DE474716655F7A9B715B84DA1D51AD268BAC289707BF4BE98AE7190F`.
-- GameTests (`MilitarySupportGameTests`, real SW dependency; full suite 87/87 in fresh isolated
+  `newfrontiers-0.1.0.jar` 3,286,923 bytes, 1042 entries, SHA-256
+  `5B7120F40CC81B8798DB67DDCB2D3FF04BBBFF49457DDD67B2D9BF4377E73B92`.
+- GameTests (`MilitarySupportGameTests`, real SW dependency; full suite 88/88 in fresh isolated
   GameTestServer worktree): real lav_25/ mortar spawn and
   persistent virtual crew/no operator; destruction resolves crew; HQ ~100-block placement and
   duplicate prevention; actual mortar shell replenishment, repeats/limits/exhaustion, native
@@ -179,7 +179,7 @@ command framework.
   friendly full 24000-tick maintenance with health/energy restoration, restart persistence,
   enemy rejection, leaving radius reset, destruction during maintenance; active-combat
   maintenance reset; unloaded safety/faction capture/HQ destruction/settlement-cleanup deferral;
-  real vehicle partial native-stack top-up without spill; 87 total GameTests passed at d9883a9.
+  real vehicle partial native-stack top-up without spill; 87 total GameTests passed at f6ed6ee.
 - QA hardening (bb1a614 review): guarded non-energy vehicle energy reads (zero `getEnergy`
   warning lines in post-fix dedicated server run4; mortar asset energy 0/0), boundary-safe HQ
   marker cleanup/persistence and settlement-delete hook, corrected HQ footprint/air checks and
