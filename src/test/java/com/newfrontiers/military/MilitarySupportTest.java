@@ -338,6 +338,58 @@ class MilitarySupportTest {
     }
 
     @Test
+    void recordInvariantsRejectDuplicateCrewInvalidRolesAndUnsafeHeadquartersStock() {
+        List<String> roles = List.of("DRIVER_GUNNER", "GUNNER");
+        UUID dupCrew = UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class, () -> new MilitaryVehicleRecord(UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "superbwarfare:lav_25", "VEHICLE", Level.OVERWORLD, FACTION_A,
+                MilitaryVehicleRecord.Status.ACTIVE,
+                List.of(new VirtualCrewMember(dupCrew, 0, "DRIVER_GUNNER"),
+                        new VirtualCrewMember(dupCrew, 1, "GUNNER")), BlockPos.ZERO, BlockPos.ZERO,
+                100f, 300f, 1000, 5000000, true, 0, 2, roles, null, 0, 100f, 1000, 0L, 0L,
+                0L, 0L, "bad crew"));
+        assertThrows(IllegalArgumentException.class, () -> new MilitaryVehicleRecord(UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "superbwarfare:lav_25", "VEHICLE", Level.OVERWORLD, FACTION_A,
+                MilitaryVehicleRecord.Status.ACTIVE,
+                List.of(new VirtualCrewMember(UUID.randomUUID(), 0, "DRIVER_GUNNER"),
+                        new VirtualCrewMember(UUID.randomUUID(), 1, "DRIVER_GUNNER")), BlockPos.ZERO,
+                BlockPos.ZERO, 100f, 300f, 1000, 5000000, true, 0, 2, roles, null, 0, 100f, 1000,
+                0L, 0L, 0L, 0L, "bad role"));
+        assertThrows(IllegalArgumentException.class, () -> new MilitaryVehicleRecord(UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "superbwarfare:lav_25", "VEHICLE", Level.OVERWORLD, FACTION_A,
+                MilitaryVehicleRecord.Status.ACTIVE,
+                List.of(new VirtualCrewMember(UUID.randomUUID(), 0, "DRIVER_GUNNER"),
+                        new VirtualCrewMember(UUID.randomUUID(), 0, "GUNNER")), BlockPos.ZERO,
+                BlockPos.ZERO, 100f, 300f, 1000, 5000000, true, 0, 2, roles, null, 0, 100f, 1000,
+                0L, 0L, 0L, 0L, "duplicate seat"));
+        var base = new ForwardHeadquartersRecord(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), Level.OVERWORLD, new BlockPos(100, 64, 0), FACTION_A,
+                ForwardHeadquartersRecord.Status.ACTIVE, Map.of(), List.of(), "superbwarfare:sandbag",
+                1L, 1L, "hq");
+        assertThrows(IllegalArgumentException.class, () -> base.withAmmunition(
+                Map.of("minecraft:dirt", 1), base.status(), List.of(), 2L, "bad ammo"));
+        assertThrows(IllegalArgumentException.class, () -> base.withAmmunition(
+                Map.of("superbwarfare:mortar_shell", ForwardHeadquartersRecord.MAX_AMMO_PER_ITEM + 1),
+                base.status(), List.of(), 2L, "too much ammo"));
+        assertThrows(IllegalArgumentException.class, () -> new ForwardHeadquartersRecord(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                Level.OVERWORLD, new BlockPos(100, 64, 0), FACTION_A,
+                ForwardHeadquartersRecord.Status.ACTIVE, Map.of(), List.of(), "minecraft:stone",
+                1L, 1L, "bad marker"));
+        assertThrows(IllegalArgumentException.class, () -> new ForwardHeadquartersRecord(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                Level.OVERWORLD, new BlockPos(100, 64, 0), FACTION_A,
+                ForwardHeadquartersRecord.Status.ACTIVE, Map.of(),
+                List.of(new BlockPos(105, 64, 0)), "superbwarfare:sandbag", 1L, 1L, "far marker"));
+        assertThrows(IllegalArgumentException.class, () -> new MilitarySupplyReceipt(UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID().toString(), "minecraft:dirt", 1, 1L, "bad receipt ammo"));
+    }
+
+    @Test
     void duplicateEntityAssociationAndSupplyReceiptRetentionAreBounded() throws Exception {
         NewFrontiersWorldData data = NewFrontiersWorldData.empty();
         SettlementRecord town = settlement(data, "Bound", FACTION_A, 0);

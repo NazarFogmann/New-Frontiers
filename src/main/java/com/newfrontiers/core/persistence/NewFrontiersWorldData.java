@@ -4355,6 +4355,17 @@ public final class NewFrontiersWorldData extends SavedData {
                     + vehicle.entityId());
         }
         if (militaryVehicles.size() >= MAX_MILITARY_VEHICLES) {
+            MilitaryVehicleRecord terminal = militaryVehicles.values().stream()
+                    .filter(existing -> existing.status() == MilitaryVehicleRecord.Status.DEAD
+                            || existing.status() == MilitaryVehicleRecord.Status.DECOMMISSIONED)
+                    .sorted(Comparator.comparingLong(MilitaryVehicleRecord::updatedGameTime)
+                            .thenComparing(existing -> existing.id().toString()))
+                    .findFirst().orElse(null);
+            if (terminal != null) {
+                militaryVehicles.remove(terminal.id());
+            }
+        }
+        if (militaryVehicles.size() >= MAX_MILITARY_VEHICLES) {
             throw new SettlementDataException("military vehicle cap reached ("
                     + MAX_MILITARY_VEHICLES + ")");
         }
@@ -4369,6 +4380,20 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         militaryVehicles.put(vehicle.id(), vehicle);
         markDirty();
+    }
+
+    public Optional<MilitaryVehicleRecord> removeMilitaryVehicle(UUID id) throws SettlementDataException {
+        ensureWritable();
+        MilitaryVehicleRecord removed = id == null ? null : militaryVehicles.remove(id);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+
+    public Optional<MilitaryAsset> removeMilitaryAsset(UUID id) throws SettlementDataException {
+        ensureWritable();
+        MilitaryAsset removed = id == null ? null : militaryAssets.remove(id);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
     }
 
     public Optional<ForwardHeadquartersRecord> forwardHeadquartersRecord(UUID id) {
@@ -4391,6 +4416,18 @@ public final class NewFrontiersWorldData extends SavedData {
                 .anyMatch(existing -> existing.missionId().equals(hq.missionId()))) {
             throw new SettlementDataException("duplicate forward headquarters for mission "
                     + hq.missionId());
+        }
+        if (militaryForwardHeadquarters.size() >= MAX_MILITARY_FORWARD_HEADQUARTERS) {
+            ForwardHeadquartersRecord evictable = militaryForwardHeadquarters.values().stream()
+                    .filter(existing -> existing.status() != ForwardHeadquartersRecord.Status.ACTIVE
+                            && !militaryMissions.containsKey(existing.missionId())
+                                    || (existing.status() == ForwardHeadquartersRecord.Status.CLEANUP_PENDING))
+                    .sorted(Comparator.comparingLong(ForwardHeadquartersRecord::updatedGameTime)
+                            .thenComparing(existing -> existing.id().toString()))
+                    .findFirst().orElse(null);
+            if (evictable != null) {
+                militaryForwardHeadquarters.remove(evictable.id());
+            }
         }
         if (militaryForwardHeadquarters.size() >= MAX_MILITARY_FORWARD_HEADQUARTERS) {
             throw new SettlementDataException("forward headquarters cap reached ("
@@ -4434,6 +4471,16 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("duplicate military outpost id: " + outpost.id());
         }
         if (militaryOutposts.size() >= MAX_MILITARY_OUTPOSTS) {
+            MilitaryOutpostRecord disabled = militaryOutposts.values().stream()
+                    .filter(existing -> !existing.active())
+                    .sorted(Comparator.comparingLong(MilitaryOutpostRecord::updatedGameTime)
+                            .thenComparing(existing -> existing.id().toString()))
+                    .findFirst().orElse(null);
+            if (disabled != null) {
+                militaryOutposts.remove(disabled.id());
+            }
+        }
+        if (militaryOutposts.size() >= MAX_MILITARY_OUTPOSTS) {
             throw new SettlementDataException("military outpost cap reached ("
                     + MAX_MILITARY_OUTPOSTS + ")");
         }
@@ -4458,6 +4505,9 @@ public final class NewFrontiersWorldData extends SavedData {
         ensureWritable();
         if (receipt == null) {
             throw new SettlementDataException("military supply receipt must not be null");
+        }
+        if (militarySupplyReceipts.stream().anyMatch(existing -> existing.id().equals(receipt.id()))) {
+            throw new SettlementDataException("duplicate military supply receipt id: " + receipt.id());
         }
         militarySupplyReceipts.add(receipt);
         int excess = militarySupplyReceipts.size() - MAX_MILITARY_SUPPLY_RECEIPTS;
@@ -5450,6 +5500,7 @@ public final class NewFrontiersWorldData extends SavedData {
         militarySupplyReceipts.removeIf(receipt -> id.toString().equals(receipt.settlementId()));
         removed += supplyReceiptsBefore - militarySupplyReceipts.size();
         removed += removeMatchingValues(militaryAssets, asset -> id.equals(asset.settlementId()));
+        java.util.Set<UUID> removedMilitaryMissions = new java.util.HashSet<>();
         for (MilitaryMission mission : new ArrayList<>(militaryMissions.values())) {
             if (!id.equals(mission.settlementId()) && !id.equals(mission.targetSettlementId())) continue;
             if (!id.equals(mission.settlementId()) && mission.suppliesReserved()
@@ -5457,8 +5508,14 @@ public final class NewFrontiersWorldData extends SavedData {
                 releaseSurvivingLedgerReservation(mission.settlementId(), mission.supplies(),
                         "military mission " + mission.id() + " targeting deleted settlement " + id);
             }
-            if (militaryMissions.remove(mission.id()) != null) removed++;
+            if (militaryMissions.remove(mission.id()) != null) {
+                removedMilitaryMissions.add(mission.id());
+                removed++;
+            }
         }
+        int beforeReceipts = militarySupplyReceipts.size();
+        militarySupplyReceipts.removeIf(receipt -> removedMilitaryMissions.contains(receipt.missionId()));
+        removed += beforeReceipts - militarySupplyReceipts.size();
         removed += removeMatchingList(militaryEngagements, engagement -> id.equals(engagement.settlementId()));
         removed += removeMatchingValues(urbanPlans, plan -> id.equals(plan.settlementId()));
         removed += removeMatchingValues(settlementProfiles, profile -> id.equals(profile.settlementId()));
@@ -6500,11 +6557,22 @@ public final class NewFrontiersWorldData extends SavedData {
         });
         ListTag receiptList = optionalList(tag, TAG_MILITARY_SUPPLY_RECEIPTS);
         if (receiptList != null) {
+            java.util.Set<UUID> receiptIds = new java.util.HashSet<>();
             for (int index = 0; index < receiptList.size(); index++) {
                 CompoundTag raw = storeCompoundEntry(receiptList, index);
                 if (raw == null) continue;
                 try {
                     MilitarySupplyReceipt receipt = MilitarySupplyReceipt.fromTag(raw);
+                    if (!settlements.containsKey(UUID.fromString(receipt.settlementId()))
+                            || !militaryMissions.containsKey(receipt.missionId())) {
+                        rejected.add(new RejectedRecord(raw,
+                                "military supply receipt references unknown settlement/mission"));
+                        continue;
+                    }
+                    if (!receiptIds.add(receipt.id())) {
+                        rejected.add(new RejectedRecord(raw, "duplicate military supply receipt " + receipt.id()));
+                        continue;
+                    }
                     militarySupplyReceipts.add(receipt);
                 } catch (Exception e) {
                     rejected.add(new RejectedRecord(raw, "malformed military supply receipt: " + e.getMessage()));

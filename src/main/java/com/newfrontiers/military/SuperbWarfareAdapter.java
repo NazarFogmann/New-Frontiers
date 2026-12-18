@@ -5,6 +5,7 @@ package com.newfrontiers.military;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -17,6 +18,23 @@ import net.minecraft.world.item.ItemStack;
  * reflection lives in one adapter.
  */
 public interface SuperbWarfareAdapter {
+    /** Actual ammunition item ids referenced by Superb Warfare 0.8.9.2 vehicle/mortar configs. */
+    Set<String> VERIFIED_AMMUNITION_IDS = Set.of(
+            "superbwarfare:small_shell_ap", "superbwarfare:small_shell_he",
+            "superbwarfare:small_shell_gs", "superbwarfare:small_shell_aa",
+            "superbwarfare:medium_shell_ap", "superbwarfare:medium_shell_he",
+            "superbwarfare:large_shell_ap", "superbwarfare:large_shell_he",
+            "superbwarfare:large_shell_cm", "superbwarfare:large_shell_gs",
+            "superbwarfare:large_shell_wp", "superbwarfare:small_rocket",
+            "superbwarfare:medium_rocket_ap", "superbwarfare:medium_rocket_he",
+            "superbwarfare:mortar_shell", "superbwarfare:mortar_shell_smoke",
+            "superbwarfare:mortar_shell_wp", "superbwarfare:potion_mortar_shell",
+            "superbwarfare:medium_anti_air_missile", "superbwarfare:medium_anti_ground_missile",
+            "superbwarfare:large_anti_air_missile", "superbwarfare:large_anti_ground_missile",
+            "superbwarfare:extra_large_anti_ground_missile", "superbwarfare:small_aerial_bomb",
+            "superbwarfare:medium_aerial_bomb", "superbwarfare:large_aerial_bomb",
+            "superbwarfare:swarm_drone");
+
     boolean available();
 
     /** Entity type ids (registry paths) of real auto-aim turrets verified in the installed mod. */

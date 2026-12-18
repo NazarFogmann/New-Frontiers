@@ -29,8 +29,16 @@ public record MilitarySupplyReceipt(
         Objects.requireNonNull(entityId, "entityId");
         settlementId = settlementId == null ? "" : settlementId;
         ammoId = ammoId == null ? "" : ammoId;
-        if (ammoId.isEmpty() || quantity <= 0 || gameTime < 0L) {
+        if (!SuperbWarfareAdapter.VERIFIED_AMMUNITION_IDS.contains(ammoId)) {
+            throw new IllegalArgumentException("supply receipt ammunition id is not verified SW ammunition");
+        }
+        if (quantity <= 0 || gameTime < 0L) {
             throw new IllegalArgumentException("supply receipt requires positive ammo quantity and time");
+        }
+        try {
+            UUID.fromString(settlementId);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("supply receipt settlement id is invalid");
         }
         detail = detail == null ? "" : detail;
     }

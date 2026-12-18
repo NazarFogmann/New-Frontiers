@@ -5,9 +5,11 @@ package com.newfrontiers.military;
 
 import com.newfrontiers.settlement.SettlementDataException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -89,9 +91,39 @@ public record MilitaryVehicleRecord(
         energy = Math.max(0, energy);
         ammoCount = Math.max(0, ammoCount);
         seatCapacity = Math.max(0, Math.min(MAX_CREW, seatCapacity));
-        supportedRoles = supportedRoles == null ? List.of() : List.copyOf(supportedRoles);
+        List<String> normalizedRoles = new ArrayList<>();
+        if (supportedRoles != null) {
+            for (String role : supportedRoles) {
+                String normalized = VirtualCrewMember.normalizeRole(role);
+                if (normalized.isEmpty()) {
+                    throw new IllegalArgumentException("supported vehicle role must not be empty");
+                }
+                normalizedRoles.add(normalized);
+            }
+        }
+        supportedRoles = List.copyOf(normalizedRoles);
         if (crew.size() > seatCapacity || supportedRoles.size() != seatCapacity) {
             throw new IllegalArgumentException("crew does not match vehicle seat capacity");
+        }
+        if (!hasEnergyStorage && (energy != 0 || maxEnergy != 0)) {
+            throw new IllegalArgumentException("non-energy vehicle must not carry energy values");
+        }
+        if (maxEnergy > 0 && energy > maxEnergy) {
+            throw new IllegalArgumentException("vehicle energy exceeds maximum");
+        }
+        Set<UUID> crewIds = new HashSet<>();
+        boolean[] seats = new boolean[seatCapacity];
+        for (VirtualCrewMember member : crew) {
+            if (member == null || !crewIds.add(member.id())) {
+                throw new IllegalArgumentException("duplicate or null virtual crew member");
+            }
+            if (member.seatIndex() >= seatCapacity || seats[member.seatIndex()]) {
+                throw new IllegalArgumentException("duplicate or out-of-range virtual crew seat");
+            }
+            if (!supportedRoles.get(member.seatIndex()).equals(member.role())) {
+                throw new IllegalArgumentException("virtual crew role does not match supported seat role");
+            }
+            seats[member.seatIndex()] = true;
         }
         maintenanceProgressTicks = Math.max(0, Math.min(MAINTENANCE_DURATION_TICKS, maintenanceProgressTicks));
         maintenanceStartHealth = Math.max(0.0f, maintenanceStartHealth);

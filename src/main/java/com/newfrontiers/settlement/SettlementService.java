@@ -315,6 +315,11 @@ public final class SettlementService {
     }
 
     public Optional<SettlementRecord> delete(UUID id) throws SettlementDataException {
+        com.newfrontiers.military.MilitarySupportService support =
+                com.newfrontiers.military.MilitarySupportService.current().orElse(null);
+        if (support != null && support.data() == data) {
+            support.prepareSettlementDeletion(id);
+        }
         return data.remove(id);
     }
 

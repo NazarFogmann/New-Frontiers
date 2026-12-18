@@ -44,22 +44,7 @@ public final class ReflectiveSuperbWarfareAdapter implements SuperbWarfareAdapte
     private static final String VEHICLE_BASE = "com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity";
     private static final String MORTAR_CLASS = "com.atsuishio.superbwarfare.entity.vehicle.MortarEntity";
     private static final String MORTAR_SHELL_ITEM = "com.atsuishio.superbwarfare.item.projectile.MortarShellItem";
-    /** Actual ammunition item ids referenced by Superb Warfare 0.8.9.2 vehicle/mortar configs. */
-    private static final Set<String> SW_AMMUNITION_IDS = Set.of(
-            "superbwarfare:small_shell_ap", "superbwarfare:small_shell_he",
-            "superbwarfare:small_shell_gs", "superbwarfare:small_shell_aa",
-            "superbwarfare:medium_shell_ap", "superbwarfare:medium_shell_he",
-            "superbwarfare:large_shell_ap", "superbwarfare:large_shell_he",
-            "superbwarfare:large_shell_cm", "superbwarfare:large_shell_gs",
-            "superbwarfare:large_shell_wp", "superbwarfare:small_rocket",
-            "superbwarfare:medium_rocket_ap", "superbwarfare:medium_rocket_he",
-            "superbwarfare:mortar_shell", "superbwarfare:mortar_shell_smoke",
-            "superbwarfare:mortar_shell_wp", "superbwarfare:potion_mortar_shell",
-            "superbwarfare:medium_anti_air_missile", "superbwarfare:medium_anti_ground_missile",
-            "superbwarfare:large_anti_air_missile", "superbwarfare:large_anti_ground_missile",
-            "superbwarfare:extra_large_anti_ground_missile", "superbwarfare:small_aerial_bomb",
-            "superbwarfare:medium_aerial_bomb", "superbwarfare:large_aerial_bomb",
-            "superbwarfare:swarm_drone");
+    private static final Set<String> SW_AMMUNITION_IDS = SuperbWarfareAdapter.VERIFIED_AMMUNITION_IDS;
 
     private final boolean available;
 
@@ -181,8 +166,12 @@ public final class ReflectiveSuperbWarfareAdapter implements SuperbWarfareAdapte
             String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
             float health = readFloat(entity, "getHealth", 0.0f);
             float maxHealth = readFloat(entity, "getMaxHealth", 0.0f);
-            int energy = readInt(entity, "getEnergy", 0);
-            int maxEnergy = readInt(entity, "getMaxEnergy", 0);
+            Method hasEnergyMethod = method(entity.getClass(), "hasEnergyStorage");
+            boolean energySupported = hasEnergyMethod == null
+                    || Boolean.TRUE.equals(hasEnergyMethod.invoke(entity));
+            // VehicleEntity.getEnergy/getMaxEnergy log warnings when no storage exists.
+            int energy = energySupported ? readInt(entity, "getEnergy", 0) : 0;
+            int maxEnergy = energySupported ? readInt(entity, "getMaxEnergy", 0) : 0;
             boolean active = Boolean.TRUE.equals(invokeOptional(entity, "getActive"));
             boolean wreck = Boolean.TRUE.equals(invokeOptional(entity, "isWreck"));
             boolean hasPassenger = entity.getFirstPassenger() != null;
@@ -391,12 +380,16 @@ public final class ReflectiveSuperbWarfareAdapter implements SuperbWarfareAdapte
                 if (add <= 0) {
                     continue;
                 }
-                ItemStack candidate = current.isEmpty() ? new ItemStack(item, add)
-                        : current.copyWithCount(have + add);
-                Object allowed = canPlace.invoke(entity, slot, candidate);
+                // VehicleEntity.canPlaceItem adds the existing slot count to the passed stack
+                // count, so validate with the increment only, then store the combined stack.
+                ItemStack validationStack = current.isEmpty() ? new ItemStack(item, add)
+                        : current.copyWithCount(add);
+                Object allowed = canPlace.invoke(entity, slot, validationStack);
                 if (!Boolean.TRUE.equals(allowed)) {
                     continue;
                 }
+                ItemStack candidate = current.isEmpty() ? validationStack
+                        : current.copyWithCount(have + add);
                 @SuppressWarnings("unchecked")
                 NonNullList<ItemStack> mutable = (NonNullList<ItemStack>) items;
                 mutable.set(slot, candidate);

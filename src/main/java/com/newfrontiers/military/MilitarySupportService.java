@@ -15,6 +15,7 @@ import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +70,7 @@ public final class MilitarySupportService {
     private boolean active = true;
     private LongSupplier clock;
     private int vehicleCursor;
+    private final Map<UUID, Long> headquartersDeferredUntil = new HashMap<>();
     private long passes;
     private long vehiclesObserved;
     private long headquartersEnsured;
@@ -262,15 +264,30 @@ public final class MilitarySupportService {
                         "Superb Warfare did not spawn a real vehicle " + vehicleTypeId
                                 + " at " + pos.toShortString()));
         if (!sw.available() || !snapshot.entityTypeId().startsWith("superbwarfare:")) {
+            discardEntity(ownership.level(), snapshot.entityId());
             throw new SettlementDataException("spawned entity is not a Superb Warfare vehicle");
         }
         for (MilitaryVehicleRecord existing : data.militaryVehicles()) {
             if (existing.entityId().equals(snapshot.entityId())) {
+                discardEntity(ownership.level(), snapshot.entityId());
                 throw new SettlementDataException("spawned vehicle entity already has record "
                         + existing.id());
             }
         }
-        return createVehicleRecord(ownership, snapshot, ownership.level().dimension(), now());
+        try {
+            return createVehicleRecord(ownership, snapshot, ownership.level().dimension(), now());
+        } catch (SettlementDataException | RuntimeException e) {
+            discardEntity(ownership.level(), snapshot.entityId());
+            throw e;
+        }
+    }
+
+    private static void discardEntity(ServerLevel level, UUID entityId) {
+        if (level == null || entityId == null) return;
+        Entity entity = level.getEntity(entityId);
+        if (entity != null && !entity.isRemoved()) {
+            entity.discard();
+        }
     }
 
     private MilitaryVehicleRecord createVehicleRecord(Ownership ownership,
@@ -279,6 +296,7 @@ public final class MilitarySupportService {
         MilitaryAsset existingAsset = data.militaryAssets().stream()
                 .filter(asset -> asset.entityId().equals(snapshot.entityId())).findFirst().orElse(null);
         UUID assetId;
+        boolean createdAsset = false;
         if (existingAsset != null) {
             if (!existingAsset.organizationId().equals(ownership.organization().id())) {
                 throw new SettlementDataException("entity is already a military asset of organization "
@@ -297,6 +315,7 @@ public final class MilitarySupportService {
                     "real Superb Warfare vehicle " + snapshot.entityTypeId() + "; virtual crew metadata",
                     snapshot.ammoCount());
             data.addMilitaryAsset(asset);
+            createdAsset = true;
         }
         int capacity = snapshot.mortar() ? Math.max(1, snapshot.seatCapacity())
                 : Math.max(0, snapshot.seatCapacity());
@@ -309,11 +328,22 @@ public final class MilitarySupportService {
                     + " roles=" + roles);
         }
         String kind = snapshot.mortar() ? "MORTAR" : "VEHICLE";
-        MilitaryVehicleRecord vehicle = MilitaryVehicleRecord.newVehicle(UUID.randomUUID(),
-                ownership.organization().id(), ownership.settlement().id(), assetId,
-                snapshot.entityId(), snapshot.entityTypeId(), kind, dimension, ownership.faction(),
-                snapshot.position(), snapshot, now, capacity, roles);
-        data.addMilitaryVehicle(vehicle);
+        MilitaryVehicleRecord vehicle;
+        try {
+            vehicle = MilitaryVehicleRecord.newVehicle(UUID.randomUUID(),
+                    ownership.organization().id(), ownership.settlement().id(), assetId,
+                    snapshot.entityId(), snapshot.entityTypeId(), kind, dimension, ownership.faction(),
+                    snapshot.position(), snapshot, now, capacity, roles);
+            data.addMilitaryVehicle(vehicle);
+        } catch (SettlementDataException | RuntimeException e) {
+            if (createdAsset) {
+                try {
+                    data.removeMilitaryAsset(assetId);
+                } catch (SettlementDataException ignored) {
+                }
+            }
+            throw e;
+        }
         LOGGER.info("Associated {} {} with organization {} as {} (crew capacity={})",
                 snapshot.entityTypeId(), snapshot.entityId(), ownership.organization().id(),
                 vehicle.id(), capacity);
@@ -543,7 +573,16 @@ public final class MilitarySupportService {
                 ownership.faction(), ForwardHeadquartersRecord.Status.ACTIVE, Map.of(),
                 List.copyOf(markers), HEADQUARTERS_MARKER_BLOCK, now, now,
                 "forward headquarters deployed with SW sandbag markers; ammunition service only (exhausted)");
-        data.addForwardHeadquarters(hq);
+        try {
+            data.addForwardHeadquarters(hq);
+        } catch (SettlementDataException | RuntimeException e) {
+            rollbackMarkers(level, markers, markerBlock);
+            if (e instanceof SettlementDataException dataException) {
+                throw dataException;
+            }
+            throw new SettlementDataException("could not persist forward headquarters: " + e.getMessage(), e);
+        }
+        headquartersDeferredUntil.remove(mission.id());
         headquartersEnsured++;
         LOGGER.info("Forward headquarters {} deployed for mission {} at {} (markers={}, ammunition exhausted)",
                 hq.id(), mission.id(), site.toShortString(), markers.size());
@@ -606,8 +645,11 @@ public final class MilitarySupportService {
                 if (!groundState.getFluidState().isEmpty() || !groundState.isSolidRender(level, ground)) {
                     return false;
                 }
-                if (!level.getBlockState(lower).canBeReplaced()
-                        || !level.getBlockState(upper).canBeReplaced()) {
+                BlockState lowerState = level.getBlockState(lower);
+                BlockState upperState = level.getBlockState(upper);
+                if (!lowerState.canBeReplaced() || !upperState.canBeReplaced()
+                        || !lowerState.getFluidState().isEmpty() || !upperState.getFluidState().isEmpty()
+                        || lowerState.hasBlockEntity() || upperState.hasBlockEntity()) {
                     return false;
                 }
                 if (protection != null && (protection.isProtected(level, ground)
@@ -618,11 +660,10 @@ public final class MilitarySupportService {
             }
         }
         ResourceKey<Level> dimension = level.dimension();
-        int x = origin.getX();
-        int z = origin.getZ();
-        if (siteOverlapsBuilding(dimension, origin, 3, 3)
-                || siteOverlapsConstruction(dimension, origin, 3, 3)
-                || siteOverlapsDevelopment(dimension, origin, 3, 3)
+        BlockPos footprintMin = origin.offset(-1, 0, -1);
+        if (siteOverlapsBuilding(dimension, footprintMin, 3, 3)
+                || siteOverlapsConstruction(dimension, footprintMin, 3, 3)
+                || siteOverlapsDevelopment(dimension, footprintMin, 3, 3)
                 || siteNearRecord(origin, 8, dimension, ownerSettlement.id(), mission)) {
             return false;
         }
@@ -838,17 +879,19 @@ public final class MilitarySupportService {
         if (server == null) {
             return;
         }
-        int ensured = 0;
+        int attempts = 0;
         for (MilitaryMission mission : data.militaryMissions()) {
-            if (ensured >= MAX_HEADQUARTERS_PER_PASS) break;
+            if (attempts >= MAX_HEADQUARTERS_PER_PASS) break;
             if (mission.status() != MilitaryMissionStatus.ACTIVE) continue;
             if (data.forwardHeadquarters().stream().anyMatch(hq -> hq.missionId().equals(mission.id()))) {
                 continue;
             }
+            if (headquartersDeferredUntil.getOrDefault(mission.id(), 0L) > now) continue;
+            attempts++;
             try {
                 ensureForwardHeadquarters(mission.id());
-                ensured++;
             } catch (SettlementDataException e) {
+                headquartersDeferredUntil.put(mission.id(), now + 100L);
                 LOGGER.debug("Forward headquarters for mission {} deferred: {}", mission.id(), e.getMessage());
             }
         }
@@ -865,34 +908,46 @@ public final class MilitarySupportService {
                     }
                     continue;
                 }
-                cleanupMarkers(level, hq);
-                data.removeForwardHeadquarters(hq.id());
-                headquartersCleaned++;
+                if (cleanupMarkers(level, hq)) {
+                    data.removeForwardHeadquarters(hq.id());
+                    headquartersCleaned++;
+                } else if (hq.status() != ForwardHeadquartersRecord.Status.CLEANUP_PENDING) {
+                    data.updateForwardHeadquarters(hq.withAmmunition(Map.of(),
+                            ForwardHeadquartersRecord.Status.CLEANUP_PENDING, hq.markers(), now,
+                            "battle ended; headquarters cleanup pending loaded marker chunks"));
+                }
                 continue;
             }
             String faction = currentFaction(hq.settlementId());
             if (hq.status() == ForwardHeadquartersRecord.Status.CLEANUP_PENDING) {
                 if (level != null && level.isLoaded(hq.position())) {
-                    cleanupMarkers(level, hq);
-                    data.removeForwardHeadquarters(hq.id());
-                    headquartersCleaned++;
+                    if (cleanupMarkers(level, hq)) {
+                        data.removeForwardHeadquarters(hq.id());
+                        headquartersCleaned++;
+                    }
                 }
                 continue;
             }
             if (hq.status() == ForwardHeadquartersRecord.Status.DESTROYED) {
                 if (level != null && level.isLoaded(hq.position()) && !hq.markers().isEmpty()) {
-                    cleanupMarkers(level, hq);
-                    data.updateForwardHeadquarters(hq.withAmmunition(Map.of(),
-                            ForwardHeadquartersRecord.Status.DESTROYED, List.of(), now, hq.message()));
+                    if (cleanupMarkers(level, hq)) {
+                        data.updateForwardHeadquarters(hq.withAmmunition(Map.of(),
+                                ForwardHeadquartersRecord.Status.DESTROYED, List.of(), now, hq.message()));
+                    }
                 }
                 continue;
             }
             if (level == null || !level.isLoaded(hq.position())) {
                 continue;
             }
-            boolean intact = !hq.markers().isEmpty() && markerBlockPresent(level, hq);
-            if (!intact) {
-                cleanupMarkers(level, hq);
+            int integrity = markerIntegrity(level, hq);
+            if (integrity < 0) {
+                continue;
+            }
+            if (integrity == 0) {
+                if (!cleanupMarkers(level, hq)) {
+                    continue;
+                }
                 ForwardHeadquartersRecord destroyed = new ForwardHeadquartersRecord(hq.id(), hq.missionId(),
                         hq.organizationId(), hq.settlementId(), hq.dimension(), hq.position(), faction,
                         ForwardHeadquartersRecord.Status.DESTROYED, Map.of(), List.of(), hq.markerBlockId(),
@@ -911,30 +966,66 @@ public final class MilitarySupportService {
     }
 
     private boolean markerBlockPresent(ServerLevel level, ForwardHeadquartersRecord hq) {
+        return markerIntegrity(level, hq) == 1;
+    }
+
+    /** 1 = all markers intact and loaded; 0 = a loaded marker missing; -1 = marker chunk unloaded. */
+    private int markerIntegrity(ServerLevel level, ForwardHeadquartersRecord hq) {
+        Block expected = BuiltInRegistries.BLOCK.getOptional(
+                ResourceLocation.tryParse(hq.markerBlockId())).orElse(null);
+        if (expected == null || hq.markers().isEmpty()) {
+            return 0;
+        }
+        for (BlockPos marker : hq.markers()) {
+            if (!level.isLoaded(marker)) {
+                return -1;
+            }
+        }
+        for (BlockPos marker : hq.markers()) {
+            if (!level.getBlockState(marker).is(expected)) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+
+    /** Removes only NF-placed sandbag markers; returns false without mutation if any marker chunk is unloaded. */
+    private boolean cleanupMarkers(ServerLevel level, ForwardHeadquartersRecord hq) {
         Block expected = BuiltInRegistries.BLOCK.getOptional(
                 ResourceLocation.tryParse(hq.markerBlockId())).orElse(null);
         if (expected == null) {
             return false;
         }
         for (BlockPos marker : hq.markers()) {
-            if (!level.isLoaded(marker) || !level.getBlockState(marker).is(expected)) {
+            if (!level.isLoaded(marker)) {
                 return false;
+            }
+        }
+        for (BlockPos marker : hq.markers()) {
+            if (level.getBlockState(marker).is(expected)) {
+                level.setBlock(marker, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             }
         }
         return true;
     }
 
-    private void cleanupMarkers(ServerLevel level, ForwardHeadquartersRecord hq) {
-        Block expected = BuiltInRegistries.BLOCK.getOptional(
-                ResourceLocation.tryParse(hq.markerBlockId())).orElse(null);
-        if (expected == null) {
-            return;
+    /** Called by SettlementService.delete before persistent cleanup so SW sandbag markers are not leaked. */
+    public void prepareSettlementDeletion(UUID settlementId) throws SettlementDataException {
+        if (settlementId == null) return;
+        java.util.Set<UUID> orgs = new java.util.HashSet<>();
+        for (MilitaryOrganization org : data.militaryOrganizations()) {
+            if (settlementId.equals(org.settlementId())) orgs.add(org.id());
         }
-        for (BlockPos marker : hq.markers()) {
-            if (!level.isLoaded(marker)) continue;
-            if (level.getBlockState(marker).is(expected)) {
-                level.setBlock(marker, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        for (ForwardHeadquartersRecord hq : new ArrayList<>(data.forwardHeadquarters())) {
+            if (!settlementId.equals(hq.settlementId()) && !orgs.contains(hq.organizationId())) continue;
+            if (!hq.markers().isEmpty()) {
+                ServerLevel level = server == null ? null : server.getLevel(hq.dimension());
+                if (level == null || !cleanupMarkers(level, hq)) {
+                    throw new SettlementDataException("settlement deletion deferred: forward headquarters "
+                            + hq.id() + " marker chunks are not loaded/cleanable");
+                }
             }
+            data.removeForwardHeadquarters(hq.id());
         }
     }
 
@@ -1108,7 +1199,8 @@ public final class MilitarySupportService {
                         "observed real SW " + snapshot.entityTypeId());
             }
         }
-        if (wasUnloaded && updated.maintenanceProgressTicks() > 0) {
+        if (wasUnloaded && (updated.maintenanceOutpostId() != null
+                || updated.maintenanceProgressTicks() > 0)) {
             updated = updated.withMaintenance(updated.maintenanceOutpostId(),
                     updated.maintenanceProgressTicks(), updated.maintenanceStartHealth(),
                     updated.maintenanceStartEnergy(), now, updated.maintenanceCompletedGameTime(), now,
@@ -1168,7 +1260,7 @@ public final class MilitarySupportService {
                     || !hq.dimension().equals(vehicle.dimension())) continue;
             if (vehicle.position().distSqr(hq.position()) > HEADQUARTERS_SUPPLY_RADIUS
                     * HEADQUARTERS_SUPPLY_RADIUS) continue;
-            if (!level.isLoaded(hq.position())) continue;
+            if (!level.isLoaded(hq.position()) || markerIntegrity(level, hq) != 1) continue;
             MilitaryMission mission = data.militaryMission(hq.missionId()).orElse(null);
             if (mission == null || mission.status() != MilitaryMissionStatus.ACTIVE) continue;
             if (!vehicleFaction.equals(currentFaction(hq.settlementId()))) continue;

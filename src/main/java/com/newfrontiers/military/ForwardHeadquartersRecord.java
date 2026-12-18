@@ -45,6 +45,8 @@ public record ForwardHeadquartersRecord(
     }
 
     public static final int MAX_MARKERS = 16;
+    public static final int MAX_AMMO_PER_ITEM = 100_000;
+    public static final String MARKER_BLOCK_ID = "superbwarfare:sandbag";
 
     public ForwardHeadquartersRecord {
         Objects.requireNonNull(id, "id");
@@ -60,8 +62,11 @@ public record ForwardHeadquartersRecord(
             for (Map.Entry<String, Integer> entry : ammunition.entrySet()) {
                 String ammoKey = entry.getKey() == null ? "" : entry.getKey().trim();
                 Integer amount = entry.getValue();
-                if (ammoKey.isEmpty() || amount == null || amount <= 0) {
-                    throw new IllegalArgumentException("headquarters ammunition entries must be positive");
+                if (!SuperbWarfareAdapter.VERIFIED_AMMUNITION_IDS.contains(ammoKey)) {
+                    throw new IllegalArgumentException("headquarters ammunition id is not verified SW ammunition");
+                }
+                if (amount == null || amount <= 0 || amount > MAX_AMMO_PER_ITEM) {
+                    throw new IllegalArgumentException("headquarters ammunition quantity is out of bounds");
                 }
                 ammo.put(ammoKey, amount);
             }
@@ -71,7 +76,20 @@ public record ForwardHeadquartersRecord(
         if (markers.size() > MAX_MARKERS) {
             throw new IllegalArgumentException("too many headquarters markers");
         }
+        if (new java.util.HashSet<>(markers).size() != markers.size()) {
+            throw new IllegalArgumentException("duplicate headquarters marker positions");
+        }
+        for (BlockPos marker : markers) {
+            if (Math.abs(marker.getX() - position.getX()) > 1
+                    || Math.abs(marker.getZ() - position.getZ()) > 1
+                    || marker.getY() != position.getY()) {
+                throw new IllegalArgumentException("headquarters marker is outside the 3x3 ring");
+            }
+        }
         markerBlockId = markerBlockId == null ? "" : markerBlockId;
+        if (!MARKER_BLOCK_ID.equals(markerBlockId)) {
+            throw new IllegalArgumentException("headquarters marker block must be " + MARKER_BLOCK_ID);
+        }
         if (createdGameTime < 0L || updatedGameTime < 0L) {
             throw new IllegalArgumentException("headquarters times must not be negative");
         }

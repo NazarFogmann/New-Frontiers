@@ -446,6 +446,23 @@ public final class MilitarySupportGameTests {
             helper.fail("completed maintenance duplicated/reset on restart: " + afterDone);
             return;
         }
+        // Active combat blocks/reset maintenance even inside the friendly outpost.
+        service.setVehicleConditionForDiagnostics(vehicle.id(), 200.0f, 2_000_000);
+        MilitaryMission combat = activeMission(data, orgA, townA, level, area);
+        clock.set(26_500L);
+        service.tick();
+        MilitaryVehicleRecord combatBlocked = data.militaryVehicle(vehicle.id()).orElseThrow();
+        SuperbWarfareAdapter.VehicleSnapshot combatSnapshot =
+                adapter().inspectVehicle(level, vehicle.entityId()).orElseThrow();
+        if (combatBlocked.maintenanceOutpostId() != null
+                || combatBlocked.maintenanceProgressTicks() != 0
+                || combatSnapshot.health() > 200.1f || combatSnapshot.energy() > 2_000_000) {
+            helper.fail("maintenance occurred during active combat: " + combatBlocked
+                    + " snapshot=" + combatSnapshot);
+            return;
+        }
+        data.updateMilitaryMission(combat.transition(MilitaryMissionStatus.CANCELLED,
+                26_500L, "combat maintenance test done"));
         // Enemy outpost must not maintain a friendly vehicle.
         setNativeCondition(level, vehicle.entityId(), 200.0f, 2_000_000);
         MilitaryOutpostRecord enemy = service.reassignOutpost(friendly.id(), orgB.id());
@@ -504,6 +521,157 @@ public final class MilitarySupportGameTests {
         if (deadReload.status() != MilitaryVehicleRecord.Status.DEAD || !deadReload.crew().isEmpty()) {
             helper.fail("destroyed vehicle cleanup did not persist: " + deadReload);
             return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "gametest_large_empty", timeoutTicks = 160, required = true)
+    public static void vehicleAmmoTopUpFillsPartialNativeStackWithoutSpill(GameTestHelper helper)
+            throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        ServerLevel level = helper.getLevel();
+        BlockPos area = helper.absolutePos(new BlockPos(8, 4, 8));
+        preparePad(level, area);
+        prepareHeadquartersPad(level, area);
+        SettlementRecord town = settlement(data, "GT TopUp", FACTION_A, level, area);
+        MilitaryOrganization org = org(data, town, "GT TopUp Guard");
+        MilitaryMission mission = activeMission(data, org, town, level, area);
+        MilitarySupportService service = new MilitarySupportService(data, level.getServer(),
+                adapter(), null).withClock(() -> level.getGameTime());
+        ForwardHeadquartersRecord hq = service.ensureForwardHeadquarters(mission.id());
+        try {
+            MilitaryVehicleRecord vehicle = service.spawnVehicle(org.id(), "superbwarfare:lav_25",
+                    hq.position());
+            service.assignVirtualCrew(vehicle.id(), List.of("DRIVER_GUNNER"));
+            String ammoId = "superbwarfare:small_shell_ap";
+            Entity entity = level.getEntity(vehicle.entityId());
+            if (entity == null) {
+                helper.fail("lav_25 entity missing for top-up test");
+                return;
+            }
+            ItemStack probe = new ItemStack(BuiltInRegistries.ITEM
+                    .getOptional(ResourceLocation.parse(ammoId)).orElseThrow());
+            int entityMax = ((Integer) entity.getClass().getMethod("getMaxStackSize").invoke(entity));
+            int slotLimit = Math.min(entityMax <= 0 ? probe.getMaxStackSize() : entityMax,
+                    probe.getMaxStackSize());
+            if (slotLimit < 8) {
+                helper.fail("unexpectedly small native slot limit: " + slotLimit);
+                return;
+            }
+            int initial = slotLimit - 4;
+            service.stockForwardHeadquarters(hq.id(), ammoId, initial);
+            service.tick();
+            MilitaryVehicleRecord first = data.militaryVehicle(vehicle.id()).orElseThrow();
+            if (first.ammoCount() != initial
+                    || nativeSlot(level, vehicle.entityId(), 0).getCount() != initial
+                    || !nativeSlot(level, vehicle.entityId(), 1).isEmpty()
+                    || !data.forwardHeadquartersRecord(hq.id()).orElseThrow().exhausted()) {
+                helper.fail("initial native ammo load mismatch: " + first + " slot0="
+                        + nativeSlot(level, vehicle.entityId(), 0));
+                return;
+            }
+            service.stockForwardHeadquarters(hq.id(), ammoId, 4);
+            service.tick();
+            MilitaryVehicleRecord topped = data.militaryVehicle(vehicle.id()).orElseThrow();
+            ItemStack slot0 = nativeSlot(level, vehicle.entityId(), 0);
+            if (topped.ammoCount() != slotLimit || slot0.getCount() != slotLimit
+                    || !nativeSlot(level, vehicle.entityId(), 1).isEmpty()
+                    || data.militarySupplyReceipts().size() != 2) {
+                helper.fail("partial native stack top-up failed or spilled: ammo=" + topped.ammoCount()
+                        + " slot0=" + slot0.getCount() + " slot1="
+                        + nativeSlot(level, vehicle.entityId(), 1) + " receipts="
+                        + data.militarySupplyReceipts().size());
+                return;
+            }
+            data.updateMilitaryMission(mission.transition(MilitaryMissionStatus.CANCELLED,
+                    level.getGameTime(), "top-up test done"));
+            service.tick();
+            if (data.forwardHeadquartersRecord(hq.id()).isPresent()) {
+                helper.fail("HQ cleanup failed after top-up test");
+                return;
+            }
+            for (BlockPos marker : hq.markers()) {
+                if (!level.getBlockState(marker).isAir()) {
+                    helper.fail("HQ marker not cleaned after top-up test");
+                    return;
+                }
+            }
+            entity.discard();
+            helper.succeed();
+        } catch (Exception e) {
+            helper.fail("vehicle partial ammo top-up test failed: " + e);
+        }
+    }
+
+    @GameTest(template = "gametest_large_empty", timeoutTicks = 160, required = true)
+    public static void unloadedMarkerChunkDefersHeadquartersCleanupWithoutLeak(GameTestHelper helper)
+            throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        ServerLevel level = helper.getLevel();
+        BlockPos area = helper.absolutePos(new BlockPos(8, 4, 8));
+        preparePad(level, area);
+        SettlementRecord town = settlement(data, "GT EdgeHQ", FACTION_A, level, area);
+        MilitaryOrganization org = org(data, town, "GT Edge Guard");
+        MilitaryMission mission = activeMission(data, org, town, level, area);
+        BlockPos origin = new BlockPos(1_600_000, 100, 1_600_008);
+        level.getChunkAt(origin);
+        if (level.getChunkSource().hasChunk(9_999, 100_000)) {
+            helper.fail("neighboring chunk unexpectedly loaded before boundary test");
+            return;
+        }
+        List<BlockPos> markers = new java.util.ArrayList<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                markers.add(origin.offset(dx, 0, dz));
+            }
+        }
+        Block sandbag = BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(MARKER_BLOCK))
+                .orElseThrow();
+        List<BlockPos> loadedPlaced = new java.util.ArrayList<>();
+        for (BlockPos marker : markers) {
+            if (level.isLoaded(marker)) {
+                level.setBlockAndUpdate(marker, sandbag.defaultBlockState());
+                loadedPlaced.add(marker);
+            }
+        }
+        ForwardHeadquartersRecord hq = new ForwardHeadquartersRecord(UUID.randomUUID(), mission.id(),
+                org.id(), town.id(), level.dimension(), origin, FACTION_A,
+                ForwardHeadquartersRecord.Status.ACTIVE, Map.of(), markers, MARKER_BLOCK,
+                1L, 1L, "boundary hq");
+        data.addForwardHeadquarters(hq);
+        MilitarySupportService service = new MilitarySupportService(data, level.getServer(),
+                adapter(), null).withClock(() -> level.getGameTime());
+        try {
+            service.tick();
+            ForwardHeadquartersRecord active = data.forwardHeadquartersRecord(hq.id()).orElseThrow();
+            if (active.status() != ForwardHeadquartersRecord.Status.ACTIVE
+                    || !level.getBlockState(loadedPlaced.getFirst()).is(sandbag)
+                    || level.getChunkSource().hasChunk(9_999, 100_000)) {
+                helper.fail("unloaded marker chunk falsely destroyed HQ or force-loaded chunk: " + active);
+                return;
+            }
+            data.updateMilitaryMission(mission.transition(MilitaryMissionStatus.CANCELLED,
+                    level.getGameTime(), "boundary battle end"));
+            service.tick();
+            ForwardHeadquartersRecord pending = data.forwardHeadquartersRecord(hq.id()).orElse(null);
+            if (pending == null || pending.status() != ForwardHeadquartersRecord.Status.CLEANUP_PENDING
+                    || pending.markers().size() != 8
+                    || !level.getBlockState(loadedPlaced.getFirst()).is(sandbag)
+                    || level.getChunkSource().hasChunk(9_999, 100_000)) {
+                helper.fail("battle-end cleanup leaked/dropped unloaded markers or force-loaded: " + pending);
+                return;
+            }
+        } finally {
+            for (BlockPos marker : loadedPlaced) {
+                if (level.isLoaded(marker) && level.getBlockState(marker).is(sandbag)) {
+                    level.setBlockAndUpdate(marker, Blocks.AIR.defaultBlockState());
+                }
+            }
+            try {
+                data.removeForwardHeadquarters(hq.id());
+            } catch (Exception ignored) {
+            }
         }
         helper.succeed();
     }
