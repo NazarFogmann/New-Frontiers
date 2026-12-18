@@ -145,6 +145,7 @@ public final class FactionWarfareService {
             advanceCampaigns(now);
             reconcileFormationCasualties(now);
             concludeWars(now);
+            cleanupTerminalRecords(now);
         } finally {
             lastTickNanos = Math.max(0L, System.nanoTime() - started);
             if (lastTickNanos > worstTickNanos) worstTickNanos = lastTickNanos;
@@ -485,36 +486,120 @@ public final class FactionWarfareService {
                 if (campaign.status() == CampaignRecord.CampaignStatus.MARCHING) {
                     updateCampaign(campaign, CampaignRecord.CampaignStatus.ENGAGING, now,
                             "engaging at " + target.name());
+                    ensureBattle(campaign, now);
                 }
                 if (defenderPresent) {
                     updateCampaignProgress(campaign, 0L, now, "defenders present; occupation reset");
                 } else {
                     long progress = campaign.occupationProgressTicks() + 20L;
                     if (progress >= campaign.occupationRequiredTicks()) {
+                        boolean[] captured = {false};
                         try {
-                            SettlementService.current().ifPresent(service -> {
-                                try {
-                                    service.capture(campaign.targetSettlementId(),
-                                            campaign.attackerFaction().toString(), now);
-                                } catch (SettlementDataException ignored) {
-                                }
-                            });
+                            SettlementService service = SettlementService.current().orElse(null);
+                            if (service != null) {
+                                service.capture(campaign.targetSettlementId(),
+                                        campaign.attackerFaction().toString(), now);
+                                captured[0] = true;
+                            } else {
+                                throw new SettlementDataException("settlement service unavailable");
+                            }
+                        } catch (SettlementDataException | RuntimeException e) {
+                            updateCampaign(campaign, CampaignRecord.CampaignStatus.PAUSED, now,
+                                    "capture failed: " + e.getMessage());
+                            captured[0] = false;
+                        }
+                        if (captured[0]) {
                             settlementsCaptured++;
                             updateCampaign(campaign, CampaignRecord.CampaignStatus.COMPLETED, now,
                                     "settlement captured: " + target.name());
+                            for (BattleRecord battle : new ArrayList<>(data.battles())) {
+                                if (campaign.id().equals(battle.campaignId())
+                                        && battle.status() == BattleRecord.BattleStatus.ACTIVE) {
+                                    try {
+                                        data.updateBattle(new BattleRecord(battle.id(), battle.campaignId(),
+                                                battle.attackerFaction(), battle.defenderFaction(),
+                                                BattleRecord.BattleStatus.RESOLVED, battle.dimension(),
+                                                battle.center(), battle.radius(), battle.formationIds(),
+                                                battle.forwardHeadquartersId(), battle.startTick(), now, now,
+                                                "OBJECTIVES_COMPLETED", "settlement captured"));
+                                    } catch (SettlementDataException ignored) {
+                                    }
+                                }
+                            }
                             for (UUID formationId : campaign.formationIds()) {
                                 data.militaryFormation(formationId).ifPresent(formation ->
                                         disband(formation, now, "campaign completed"));
                             }
-                        } catch (RuntimeException e) {
-                            updateCampaign(campaign, CampaignRecord.CampaignStatus.PAUSED, now,
-                                    "capture failed: " + e.getMessage());
                         }
                     } else {
                         updateCampaignProgress(campaign, progress, now,
                                 "securing " + target.name() + " (" + progress + "/"
                                         + campaign.occupationRequiredTicks() + ")");
                     }
+                }
+            }
+        }
+    }
+
+    private void ensureBattle(CampaignRecord campaign, long now) {
+        if (campaign == null) return;
+        boolean exists = data.battles().stream().anyMatch(b -> campaign.id().equals(b.campaignId()));
+        if (exists) return;
+        try {
+            data.addBattle(new BattleRecord(UUID.randomUUID(), campaign.id(), campaign.attackerFaction(),
+                    campaign.defenderFaction(), BattleRecord.BattleStatus.ACTIVE, campaign.dimension(),
+                    campaign.objective(), BATTLE_RADIUS, campaign.formationIds(), null, now, now, 0L, "",
+                    "engagement started"));
+        } catch (SettlementDataException ignored) {
+        }
+    }
+
+    private void cleanupTerminalRecords(long now) {
+        int removed = 0;
+        for (MilitaryFormationRecord formation : new ArrayList<>(data.militaryFormations())) {
+            if (removed >= 8) break;
+            if (formation.status() == MilitaryFormationRecord.FormationStatus.DISBANDED
+                    || formation.status() == MilitaryFormationRecord.FormationStatus.DESTROYED) {
+                try {
+                    data.removeMilitaryFormation(formation.id());
+                    removed++;
+                } catch (SettlementDataException ignored) {
+                }
+            }
+        }
+        removed = 0;
+        for (BattleRecord battle : new ArrayList<>(data.battles())) {
+            if (removed >= 8) break;
+            if (battle.status() == BattleRecord.BattleStatus.RESOLVED
+                    || battle.status() == BattleRecord.BattleStatus.CANCELLED) {
+                try {
+                    data.removeBattle(battle.id());
+                    removed++;
+                } catch (SettlementDataException ignored) {
+                }
+            }
+        }
+        removed = 0;
+        for (CampaignRecord campaign : new ArrayList<>(data.campaigns())) {
+            if (removed >= 8) break;
+            if (campaign.status() == CampaignRecord.CampaignStatus.COMPLETED
+                    || campaign.status() == CampaignRecord.CampaignStatus.FAILED
+                    || campaign.status() == CampaignRecord.CampaignStatus.CANCELLED) {
+                try {
+                    data.removeCampaign(campaign.id());
+                    removed++;
+                } catch (SettlementDataException ignored) {
+                }
+            }
+        }
+        removed = 0;
+        for (WarRecord war : new ArrayList<>(data.wars())) {
+            if (removed >= 8) break;
+            if (war.status() == WarRecord.WarStatus.ENDED) {
+                try {
+                    data.removeWar(war.id());
+                    removed++;
+                } catch (SettlementDataException ignored) {
                 }
             }
         }

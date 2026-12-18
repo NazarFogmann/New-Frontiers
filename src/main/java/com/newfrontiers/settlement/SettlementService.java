@@ -320,6 +320,11 @@ public final class SettlementService {
         if (support != null && support.data() == data) {
             support.prepareSettlementDeletion(id);
         }
+        com.newfrontiers.warfare.FactionWarfareService warfare =
+                com.newfrontiers.warfare.FactionWarfareService.current().orElse(null);
+        if (warfare != null && warfare.data() == data) {
+            warfare.prepareSettlementDeletion(id);
+        }
         return data.remove(id);
     }
 

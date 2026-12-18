@@ -69,13 +69,13 @@ duplication is created.
 ## Persistence
 
 - Schema 27 additive stores: `factionRelations`, `wars`, `militaryFormations`,
-  `campaigns`, `battles`.
+  `campaigns`, `battles`, `factionDoctrines`.
 - Migration v26->v27 adds empty lists. Caps bound the stores.
 - Settlement deletion cancels/resolves campaigns and formations before existing cleanup.
 
 ## Performance
 
-- Bounded strategic evaluation (4 bloc pairs/pass).
+- Bounded strategic evaluation (all bloc pairs/pass, capped by MAX_ACTIVE_WARS).
 - Bounded formation/campaign/battle processing.
 - No chunk force-loading.
 - No full-world scan per tick; uses existing settlement and asset lists.

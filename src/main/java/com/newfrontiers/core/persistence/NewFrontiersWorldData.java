@@ -4426,6 +4426,14 @@ public final class NewFrontiersWorldData extends SavedData {
         markDirty();
     }
 
+    public void removeWar(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null || wars.remove(id) == null) {
+            throw new SettlementDataException("unknown war");
+        }
+        markDirty();
+    }
+
     public Optional<MilitaryFormationRecord> militaryFormation(UUID id) {
         return id == null ? Optional.empty() : Optional.ofNullable(militaryFormations.get(id));
     }
@@ -4451,6 +4459,14 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("unknown military formation");
         }
         militaryFormations.put(record.id(), record);
+        markDirty();
+    }
+
+    public void removeMilitaryFormation(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null || militaryFormations.remove(id) == null) {
+            throw new SettlementDataException("unknown military formation");
+        }
         markDirty();
     }
 
@@ -4480,6 +4496,14 @@ public final class NewFrontiersWorldData extends SavedData {
         markDirty();
     }
 
+    public void removeCampaign(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null || campaigns.remove(id) == null) {
+            throw new SettlementDataException("unknown campaign");
+        }
+        markDirty();
+    }
+
     public Optional<BattleRecord> battle(UUID id) {
         return id == null ? Optional.empty() : Optional.ofNullable(battles.get(id));
     }
@@ -4503,6 +4527,14 @@ public final class NewFrontiersWorldData extends SavedData {
             throw new SettlementDataException("unknown battle");
         }
         battles.put(record.id(), record);
+        markDirty();
+    }
+
+    public void removeBattle(UUID id) throws SettlementDataException {
+        ensureWritable();
+        if (id == null || battles.remove(id) == null) {
+            throw new SettlementDataException("unknown battle");
+        }
         markDirty();
     }
 
