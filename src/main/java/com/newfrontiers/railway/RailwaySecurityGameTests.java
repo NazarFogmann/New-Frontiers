@@ -319,7 +319,7 @@ public final class RailwaySecurityGameTests {
                     || incident.severity() != RailwayIncidentSeverity.HIGH
                     || incident.source() != RailwayIncidentSource.PATROL_OBSERVATION
                     || !infraId.equals(incident.infrastructureId())
-                    || incident.referenceId() != null
+                    || !patrol.id().equals(incident.referenceId())
                     || !townId.equals(incident.settlementId())
                     || !level.dimension().equals(incident.dimension())) {
                 helper.fail("hostile incident fields are incorrect: " + incident);
