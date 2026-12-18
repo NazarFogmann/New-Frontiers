@@ -1,0 +1,6 @@
+﻿Final verification at commit 676e765 (fixes on top of c27cc49 implementation/evidence):
+JUnit: 929/929 tests, 144 suites, 0 failures, 0 errors, 0 skipped
+GameTests (fresh isolated worktree g30-const-gt3): 81/81 required tests passed in 2.755 s
+Licensing: dev errors=0 warnings=0; release errors=0 warnings=0
+Build JAR: newfrontiers-0.1.0.jar bytes=3185353 entries=1025 sha256=96E4D429F5F7DF38DFE64452EF605992DC001DFEB5AED686071AD0890834720F
+Independent QA P1/P2 fixes: blocked retry preserves progress/reservations (no double charge/orphan), terminal request start rejected before mutation, building cap enforced for creation/completion/autonomous choice, BLOCKED projects excluded from scheduler slots and autonomous suppression, footprint rectangle overlap checks, reverse save-order missing prefix repair without re-consumption, orphan autonomous request cleanup, docs/evidence/test counts corrected.
