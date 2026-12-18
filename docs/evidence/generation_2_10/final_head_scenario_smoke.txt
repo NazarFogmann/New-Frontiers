@@ -1,0 +1,15 @@
+﻿>>> newfrontiers railway scenario status
+[New Frontiers] settlement=586ee1fa-5b3f-43cf-9dc6-d454f65630a9 sourceWaypoint=1b5ed0ab-146d-4c0e-bfde-3826658fd1cc destinationWaypoint=55c212f3-3c43-478f-b9df-acf50c52bb46 sourceStation=cb3febd3-1032-4e89-9f73-a58024da80f2 destinationStation=376dfb91-769e-4291-81a3-edd3c941b93f train=8361dd48-8b64-46ee-b80a-c32aa3cbf0a8 segment=fe010459-97ed-496d-8b43-1fe3930d57b3 chest=16, 63, 15 live=TrainSnapshot[id=8361dd48-8b64-46ee-b80a-c32aa3cbf0a8, name=Scenario Train, currentStationId=dea7ebc4-6813-45be-be96-c0ff6a7eb426, navigationDestinationId=null, navigationActive=false, hasSchedule=false, scheduleState=PRE_TRANSIT, hasConductor=true, carriageCount=2, graphId=6a0a9b13-fe02-40d6-a96a-510cde1a9539, status=nav=false track=false conductor=false]
+
+>>> newfrontiers railway infrastructure scan 512
+[New Frontiers] Railway infrastructure scan complete: scanned=3 infrastructures=3 scanned=12 lastPassScanned=3 lastPassMs=1 damagedObserved=0 openIncidents=0 cursor=0
+
+>>> newfrontiers railway infrastructure list
+[New Frontiers] Railway infrastructure (3): infrastructures=3 scanned=12 lastPassScanned=3 lastPassMs=1 damagedObserved=0 openIncidents=0 cursor=0
+  4e40d719-00a4-3e76-9a81-17a1baf21fd3 kind=STATION status=OPERATIONAL owner=586ee1fa-5b3f-43cf-9dc6-d454f65630a9 minecraft:overworld@95, 63, 17 source=376dfb91-769e-4291-81a3-edd3c941b93f checked=3225
+  abc756f2-3814-3928-83d9-04588f4debcd kind=TRACK_SECTION status=OPERATIONAL owner=586ee1fa-5b3f-43cf-9dc6-d454f65630a9 minecraft:overworld@16, 63, 16 source=fe010459-97ed-496d-8b43-1fe3930d57b3 checked=3225
+  dfb3fe4a-3f4c-3d65-91e4-9c94a96093c9 kind=STATION status=OPERATIONAL owner=586ee1fa-5b3f-43cf-9dc6-d454f65630a9 minecraft:overworld@16, 63, 17 source=cb3febd3-1032-4e89-9f73-a58024da80f2 checked=3225
+
+>>> newfrontiers map status
+[New Frontiers] Map status: revision=9 publishedRevision=9 markers=4 territories=0 totalTerritoryRecords=0 onlineClients=0 syncPasses=660 lastSyncMs=0.010 lastSnapshotBytes=956 lastDeltaBytes=630 lastPackets=0 snapshots=2 deltas=2 encodeFailures=0
+

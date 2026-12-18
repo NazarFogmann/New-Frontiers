@@ -1,8 +1,8 @@
 # Generation 2.10 — Railway Security & Maintenance: Implementation, Gameplay & Verification
 
-**Status:** Stage B implementation in progress / final verification pending (see final report and
-`docs/evidence/generation_2_10/`). Historical baseline audit remains in
-`docs/GENERATION_2_10_RAILWAY_AUDIT.md`.
+**Status:** **COMPLETE** for the Generation 2.10 acceptance scope after independent QA review and
+P1/P2 fixes; final verification/evidence summary below and in `docs/evidence/generation_2_10/`.
+Historical baseline audit remains in `docs/GENERATION_2_10_RAILWAY_AUDIT.md`.
 
 This document records what already existed, what was defective, what was added, what is
 intentionally deferred, what was verified against real Create 6.0.10 runtime behavior, and what
@@ -178,8 +178,9 @@ hardening:
 - Daily life: active railway duty NPCs skip competing building worksite movement while retaining
   home/bed/sleep routine; combat override preserved. Production/infrastructure recruitment skips
   active railway duty NPCs and ignores RELEASED WorkerAssignment conflicts.
-- Protection: `ProtectionService` indexes owned railway station and track claims; railway station/
-  segment/infrastructure changes trigger protection revision refresh.
+- Protection: `ProtectionService` indexes owned railway station and track claims; railway station
+  and segment add/update/remove mutations trigger protection revision refresh (facility buildings
+  are already indexed as completed buildings).
 
 ---
 
@@ -250,7 +251,7 @@ Added original material-accounted facilities with cultural variants:
 
 ### 8.1 Automated suites
 
-- Full JUnit (`gradlew test --console=plain --no-configuration-cache`): **870/870 tests passed,
+- Full JUnit (`gradlew test --console=plain --no-configuration-cache`): **871/871 tests passed,
   135 suites, 0 failures/errors/skipped**. Includes:
   - schema 20→21 migration/fixtures/quarantine/retention/deletion (`RailwayPersistenceSchema21Test`),
   - building assets (`Generation210RailwayAssetsTest`),
@@ -270,10 +271,12 @@ Added original material-accounted facilities with cultural variants:
     damaged.
   - `RailwaySecurityGameTests` (3 required): real spawned NPC patrol movement with actual
     PathNavigation/no teleport, loaded hostile detection incident/dedupe/resolution, death/release.
+  - `RailwayMaintenanceGameTests` now also covers a new damage remaining after project completion
+    (maintenance stays BLOCKED, never falsely COMPLETED).
   - Existing 69 required railway/Create/station/train/physical-cargo GameTests remain green:
-    final run **75/75 required GameTests passed** (see final evidence file).
-- Build/licensing: final `gradlew build validateReleaseLicensing` and JAR hash recorded in final
-  report/evidence (dev/release license validation errors=0 warnings=0).
+    final run **76/76 required GameTests passed** in a fresh disposable runtime worktree
+    (`docs/evidence/generation_2_10/gametest_final_summary.txt`).
+- Build/licensing: final `gradlew build validateReleaseLicensing` passed; JAR `newfrontiers-0.1.0.jar`, 3,009,106 bytes, 984 entries, SHA-256 `5338564332EF90C489B37E9E1ADAAD6E381DCA7C61C5EC41C23AD4CEE46BB380` (dev/release license validation errors=0 warnings=0).
 
 ### 8.2 Isolated dedicated-server + two real clients
 
@@ -320,12 +323,55 @@ active patrols; 176 infrastructure records (128 explicit + 48 auto junctions). ~
   damaged observed 0; unloaded assets UNKNOWN (not damaged); no forced chunk load.
 - fixture saved world data 98 KB; heapUsedMB 882 (1000 NPC identities/schedules).
 
-### 8.4 Independent QA and environment limitations
+### 8.4 Independent QA findings and closure
 
-Independent read-only QA review (`impl-qa`) is run against the final integrated tree; findings and
-closure are recorded in the final mission report/QA evidence. Environment-limited / NOT VERIFIED:
-Xaero rendering (mods absent; no-Xaero client map verified), real pre-2.10 protected production
-world copy migration (fixtures only), live organic creation event on tested terrain, process-kill
-mid-write crash injection (normal restart/retry/idempotency verified), automated station rebuild/
-reassociation and material-backed curve/tunnel repair (deliberately deferred; station shows
-MANUAL_REQUIRED).
+`impl-qa` read-only review of the integrated tree found **P0 none**, five P1 release-blocking
+findings and P2/P3 gaps; all P1 and actionable P2/P3 items were fixed with regression coverage:
+
+- **P1-1 station construction rollback:** `buildStation` now captures original states and rolls
+  back station/port blocks on any failure after preflight (configure/name/registry/port attach/
+  association failures); test covers configure and port-attach failures.
+- **P1-2 station/port overwriting stone/dirt structures:** removed the natural-ground exemption;
+  station/port placement requires replaceable/air or expected same block; debug scenario clears
+  the ground strip explicitly (fccfc60); rollback restores originals; test asserts dirt is not
+  replaced.
+- **P1-3 wrong-shape existing track accepted:** `RailwayTrackBuilder` compares full expected track
+  shape/state through `RailwayWorld.matchesState` (real server full-state parse comparison) and
+  rejects wrong-orientation existing track as obstruction without cursor advance; test added.
+- **P1-4 maintenance falsely completed while damaged/unloaded:** `validateCompletion` marks
+  COMPLETED only when loaded inspection is OPERATIONAL; UNKNOWN -> VALIDATING (retry after load);
+  DAMAGED/UNAVAILABLE/missing infrastructure -> BLOCKED; project PAUSED (unloaded/obstruction)
+  now retries from IN_PROGRESS; repair target cap raised to cover full segment/bridge 2048;
+  GameTest damages a second block after project planning and asserts maintenance stays BLOCKED.
+- **P1-5 armed NPC bypassed maintainer non-combat:** maintainer branch now precedes armed-loadout
+  return; existing issued gear is reclaimed to warehouses, otherwise conserved as a
+  PENDING_DISCREPANCY record with weapon cleared; loaded entity armory/main hand cleared; test
+  added.
+- **P2 fixes:** all destination ports must be loaded before cargo can infer loss; maintenance
+  worker presence checks current repair target (not only anchor), settlement active/faction/
+  resident/profession and production/construction/escort/patrol conflicts; patrol incident stores
+  patrol reference, resolves on release, and guard profession is restored on release; stale
+  infrastructure retirement cascades to open incidents/active maintenance/project cancellation and
+  missing infrastructure can never complete maintenance; patrol route coordinate bounds validated
+  and update validates references; station visit recorder prunes deleted associations/trimmed
+  closed history before persistence; scheduler tasks guard `active` on reschedule; docs/evidence
+  aligned with final counts.
+- **Accepted residual / deferred:** `RailwayTrackBuilder` natural terrain carving (stone/dirt/
+  deepslate) remains based on block nature rather than player-provenance (existing mechanics
+  contract; debug scenario strip is operator-only); load-time cross-reference validation for
+  historical railway incident/maintenance references is intentionally lenient where historical
+  targets may have been removed, while write paths validate live references. These are documented
+  limitations rather than unresolved release blockers.
+
+### 8.5 Environment-limited / NOT VERIFIED
+
+- Xaero rendering (mods absent; no-Xaero two-client map path verified).
+- Real pre-2.10 protected production-world copy migration (representative fixtures verified only).
+- Live organic creation event on tested terrain (deterministic need/criteria tests; bounded path).
+- Process-kill mid-write crash injection (normal restart/retry/idempotency verified).
+- Automated station rebuild/reassociation and material-backed curve/tunnel repair (deferred;
+  station shows MANUAL_REQUIRED).
+- Dedicated-server/two-client logs were captured at `e29a94f` (before final QA hardening commits);
+  final QA fixes were verified by full JUnit 871/135, fresh isolated GameTests 76/76 and a final
+  dedicated-server scenario smoke check (see `docs/evidence/generation_2_10/`), while the full
+  two-client map run was not repeated on the final commit.
