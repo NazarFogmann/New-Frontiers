@@ -1,0 +1,9 @@
+﻿Final verification at 1e4a46f (code/evidence reviewed; fresh isolated GameTest worktree g31-support-gt2):
+JUnit: 940/940 tests, 145 suites, 0 failures/errors/skipped (16 focused MilitarySupportTest incl. records/NBT, schema25->26 migration, crew/no-NPC, ownership, duplicate HQ, invalid ammo, receipts cap, settlement deletion cleanup)
+GameTests: 85/85 required passed in 3.092 s (includes 4 real-SW MilitarySupportGameTests; 85 total in fresh isolated worktree)
+Licensing: dev errors=0 warnings=0; release errors=0 warnings=0
+JAR: newfrontiers-0.1.0.jar bytes=3278410 entries=1042 sha256=368574D9B82E38662ED6F6CA8A947B3054BA69DEBB309A1EA6C9328B8C97D6EC
+Dedicated disposable server evidence (docs/evidence/artillery_military_transport/): real lav_25 and mortar; virtual crews persisted across restart; HQ at 600,101,500 (100 blocks from mission 500,100,500) with 8 SW sandbag markers; mortar replenished 1 real superbwarfare:mortar_shell then HQ exhausted and repeats accepted 0; native fire spawned real superbwarfare:mortar_shell count 1 and consumed slot; lav_25 generic ammo replenished 2 real superbwarfare:small_shell_ap; outpost maintenance progressed 1780/24000 before restart persisted -> 2868/24000/597500 energy after restart -> /tick rate 1000 to completion 24000/24000 health 300/300 energy 5000000/5000000 completedAt=43492, maintenanceCompletions=1; mission cancel cleaned HQ markers to air; no failed support ticks.
+Client visual: dispos client (Dev) joined disposable server, spectator view screenshot mortar_client_view3.png shows real SW mortar model with no operator/NPC/player attached.
+Performance: production scheduler every 20 ticks; bounded 16 HQ/64 vehicle window/caps; dedicated support metrics lastTickUs=163.9 worstTickUs=8484.6 under accelerated tick stress, failedTicks=0; no large-scale claim.
+Schema: 26 additive migration from 25.
