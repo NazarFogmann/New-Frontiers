@@ -1,6 +1,7 @@
-﻿Final verification at commit 676e765 (fixes on top of c27cc49 implementation/evidence):
-JUnit: 929/929 tests, 144 suites, 0 failures, 0 errors, 0 skipped
-GameTests (fresh isolated worktree g30-const-gt3): 81/81 required tests passed in 2.755 s
+﻿Final verification at commit 175653f (QA residuals fixed on top of 676e765/c27cc49):
+JUnit: 931/931 tests, 144 suites, 0 failures, 0 errors, 0 skipped (14 focused construction tests)
+GameTests (fresh isolated worktree g30-const-gt4): 81/81 required tests passed in 2.900 s
+  (An initial run in the same worktree had one unrelated armoryloadoutdeathrecoveryammodropandmoneyconservation failure; immediate rerun passed 81/81.)
 Licensing: dev errors=0 warnings=0; release errors=0 warnings=0
-Build JAR: newfrontiers-0.1.0.jar bytes=3185353 entries=1025 sha256=96E4D429F5F7DF38DFE64452EF605992DC001DFEB5AED686071AD0890834720F
-Independent QA P1/P2 fixes: blocked retry preserves progress/reservations (no double charge/orphan), terminal request start rejected before mutation, building cap enforced for creation/completion/autonomous choice, BLOCKED projects excluded from scheduler slots and autonomous suppression, footprint rectangle overlap checks, reverse save-order missing prefix repair without re-consumption, orphan autonomous request cleanup, docs/evidence/test counts corrected.
+Build JAR: newfrontiers-0.1.0.jar bytes=3187189 entries=1026 sha256=267EA811C6E56203ED98521280B093BA71D76B0AC57AB53448CCD2B371C02CD8
+Independent QA P1/P2 residuals fixed: reverse save-order recovery now bounded by BLOCKS_PER_PASS and restores only placement-policy-allowed missing/replaceable blocks (refuses altered solid/block-entity positions, blocks safely); BLOCKED projects no longer suppress autonomous need generation or same-building selection; destruction cleanup and request rejection cancel non-terminal BLOCKED projects and release reservations (reject fails safely if cancellation cannot occur); occupancy rectangles cached once per site search and include completed/rotated building footprints; startConstruction throws when executor absent instead of stranding IN_PROGRESS; docs/test counts corrected.
