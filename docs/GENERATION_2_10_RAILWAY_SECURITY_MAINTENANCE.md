@@ -276,7 +276,7 @@ Added original material-accounted facilities with cultural variants:
   - Existing 69 required railway/Create/station/train/physical-cargo GameTests remain green:
     final run **76/76 required GameTests passed** in a fresh disposable runtime worktree
     (`docs/evidence/generation_2_10/gametest_final_summary.txt`).
-- Build/licensing: final `gradlew build validateReleaseLicensing` passed; JAR `newfrontiers-0.1.0.jar`, 3,009,106 bytes, 984 entries, SHA-256 `5338564332EF90C489B37E9E1ADAAD6E381DCA7C61C5EC41C23AD4CEE46BB380` (dev/release license validation errors=0 warnings=0).
+- Build/licensing: final `gradlew build validateReleaseLicensing` passed; JAR `newfrontiers-0.1.0.jar`, 3,010,925 bytes, 984 entries, SHA-256 `99FA27CB85D3C9C1C2260B42E7501A4CF3F01CA2D6731D663AB69F05CC45DB43` (dev/release license validation errors=0 warnings=0).
 
 ### 8.2 Isolated dedicated-server + two real clients
 
