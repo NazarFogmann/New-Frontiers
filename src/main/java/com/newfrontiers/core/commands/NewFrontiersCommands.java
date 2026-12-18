@@ -404,6 +404,9 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("status")
                         .then(Commands.argument("settlement", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::developmentStatus)))
+                .then(Commands.literal("advance")
+                        .then(Commands.argument("project", UuidArgument.uuid())
+                                .executes(NewFrontiersCommands::developmentAdvance)))
                 .then(Commands.literal("cancel")
                         .then(Commands.argument("project", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::developmentCancel)))
@@ -463,6 +466,25 @@ public final class NewFrontiersCommands {
                     + " message=" + project.message()), false);
         }
         return projects.size();
+    }
+
+    private static int developmentAdvance(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        try {
+            UUID projectId = UuidArgument.getUuid(context, "project");
+            var service = com.newfrontiers.construction.SettlementDevelopmentConstructionService.current()
+                    .orElseThrow(() -> new SettlementDataException("development executor not loaded"));
+            var project = service.advanceProject(projectId, source.getServer().overworld().getGameTime());
+            source.sendSuccess(() -> Component.literal(PREFIX + "Development project " + project.id()
+                    + " status=" + project.status() + " origin=" + project.origin().toShortString()
+                    + " rotation=" + project.rotation() + " progress=" + project.blockIndex() + "/"
+                    + project.totalBlocks() + " reserved=" + project.reservedResources()
+                    + " consumed=" + project.consumedResources() + " message=" + project.message()), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Development advance failed: " + e.getMessage()));
+            return 0;
+        }
     }
 
     private static int developmentCancel(CommandContext<CommandSourceStack> context) {
