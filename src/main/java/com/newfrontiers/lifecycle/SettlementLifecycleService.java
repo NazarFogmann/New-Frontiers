@@ -660,6 +660,34 @@ public final class SettlementLifecycleService {
         return forceExtinguish(settlementId, adminAttackerPlayerId, factionId, "");
     }
 
+    /**
+     * Explicit administrative entry point with an explicit cause/attacker faction for runtime
+     * diagnostics and deterministic destruction scenarios. Validates cause/faction combinations
+     * through the liquidation journal.
+     */
+    public int forceDestroy(UUID settlementId, DestructionCause cause, String attackerFactionId,
+                            String pauseAfterState) throws SettlementDataException {
+        if (cause == null || cause == DestructionCause.UNRECORDED_LEGACY) {
+            throw new SettlementDataException("destruction cause is required");
+        }
+        SettlementRecord settlement = data.get(settlementId).orElseThrow();
+        String owner = settlement.factionId() == null ? "" : settlement.factionId().trim();
+        String attacker = attackerFactionId == null ? "" : attackerFactionId.trim();
+        if (cause == DestructionCause.HOSTILE_FACTION) {
+            if (attacker.isBlank() || attacker.equals(owner)) {
+                throw new SettlementDataException("hostile destruction requires an attacking faction distinct from owner");
+            }
+        } else if (!attacker.isBlank()) {
+            throw new SettlementDataException("non-hostile destruction must not specify attacker faction");
+        }
+        causeHints.put(settlementId, new DestructionCauseHint(cause, attacker));
+        try {
+            return forceExtinguishInternal(settlementId, null, attacker, pauseAfterState);
+        } finally {
+            causeHints.remove(settlementId);
+        }
+    }
+
     public int forceExtinguish(UUID settlementId, UUID adminAttackerPlayerId, String factionId,
                                String pauseAfterState) throws SettlementDataException {
         SettlementRecord existingSettlement = data.get(settlementId).orElseThrow();

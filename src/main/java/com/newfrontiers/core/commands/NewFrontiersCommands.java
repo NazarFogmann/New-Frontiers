@@ -367,6 +367,14 @@ public final class NewFrontiersCommands {
                                         .executes(context -> lifecycleAdvance(context,
                                                 IntegerArgumentType.getInteger(context, "steps"))))))
                 .then(Commands.literal("supply").executes(NewFrontiersCommands::lifecycleSupply))
+                .then(Commands.literal("destroy")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .then(Commands.argument("cause", StringArgumentType.word())
+                                        .executes(context -> lifecycleDestroy(context, null))
+                                        .then(Commands.argument("attackerFaction", ResourceLocationArgument.id())
+                                                .executes(context -> lifecycleDestroy(context,
+                                                        ResourceLocationArgument.getId(context, "attackerFaction")
+                                                                .toString()))))))
                 .then(Commands.literal("force-extinct")
                         .then(Commands.argument("settlement", UuidArgument.uuid())
                                 .executes(context -> lifecycleForceExtinct(context, null, null))
@@ -758,6 +766,36 @@ public final class NewFrontiersCommands {
                 + " completedPurchaseSinks=" + report.completedPurchaseSinks()
                 + " estateAccounts=" + data.conquestEstates().size()), false);
         return 1;
+    }
+
+    private static int lifecycleDestroy(CommandContext<CommandSourceStack> context, String attackerFaction) {
+        CommandSourceStack source = context.getSource();
+        if (!source.hasPermission(3)) {
+            source.sendFailure(Component.literal(PREFIX + "Destroy requires administrative permission level 3"));
+            return 0;
+        }
+        var service = lifecycleServiceOrFail(source);
+        if (service == null) return 0;
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        String causeName = StringArgumentType.getString(context, "cause");
+        try {
+            com.newfrontiers.lifecycle.DestructionCause cause =
+                    com.newfrontiers.lifecycle.DestructionCause.require(causeName);
+            int count = service.forceDestroy(settlementId, cause, attackerFaction == null ? "" : attackerFaction, "");
+            var data = settlements().worldData();
+            var pending = data.nonTerminalDestructionFor(settlementId);
+            if (pending.isPresent()) {
+                service.advanceTransaction(pending.get().id(), 16);
+            }
+            source.sendSuccess(() -> Component.literal(PREFIX + "Destruction applied settlement=" + settlementId
+                    + " cause=" + cause + " markedDead=" + count
+                    + " liquidation=" + data.liquidationRecord(settlementId).map(r -> r.state().name())
+                            .orElse("none")), false);
+            return 1;
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(PREFIX + "Destroy failed: " + e.getMessage()));
+            return 0;
+        }
     }
 
     private static int lifecycleForceExtinct(CommandContext<CommandSourceStack> context, String attackerName,
