@@ -32,11 +32,11 @@ completed in this pass.
 ## Verified
 
 - JUnit: 945/945 tests, 146 suites, 0 failures/errors/skipped.
-- GameTests: 89/89 required tests passed in isolated worktree at commit `82bb21f`
+- GameTests: 89/89 required tests passed in isolated worktree at commit `8f066f7`
   (`g31-battlefield-gt1`), including the new real SW firearm combat test.
 - Dev/release licensing: 0 errors/0 warnings.
-- JAR: `newfrontiers-0.1.0.jar`, 3,370,431 bytes, 1,063 entries,
-  SHA-256 `968308705EC3A9344122D5EC3197203CFE906D25678419544AA1E163A9CCB44A`.
+- JAR: `newfrontiers-0.1.0.jar`, 3,372,105 bytes, 1,063 entries,
+  SHA-256 `E9E1566B3E3DE006B5E88B2336994D93DCE0614E27BAB060BE0CAFD287717B3E`.
 
 ## Not verified / limitations
 
