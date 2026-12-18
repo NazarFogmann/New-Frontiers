@@ -541,11 +541,12 @@ public final class FactionWarfareService {
             }
             SettlementRecord target = data.get(campaign.targetSettlementId()).orElse(null);
             if (target == null) {
-                updateCampaign(campaign, CampaignRecord.CampaignStatus.FAILED, now, "target settlement missing");
-                for (UUID formationId : campaign.formationIds()) {
-                    data.militaryFormation(formationId).ifPresent(formation -> disband(formation, now,
-                            "target settlement missing"));
-                }
+                failCampaign(campaign, now, "STRATEGIC_DEFEAT", "target settlement missing");
+                continue;
+            }
+            if (data.isSettlementDestroyed(target.id()) || data.isSettlementLiquidating(target.id())) {
+                failCampaign(campaign, now, "STRATEGIC_DEFEAT",
+                        "target settlement destroyed or liquidating before capture");
                 continue;
             }
             ServerLevel level = server == null ? null : server.getLevel(campaign.dimension());
