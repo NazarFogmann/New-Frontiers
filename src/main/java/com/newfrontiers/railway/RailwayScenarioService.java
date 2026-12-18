@@ -248,7 +248,9 @@ public final class RailwayScenarioService {
         for (int offset = 0; offset < LENGTH; offset++) {
             BlockPos rail = base.offset(offset, 0, 0);
             for (int dz = -1; dz <= 2; dz++) {
-                for (int dy = 1; dy <= 4; dy++) {
+                for (int dy = 0; dy <= 4; dy++) {
+                    // Clear the full station/port/rail strip at ground level so the explicitly
+                    // authored debug scenario never collides with terrain or tree blocks.
                     level.setBlockAndUpdate(rail.offset(0, dy, dz), air);
                 }
                 level.setBlockAndUpdate(rail.offset(0, -1, dz), stone);
