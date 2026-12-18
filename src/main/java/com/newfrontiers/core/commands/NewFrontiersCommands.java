@@ -183,11 +183,10 @@ public final class NewFrontiersCommands {
                 .then(tradecaravanNode())
                 .then(walletNode())
                 .then(militaryNode())
-                .then(com.newfrontiers.warfare.FactionWarfareCommands.node())
+                .then(com.newfrontiers.warfare.FactionWarfareCommands.attach(warfareNode()))
                 .then(urbanNode())
                 .then(marketNode())
                 .then(regionalNode())
-                .then(warfareNode())
                 .then(operationsNode())
                 .then(com.newfrontiers.production.ProductionCommands.node())
                 .then(diagnosticsNode()));

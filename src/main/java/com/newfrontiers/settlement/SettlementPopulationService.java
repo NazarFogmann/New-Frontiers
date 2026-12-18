@@ -239,8 +239,9 @@ public class SettlementPopulationService {
         java.util.Set<UUID> mobilized = com.newfrontiers.warfare.FactionWarfareService.current()
                 .map(service -> service.mobilizedNpcIds(settlementId))
                 .orElse(java.util.Set.of());
-        assigned.removeAll(mobilized);
-        return assigned.size();
+        int mobilizedCount = (int) mobilized.stream()
+                .filter(id -> data.npc(id).map(NpcRecord::isAlive).orElse(false)).count();
+        return Math.max(0, assigned.size() - mobilizedCount);
     }
 
     public int unavailableWorkforce(UUID settlementId) {

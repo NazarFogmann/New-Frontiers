@@ -143,6 +143,7 @@ public final class FactionWarfareService {
         try {
             evaluateWars(now);
             advanceCampaigns(now);
+            reconcileFormationCasualties(now);
             concludeWars(now);
         } finally {
             lastTickNanos = Math.max(0L, System.nanoTime() - started);
@@ -197,7 +198,7 @@ public final class FactionWarfareService {
 
     private boolean hasActiveWar(ResourceLocation a, ResourceLocation b) {
         return data.wars().stream().anyMatch(w ->
-                w.status() == WarRecord.WarStatus.ACTIVE || w.status() == WarRecord.WarStatus.DECLARED
+                (w.status() == WarRecord.WarStatus.ACTIVE || w.status() == WarRecord.WarStatus.DECLARED)
                         && ((w.aggressorFaction().equals(a) && w.defenderFaction().equals(b))
                                 || (w.aggressorFaction().equals(b) && w.defenderFaction().equals(a))));
     }
@@ -288,6 +289,8 @@ public final class FactionWarfareService {
             });
         } catch (RuntimeException ignored) {
         }
+        ensureFactionRelation(attacker, defender, FactionRelationRecord.RelationState.WAR, -100, warId,
+                now, "war declared");
         CampaignRecord campaign = new CampaignRecord(UUID.randomUUID(), warId, attacker, defender,
                 CampaignRecord.CampaignType.CAPTURE_SETTLEMENT, CampaignRecord.CampaignStatus.PLANNING,
                 target.id(), null, null, target.dimension(), target.center(),
@@ -350,6 +353,7 @@ public final class FactionWarfareService {
                 continue;
             }
             if (!vehicle.settlementId().equals(homeSettlementId)) continue;
+            if (vehicleAssigned(vehicle.id())) continue;
             vehicles.add(vehicle.id());
         }
         List<UUID> artillery = new ArrayList<>();
@@ -359,6 +363,7 @@ public final class FactionWarfareService {
                 continue;
             }
             if (!vehicle.settlementId().equals(homeSettlementId)) continue;
+            if (vehicleAssigned(vehicle.id())) continue;
             artillery.add(vehicle.id());
         }
         MilitaryFormationRecord formation = new MilitaryFormationRecord(UUID.randomUUID(), faction,
@@ -370,6 +375,39 @@ public final class FactionWarfareService {
         return formation;
     }
 
+    private boolean vehicleAssigned(UUID vehicleId) {
+        if (vehicleId == null) return false;
+        for (MilitaryFormationRecord formation : data.militaryFormations()) {
+            if (formation.status() == MilitaryFormationRecord.FormationStatus.DISBANDED
+                    || formation.status() == MilitaryFormationRecord.FormationStatus.DESTROYED) {
+                continue;
+            }
+            if (formation.vehicleIds().contains(vehicleId) || formation.artilleryIds().contains(vehicleId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void ensureFactionRelation(ResourceLocation a, ResourceLocation b,
+            FactionRelationRecord.RelationState state, int score, UUID warId, long now, String reason) {
+        if (a == null || b == null || a.equals(b)) return;
+        FactionRelationRecord existing = data.factionRelations().stream()
+                .filter(r -> (r.blocA().equals(a) && r.blocB().equals(b))
+                        || (r.blocA().equals(b) && r.blocB().equals(a)))
+                .findFirst().orElse(null);
+        try {
+            if (existing == null) {
+                data.addFactionRelation(new FactionRelationRecord(UUID.randomUUID(), a, b, state, score, warId,
+                        now, reason));
+            } else {
+                data.updateFactionRelation(new FactionRelationRecord(existing.id(), a, b, state, score, warId,
+                        now, reason));
+            }
+        } catch (SettlementDataException ignored) {
+        }
+    }
+
     private Set<UUID> mobilizedNpcIds() {
         Set<UUID> result = new java.util.HashSet<>();
         for (MilitaryFormationRecord formation : data.militaryFormations()) {
@@ -378,7 +416,10 @@ public final class FactionWarfareService {
                 continue;
             }
             for (MilitaryFormationRecord.FormationMember member : formation.members()) {
-                result.add(member.npcId());
+                NpcRecord npc = data.npc(member.npcId()).orElse(null);
+                if (npc != null && npc.isAlive()) {
+                    result.add(member.npcId());
+                }
             }
         }
         return result;
@@ -394,6 +435,10 @@ public final class FactionWarfareService {
             SettlementRecord target = data.get(campaign.targetSettlementId()).orElse(null);
             if (target == null) {
                 updateCampaign(campaign, CampaignRecord.CampaignStatus.FAILED, now, "target settlement missing");
+                for (UUID formationId : campaign.formationIds()) {
+                    data.militaryFormation(formationId).ifPresent(formation -> disband(formation, now,
+                            "target settlement missing"));
+                }
                 continue;
             }
             ServerLevel level = server == null ? null : server.getLevel(campaign.dimension());
@@ -499,6 +544,64 @@ public final class FactionWarfareService {
                     campaign.retryAfterTick(), progress, campaign.occupationRequiredTicks(),
                     campaign.createdTick(), now, campaign.completedTick(), campaign.outcome(), message));
         } catch (SettlementDataException ignored) {
+        }
+    }
+
+    private void reconcileFormationCasualties(long now) {
+        for (MilitaryFormationRecord formation : new ArrayList<>(data.militaryFormations())) {
+            if (formation.status() == MilitaryFormationRecord.FormationStatus.DISBANDED
+                    || formation.status() == MilitaryFormationRecord.FormationStatus.DESTROYED) {
+                continue;
+            }
+            boolean changed = false;
+            List<MilitaryFormationRecord.FormationMember> remaining = new ArrayList<>();
+            int casualties = formation.casualties();
+            for (MilitaryFormationRecord.FormationMember member : formation.members()) {
+                NpcRecord npc = data.npc(member.npcId()).orElse(null);
+                if (npc == null || !npc.isAlive()) {
+                    casualties++;
+                    changed = true;
+                } else {
+                    remaining.add(member);
+                }
+            }
+            int lostVehicles = formation.lostVehicles();
+            List<UUID> remainingVehicles = new ArrayList<>();
+            for (UUID vehicleId : formation.vehicleIds()) {
+                MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
+                if (vehicle == null || vehicle.status() == MilitaryVehicleRecord.Status.DEAD
+                        || vehicle.status() == MilitaryVehicleRecord.Status.DECOMMISSIONED) {
+                    lostVehicles++;
+                    changed = true;
+                } else {
+                    remainingVehicles.add(vehicleId);
+                }
+            }
+            List<UUID> remainingArtillery = new ArrayList<>();
+            for (UUID artilleryId : formation.artilleryIds()) {
+                MilitaryVehicleRecord vehicle = data.militaryVehicle(artilleryId).orElse(null);
+                if (vehicle == null || vehicle.status() == MilitaryVehicleRecord.Status.DEAD
+                        || vehicle.status() == MilitaryVehicleRecord.Status.DECOMMISSIONED) {
+                    lostVehicles++;
+                    changed = true;
+                } else {
+                    remainingArtillery.add(artilleryId);
+                }
+            }
+            if (!changed) continue;
+            MilitaryFormationRecord.FormationStatus next = remaining.isEmpty() && remainingVehicles.isEmpty()
+                    && remainingArtillery.isEmpty()
+                    ? MilitaryFormationRecord.FormationStatus.DESTROYED
+                    : formation.status();
+            try {
+                data.updateMilitaryFormation(new MilitaryFormationRecord(formation.id(), formation.factionId(),
+                        formation.homeSettlementId(), formation.type(), next, remaining, remainingVehicles,
+                        remainingArtillery, formation.currentCommand(), formation.currentCampaignId(),
+                        formation.targetSettlementId(), formation.targetPosition(), casualties,
+                        lostVehicles, formation.createdTick(), Math.max(now, formation.updatedTick()),
+                        "casualties reconciled"));
+            } catch (SettlementDataException ignored) {
+            }
         }
     }
 
@@ -611,7 +714,7 @@ public final class FactionWarfareService {
 
     private void concludeWars(long now) {
         for (WarRecord war : data.wars()) {
-            if (war.status() == WarRecord.WarStatus.ENDED) continue;
+            if (war.status() == WarRecord.WarStatus.ENDED || war.status() == WarRecord.WarStatus.CEASEFIRE) continue;
             List<CampaignRecord> campaigns = war.campaignIds().stream()
                     .map(data::campaign).flatMap(Optional::stream).toList();
             if (campaigns.isEmpty()) continue;
@@ -621,14 +724,37 @@ public final class FactionWarfareService {
                             || c.status() == CampaignRecord.CampaignStatus.ENGAGING
                             || c.status() == CampaignRecord.CampaignStatus.SECURING
                             || c.status() == CampaignRecord.CampaignStatus.PLANNING
-                            || c.status() == CampaignRecord.CampaignStatus.WAITING_FOR_LOADED_AREA);
+                            || c.status() == CampaignRecord.CampaignStatus.WAITING_FOR_LOADED_AREA
+                            || c.status() == CampaignRecord.CampaignStatus.PAUSED);
             if (anyActive) continue;
             boolean completed = campaigns.stream().anyMatch(c -> c.status() == CampaignRecord.CampaignStatus.COMPLETED);
-            WarRecord.WarStatus next = completed ? WarRecord.WarStatus.ENDED : WarRecord.WarStatus.ENDED;
             String outcome = completed ? "OBJECTIVES_COMPLETED" : "STRATEGIC_DEFEAT";
             try {
                 data.updateWar(new WarRecord(war.id(), war.aggressorFaction(), war.defenderFaction(), war.cause(),
-                        next, war.startTick(), now, war.campaignIds(), outcome, now, "war concluded"));
+                        WarRecord.WarStatus.ENDED, war.startTick(), now, war.campaignIds(), outcome, now,
+                        "war concluded"));
+                for (UUID campaignId : war.campaignIds()) {
+                    data.campaign(campaignId).ifPresent(c -> {
+                        if (c.status() != CampaignRecord.CampaignStatus.COMPLETED
+                                && c.status() != CampaignRecord.CampaignStatus.CANCELLED) {
+                            try {
+                                data.updateCampaign(new CampaignRecord(c.id(), c.warId(), c.attackerFaction(),
+                                        c.defenderFaction(), c.type(), CampaignRecord.CampaignStatus.FAILED,
+                                        c.targetSettlementId(), c.targetOutpostId(), c.targetFormationId(),
+                                        c.dimension(), c.objective(), c.formationIds(), c.attempt(),
+                                        c.retryAfterTick(), c.occupationProgressTicks(),
+                                        c.occupationRequiredTicks(), c.createdTick(), now, now,
+                                        "STRATEGIC_DEFEAT", "war concluded without objectives"));
+                            } catch (SettlementDataException ignored) {
+                            }
+                        }
+                    });
+                }
+                for (MilitaryFormationRecord formation : new ArrayList<>(data.militaryFormations())) {
+                    if (formation.currentCampaignId() != null && war.campaignIds().contains(formation.currentCampaignId())) {
+                        disband(formation, now, "war concluded");
+                    }
+                }
                 if (completed) {
                     com.newfrontiers.politics.DiplomacyService.current().ifPresent(service -> {
                         try {
@@ -637,6 +763,9 @@ public final class FactionWarfareService {
                         }
                     });
                 }
+                ensureFactionRelation(war.aggressorFaction(), war.defenderFaction(),
+                        FactionRelationRecord.RelationState.NEUTRAL, completed ? 0 : -20, war.id(), now,
+                        completed ? "peace after objectives" : "war ended without objectives");
             } catch (SettlementDataException ignored) {
             }
         }
@@ -665,6 +794,19 @@ public final class FactionWarfareService {
             return;
         }
         updateCampaign(campaign, CampaignRecord.CampaignStatus.CANCELLED, now, "cancelled");
+        for (BattleRecord battle : new ArrayList<>(data.battles())) {
+            if (campaignId.equals(battle.campaignId()) && battle.status() != BattleRecord.BattleStatus.RESOLVED
+                    && battle.status() != BattleRecord.BattleStatus.CANCELLED) {
+                try {
+                    data.updateBattle(new BattleRecord(battle.id(), battle.campaignId(),
+                            battle.attackerFaction(), battle.defenderFaction(), BattleRecord.BattleStatus.CANCELLED,
+                            battle.dimension(), battle.center(), battle.radius(), battle.formationIds(),
+                            battle.forwardHeadquartersId(), battle.startTick(), now, now, "CANCELLED",
+                            "campaign cancelled"));
+                } catch (SettlementDataException ignored) {
+                }
+            }
+        }
         for (UUID formationId : campaign.formationIds()) {
             data.militaryFormation(formationId).ifPresent(formation -> disband(formation, now, "campaign cancelled"));
         }
@@ -685,6 +827,8 @@ public final class FactionWarfareService {
             } catch (SettlementDataException ignored) {
             }
         });
+        ensureFactionRelation(war.aggressorFaction(), war.defenderFaction(),
+                FactionRelationRecord.RelationState.CEASEFIRE, -25, war.id(), now, "ceasefire");
     }
 
     public void peace(UUID warId, long now) throws SettlementDataException {
@@ -702,6 +846,8 @@ public final class FactionWarfareService {
             } catch (SettlementDataException ignored) {
             }
         });
+        ensureFactionRelation(war.aggressorFaction(), war.defenderFaction(),
+                FactionRelationRecord.RelationState.NEUTRAL, 0, war.id(), now, "peace");
     }
 
     public void prepareSettlementDeletion(UUID settlementId) throws SettlementDataException {
@@ -711,9 +857,35 @@ public final class FactionWarfareService {
                 disband(formation, now(), "home settlement deleted");
             }
         }
+        java.util.Set<UUID> removedCampaigns = new java.util.HashSet<>();
         for (CampaignRecord campaign : new ArrayList<>(data.campaigns())) {
             if (settlementId.equals(campaign.targetSettlementId())) {
                 cancelCampaign(campaign.id(), now());
+                removedCampaigns.add(campaign.id());
+            }
+        }
+        for (BattleRecord battle : new ArrayList<>(data.battles())) {
+            if (removedCampaigns.contains(battle.campaignId())) {
+                try {
+                    data.updateBattle(new BattleRecord(battle.id(), battle.campaignId(),
+                            battle.attackerFaction(), battle.defenderFaction(),
+                            BattleRecord.BattleStatus.CANCELLED, battle.dimension(), battle.center(),
+                            battle.radius(), battle.formationIds(), battle.forwardHeadquartersId(),
+                            battle.startTick(), now(), battle.endedTick() == 0L ? now() : battle.endedTick(),
+                            "CANCELLED", "target settlement deleted"));
+                } catch (SettlementDataException ignored) {
+                }
+            }
+        }
+        for (WarRecord war : new ArrayList<>(data.wars())) {
+            if (!war.campaignIds().isEmpty() && removedCampaigns.containsAll(war.campaignIds())
+                    && data.war(war.id()).isPresent()) {
+                try {
+                    data.updateWar(new WarRecord(war.id(), war.aggressorFaction(), war.defenderFaction(),
+                            war.cause(), WarRecord.WarStatus.ENDED, war.startTick(), now(),
+                            war.campaignIds(), "STRATEGIC_DEFEAT", now(), "target settlement deleted"));
+                } catch (SettlementDataException ignored) {
+                }
             }
         }
     }

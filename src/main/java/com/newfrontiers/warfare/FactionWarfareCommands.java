@@ -35,10 +35,10 @@ public final class FactionWarfareCommands {
         return service;
     }
 
-    public static LiteralArgumentBuilder<CommandSourceStack> node() {
-        return Commands.literal("warfare")
-                .requires(FactionWarfareCommands::hasPermission)
-                .then(Commands.literal("status").executes(FactionWarfareCommands::status))
+    public static LiteralArgumentBuilder<CommandSourceStack> attach(
+            LiteralArgumentBuilder<CommandSourceStack> node) {
+        return node
+                .then(Commands.literal("summary").executes(FactionWarfareCommands::status))
                 .then(Commands.literal("relation")
                         .then(Commands.literal("list").executes(FactionWarfareCommands::relationList))
                         .then(Commands.literal("inspect")
