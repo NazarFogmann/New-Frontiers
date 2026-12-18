@@ -75,6 +75,8 @@ public class SettlementTradeService {
         if (source.equals(destination)) {
             throw new SettlementDataException("trade source and destination must differ");
         }
+        requireUnlocked(source);
+        requireUnlocked(destination);
         if (itemId == null || itemId.isBlank()) {
             throw new SettlementDataException("trade item is required");
         }
@@ -107,6 +109,13 @@ public class SettlementTradeService {
         return record;
     }
 
+    private void requireUnlocked(UUID settlementId) throws SettlementDataException {
+        if (settlementId != null && data.isSettlementLiquidating(settlementId)) {
+            throw new SettlementDataException("settlement economy is locked for destruction/liquidation: "
+                    + settlementId);
+        }
+    }
+
     public SettlementTradeRecord proposeTrade(UUID source, UUID destination, String itemId, long quantity,
             long currency, long tick) throws SettlementDataException {
         return propose(source, destination, itemId, quantity, currency, tick);
@@ -115,6 +124,8 @@ public class SettlementTradeService {
     public SettlementTradeRecord reserve(UUID tradeId, long tick) throws SettlementDataException {
         SettlementTradeRecord record = data.tradeRecord(tradeId)
                 .orElseThrow(() -> new SettlementDataException("unknown trade: " + tradeId));
+        requireUnlocked(record.sourceSettlementId());
+        requireUnlocked(record.destinationSettlementId());
         if (record.status() == SettlementTradeRecord.Status.DELIVERED
                 || record.status() == SettlementTradeRecord.Status.CANCELLED
                 || record.status() == SettlementTradeRecord.Status.FAILED
@@ -138,6 +149,8 @@ public class SettlementTradeService {
     public SettlementTradeRecord dispatch(UUID tradeId, long tick) throws SettlementDataException {
         SettlementTradeRecord record = data.tradeRecord(tradeId)
                 .orElseThrow(() -> new SettlementDataException("unknown trade: " + tradeId));
+        requireUnlocked(record.sourceSettlementId());
+        requireUnlocked(record.destinationSettlementId());
         if (record.status() == SettlementTradeRecord.Status.IN_TRANSIT
                 || record.status() == SettlementTradeRecord.Status.DELIVERED) {
             return record;
@@ -182,6 +195,8 @@ public class SettlementTradeService {
     public SettlementTradeRecord deliver(UUID tradeId, long tick) throws SettlementDataException {
         SettlementTradeRecord record = data.tradeRecord(tradeId)
                 .orElseThrow(() -> new SettlementDataException("unknown trade: " + tradeId));
+        requireUnlocked(record.sourceSettlementId());
+        requireUnlocked(record.destinationSettlementId());
         if (record.status() == SettlementTradeRecord.Status.DELIVERED) {
             return record;
         }

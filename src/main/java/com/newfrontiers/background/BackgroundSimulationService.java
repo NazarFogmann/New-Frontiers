@@ -209,6 +209,9 @@ public final class BackgroundSimulationService {
     }
 
     private void processSettlement(SettlementRecord record, long now) throws SettlementDataException {
+        if (data.isSettlementLiquidating(record.id())) {
+            return;
+        }
         boolean activeNow = activeTest.test(record);
         SettlementSimState state = data.backgroundState(record.id()).orElse(null);
         if (state == null) {

@@ -61,6 +61,8 @@ public final class LivingSettlementScheduler {
         long tick = clock == null ? dueTick : Math.max(0L, clock.getAsLong());
         NewFrontiersWorldData data = settlements.worldData();
         if (data == null) return;
+        com.newfrontiers.lifecycle.SettlementLiquidationService.current()
+                .ifPresent(service -> service.processPending(tick));
         for (UUID settlementId : data.settlements().stream().map(com.newfrontiers.settlement.SettlementRecord::id).toList()) {
             try {
                 try { SettlementPopulationService.load(settlements).syncPopulation(settlementId, tick); }

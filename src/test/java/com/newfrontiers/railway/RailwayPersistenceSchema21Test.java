@@ -157,7 +157,7 @@ class RailwayPersistenceSchema21Test {
         assertTrue(loaded.isWritable());
         assertTrue(loaded.wasMigrated());
         assertEquals(20, loaded.migratedFromVersion());
-        assertEquals(22, loaded.schemaVersion());
+        assertEquals(23, loaded.schemaVersion());
         assertTrue(loaded.isDirty());
         assertEquals(town, loaded.get(town.id()).orElseThrow());
         assertEquals(station, loaded.railwayStation(station.id()).orElseThrow());
@@ -172,7 +172,7 @@ class RailwayPersistenceSchema21Test {
         assertEquals(0, loaded.rejectedCount());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(22, saved.getInt("schemaVersion"));
+        assertEquals(23, saved.getInt("schemaVersion"));
         for (String key : List.of("railwayInfrastructures", "railwayIncidents",
                 "railwayMaintenances", "railwayPatrols")) {
             assertTrue(saved.contains(key, Tag.TAG_LIST), key);
@@ -181,7 +181,7 @@ class RailwayPersistenceSchema21Test {
 
         NewFrontiersWorldData reloaded = NewFrontiersWorldData.load(saved.copy(), null);
         assertFalse(reloaded.wasMigrated());
-        assertEquals(22, reloaded.schemaVersion());
+        assertEquals(23, reloaded.schemaVersion());
         assertEquals(station, reloaded.railwayStation(station.id()).orElseThrow());
         assertEquals(segment, reloaded.railwaySegment(segment.id()).orElseThrow());
         assertEquals(tariff, reloaded.railwayTariffReservation(tariff.id()).orElseThrow());

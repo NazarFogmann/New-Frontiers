@@ -1086,6 +1086,9 @@ public final class ProductionSiteService {
 
     private ProductionSiteRecord processDays(ProductionSiteRecord site, ProductionDefinition definition,
             int workers, long currentDay, long nowTick) throws SettlementDataException {
+        if (site.ownerSettlementId() != null && data.isSettlementLiquidating(site.ownerSettlementId())) {
+            return site;
+        }
         long last = site.lastProcessedDay();
         if (last >= currentDay) {
             return site;
@@ -1239,6 +1242,7 @@ public final class ProductionSiteService {
         if (site.lastProcessedDay() <= site.lastTransferDay()) return;
         long day = Math.max(site.lastProcessedDay(), 0L);
         UUID ownerId = site.ownerSettlementId();
+        if (ownerId != null && data.isSettlementLiquidating(ownerId)) return;
         SettlementRecord owner = ownerId == null ? null : data.get(ownerId).orElse(null);
         String territory = TerritoryBoundary.ownerAt(owners, site.position().getX() >> 4,
                 site.position().getZ() >> 4);

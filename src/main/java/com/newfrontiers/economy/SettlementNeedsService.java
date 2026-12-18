@@ -200,6 +200,9 @@ public class SettlementNeedsService {
     }
 
     public SettlementNeedsState consumeFood(UUID settlementId, long tick) {
+        if (data.isSettlementLiquidating(settlementId)) {
+            return needsState(settlementId).orElse(ensure(settlementId, tick));
+        }
         String key = "settlement-needs:consume:" + settlementId + ":" + tick;
         if (data.isOperationApplied(key)) {
             return needsState(settlementId).orElse(ensure(settlementId, tick));

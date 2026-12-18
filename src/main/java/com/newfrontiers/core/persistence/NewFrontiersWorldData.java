@@ -30,6 +30,8 @@ import com.newfrontiers.lifecycle.ConquestEstateAccount;
 import com.newfrontiers.lifecycle.DestructionTransaction;
 import com.newfrontiers.lifecycle.SettlementDestructionHistory;
 import com.newfrontiers.lifecycle.SettlementLifecycleRecord;
+import com.newfrontiers.lifecycle.SettlementLiquidationRecord;
+import com.newfrontiers.lifecycle.SettlementLiquidationState;
 import com.newfrontiers.lifecycle.SettlementLifecycleState;
 import com.newfrontiers.infrastructure.InfrastructureProject;
 import com.newfrontiers.infrastructure.InfrastructureRecord;
@@ -108,7 +110,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 22;
+    public static final int CURRENT_SCHEMA_VERSION = 23;
     public static final int MAX_RAILWAY_INFRASTRUCTURES = 2048;
     public static final int MAX_RAILWAY_INCIDENTS = 1024;
     public static final int MAX_RAILWAY_MAINTENANCES = 512;
@@ -132,6 +134,7 @@ public final class NewFrontiersWorldData extends SavedData {
     public static final int MAX_SETTLEMENT_TRADE_RECORDS = 4096;
     public static final int MAX_SETTLEMENT_DEVELOPMENT_REQUESTS = 4096;
     public static final int MAX_SETTLEMENT_ECONOMIC_HEALTH_STATES = 4096;
+    public static final int MAX_SETTLEMENT_LIQUIDATION_RECORDS = 4096;
     /** Operation receipt prefix marking a rejected lifecycle record for a loaded settlement. */
     public static final String LIFECYCLE_QUARANTINE_PREFIX = "lifecycle-quarantine:";
     public static final String LIFECYCLE_QUARANTINE_KIND = "lifecycle-quarantine";
@@ -227,6 +230,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_SETTLEMENT_TRADE_RECORDS = "settlementTradeRecords";
     private static final String TAG_SETTLEMENT_DEVELOPMENT_REQUESTS = "settlementDevelopmentRequests";
     private static final String TAG_SETTLEMENT_ECONOMIC_HEALTH_STATES = "settlementEconomicHealthStates";
+    private static final String TAG_SETTLEMENT_LIQUIDATION_RECORDS = "settlementLiquidationRecords";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -256,7 +260,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(18, NewFrontiersWorldData::migrateV18ToV19),
             Map.entry(19, NewFrontiersWorldData::migrateV19ToV20),
             Map.entry(20, NewFrontiersWorldData::migrateV20ToV21),
-            Map.entry(21, NewFrontiersWorldData::migrateV21ToV22));
+            Map.entry(21, NewFrontiersWorldData::migrateV21ToV22),
+            Map.entry(22, NewFrontiersWorldData::migrateV22ToV23));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -301,6 +306,7 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, SettlementTradeRecord> settlementTradeRecords = new LinkedHashMap<>();
     private final Map<UUID, SettlementDevelopmentRequest> settlementDevelopmentRequests = new LinkedHashMap<>();
     private final Map<UUID, SettlementEconomicHealthState> settlementEconomicHealthStates = new LinkedHashMap<>();
+    private final Map<UUID, SettlementLiquidationRecord> settlementLiquidationRecords = new LinkedHashMap<>();
     private int productionSchedulerCursor;
     private final Map<UUID, Boolean> protectionBypasses = new LinkedHashMap<>();
     private final List<AttackContribution> attackContributions = new ArrayList<>();
@@ -484,11 +490,16 @@ public final class NewFrontiersWorldData extends SavedData {
         readTradeCaravanStores(tag);
         boolean productionRepaired = readProductionStores(tag);
         boolean livingSettlementRepaired = readLivingSettlementStores(tag);
+        boolean liquidationRepaired = readLiquidationRecords(tag);
+        for (SettlementLiquidationRecord liquidation : settlementLiquidationRecords.values()) {
+            SettlementEconomy liquidationEconomy = economies.get(liquidation.settlementId());
+            if (liquidationEconomy != null) liquidationEconomy.ledger().lock();
+        }
         boolean legacyFuelMigrated = migrateLegacyFuelPayloads();
         boolean retentionTrimmed = trimRetentionStores();
         boolean trimmedAudits = readSettlementDeletionAudits(tag);
         boolean repaired = quarantinesChanged || lifecycleMarkerChanged || retentionTrimmed
-                || productionRepaired || livingSettlementRepaired || legacyFuelMigrated;
+                || productionRepaired || livingSettlementRepaired || liquidationRepaired || legacyFuelMigrated;
         repaired |= repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         repaired |= trimmedAudits;
@@ -1994,6 +2005,17 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
+    /**
+     * Real 22->23 migration: preserve every record and add the empty durable settlement
+     * liquidation journal store. Existing worlds have no destroyed-settlement journal entries.
+     */
+    private static CompoundTag migrateV22ToV23(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_SETTLEMENT_LIQUIDATION_RECORDS);
+        migrated.putInt(TAG_SCHEMA_VERSION, 23);
+        return migrated;
+    }
+
     private static boolean isLegacyFuelSiteTag(CompoundTag site) {
         String type = site.contains("typeId", Tag.TAG_STRING) ? site.getString("typeId") : "";
         String building = site.contains("buildingId", Tag.TAG_STRING) ? site.getString("buildingId") : "";
@@ -2512,6 +2534,7 @@ public final class NewFrontiersWorldData extends SavedData {
         saveHardeningStores(root);
         saveProductionStores(root);
         saveLivingSettlementStores(root);
+        saveLiquidationStores(root);
         saveRailwaySecurityStores(root);
 
         ListTag rejectedList = new ListTag();
@@ -4438,6 +4461,41 @@ public final class NewFrontiersWorldData extends SavedData {
     }
     public Optional<SettlementDevelopmentRequest> removeSettlementDevelopmentRequest(UUID id) throws SettlementDataException { return removeDevelopmentRequest(id); }
 
+    public List<SettlementLiquidationRecord> liquidationRecords() { return List.copyOf(settlementLiquidationRecords.values()); }
+    public Optional<SettlementLiquidationRecord> liquidationRecord(UUID settlementId) { return settlementId == null ? Optional.empty() : Optional.ofNullable(settlementLiquidationRecords.get(settlementId)); }
+    public boolean hasLiquidationRecord(UUID settlementId) { return settlementId != null && settlementLiquidationRecords.containsKey(settlementId); }
+    public boolean isSettlementLiquidating(UUID settlementId) { return hasLiquidationRecord(settlementId); }
+    public void addLiquidationRecord(SettlementLiquidationRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) throw new SettlementDataException("liquidation record must not be null");
+        if (!settlements.containsKey(record.settlementId())) throw new SettlementDataException("liquidation record references unknown settlement " + record.settlementId());
+        if (settlementLiquidationRecords.containsKey(record.settlementId())) throw new SettlementDataException("liquidation record already exists: " + record.settlementId());
+        if (settlementLiquidationRecords.size() >= MAX_SETTLEMENT_LIQUIDATION_RECORDS) throw new SettlementDataException("liquidation record limit reached");
+        settlementLiquidationRecords.put(record.settlementId(), record);
+        markDirty();
+    }
+    public void updateLiquidationRecord(SettlementLiquidationRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !settlementLiquidationRecords.containsKey(record.settlementId())) throw new SettlementDataException("unknown liquidation record");
+        SettlementLiquidationRecord previous = settlementLiquidationRecords.get(record.settlementId());
+        if (previous != null && !previous.operationId().equals(record.operationId())) throw new SettlementDataException("liquidation operation id is immutable");
+        if (previous != null && !previous.snapshotChecksum().equals(record.snapshotChecksum())) throw new SettlementDataException("liquidation snapshot checksum is immutable");
+        settlementLiquidationRecords.put(record.settlementId(), record);
+        markDirty();
+    }
+    public Optional<SettlementLiquidationRecord> removeLiquidationRecord(UUID settlementId) throws SettlementDataException {
+        ensureWritable();
+        SettlementLiquidationRecord removed = settlementId == null ? null : settlementLiquidationRecords.remove(settlementId);
+        if (removed != null) markDirty();
+        return Optional.ofNullable(removed);
+    }
+    public void updateEconomyDuringLiquidation(SettlementEconomy economy) throws SettlementDataException {
+        ensureWritable();
+        if (economy == null || !settlements.containsKey(economy.settlementId())) throw new SettlementDataException("economy references unknown settlement");
+        if (economyQuarantines.containsKey(economy.settlementId())) throw new SettlementDataException("settlement economy is quarantined for " + economy.settlementId());
+        economies.put(economy.settlementId(), economy);
+        markDirty();
+    }
     public List<SettlementEconomicHealthState> economicHealthStates() { return List.copyOf(settlementEconomicHealthStates.values()); }
     public List<SettlementEconomicHealthState> settlementEconomicHealthStates() { return economicHealthStates(); }
     public Optional<SettlementEconomicHealthState> economicHealthState(UUID id) { return id == null ? Optional.empty() : Optional.ofNullable(settlementEconomicHealthStates.get(id)); }
@@ -5125,6 +5183,7 @@ public final class NewFrontiersWorldData extends SavedData {
         if (settlementDemandStates.remove(id) != null) removed++;
         if (settlementMarketPriceStates.remove(id) != null) removed++;
         if (settlementEconomicHealthStates.remove(id) != null) removed++;
+        if (settlementLiquidationRecords.remove(id) != null) removed++;
         int beforeTrade = settlementTradeRecords.size();
         settlementTradeRecords.values().removeIf(r -> id.equals(r.sourceSettlementId()) || id.equals(r.destinationSettlementId()));
         removed += beforeTrade - settlementTradeRecords.size();
@@ -5250,6 +5309,10 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         if (economyQuarantines.containsKey(economy.settlementId())) {
             throw new SettlementDataException("settlement economy is quarantined for "
+                    + economy.settlementId());
+        }
+        if (settlementLiquidationRecords.containsKey(economy.settlementId())) {
+            throw new SettlementDataException("settlement economy is locked for destruction/liquidation: "
                     + economy.settlementId());
         }
         economies.put(economy.settlementId(), economy);
@@ -5981,6 +6044,41 @@ public final class NewFrontiersWorldData extends SavedData {
             changed[0] = true;
         }
         return changed[0];
+    }
+
+    private boolean readLiquidationRecords(CompoundTag tag) {
+        final boolean[] changed = {false};
+        int rejectedBefore = rejected.size();
+        forEachCompound(tag.get(TAG_SETTLEMENT_LIQUIDATION_RECORDS), raw -> {
+            try {
+                SettlementLiquidationRecord record = SettlementLiquidationRecord.fromTag(raw);
+                if (!settlements.containsKey(record.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "liquidation record references unknown settlement " + record.settlementId()));
+                    return;
+                }
+                if (settlementLiquidationRecords.containsKey(record.settlementId())) {
+                    rejected.add(new RejectedRecord(raw, "duplicate liquidation record " + record.settlementId()));
+                    return;
+                }
+                if (settlementLiquidationRecords.size() >= MAX_SETTLEMENT_LIQUIDATION_RECORDS) {
+                    rejected.add(new RejectedRecord(raw, "liquidation record cap exceeded"));
+                    return;
+                }
+                settlementLiquidationRecords.put(record.settlementId(), record);
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed liquidation record: " + e.getMessage()));
+            }
+        });
+        if (rejected.size() > rejectedBefore) changed[0] = true;
+        return changed[0];
+    }
+
+    private void saveLiquidationStores(CompoundTag root) {
+        ListTag list = new ListTag();
+        for (SettlementLiquidationRecord record : settlementLiquidationRecords.values()) {
+            list.add(record.toTag());
+        }
+        root.put(TAG_SETTLEMENT_LIQUIDATION_RECORDS, list);
     }
 
     private void saveLivingSettlementStores(CompoundTag root) {

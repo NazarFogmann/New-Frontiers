@@ -245,6 +245,7 @@ public final class SettlementLifecycleService {
             return new ReconcileResult(settlementId, updated.state(), 0, dead, 0,
                     updated.destructionTransactionId(), updated.message());
         }
+        SettlementLiquidationService.ensureRequested(data, settlementId, tick, "settlement extinction");
         DestructionTransaction transaction = createTransaction(settlement, tick);
         data.putDestructionTransaction(transaction);
         SettlementLifecycleRecord updated = lifecycle.withCounts(0, dead, 0, tick)
@@ -537,7 +538,7 @@ public final class SettlementLifecycleService {
                     SettlementEconomy debitedEconomy = economy.withCurrency(new CurrencyTransaction(UUID.randomUUID(),
                             tx.settlementId(), -amount, "conquest destruction debit " + tx.id(), debitRef, tick,
                             after));
-                    data.updateEconomy(debitedEconomy);
+                    data.updateEconomyDuringLiquidation(debitedEconomy);
                     data.recordOperationApplied(debitKey, "currency", tick);
                     economy = debitedEconomy;
                 }

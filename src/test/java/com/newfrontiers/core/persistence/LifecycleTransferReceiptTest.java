@@ -105,7 +105,7 @@ class LifecycleTransferReceiptTest {
             economy = economy.withCurrency(new CurrencyTransaction(UUID.randomUUID(), f.settlementId, 1L,
                     "noise", "noise:economy:" + i, 100L + i, economy.currencyBalance() + 1L));
         }
-        f.data.updateEconomy(economy);
+        f.data.updateEconomyDuringLiquidation(economy);
         assertFalse(economy.currencyTransactions().stream()
                 .anyMatch(t -> t.reference().equals(debitRef)), "debit reference must be evicted");
 
@@ -199,7 +199,7 @@ class LifecycleTransferReceiptTest {
         String debitRef = "destruction:" + f.transactionId + ":debit";
         String creditRef = "destruction:" + f.transactionId + ":credit";
         SettlementEconomy economy = f.data.economy(f.settlementId).orElseThrow();
-        f.data.updateEconomy(economy.withCurrency(new CurrencyTransaction(UUID.randomUUID(), f.settlementId,
+        f.data.updateEconomyDuringLiquidation(economy.withCurrency(new CurrencyTransaction(UUID.randomUUID(), f.settlementId,
                 -amount, "legacy debit", debitRef, 1L, economy.currencyBalance() - amount)));
         PlayerWallet wallet = f.data.ensurePlayerWallet(PLAYER);
         f.data.updatePlayerWallet(wallet.withTransaction(new WalletTransaction(UUID.randomUUID(), PLAYER,

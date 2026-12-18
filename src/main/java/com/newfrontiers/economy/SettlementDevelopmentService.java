@@ -78,6 +78,9 @@ public class SettlementDevelopmentService {
         if (priority < 0) {
             throw new SettlementDataException("priority must not be negative");
         }
+        if (data.isSettlementLiquidating(settlementId)) {
+            throw new SettlementDataException("settlement economy is locked for destruction/liquidation");
+        }
         // no free materials: validate treasury/stock? keep request pending
         SettlementDevelopmentRequest request = new SettlementDevelopmentRequest(UUID.randomUUID(), settlementId,
                 buildingId, priority, tick, SettlementDevelopmentRequest.Status.PENDING, "PROPOSED");
@@ -94,6 +97,9 @@ public class SettlementDevelopmentService {
     public SettlementDevelopmentRequest approve(UUID requestId, long tick) throws SettlementDataException {
         SettlementDevelopmentRequest req = data.developmentRequest(requestId)
                 .orElseThrow(() -> new SettlementDataException("unknown development request: " + requestId));
+        if (data.isSettlementLiquidating(req.settlementId())) {
+            throw new SettlementDataException("settlement economy is locked for destruction/liquidation");
+        }
         SettlementDevelopmentRequest updated = new SettlementDevelopmentRequest(req.id(), req.settlementId(),
                 req.buildingId(), req.priority(), req.requestedTick(), SettlementDevelopmentRequest.Status.APPROVED, "APPROVED");
         data.updateDevelopmentRequest(updated);
@@ -103,6 +109,9 @@ public class SettlementDevelopmentService {
     public SettlementDevelopmentRequest startConstruction(UUID requestId, long tick) throws SettlementDataException {
         SettlementDevelopmentRequest req = data.developmentRequest(requestId)
                 .orElseThrow(() -> new SettlementDataException("unknown development request: " + requestId));
+        if (data.isSettlementLiquidating(req.settlementId())) {
+            throw new SettlementDataException("settlement economy is locked for destruction/liquidation");
+        }
         SettlementDevelopmentRequest updated = new SettlementDevelopmentRequest(req.id(), req.settlementId(),
                 req.buildingId(), req.priority(), req.requestedTick(), SettlementDevelopmentRequest.Status.IN_PROGRESS, "IN_PROGRESS");
         data.updateDevelopmentRequest(updated);

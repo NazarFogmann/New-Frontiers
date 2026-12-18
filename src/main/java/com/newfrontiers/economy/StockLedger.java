@@ -35,6 +35,22 @@ public final class StockLedger {
     private final Map<ItemResource, Long> balances = new LinkedHashMap<>();
     private final Map<ItemResource, Long> reservations = new LinkedHashMap<>();
     private final LinkedHashSet<UUID> appliedTransactions = new LinkedHashSet<>();
+    private boolean locked;
+
+    /** Locks this ledger once settlement destruction/liquidation begins. */
+    public void lock() {
+        this.locked = true;
+    }
+
+    public boolean isLocked() {
+        return locked;
+    }
+
+    private void requireUnlocked() throws EconomyDataException {
+        if (locked) {
+            throw new EconomyDataException("settlement economy is locked for destruction/liquidation");
+        }
+    }
 
     public StockLedger() {
     }
@@ -66,6 +82,7 @@ public final class StockLedger {
     }
 
     public void add(ItemResource resource, long amount) throws EconomyDataException {
+        requireUnlocked();
         requireResource(resource);
         requirePositive(amount);
         long current = balance(resource);
@@ -74,6 +91,7 @@ public final class StockLedger {
     }
 
     public void remove(ItemResource resource, long amount) throws EconomyDataException {
+        requireUnlocked();
         requireResource(resource);
         requirePositive(amount);
         if (available(resource) < amount) {
@@ -85,6 +103,7 @@ public final class StockLedger {
     }
 
     public void reserve(ItemResource resource, long amount) throws EconomyDataException {
+        requireUnlocked();
         requireResource(resource);
         requirePositive(amount);
         if (available(resource) < amount) {
@@ -94,6 +113,7 @@ public final class StockLedger {
     }
 
     public void release(ItemResource resource, long amount) throws EconomyDataException {
+        requireUnlocked();
         requireResource(resource);
         requirePositive(amount);
         long current = reserved(resource);
@@ -114,6 +134,7 @@ public final class StockLedger {
      * insufficient. This is the only supported path for turning a railway reservation into payment.
      */
     public void consumeReserved(ItemResource resource, long amount) throws EconomyDataException {
+        requireUnlocked();
         requireResource(resource);
         requirePositive(amount);
         long reservedCurrent = reserved(resource);
@@ -146,6 +167,7 @@ public final class StockLedger {
             UUID transactionId,
             Map<ItemResource, Long> inputs,
             Map<ItemResource, Long> outputs) throws EconomyDataException {
+        requireUnlocked();
         if (transactionId == null) {
             throw new EconomyDataException("transaction id must not be null");
         }
