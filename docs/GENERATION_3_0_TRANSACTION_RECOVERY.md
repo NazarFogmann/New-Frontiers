@@ -28,7 +28,7 @@ Unsupported/unregistered resources never silently delete stock: the snapshot sta
 2. `SNAPSHOT_SAVED` chooses deterministic safe loaded positions (settlement center first, bounded radius-8 search skipping block entities/non-replaceable blocks, no force-loading) and persists them as `DESTINATION_RESERVED`.
 3. `MATERIALIZING` verifies every already-materialized batch against its named chest before processing up to 4 pending batches per pass.
 4. Each chest is a vanilla chest with a persisted `DataComponents.CUSTOM_NAME` identity `NF-LIQUIDATION:<operationId>:<batchId>`. Existing untagged or unrelated containers are never adopted or overwritten; they enter `RECOVERY_REQUIRED` with snapshot preserved.
-5. Chest contents are reconciled by item-count comparison with the immutable batch manifest. A matching subset is deterministically rewritten to expected contents; extra/unexpected items enter `RECOVERY_REQUIRED`.
+5. Chest contents are verified by item-count comparison with the immutable batch manifest. Exact match is accepted; any mismatch (including empty, partial, extra, or externally looted named chests) enters `RECOVERY_REQUIRED` with snapshot preserved; the service never auto-refills a named chest and therefore cannot duplicate externally removed items. Unloaded destination chunks keep the record pending (not `RECOVERY_REQUIRED`).
 6. After all batches verify, the ledger is closed to a locked empty `StockLedger`, record becomes `FINALIZED`, and a durable operation receipt `settlement-liquidation:<settlementId>` is recorded (backfilled idempotently if a crash intervened).
 
 ## Lifecycle locking

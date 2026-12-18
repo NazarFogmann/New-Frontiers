@@ -245,7 +245,12 @@ public final class SettlementLifecycleService {
             return new ReconcileResult(settlementId, updated.state(), 0, dead, 0,
                     updated.destructionTransactionId(), updated.message());
         }
-        SettlementLiquidationService.ensureRequested(data, settlementId, tick, "settlement extinction");
+        SettlementLiquidationRecord liquidationRecord =
+                SettlementLiquidationService.ensureRequested(data, settlementId, tick, "settlement extinction");
+        if (liquidationRecord == null) {
+            return new ReconcileResult(settlementId, lifecycle.state(), 0, dead, 1, null,
+                    "destruction deferred: liquidation snapshot could not be persisted");
+        }
         DestructionTransaction transaction = createTransaction(settlement, tick);
         data.putDestructionTransaction(transaction);
         SettlementLifecycleRecord updated = lifecycle.withCounts(0, dead, 0, tick)

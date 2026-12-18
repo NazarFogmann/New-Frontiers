@@ -491,10 +491,6 @@ public final class NewFrontiersWorldData extends SavedData {
         boolean productionRepaired = readProductionStores(tag);
         boolean livingSettlementRepaired = readLivingSettlementStores(tag);
         boolean liquidationRepaired = readLiquidationRecords(tag);
-        for (SettlementLiquidationRecord liquidation : settlementLiquidationRecords.values()) {
-            SettlementEconomy liquidationEconomy = economies.get(liquidation.settlementId());
-            if (liquidationEconomy != null) liquidationEconomy.ledger().lock();
-        }
         boolean legacyFuelMigrated = migrateLegacyFuelPayloads();
         boolean retentionTrimmed = trimRetentionStores();
         boolean trimmedAudits = readSettlementDeletionAudits(tag);
@@ -503,6 +499,11 @@ public final class NewFrontiersWorldData extends SavedData {
         repaired |= repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         repaired |= trimmedAudits;
+        // Relock after all load repairs/migrations which may replace or recreate economies.
+        for (SettlementLiquidationRecord liquidation : settlementLiquidationRecords.values()) {
+            SettlementEconomy liquidationEconomy = economies.get(liquidation.settlementId());
+            if (liquidationEconomy != null) liquidationEconomy.ledger().lock();
+        }
         readRejected(tag.get(TAG_REJECTED));
 
         this.schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -4470,6 +4471,9 @@ public final class NewFrontiersWorldData extends SavedData {
         if (record == null) throw new SettlementDataException("liquidation record must not be null");
         if (!settlements.containsKey(record.settlementId())) throw new SettlementDataException("liquidation record references unknown settlement " + record.settlementId());
         if (settlementLiquidationRecords.containsKey(record.settlementId())) throw new SettlementDataException("liquidation record already exists: " + record.settlementId());
+        if (settlementLiquidationRecords.size() >= MAX_SETTLEMENT_LIQUIDATION_RECORDS) {
+            trimFinalizedLiquidationRecords();
+        }
         if (settlementLiquidationRecords.size() >= MAX_SETTLEMENT_LIQUIDATION_RECORDS) throw new SettlementDataException("liquidation record limit reached");
         settlementLiquidationRecords.put(record.settlementId(), record);
         markDirty();
@@ -4483,6 +4487,18 @@ public final class NewFrontiersWorldData extends SavedData {
         settlementLiquidationRecords.put(record.settlementId(), record);
         markDirty();
     }
+    private void trimFinalizedLiquidationRecords() {
+        List<SettlementLiquidationRecord> terminal = settlementLiquidationRecords.values().stream()
+                .filter(r -> r.state() == SettlementLiquidationState.FINALIZED)
+                .sorted(Comparator.comparingLong(SettlementLiquidationRecord::finalizedTick)
+                        .thenComparing(r -> r.settlementId().toString()))
+                .toList();
+        while (settlementLiquidationRecords.size() >= MAX_SETTLEMENT_LIQUIDATION_RECORDS && !terminal.isEmpty()) {
+            settlementLiquidationRecords.remove(terminal.getFirst().settlementId());
+            terminal = terminal.subList(1, terminal.size());
+        }
+    }
+
     public Optional<SettlementLiquidationRecord> removeLiquidationRecord(UUID settlementId) throws SettlementDataException {
         ensureWritable();
         SettlementLiquidationRecord removed = settlementId == null ? null : settlementLiquidationRecords.remove(settlementId);
@@ -4556,6 +4572,11 @@ public final class NewFrontiersWorldData extends SavedData {
         ensureWritable();
         if (id == null || !settlements.containsKey(id)) {
             return Optional.empty();
+        }
+        SettlementLiquidationRecord liquidation = settlementLiquidationRecords.get(id);
+        if (liquidation != null && liquidation.state() != SettlementLiquidationState.FINALIZED) {
+            throw new SettlementDataException("cannot delete settlement with pending liquidation: " + id
+                    + " state=" + liquidation.state());
         }
         SettlementRecord removed = settlements.get(id);
         DeletionSummary summary = resolveDeletionObligations(id);
@@ -5297,6 +5318,9 @@ public final class NewFrontiersWorldData extends SavedData {
             return existing;
         }
         SettlementEconomy created = SettlementEconomy.createDefault(settlementId);
+        if (settlementLiquidationRecords.containsKey(settlementId)) {
+            created.ledger().lock();
+        }
         economies.put(settlementId, created);
         markDirty();
         return created;

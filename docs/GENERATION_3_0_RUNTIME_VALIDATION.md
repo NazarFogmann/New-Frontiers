@@ -17,6 +17,7 @@ Evidence directory: `docs/evidence/generation_3_0_liquidation/`
 - Disposable server worktree world (not production). Scenario prepared real Create stations/train; settlement `78985e6f-2dab-4d0d-9641-2a46af0d4889`; NPC created; virtual stock added: iron 10000, bread 30; normal consumption reduced bread to 28 before destruction.
 - `newfrontiers lifecycle force-extinct` produced DESTROYED lifecycle and liquidation record `SNAPSHOT_SAVED` 0/6 batches, snapshot `{iron_ingot=10000, bread=28}`, checksum `51b95b42cc93b95a1f1edc6f25fec22eb10a2fa2a04ac89326026caad8e235a2`.
 - Stop and restart: partial progress `MATERIALIZING 4/6` materialized; `liquidation verify` reported 4 tagged chests, actual `{iron_ingot=6848, bread=28}`.
+- Intermediate 0/6 and 4/6 outputs were captured from RCON console during the run (recorded in `runtime_console_observations.txt`); committed raw server logs contain lifecycle events, and `dedicated_restart2_verify.txt` contains the final committed verify output.
 - After second scheduler pass: `FINALIZED 6/6`; `verify` reported 6 tagged chests actual `{iron_ingot=10000, bread=28}` == snapshot, match=true; `stock list` empty.
 - Second stop/restart: `FINALIZED 6/6`, verify match=true, stock empty — no duplicate items.
 

@@ -1,0 +1,22 @@
+New Frontiers Gen 3.0 liquidation dedicated-server RCON console observations
+Disposable server world; mod worktree commit 59faa6b (plus receipt/lock patches in runtime jar built before dfa06d4? tested source dfa06d4/8bc5050 except docs).
+Tools: python rcon.py against localhost:25575.
+
+After force-extinct of settlement 78985e6f-2dab-4d0d-9641-2a46af0d4889:
+>>> newfrontiers liquidation status 78985e6f-2dab-4d0d-9641-2a46af0d4889
+[New Frontiers] Liquidation settlement=78985e6f-2dab-4d0d-9641-2a46af0d4889 operation=0a89cb73-bd39-362c-bc97-333f2d994b16 state=SNAPSHOT_SAVED materialized=0/6 snapshotEntries=2 checksum=51b95b42cc93b95a1f1edc6f25fec22eb10a2fa2a04ac89326026caad8e235a2 message=snapshot persisted; 6 manifest batch(es)
+
+After stop and restart 1 (partial):
+>>> newfrontiers liquidation status 78985e6f-2dab-4d0d-9641-2a46af0d4889
+[New Frontiers] Liquidation settlement=78985e6f-2dab-4d0d-9641-2a46af0d4889 operation=0a89cb73-bd39-362c-bc97-333f2d994b16 state=MATERIALIZING materialized=4/6 snapshotEntries=2 checksum=51b95b42cc93b95a1f1edc6f25fec22eb10a2fa2a04ac89326026caad8e235a2 message=materialized batch 4/6
+>>> newfrontiers liquidation verify 78985e6f-2dab-4d0d-9641-2a46af0d4889
+[New Frontiers] Liquidation verify settlement=78985e6f-2dab-4d0d-9641-2a46af0d4889 state=MATERIALIZING chests=4 actual={minecraft:iron_ingot=6848, minecraft:bread=28} snapshot={minecraft:bread=28, minecraft:iron_ingot=10000} match=false
+
+After second scheduler pass:
+>>> newfrontiers liquidation verify 78985e6f-2dab-4d0d-9641-2a46af0d4889
+[New Frontiers] Liquidation verify settlement=78985e6f-2dab-4d0d-9641-2a46af0d4889 state=FINALIZED chests=6 actual={minecraft:iron_ingot=10000, minecraft:bread=28} snapshot={minecraft:bread=28, minecraft:iron_ingot=10000} match=true
+>>> newfrontiers stock list 78985e6f-2dab-4d0d-9641-2a46af0d4889
+[New Frontiers] Stock for settlement 78985e6f-2dab-4d0d-9641-2a46af0d4889 (0 resource type(s), abstract ledger):
+  <empty>
+
+Note: these intermediate outputs were captured from the RCON console during the run; the committed raw server log files contain server lifecycle events and the final committed restart2 verify output is in dedicated_restart2_verify.txt. Final status/verify at commit 8bc5050: FINALIZED 6/6, verify match=true, stock empty.

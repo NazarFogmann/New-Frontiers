@@ -106,35 +106,38 @@ public final class SettlementLiquidationService {
                 return null;
             }
             economy.ledger().lock();
-            Map<ResourceLocation, Long> snapshot = new TreeMap<>(
-                    Comparator.comparing(ResourceLocation::toString));
-            for (Map.Entry<ItemResource, Long> entry : economy.ledger().balances().entrySet()) {
-                if (entry.getValue() == null || entry.getValue() <= 0L) continue;
-                snapshot.put(entry.getKey().itemId(), entry.getValue());
-            }
-            long safeTick = Math.max(0L, tick);
-            UUID operationId = UUID.nameUUIDFromBytes(
-                    ("newfrontiers:settlement-liquidation:" + settlementId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            List<SettlementLiquidationRecord.Batch> batches;
-            String message;
+            boolean persisted = false;
             try {
-                batches = manifestBatches(snapshot, operationId);
-                message = "snapshot persisted; " + batches.size() + " manifest batch(es)";
-            } catch (IllegalArgumentException | IllegalStateException e) {
-                batches = List.of();
-                message = "unsupported/unmaterializable resource: " + e.getMessage();
-            }
-            SettlementLiquidationRecord record = new SettlementLiquidationRecord(settlementId, operationId,
-                    SettlementLiquidationState.SNAPSHOT_SAVED, reason == null ? "" : reason,
-                    safeTick, safeTick, snapshot, null, batches, 0, 0L, message);
-            try {
+                Map<ResourceLocation, Long> snapshot = new TreeMap<>(
+                        Comparator.comparing(ResourceLocation::toString));
+                for (Map.Entry<ItemResource, Long> entry : economy.ledger().balances().entrySet()) {
+                    if (entry.getValue() == null || entry.getValue() <= 0L) continue;
+                    snapshot.put(entry.getKey().itemId(), entry.getValue());
+                }
+                long safeTick = Math.max(0L, tick);
+                UUID operationId = UUID.nameUUIDFromBytes(
+                        ("newfrontiers:settlement-liquidation:" + settlementId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                List<SettlementLiquidationRecord.Batch> batches;
+                String message;
+                try {
+                    batches = manifestBatches(snapshot, operationId);
+                    message = "snapshot persisted; " + batches.size() + " manifest batch(es)";
+                } catch (IllegalArgumentException | IllegalStateException e) {
+                    batches = List.of();
+                    message = "unsupported/unmaterializable resource: " + e.getMessage();
+                }
+                SettlementLiquidationRecord record = new SettlementLiquidationRecord(settlementId, operationId,
+                        SettlementLiquidationState.SNAPSHOT_SAVED, reason == null ? "" : reason,
+                        safeTick, safeTick, snapshot, null, batches, 0, 0L, message);
                 data.addLiquidationRecord(record);
+                persisted = true;
+                return record;
             } catch (SettlementDataException | RuntimeException e) {
-                economy.ledger().unlockAfterFailedLiquidationRequest();
                 LOGGER.warn("Could not persist liquidation snapshot for {}: {}", settlementId, e.getMessage());
                 return null;
+            } finally {
+                if (!persisted) economy.ledger().unlockAfterFailedLiquidationRequest();
             }
-            return record;
         }
     }
 
@@ -253,7 +256,13 @@ public final class SettlementLiquidationService {
                     }
                     // Verify every already-materialized batch still matches the journal before writing.
                     for (int i = 0; i < record.materializedBatches(); i++) {
-                        String problem = inspectCompletedBatch(level, record, record.batches().get(i));
+                        SettlementLiquidationRecord.Batch completed = record.batches().get(i);
+                        if (completed.position() == null || !level.isLoaded(completed.position())) {
+                            update(data, record.withMessage(safeTick,
+                                    "awaiting loaded destination for completed batch " + i));
+                            return;
+                        }
+                        String problem = inspectCompletedBatch(level, record, completed);
                         if (problem != null) {
                             markRecoveryRequired(data, record, safeTick, "completed batch " + i
                                     + " mismatch: " + problem);
@@ -346,9 +355,15 @@ public final class SettlementLiquidationService {
 
     private void materializeFinalize(NewFrontiersWorldData data, SettlementLiquidationRecord record,
             ServerLevel level, long tick) throws SettlementDataException {
-        // Verify every batch, including the final one just written.
+        // Verify every batch, including the final one just written. Unloaded chunks stay pending.
         for (int i = 0; i < record.batches().size(); i++) {
-            String problem = inspectCompletedBatch(level, record, record.batches().get(i));
+            SettlementLiquidationRecord.Batch batch = record.batches().get(i);
+            if (batch.position() == null || level == null || !level.isLoaded(batch.position())) {
+                update(data, record.withMessage(tick,
+                        "awaiting loaded destination for final verification batch " + i));
+                return;
+            }
+            String problem = inspectCompletedBatch(level, record, batch);
             if (problem != null) {
                 markRecoveryRequired(data, record, tick, "final materialization verification failed: " + problem);
                 return;
@@ -478,18 +493,20 @@ public final class SettlementLiquidationService {
             ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
             actualCounts.merge(id, (long) stack.getCount(), Math::addExact);
         }
-        for (Map.Entry<ResourceLocation, Long> entry : actualCounts.entrySet()) {
-            long allowed = expectedCounts.getOrDefault(entry.getKey(), 0L);
-            if (entry.getValue() > allowed) {
-                return "container has unexpected/duplicate items for " + entry.getKey();
-            }
-        }
         if (actualCounts.equals(expectedCounts)) {
             return null;
         }
-        // Contents are a consistent subset of this batch: deterministically rewrite expected stacks.
-        populateChest(chest, expected);
-        return null;
+        for (Map.Entry<ResourceLocation, Long> entry : actualCounts.entrySet()) {
+            if (entry.getValue() > expectedCounts.getOrDefault(entry.getKey(), 0L)) {
+                return "container has unexpected/duplicate items for " + entry.getKey();
+            }
+        }
+        // A named chest whose contents differ from the exact immutable manifest is ambiguous
+        // (external looting, partial save, or interference): never auto-refill and risk duplication.
+        if (actualCounts.isEmpty()) {
+            return "named liquidation container is empty before journal completion; manual recovery required";
+        }
+        return "named liquidation container contents differ from expected batch; manual recovery required";
     }
 
     private static String inspectCompletedBatch(ServerLevel level, SettlementLiquidationRecord record,

@@ -420,29 +420,29 @@ public final class NewFrontiersCommands {
         }
         java.util.Map<net.minecraft.resources.ResourceLocation, Long> actual = new java.util.LinkedHashMap<>();
         int chests = 0;
-        BlockPos center = settlement.center();
-        for (int dx = -9; dx <= 9; dx++) {
-            for (int dz = -9; dz <= 9; dz++) {
-                for (int dy = -2; dy <= 3; dy++) {
-                    BlockPos pos = center.offset(dx, dy, dz);
-                    if (!level.isLoaded(pos)) continue;
-                    var be = level.getBlockEntity(pos);
-                    if (!(be instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)) continue;
-                    if (chest.getCustomName() == null || !chest.getCustomName().getString()
-                            .startsWith(com.newfrontiers.lifecycle.SettlementLiquidationService.CONTAINER_NAME_PREFIX)) continue;
-                    chests++;
-                    for (int slot = 0; slot < chest.getContainerSize(); slot++) {
-                        var stack = chest.getItem(slot);
-                        if (stack == null || stack.isEmpty()) continue;
-                        actual.merge(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()),
-                                (long) stack.getCount(), Long::sum);
-                    }
-                }
+        boolean anyUnloaded = false;
+        for (var batch : record.batches()) {
+            BlockPos pos = batch.position();
+            if (pos == null || !level.isLoaded(pos)) {
+                anyUnloaded = true;
+                continue;
+            }
+            var be = level.getBlockEntity(pos);
+            if (!(be instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)) continue;
+            String expectedName = com.newfrontiers.lifecycle.SettlementLiquidationService.containerName(record, batch);
+            if (chest.getCustomName() == null || !expectedName.equals(chest.getCustomName().getString())) continue;
+            chests++;
+            for (int slot = 0; slot < chest.getContainerSize(); slot++) {
+                var stack = chest.getItem(slot);
+                if (stack == null || stack.isEmpty()) continue;
+                actual.merge(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()),
+                        (long) stack.getCount(), Long::sum);
             }
         }
-        boolean match = actual.equals(record.snapshot());
+        boolean match = !anyUnloaded && actual.equals(record.snapshot());
         String summary = "Liquidation verify settlement=" + id + " state=" + record.state() + " chests=" + chests
-                + " actual=" + actual + " snapshot=" + record.snapshot() + " match=" + match;
+                + " unloadedBatches=" + anyUnloaded + " actual=" + actual + " snapshot=" + record.snapshot()
+                + " match=" + match;
         source.sendSuccess(() -> Component.literal(PREFIX + summary), false);
         return match ? 1 : 0;
     }

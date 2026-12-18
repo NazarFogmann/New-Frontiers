@@ -85,8 +85,11 @@ public record SettlementLiquidationRecord(
             throw new IllegalArgumentException("snapshot exceeds " + MAX_SNAPSHOT_ENTRIES + " resources");
         }
         snapshot = Map.copyOf(sorted);
+        String computedChecksum = checksum(snapshot);
         if (snapshotChecksum == null || snapshotChecksum.isBlank()) {
-            snapshotChecksum = checksum(snapshot);
+            snapshotChecksum = computedChecksum;
+        } else if (!snapshotChecksum.equals(computedChecksum)) {
+            throw new IllegalArgumentException("snapshot checksum does not match snapshot");
         }
         batches = batches == null ? List.of() : List.copyOf(batches);
         if (batches.size() > MAX_BATCHES) throw new IllegalArgumentException("too many batches");
@@ -205,6 +208,11 @@ public record SettlementLiquidationRecord(
             } catch (IllegalArgumentException e) {
                 throw new SettlementDataException("unknown liquidation state");
             }
+            if (!tag.contains("snapshot")) throw new SettlementDataException("liquidation snapshot missing");
+            if (!tag.contains("snapshotChecksum", Tag.TAG_STRING)
+                    || tag.getString("snapshotChecksum").isBlank()) {
+                throw new SettlementDataException("liquidation snapshot checksum missing");
+            }
             Map<ResourceLocation, Long> snapshot = new LinkedHashMap<>();
             if (tag.contains("snapshot")) {
                 if (!(tag.get("snapshot") instanceof ListTag snapshotList)) {
@@ -254,13 +262,12 @@ public record SettlementLiquidationRecord(
                     batches.add(new Batch(batchTag.getUUID("id"), position, stacks));
                 }
             }
-            String checksum = tag.contains("snapshotChecksum", Tag.TAG_STRING)
-                    ? tag.getString("snapshotChecksum") : "";
+            String checksum = tag.getString("snapshotChecksum");
             String expectedChecksum = checksum(snapshot);
-            if (!checksum.isBlank() && !checksum.equals(expectedChecksum)) {
+            if (!checksum.equals(expectedChecksum)) {
                 throw new SettlementDataException("liquidation snapshot checksum mismatch");
             }
-            return new SettlementLiquidationRecord(
+            SettlementLiquidationRecord record = new SettlementLiquidationRecord(
                     tag.getUUID("settlementId"), tag.getUUID("operationId"), state,
                     tag.contains("reason", Tag.TAG_STRING) ? tag.getString("reason") : "",
                     tag.contains("createdTick", Tag.TAG_LONG) ? tag.getLong("createdTick") : 0L,
@@ -269,6 +276,18 @@ public record SettlementLiquidationRecord(
                     tag.contains("materializedBatches", Tag.TAG_INT) ? tag.getInt("materializedBatches") : 0,
                     tag.contains("finalizedTick", Tag.TAG_LONG) ? tag.getLong("finalizedTick") : 0L,
                     tag.contains("message", Tag.TAG_STRING) ? tag.getString("message") : "");
+            if (!batches.isEmpty()) {
+                Map<ResourceLocation, Long> manifestTotals = new LinkedHashMap<>();
+                for (Batch batch : batches) {
+                    for (StackSpec spec : batch.stacks()) {
+                        manifestTotals.merge(spec.itemId(), (long) spec.count(), Math::addExact);
+                    }
+                }
+                if (!manifestTotals.equals(record.snapshot())) {
+                    throw new SettlementDataException("liquidation manifest does not conserve snapshot");
+                }
+            }
+            return record;
         } catch (SettlementDataException e) {
             throw e;
         } catch (RuntimeException e) {

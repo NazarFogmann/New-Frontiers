@@ -17,6 +17,16 @@ Status: **PARTIALLY COMPLETE** for overall Generation 3.0; liquidation mission s
 - Build/licensing: dev/release **0 errors / 0 warnings**.
 - Dedicated-server runtime restart evidence: `docs/evidence/generation_3_0_liquidation/`.
 
+## Independent QA follow-up fixes
+
+- Unloaded destination chunks during completed/final verification remain pending instead of becoming `RECOVERY_REQUIRED`.
+- Ledger relocking moved after load repairs/migrations; `ensureEconomy` locks newly created economies for liquidating settlements.
+- `ensureRequested` wraps snapshot/manifest/record construction and unlocks on failure; lifecycle reconcile fails closed (defers destruction) if the liquidation request cannot persist; finalized records are trimmed at cap; pending liquidation blocks settlement deletion.
+- Manifest/checksum validation strengthened (required snapshot/checksum, constructor checksum verification, batch totals must conserve snapshot).
+- Named chest subset reconciliation removed: any non-exact contents require manual recovery, preventing duplication if a chest was externally looted.
+- `liquidation verify` now checks exact persisted batch container names/positions.
+- Intermediate 0/6 and 4/6 runtime observations recorded in `docs/evidence/generation_3_0_liquidation/runtime_console_observations.txt`; committed raw server logs carry lifecycle events and final verify artifact.
+
 ## Remaining limitations / not verified
 
 - `SettlementDevelopmentService` still does not validate treasury/materials or invoke the real construction executor.

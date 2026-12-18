@@ -161,6 +161,80 @@ class SettlementLiquidationServiceTest {
     }
 
     @Test
+    void recordRejectsChecksumMismatchMissingFieldsAndManifestTamper() throws Exception {
+        UUID settlementId = UUID.randomUUID();
+        UUID operationId = UUID.randomUUID();
+        Map<ResourceLocation, Long> snapshot = Map.of(IRON, 70L);
+        List<SettlementLiquidationRecord.Batch> batches = SettlementLiquidationService.manifestBatches(snapshot, operationId);
+        assertThrows(IllegalArgumentException.class, () -> new SettlementLiquidationRecord(settlementId, operationId,
+                SettlementLiquidationState.SNAPSHOT_SAVED, "test", 1L, 2L, snapshot, "deadbeef", batches, 0, 0L, "bad"));
+        SettlementLiquidationRecord valid = new SettlementLiquidationRecord(settlementId, operationId,
+                SettlementLiquidationState.SNAPSHOT_SAVED, "test", 1L, 2L, snapshot, null, batches, 0, 0L, "ok");
+        CompoundTag missingSnapshot = valid.toTag();
+        missingSnapshot.remove("snapshot");
+        assertThrows(SettlementDataException.class, () -> SettlementLiquidationRecord.fromTag(missingSnapshot));
+        CompoundTag missingChecksum = valid.toTag();
+        missingChecksum.remove("snapshotChecksum");
+        assertThrows(SettlementDataException.class, () -> SettlementLiquidationRecord.fromTag(missingChecksum));
+        CompoundTag tamperedStacks = valid.toTag();
+        CompoundTag batch = tamperedStacks.getList("batches", CompoundTag.TAG_COMPOUND).getCompound(0);
+        CompoundTag stack = batch.getList("stacks", CompoundTag.TAG_COMPOUND).getCompound(0);
+        stack.putInt("count", 1);
+        assertThrows(SettlementDataException.class, () -> SettlementLiquidationRecord.fromTag(tamperedStacks));
+    }
+
+    @Test
+    void failedSnapshotRequestUnlocksLedgerAndLeavesNoRecord() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = addSettlement(data);
+        for (int i = 0; i < 4097; i++) {
+            data.ensureEconomy(town.id()).ledger().add(
+                    ItemResource.of(ResourceLocation.fromNamespaceAndPath("newfrontiers", "overflow_" + i)), 1L);
+        }
+        SettlementLiquidationRecord result = SettlementLiquidationService.ensureRequested(data, town.id(), 1L, "too big");
+        org.junit.jupiter.api.Assertions.assertNull(result);
+        assertFalse(data.ensureEconomy(town.id()).ledger().isLocked(), "failed snapshot must roll back lock");
+        assertTrue(data.liquidationRecord(town.id()).isEmpty());
+    }
+
+    @Test
+    void ensureEconomyLocksWhenLiquidationRecordAlreadyExists() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = new SettlementRecord(UUID.randomUUID(), "LockedLoadTown",
+                "newfrontiers:north_american", "newfrontiers:new_world_union", Level.OVERWORLD,
+                new BlockPos(0, 64, 0), SettlementStage.TOWN, 0, 0L);
+        data.add(town);
+        UUID op = UUID.randomUUID();
+        SettlementLiquidationRecord record = new SettlementLiquidationRecord(town.id(), op,
+                SettlementLiquidationState.SNAPSHOT_SAVED, "test", 1L, 1L, Map.of(), null, List.of(), 0, 0L, "empty");
+        data.addLiquidationRecord(record);
+        CompoundTag saved = data.save(new CompoundTag(), null);
+        net.minecraft.nbt.ListTag economies = saved.getList("economies", CompoundTag.TAG_COMPOUND);
+        for (int i = economies.size() - 1; i >= 0; i--) {
+            CompoundTag entry = economies.getCompound(i);
+            if (entry.contains("settlementId", net.minecraft.nbt.Tag.TAG_INT_ARRAY)
+                    && town.id().equals(entry.getUUID("settlementId"))) {
+                economies.remove(i);
+            }
+        }
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(saved, null);
+        SettlementEconomy created = loaded.ensureEconomy(town.id());
+        assertTrue(created.ledger().isLocked(), "repaired/new economy for liquidating settlement must be locked");
+        assertThrows(EconomyDataException.class, () -> created.ledger().add(ItemResource.of(IRON), 1L));
+    }
+
+    @Test
+    void pendingLiquidationPreventsSettlementDeletion() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = addSettlement(data);
+        data.ensureEconomy(town.id()).ledger().add(ItemResource.of(IRON), 5L);
+        assertNotNull(SettlementLiquidationService.ensureRequested(data, town.id(), 1L, "test"));
+        assertThrows(SettlementDataException.class, () -> data.remove(town.id()));
+        assertTrue(data.get(town.id()).isPresent());
+        assertTrue(data.liquidationRecord(town.id()).isPresent());
+    }
+
+    @Test
     void unsupportedResourcePreservesSnapshotWithoutChests() throws Exception {
         NewFrontiersWorldData data = NewFrontiersWorldData.empty();
         SettlementRecord town = addSettlement(data);
