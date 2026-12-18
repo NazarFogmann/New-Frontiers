@@ -51,6 +51,162 @@ public final class RailwayOperationsCommands {
                                                 com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "note"))))));
     }
 
+    public static LiteralArgumentBuilder<CommandSourceStack> patrolNode() {
+        return Commands.literal("patrol")
+                .then(Commands.literal("list").executes(RailwayOperationsCommands::patrolList))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(RailwayOperationsCommands::patrolInspect)))
+                .then(Commands.literal("assign")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .then(Commands.argument("npc", UuidArgument.uuid())
+                                        .executes(RailwayOperationsCommands::patrolAssign))))
+                .then(Commands.literal("assign-post")
+                        .then(Commands.argument("settlement", UuidArgument.uuid())
+                                .then(Commands.argument("npc", UuidArgument.uuid())
+                                        .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                                                .then(Commands.argument("y", IntegerArgumentType.integer(-2048, 2048))
+                                                        .then(Commands.argument("z",
+                                                                        IntegerArgumentType.integer(-30000000, 30000000))
+                                                                .executes(RailwayOperationsCommands::patrolAssignPost)))))))
+                .then(Commands.literal("release")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .executes(RailwayOperationsCommands::patrolRelease)));
+    }
+
+    private static int patrolList(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = serviceOrFail(source);
+        if (service == null) return 0;
+        List<RailwayPatrolRecord> records = service.security().list();
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway patrols (" + records.size()
+                + "): " + service.security().metricsSummary()), false);
+        int shown = 0;
+        for (RailwayPatrolRecord record : records) {
+            if (shown++ >= LIST_LIMIT) {
+                source.sendSuccess(() -> Component.literal("  ... " + (records.size() - LIST_LIMIT)
+                        + " more"), false);
+                break;
+            }
+            source.sendSuccess(() -> Component.literal("  " + record.id() + " status=" + record.status()
+                    + " npc=" + record.npcId() + " settlement=" + record.settlementId()
+                    + " dimension=" + record.dimension().location() + " route=" + record.route().size()
+                    + " index=" + record.routeIndex() + " anchor="
+                    + record.route().getFirst().toShortString()), false);
+        }
+        return 1;
+    }
+
+    private static int patrolInspect(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = serviceOrFail(source);
+        if (service == null) return 0;
+        UUID id = UuidArgument.getUuid(context, "id");
+        RailwayPatrolRecord record = service.data().railwayPatrol(id).orElse(null);
+        if (record == null) {
+            source.sendFailure(Component.literal(PREFIX + "Unknown railway patrol: " + id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(PREFIX + "Railway patrol " + record.id()
+                + " status=" + record.status() + " npc=" + record.npcId() + " settlement="
+                + record.settlementId() + " faction=" + record.factionId() + " dimension="
+                + record.dimension().location()), false);
+        source.sendSuccess(() -> Component.literal("  route=" + record.route() + " index="
+                + record.routeIndex() + " progress=" + record.lastProgressTick() + " created/updated="
+                + record.createdTick() + "/" + record.updatedTick() + " message=" + record.message()),
+                false);
+        return 1;
+    }
+
+    private static int patrolAssign(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = serviceOrFail(source);
+        if (service == null) return 0;
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        UUID npcId = UuidArgument.getUuid(context, "npc");
+        List<RailwayInfrastructureRecord> owned = service.data().railwayInfrastructures().stream()
+                .filter(record -> settlementId.equals(record.settlementId()))
+                .sorted(java.util.Comparator.comparingInt((RailwayInfrastructureRecord record) ->
+                        patrolPriority(record.kind()))
+                        .thenComparing(record -> record.id().toString()))
+                .toList();
+        List<net.minecraft.core.BlockPos> route = new java.util.ArrayList<>();
+        for (RailwayInfrastructureRecord record : owned) {
+            if (route.size() >= 32) break;
+            if (!route.contains(record.anchor())) route.add(record.anchor());
+        }
+        if (route.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "Settlement has no monitored railway "
+                    + "infrastructure to patrol; use railway patrol assign-post <settlement> <npc> <x> <y> <z>"));
+            return 0;
+        }
+        try {
+            RailwayPatrolRecord record = service.security().assignPatrol(settlementId, npcId, route,
+                    now(service));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway patrol " + record.id()
+                    + " assigned to " + record.npcId() + " with " + record.route().size()
+                    + " anchor(s)"), false);
+            return 1;
+        } catch (SettlementDataException | RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Railway patrol assignment failed: "
+                    + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int patrolPriority(RailwayInfrastructureKind kind) {
+        return switch (kind) {
+            case SECURITY_POST -> 0;
+            case DEPOT -> 1;
+            case STATION -> 2;
+            case JUNCTION -> 3;
+            case BRIDGE -> 4;
+            case TRACK_SECTION -> 5;
+        };
+    }
+
+    private static int patrolAssignPost(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = serviceOrFail(source);
+        if (service == null) return 0;
+        UUID settlementId = UuidArgument.getUuid(context, "settlement");
+        UUID npcId = UuidArgument.getUuid(context, "npc");
+        net.minecraft.core.BlockPos post = new net.minecraft.core.BlockPos(
+                IntegerArgumentType.getInteger(context, "x"),
+                IntegerArgumentType.getInteger(context, "y"),
+                IntegerArgumentType.getInteger(context, "z"));
+        try {
+            RailwayPatrolRecord record = service.security().assignPatrol(settlementId, npcId,
+                    List.of(post), now(service));
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway patrol " + record.id()
+                    + " assigned to " + record.npcId() + " at " + post.toShortString()), false);
+            return 1;
+        } catch (SettlementDataException | RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Railway patrol assignment failed: "
+                    + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int patrolRelease(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        RailwayService service = serviceOrFail(source);
+        if (service == null) return 0;
+        UUID id = UuidArgument.getUuid(context, "id");
+        long tick = now(service);
+        try {
+            RailwayPatrolRecord record = service.security().releasePatrol(id, tick,
+                    "released by command; duty cleared");
+            source.sendSuccess(() -> Component.literal(PREFIX + "Railway patrol " + record.id()
+                    + " status=" + record.status() + " message=" + record.message()), false);
+            return 1;
+        } catch (SettlementDataException | RuntimeException e) {
+            source.sendFailure(Component.literal(PREFIX + "Railway patrol release failed: "
+                    + e.getMessage()));
+            return 0;
+        }
+    }
+
     public static LiteralArgumentBuilder<CommandSourceStack> maintenanceNode() {
         return Commands.literal("maintenance")
                 .then(Commands.literal("list").executes(RailwayOperationsCommands::maintenanceList))

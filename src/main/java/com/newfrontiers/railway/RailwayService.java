@@ -38,6 +38,7 @@ public final class RailwayService {
     private final RailwayTariffService tariffs;
     private final RailwayInfrastructureService infrastructure;
     private final RailwayMaintenanceService maintenance;
+    private final RailwaySecurityService security;
     private final com.newfrontiers.core.persistence.NewFrontiersWorldData data;
     private final SimulationScheduler scheduler;
     private final MinecraftServer server;
@@ -51,6 +52,7 @@ public final class RailwayService {
             RailwayStationSurveyService stationSurveys, RailwayStationVisitRecorder visits,
             RailwayStationVisitService visitService, RailwayTariffService tariffs,
             RailwayInfrastructureService infrastructure, RailwayMaintenanceService maintenance,
+            RailwaySecurityService security,
             com.newfrontiers.core.persistence.NewFrontiersWorldData data,
             SimulationScheduler scheduler, MinecraftServer server) {
         this.adapter = adapter;
@@ -68,6 +70,7 @@ public final class RailwayService {
         this.tariffs = tariffs;
         this.infrastructure = infrastructure;
         this.maintenance = maintenance;
+        this.security = security;
         this.data = data;
         this.scheduler = scheduler;
         this.server = server;
@@ -106,10 +109,13 @@ public final class RailwayService {
         RailwayMaintenanceService maintenanceService = new RailwayMaintenanceService(
                 settlements.worldData(), server, infrastructureService);
         infrastructureService.bindMaintenance(maintenanceService);
+        RailwaySecurityService securityService = new RailwaySecurityService(server,
+                settlements.worldData());
+        securityService.start();
         RailwayService service = new RailwayService(adapter, stationService, trainService, routeService,
                 cargoService, deliveryVerifier, dispatchService, constructionService, rollingStockService,
                 surveyService, visitRecorder, visitService, tariffService, infrastructureService,
-                maintenanceService, settlements.worldData(), scheduler, server);
+                maintenanceService, securityService, settlements.worldData(), scheduler, server);
         current = service;
         infrastructureService.syncAssets(service.nowTick());
         service.schedule();
@@ -138,6 +144,9 @@ public final class RailwayService {
 
     public void stop() {
         active = false;
+        if (security != null) {
+            security.stop();
+        }
         current = null;
     }
 
@@ -150,6 +159,20 @@ public final class RailwayService {
         scheduler.scheduleUnique(60L, 15, "railway:construction", this::advanceConstruction);
         scheduler.scheduleUnique(80L, 15, "railway:infrastructure", this::monitorInfrastructure);
         scheduler.scheduleUnique(60L, 16, "railway:maintenance", this::advanceMaintenance);
+        scheduler.scheduleUnique(40L, 14, "railway:security", this::pollSecurity);
+    }
+
+    private void pollSecurity() {
+        if (!active) return;
+        try {
+            security.poll(now());
+        } catch (RuntimeException e) {
+            LOGGER.error("Railway security pass failed", e);
+        } finally {
+            if (active && scheduler != null) {
+                scheduler.scheduleUnique(40L, 14, "railway:security", this::pollSecurity);
+            }
+        }
     }
 
     private void monitorInfrastructure() {
@@ -317,6 +340,10 @@ public final class RailwayService {
 
     public RailwayMaintenanceService maintenance() {
         return maintenance;
+    }
+
+    public RailwaySecurityService security() {
+        return security;
     }
 
     public int scanInfrastructureNow(int maxAssets) {

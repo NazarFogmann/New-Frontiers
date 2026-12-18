@@ -2261,6 +2261,7 @@ public final class NewFrontiersCommands {
                 .then(com.newfrontiers.railway.RailwayOperationsCommands.infrastructureNode())
                 .then(com.newfrontiers.railway.RailwayOperationsCommands.incidentNode())
                 .then(com.newfrontiers.railway.RailwayOperationsCommands.maintenanceNode())
+                .then(com.newfrontiers.railway.RailwayOperationsCommands.patrolNode())
                 .then(Commands.literal("route")
                         .then(Commands.literal("inspect")
                                 .then(Commands.argument("request", UuidArgument.uuid())
