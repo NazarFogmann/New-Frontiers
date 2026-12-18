@@ -63,7 +63,7 @@ class FuelCorrectionMigrationTest {
         assertTrue(loaded.isWritable());
         assertTrue(loaded.wasMigrated());
         assertEquals(19, loaded.migratedFromVersion());
-        assertEquals(21, loaded.schemaVersion());
+        assertEquals(22, loaded.schemaVersion());
         assertEquals(0, loaded.rejectedCount());
 
         ProductionSiteRecord migrated = loaded.productionSite(siteId).orElseThrow();
@@ -88,12 +88,12 @@ class FuelCorrectionMigrationTest {
         assertTrue(loaded.isDirty());
 
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(21, saved.getInt("schemaVersion"));
+        assertEquals(22, saved.getInt("schemaVersion"));
         assertTrue(saved.contains("productionSchedulerCursor", Tag.TAG_LONG));
         assertTrue(saved.contains("legacyFuelRecords", Tag.TAG_LIST));
         NewFrontiersWorldData reloaded = NewFrontiersWorldData.load(saved.copy(), null);
         assertFalse(reloaded.wasMigrated());
-        assertEquals(21, reloaded.schemaVersion());
+        assertEquals(22, reloaded.schemaVersion());
         assertEquals(0, reloaded.rejectedCount());
         assertEquals(2, reloaded.legacyFuelRecords().size());
         assertEquals(ProductionSiteRecord.Status.LEGACY_DISABLED,
