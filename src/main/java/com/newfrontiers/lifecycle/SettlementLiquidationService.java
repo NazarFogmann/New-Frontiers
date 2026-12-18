@@ -21,6 +21,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -509,7 +510,7 @@ public final class SettlementLiquidationService {
     private static void setContainerIdentity(ChestBlockEntity chest, String identity) {
         DataComponentMap.Builder builder = DataComponentMap.builder().addAll(chest.components());
         builder.set(DataComponents.CUSTOM_NAME, Component.literal(identity));
-        chest.setComponents(builder.build());
+        chest.applyComponents(builder.build(), DataComponentPatch.EMPTY);
     }
 
     private static void populateChest(ChestBlockEntity chest, List<ItemStack> expected) {
