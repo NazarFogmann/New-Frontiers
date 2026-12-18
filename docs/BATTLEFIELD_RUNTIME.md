@@ -53,7 +53,34 @@ Client `runClientJoin` connected to mission-owned server; 13 original screenshot
 `build/runtime-evidence/generation_3_1/manifests/screenshot_manifest.txt`. Client/server logs and
 scenario outputs are under `build/runtime-evidence/generation_3_1/` (gitignored).
 
-## Automated verification (final HEAD `d764af7`)
+## Evidence caveats (independently reviewed)
+
+- **Dedicated runtime infantry combat was vanilla melee/vanilla-arrow, not SW firearms.** Persisted
+  records show `NPC_ATTACK` (amount 4.0, `weapon=newfrontiers:npc`, `damageType=mob`) and `KILL`
+  events plus 7 unattributed `minecraft:arrow` deaths. No SW firearm projectile/damage occurred on
+  the dedicated server; SW firearm combat is proven only by the GameTest suite. The BR-12 Alpha/Beta
+  inconclusive battle included 7 arrow `DEATH` records and 1 melee `KILL`; one pre-war arrow death
+  (AlphaSoldier1 at tick 2249, 3 s before war declaration) is unexplained.
+- **Attributed evidence gate**: `battleEvidence` now counts only cross-faction attributed combat
+  (`isAttributedCrossFactionCombat`); unattributed/environment deaths no longer satisfy victory.
+  (Fixed after this campaign run; runtime outcome strings above were produced before this tightening,
+  though attacker/defender victory battles had attributed melee `NPC_ATTACK`/`KILL` evidence.)
+- **Capture preservation caveats**: Theta's surviving population 1 is an eastern_pact/Chinese
+  resident (`ThetaGuard3`, the 4th defender not selected by the formation limit 3). After capture
+  the settlement identity diagnostic reports contradictory culture (Chinese culture under
+  new_world_union) — preservation of population was therefore conditional on that unselected
+  defender surviving. Combat population extinction destroyed/liquidated Alpha, Beta and Epsilon
+  (3 destruction transactions/liquidation records, 2 estates); Theta itself was not destroyed or
+  liquidated. Capture preservation of StockLedger/buildings/lifecycle at Theta is confirmed.
+- **Raw RCON transcript coverage**: only `scenarios/br14_pre_capture.txt` and `br14_post_capture.txt`
+  are saved raw outputs; other outcome strings are recorded in `scenarios/br_results.txt` and
+  corroborated by saved world NBT and server logs (`server/g31_ded_server_run*.log`). Not all
+  intermediate command outputs were captured verbatim.
+- `duplicate`/instrumentation note: `AMMO_CONSUMED` engagement records now use world game time and a
+  generic `superbwarfare:ammunition` label instead of a hardcoded `small_shell_ap`; the earlier
+  runtime record predates this correction.
+
+## Automated verification (code/test HEAD `d764af7`; docs HEAD `af33b3a` + post-QA fixes)
 
 - JUnit: **946/946**, 147 suites, 0 failures/errors/skipped.
 - GameTests: **89/89** required tests in fresh isolated worktree (`g31-bf-ded-gt`), 3.431 s.

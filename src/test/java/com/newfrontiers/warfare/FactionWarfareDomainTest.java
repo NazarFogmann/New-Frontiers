@@ -105,4 +105,25 @@ class FactionWarfareDomainTest {
         assertThrows(SettlementDataException.class,
                 () -> BattleRecord.fromTag(new CompoundTag()));
     }
+
+    @Test
+    void battleEvidenceRequiresAttributedCrossFactionCombat() {
+        String a = NWU;
+        String b = ECL;
+        FactionEngagementRecord crossAttack = new FactionEngagementRecord(UUID.randomUUID(), "NPC_ATTACK",
+                UUID.randomUUID(), a, UUID.randomUUID(), b, 4.0, "newfrontiers:npc", "melee", 10L);
+        FactionEngagementRecord crossKill = new FactionEngagementRecord(UUID.randomUUID(), "KILL",
+                UUID.randomUUID(), b, UUID.randomUUID(), a, 0.0, "newfrontiers:npc", "melee", 11L);
+        FactionEngagementRecord unattributedArrow = new FactionEngagementRecord(UUID.randomUUID(), "DEATH",
+                null, "", UUID.randomUUID(), a, 0.0, "minecraft:arrow", "arrow", 12L);
+        FactionEngagementRecord ammo = new FactionEngagementRecord(UUID.randomUUID(), "AMMO_CONSUMED",
+                null, "", null, "", 1.0, "superbwarfare:ammunition", "ammo", 13L);
+        FactionEngagementRecord sameFaction = new FactionEngagementRecord(UUID.randomUUID(), "NPC_ATTACK",
+                UUID.randomUUID(), a, UUID.randomUUID(), a, 4.0, "newfrontiers:npc", "friendly", 14L);
+        assertTrue(FactionWarfareService.isAttributedCrossFactionCombat(crossAttack, a, b));
+        assertTrue(FactionWarfareService.isAttributedCrossFactionCombat(crossKill, a, b));
+        assertFalse(FactionWarfareService.isAttributedCrossFactionCombat(unattributedArrow, a, b));
+        assertFalse(FactionWarfareService.isAttributedCrossFactionCombat(ammo, a, b));
+        assertFalse(FactionWarfareService.isAttributedCrossFactionCombat(sameFaction, a, b));
+    }
 }

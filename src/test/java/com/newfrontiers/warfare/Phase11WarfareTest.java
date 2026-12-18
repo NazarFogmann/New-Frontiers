@@ -114,7 +114,7 @@ class Phase11WarfareTest {
         FactionEngagementRecord record = data.factionEngagements().getFirst();
         assertEquals("AMMO_CONSUMED", record.type());
         assertEquals(2.0, record.amount());
-        assertEquals("superbwarfare:small_shell_ap", record.weapon());
+        assertEquals("superbwarfare:ammunition", record.weapon());
         assertEquals("asset=a entity=e previous=32 remaining=30", record.detail());
         assertEquals(42L, record.tick());
         assertEquals(1, data.regionalEvents().size());

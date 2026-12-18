@@ -248,12 +248,13 @@ public final class FactionCombatService {
             return;
         }
         try {
+            long tick = server == null ? now() : server.overworld().getGameTime();
             data.addFactionEngagement(new FactionEngagementRecord(UUID.randomUUID(), "AMMO_CONSUMED",
-                    null, "", null, "", consumed, "superbwarfare:small_shell_ap", detail, now()));
+                    null, "", null, "", consumed, "superbwarfare:ammunition", detail, tick));
             data.addRegionalEvent(new com.newfrontiers.regional.RegionalEventRecord(UUID.randomUUID(),
                     null, "AMMUNITION_CONSUMED", "observed Superb Warfare turret inventory decrease",
                     consumed + " shell(s) consumed: " + detail,
-                    "resupply real ammunition through physical procurement", now()));
+                    "resupply real ammunition through physical procurement", tick));
         } catch (SettlementDataException e) {
             LOGGER.debug("Could not record ammo consumption: {}", e.getMessage());
         }

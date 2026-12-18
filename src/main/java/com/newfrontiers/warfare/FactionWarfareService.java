@@ -778,13 +778,17 @@ public final class FactionWarfareService {
             boolean involvesParticipant = (e.actorEntityId() != null && participants.contains(e.actorEntityId()))
                     || (e.targetEntityId() != null && participants.contains(e.targetEntityId()));
             if (!involvesParticipant && !participants.isEmpty()) continue;
-            boolean cross = (attacker.equals(e.actorBloc()) && defender.equals(e.targetBloc()))
-                    || (defender.equals(e.actorBloc()) && attacker.equals(e.targetBloc()));
-            if (cross) count++;
-            else if ((attacker.equals(e.targetBloc()) || defender.equals(e.targetBloc()))
-                    && ("DEATH".equals(e.type()) || "KILL".equals(e.type()))) count++;
+            if (isAttributedCrossFactionCombat(e, attacker, defender)) count++;
         }
         return count;
+    }
+
+    /** Only cross-faction attributed combat counts; unattributed deaths never prove a battle. */
+    static boolean isAttributedCrossFactionCombat(FactionEngagementRecord e, String attacker, String defender) {
+        if (e == null || attacker == null || defender == null) return false;
+        if ("AMMO_CONSUMED".equals(e.type())) return false;
+        return (attacker.equals(e.actorBloc()) && defender.equals(e.targetBloc()))
+                || (defender.equals(e.actorBloc()) && attacker.equals(e.targetBloc()));
     }
 
     private void failCampaign(CampaignRecord campaign, long now, String outcome, String message) {
