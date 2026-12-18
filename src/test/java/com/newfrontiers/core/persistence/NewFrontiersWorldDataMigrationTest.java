@@ -509,6 +509,31 @@ class NewFrontiersWorldDataMigrationTest {
     }
 
     @Test
+    void schema21MigratesTo22AddingEmptyLivingSettlementStores() {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        CompoundTag root = data.save(new CompoundTag(), null);
+        root.putInt("schemaVersion", 21);
+        for (String key : new String[] {"settlementPopulationStates", "settlementNeedsStates",
+                "settlementDemandStates", "settlementMarketPriceStates", "settlementTradeRecords",
+                "settlementDevelopmentRequests", "settlementEconomicHealthStates"}) {
+            root.remove(key);
+        }
+
+        NewFrontiersWorldData loaded = NewFrontiersWorldData.load(root, null);
+        assertEquals(NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
+        assertTrue(loaded.wasMigrated());
+        assertEquals(21, loaded.migratedFromVersion());
+        assertTrue(loaded.populationStates().isEmpty());
+        assertTrue(loaded.needsStates().isEmpty());
+        assertTrue(loaded.demandStates().isEmpty());
+        assertTrue(loaded.marketPriceStates().isEmpty());
+        assertTrue(loaded.tradeRecords().isEmpty());
+        assertTrue(loaded.developmentRequests().isEmpty());
+        assertTrue(loaded.economicHealthStates().isEmpty());
+        assertTrue(loaded.isDirty());
+    }
+
+    @Test
     void malformedV1DoesNotBecomeAnEmptyV2World() {
         CompoundTag root = v1Root(settlement("Broken"));
         root.putString("settlements", "not a list");
