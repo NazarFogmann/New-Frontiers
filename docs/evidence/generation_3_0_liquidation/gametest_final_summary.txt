@@ -1,3 +1,1 @@
-﻿[13:04:56] [Server thread/INFO] [co.ne.NewFrontiers/]: GameTest item catalogue validated: entries=2400 recipePriced=681
-[13:04:56] [Server thread/INFO] [minecraft/GameTestServer]: ========= 79 GAME TESTS COMPLETE IN 3.291 s ======================
-[13:04:56] [Server thread/INFO] [minecraft/GameTestServer]: All 79 required tests passed :)
+

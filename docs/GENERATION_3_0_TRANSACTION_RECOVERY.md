@@ -49,7 +49,7 @@ Known limitation: Minecraft world block-entity saves and SavedData saves are not
 
 ## Regression verification at tested commit
 
-- Full JUnit: **900/900 tests, 142 suites, 0 failures/errors/skipped**.
+- Full JUnit: **901/901 tests, 142 suites, 0 failures/errors/skipped**.
 - Fresh isolated GameTestServer: **79/79 required GameTests** (existing 76 + 3 dedicated liquidation tests).
 - Build/licensing: dev and release validation **0 errors / 0 warnings**.
 - Dedicated-server runtime evidence stored in `docs/evidence/generation_3_0_liquidation/`.

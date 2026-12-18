@@ -12,7 +12,7 @@ Status: **PARTIALLY COMPLETE** for overall Generation 3.0; liquidation mission s
 
 ## Verification
 
-- JUnit: **900/900**, 142 suites, 0 failures/errors/skipped.
+- JUnit: **901/901**, 142 suites, 0 failures/errors/skipped.
 - GameTests: **79/79** required in fresh isolated worktree.
 - Build/licensing: dev/release **0 errors / 0 warnings**.
 - Dedicated-server runtime restart evidence: `docs/evidence/generation_3_0_liquidation/`.
