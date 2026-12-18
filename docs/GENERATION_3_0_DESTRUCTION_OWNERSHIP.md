@@ -69,7 +69,7 @@ Disposable dedicated server evidence:
 
 ## Verification status
 
-- JUnit: **916/916 tests, 143 suites**, 0 failures/errors/skipped (includes 15 focused cases in `SettlementDestructionOwnershipTest`).
+- JUnit: **917/917 tests, 143 suites**, 0 failures/errors/skipped (includes 15 focused cases in `SettlementDestructionOwnershipTest`).
 - Fresh isolated GameTestServer: **79/79 required GameTests** (includes physical materialization, rollback reconciliation, untagged chest conflict → monetary recovery, evidence log committed).
 - Build/licensing: dev/release 0 errors/0 warnings; final JAR hash in final report.
 - Generation 3.1 not started; overall Generation 3.0 remains PARTIALLY COMPLETE because real development construction execution, Gen 3.0 multiplayer client/screenshots, and Gen 3.0 scale/soak remain outstanding.
