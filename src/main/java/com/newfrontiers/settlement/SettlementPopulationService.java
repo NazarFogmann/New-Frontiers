@@ -243,7 +243,10 @@ public class SettlementPopulationService {
     }
 
     public int unavailableWorkforce(UUID settlementId, int total, int housingCapacity) {
-        return 0;
+        if (total <= 0) return 0;
+        // Residents beyond housing capacity are temporarily unavailable.
+        int housingShortfall = housingCapacity > 0 ? Math.max(0, total - housingCapacity) : 0;
+        return Math.min(total, housingShortfall);
     }
 
     public int availableWorkforce(UUID settlementId) {
