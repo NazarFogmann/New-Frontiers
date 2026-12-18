@@ -73,16 +73,20 @@ public final class RailwayTrackBuilder {
         if (railBlock.equals(TRACK_BLOCK)) {
             return new Result(Outcome.ALREADY_PRESENT, index, "track already present");
         }
-        if (!world.isReplaceable(dimension, rail)) {
-            return Result.failed(Outcome.BLOCKED_OBSTRUCTION, index,
-                    "non-replaceable block at rail position: " + railBlock);
-        }
         if (world.hasBlockEntity(dimension, rail) || world.hasBlockEntity(dimension, rail.above())) {
             return Result.failed(Outcome.BLOCKED_OBSTRUCTION, index, "block entity at rail position");
         }
         TerrainSample sample = world.sample(dimension, rail.getX(), rail.getZ());
         if (!sample.loaded()) {
             return Result.failed(Outcome.BLOCKED_UNLOADED, index, "terrain sample is unloaded");
+        }
+        if (!world.isReplaceable(dimension, rail)) {
+            boolean tunnelExcavation = NATURAL_CARVEABLE.contains(railBlock)
+                    && sample.surfaceY() > rail.getY() + 1;
+            if (!tunnelExcavation) {
+                return Result.failed(Outcome.BLOCKED_OBSTRUCTION, index,
+                        "non-replaceable block at rail position: " + railBlock);
+            }
         }
         int railY = rail.getY();
         if (sample.surfaceY() < railY - 1) {
