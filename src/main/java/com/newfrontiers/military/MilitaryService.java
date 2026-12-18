@@ -501,8 +501,10 @@ public final class MilitaryService implements SuperbWarfareEventBridge.CombatSin
         }
         boolean requiresOnlineOwner = false;
         for (MilitaryAsset asset : activeAssets) {
-            if (asset.ownerPlayerId() != null
-                    || asset.entityTypeId().startsWith("superbwarfare:")) {
+            boolean swAutoAim = asset.entityTypeId().startsWith("superbwarfare:")
+                    && sw.autoAimTowerTypes().stream().anyMatch(type -> asset.entityTypeId()
+                            .equals("superbwarfare:" + type));
+            if (asset.ownerPlayerId() != null || swAutoAim) {
                 requiresOnlineOwner = true;
                 if (asset.ownerPlayerId() != null && server != null
                         && server.getPlayerList().getPlayer(asset.ownerPlayerId()) != null) {
