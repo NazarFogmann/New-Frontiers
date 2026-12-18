@@ -5723,6 +5723,22 @@ public final class NewFrontiersWorldData extends SavedData {
         int beforeReceipts = militarySupplyReceipts.size();
         militarySupplyReceipts.removeIf(receipt -> removedMilitaryMissions.contains(receipt.missionId()));
         removed += beforeReceipts - militarySupplyReceipts.size();
+        java.util.Set<UUID> removedMilitaryCampaigns = new java.util.HashSet<>();
+        for (CampaignRecord campaign : new ArrayList<>(campaigns.values())) {
+            if (id.equals(campaign.targetSettlementId()) && campaigns.remove(campaign.id()) != null) {
+                removedMilitaryCampaigns.add(campaign.id());
+                removed++;
+            }
+        }
+        int beforeBattles = battles.size();
+        battles.values().removeIf(battle -> removedMilitaryCampaigns.contains(battle.campaignId()));
+        removed += beforeBattles - battles.size();
+        for (WarRecord war : new ArrayList<>(wars.values())) {
+            if (!war.campaignIds().isEmpty() && removedMilitaryCampaigns.containsAll(war.campaignIds())
+                    && wars.remove(war.id()) != null) {
+                removed++;
+            }
+        }
         removed += removeMatchingList(militaryEngagements, engagement -> id.equals(engagement.settlementId()));
         for (CampaignRecord campaign : new ArrayList<>(campaigns.values())) {
             if (id.equals(campaign.targetSettlementId()) && campaigns.remove(campaign.id()) != null) {
