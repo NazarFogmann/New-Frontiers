@@ -44,6 +44,10 @@ public final class SettlementLifecycleService {
     private final MinecraftServer server;
     private final SimulationScheduler scheduler;
     private final Set<UUID> pendingSettlements = new LinkedHashSet<>();
+    private final java.util.Map<UUID, DestructionCauseHint> causeHints = new java.util.HashMap<>();
+
+    private record DestructionCauseHint(DestructionCause cause, String attackerFactionId) {
+    }
     private UUID settlementCursor;
     private UUID transactionCursor;
     private boolean active = true;
@@ -245,8 +249,10 @@ public final class SettlementLifecycleService {
             return new ReconcileResult(settlementId, updated.state(), 0, dead, 0,
                     updated.destructionTransactionId(), updated.message());
         }
+        DestructionCauseHint causeHint = resolveDestructionCause(settlement);
         SettlementLiquidationRecord liquidationRecord =
-                SettlementLiquidationService.ensureRequested(data, settlementId, tick, "settlement extinction");
+                SettlementLiquidationService.ensureRequested(data, settlementId, tick, "settlement extinction",
+                        causeHint.cause(), causeHint.attackerFactionId());
         if (liquidationRecord == null) {
             return new ReconcileResult(settlementId, lifecycle.state(), 0, dead, 1, null,
                     "destruction deferred: liquidation snapshot could not be persisted");
@@ -281,6 +287,24 @@ public final class SettlementLifecycleService {
                 tx.recipientKind(), tx.recipientKey(), tx.amount(), tx.id(), tick,
                 "recovered durable destruction history from transaction " + tx.id());
         data.putDestructionHistory(history);
+    }
+
+    private DestructionCauseHint resolveDestructionCause(SettlementRecord settlement) {
+        DestructionCauseHint hint = causeHints.get(settlement.id());
+        if (hint != null) {
+            return hint;
+        }
+        Set<String> hostileFactions = new LinkedHashSet<>();
+        for (AttackContribution contribution : data.attackContributionsForSettlement(settlement.id())) {
+            String faction = contribution.factionId() == null ? "" : contribution.factionId().trim();
+            if (!faction.isBlank() && !faction.equals(settlement.factionId())) {
+                hostileFactions.add(faction);
+            }
+        }
+        if (hostileFactions.size() == 1) {
+            return new DestructionCauseHint(DestructionCause.HOSTILE_FACTION, hostileFactions.iterator().next());
+        }
+        return new DestructionCauseHint(DestructionCause.POPULATION_EXTINCTION, "");
     }
 
     private DestructionTransaction createTransaction(SettlementRecord settlement, long tick) {
@@ -638,6 +662,32 @@ public final class SettlementLifecycleService {
 
     public int forceExtinguish(UUID settlementId, UUID adminAttackerPlayerId, String factionId,
                                String pauseAfterState) throws SettlementDataException {
+        SettlementRecord existingSettlement = data.get(settlementId).orElseThrow();
+        String requestedFaction = factionId == null ? "" : factionId.trim();
+        String ownerFaction = existingSettlement.factionId() == null ? "" : existingSettlement.factionId().trim();
+        if (!requestedFaction.isBlank()) {
+            if (requestedFaction.equals(ownerFaction)) {
+                throw new SettlementDataException("attacking faction must differ from settlement owner faction");
+            }
+            causeHints.put(settlementId, new DestructionCauseHint(DestructionCause.HOSTILE_FACTION, requestedFaction));
+        } else {
+            String playerFaction = adminAttackerPlayerId == null ? ""
+                    : FactionCombatRuntime.blocOfPlayerAssetOwner(adminAttackerPlayerId);
+            if (playerFaction != null && !playerFaction.isBlank() && !playerFaction.equals(ownerFaction)) {
+                causeHints.put(settlementId, new DestructionCauseHint(DestructionCause.HOSTILE_FACTION, playerFaction));
+            } else {
+                causeHints.put(settlementId, new DestructionCauseHint(DestructionCause.ADMINISTRATIVE, ""));
+            }
+        }
+        try {
+            return forceExtinguishInternal(settlementId, adminAttackerPlayerId, requestedFaction, pauseAfterState);
+        } finally {
+            causeHints.remove(settlementId);
+        }
+    }
+
+    private int forceExtinguishInternal(UUID settlementId, UUID adminAttackerPlayerId, String factionId,
+                                        String pauseAfterState) throws SettlementDataException {
         List<NpcRecord> living = data.npcsForSettlement(settlementId).stream()
                 .filter(SettlementLifecycleService::isResident)
                 .filter(NpcRecord::isAlive).toList();

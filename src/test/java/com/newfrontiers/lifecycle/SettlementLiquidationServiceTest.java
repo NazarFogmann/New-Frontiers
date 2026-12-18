@@ -152,7 +152,7 @@ class SettlementLiquidationServiceTest {
 
         CompoundTag saved = data.save(new CompoundTag(), null);
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(saved, null);
-        assertEquals(23, loaded.schemaVersion());
+        assertEquals(24, loaded.schemaVersion());
         SettlementLiquidationRecord restored = loaded.liquidationRecord(town.id()).orElseThrow();
         assertEquals(first, restored);
         assertTrue(loaded.economy(town.id()).orElseThrow().ledger().isLocked(),

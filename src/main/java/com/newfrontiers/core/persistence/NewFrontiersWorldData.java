@@ -110,7 +110,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 23;
+    public static final int CURRENT_SCHEMA_VERSION = 24;
     public static final int MAX_RAILWAY_INFRASTRUCTURES = 2048;
     public static final int MAX_RAILWAY_INCIDENTS = 1024;
     public static final int MAX_RAILWAY_MAINTENANCES = 512;
@@ -261,7 +261,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(19, NewFrontiersWorldData::migrateV19ToV20),
             Map.entry(20, NewFrontiersWorldData::migrateV20ToV21),
             Map.entry(21, NewFrontiersWorldData::migrateV21ToV22),
-            Map.entry(22, NewFrontiersWorldData::migrateV22ToV23));
+            Map.entry(22, NewFrontiersWorldData::migrateV22ToV23),
+            Map.entry(23, NewFrontiersWorldData::migrateV23ToV24));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -2014,6 +2015,39 @@ public final class NewFrontiersWorldData extends SavedData {
         CompoundTag migrated = tag.copy();
         putEmptyListIfAbsent(migrated, TAG_SETTLEMENT_LIQUIDATION_RECORDS);
         migrated.putInt(TAG_SCHEMA_VERSION, 23);
+        return migrated;
+    }
+
+    /**
+     * Real 23->24 migration: add explicit legacy/undetermined destruction ownership and payout
+     * metadata to existing liquidation records. Never infers an attacker or beneficiary and never
+     * marks a historical operation paid; such records remain UNRECORDED_LEGACY/NOT_DETERMINED for
+     * manual review and cannot auto-pay.
+     */
+    private static CompoundTag migrateV23ToV24(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        if (migrated.get(TAG_SETTLEMENT_LIQUIDATION_RECORDS) instanceof ListTag list) {
+            ListTag updated = new ListTag();
+            for (int i = 0; i < list.size(); i++) {
+                if (!(list.get(i) instanceof CompoundTag record)) {
+                    updated.add(list.get(i).copy());
+                    continue;
+                }
+                CompoundTag copy = record.copy();
+                if (!copy.contains("cause", Tag.TAG_STRING)) copy.putString("cause", "UNRECORDED_LEGACY");
+                if (!copy.contains("previousOwnerFactionId", Tag.TAG_STRING)) copy.putString("previousOwnerFactionId", "");
+                if (!copy.contains("attackerFactionId", Tag.TAG_STRING)) copy.putString("attackerFactionId", "");
+                if (!copy.contains("beneficiaryFactionId", Tag.TAG_STRING)) copy.putString("beneficiaryFactionId", "");
+                if (!copy.contains("payoutStatus", Tag.TAG_STRING)) copy.putString("payoutStatus", "NOT_DETERMINED");
+                if (!copy.contains("payoutReceipt", Tag.TAG_STRING)) copy.putString("payoutReceipt", "");
+                if (!copy.contains("payoutAmount", Tag.TAG_LONG)) copy.putLong("payoutAmount", 0L);
+                if (!copy.contains("paidTick", Tag.TAG_LONG)) copy.putLong("paidTick", 0L);
+                if (!copy.contains("valuation")) copy.put("valuation", new ListTag());
+                updated.add(copy);
+            }
+            migrated.put(TAG_SETTLEMENT_LIQUIDATION_RECORDS, updated);
+        }
+        migrated.putInt(TAG_SCHEMA_VERSION, 24);
         return migrated;
     }
 

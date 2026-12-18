@@ -263,6 +263,10 @@ public final class NewFrontiersCommands {
                                 .then(Commands.argument("faction", StringArgumentType.string())
                                         .suggests(NewFrontiersCommands::suggestBlocs)
                                         .executes(NewFrontiersCommands::setSettlementFaction))))
+                .then(Commands.literal("capture")
+                        .then(Commands.argument("id", UuidArgument.uuid())
+                                .then(Commands.argument("faction", StringArgumentType.string())
+                                        .executes(NewFrontiersCommands::captureSettlement))))
                 .then(Commands.literal("delete")
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::deleteSettlement)))
@@ -396,7 +400,13 @@ public final class NewFrontiersCommands {
             return 0;
         }
         String summary = "Liquidation settlement=" + record.settlementId() + " operation=" + record.operationId()
-                + " state=" + record.state() + " materialized=" + record.materializedBatches() + "/"
+                + " state=" + record.state() + " cause=" + record.cause()
+                + " previousOwner=" + record.previousOwnerFactionId()
+                + " attacker=" + record.attackerFactionId()
+                + " beneficiary=" + record.beneficiaryFactionId()
+                + " payoutStatus=" + record.payoutStatus() + " payoutAmount=" + record.payoutAmount()
+                + " payoutReceipt=" + record.payoutReceipt()
+                + " materialized=" + record.materializedBatches() + "/"
                 + record.batches().size() + " snapshotEntries=" + record.snapshot().size()
                 + " checksum=" + record.snapshotChecksum() + " message=" + record.message();
         source.sendSuccess(() -> Component.literal(PREFIX + summary), false);
@@ -4485,6 +4495,26 @@ public final class NewFrontiersCommands {
             return 1;
         } catch (SettlementDataException e) {
             source.sendFailure(Component.literal(PREFIX + "Set faction failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int captureSettlement(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        SettlementService service = settlementServiceOrFail(source);
+        if (service == null) return 0;
+        UUID id = UuidArgument.getUuid(context, "id");
+        String faction = StringArgumentType.getString(context, "faction");
+        try {
+            long tick = source.getServer().overworld() == null ? 0L
+                    : source.getServer().overworld().getGameTime();
+            SettlementRecord updated = service.capture(id, faction, tick);
+            CartographyService.current().ifPresent(CartographyService::reconcileNow);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Settlement captured to "
+                    + updated.factionId() + " [" + updated.id() + "] ledgerPreserved=true liquidation=false"), false);
+            return 1;
+        } catch (SettlementDataException e) {
+            source.sendFailure(Component.literal(PREFIX + "Capture failed: " + e.getMessage()));
             return 0;
         }
     }

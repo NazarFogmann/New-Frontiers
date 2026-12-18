@@ -218,6 +218,9 @@ public final class SettlementService {
             throws SettlementDataException {
         SettlementRecord record = data.get(settlementId)
                 .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+        if (data.isSettlementLiquidating(settlementId) || data.isSettlementDestroyed(settlementId)) {
+            throw new SettlementDataException("destroyed/liquidating settlement ownership cannot change");
+        }
         String normalized;
         try {
             normalized = ContentIds.normalize(newFactionId);
@@ -240,6 +243,43 @@ public final class SettlementService {
         }
         data.update(updated);
         return updated;
+    }
+
+    /**
+     * Explicit capture transition: ownership moves to another faction while the settlement, its
+     * StockLedger, lifecycle and normal economic simulation remain intact. No liquidation record or
+     * destruction payout is created.
+     */
+    public SettlementRecord capture(UUID settlementId, String capturingFactionId, long tick)
+            throws SettlementDataException {
+        SettlementRecord record = data.get(settlementId)
+                .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+        if (data.isSettlementLiquidating(settlementId) || data.isSettlementDestroyed(settlementId)) {
+            throw new SettlementDataException("destroyed/liquidating settlement cannot be captured");
+        }
+        if (data.liquidationRecord(settlementId).isPresent()) {
+            throw new SettlementDataException("settlement with liquidation record cannot be captured");
+        }
+        String normalized;
+        try {
+            normalized = ContentIds.normalize(capturingFactionId);
+        } catch (IllegalArgumentException e) {
+            throw new SettlementDataException("invalid capturing faction id: " + capturingFactionId, e);
+        }
+        if (record.factionId().equals(normalized)) {
+            throw new SettlementDataException("capturing faction must differ from current owner: " + normalized);
+        }
+        SettlementRecord updated = setFaction(settlementId, normalized);
+        String key = "settlement-capture:" + settlementId + ":" + record.factionId() + ":" + normalized;
+        if (!data.isOperationApplied(key)) {
+            data.recordOperationApplied(key, "settlement-capture", Math.max(0L, tick));
+        }
+        return updated;
+    }
+
+    public SettlementRecord captureSettlement(UUID settlementId, String capturingFactionId, long tick)
+            throws SettlementDataException {
+        return capture(settlementId, capturingFactionId, tick);
     }
 
     public SettlementRecord rename(UUID settlementId, String newName) throws SettlementDataException {

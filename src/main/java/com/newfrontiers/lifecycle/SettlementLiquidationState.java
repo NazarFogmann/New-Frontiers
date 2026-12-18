@@ -11,10 +11,12 @@ public enum SettlementLiquidationState {
     MATERIALIZING,
     MATERIALIZED,
     FINALIZED,
-    RECOVERY_REQUIRED;
+    RECOVERY_REQUIRED,
+    /** Terminal monetary-recovery path: snapshot fully paid, chests left untouched. */
+    FINALIZED_MONETARILY;
 
     public boolean isTerminal() {
-        return this == FINALIZED;
+        return this == FINALIZED || this == FINALIZED_MONETARILY;
     }
 
     public boolean isLocked() {

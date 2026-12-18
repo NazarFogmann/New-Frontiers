@@ -7,6 +7,9 @@ import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.economy.ItemResource;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.economy.StockLedger;
+import com.newfrontiers.economy.catalog.CataloguePricing;
+import com.newfrontiers.market.MarketPricing;
+import com.newfrontiers.politics.PoliticalRegistry;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
@@ -91,12 +94,49 @@ public final class SettlementLiquidationService {
      */
     public static SettlementLiquidationRecord ensureRequested(NewFrontiersWorldData data, UUID settlementId,
             long tick, String reason) {
+        return ensureRequested(data, settlementId, tick, reason, DestructionCause.ADMINISTRATIVE, "");
+    }
+
+    public static SettlementLiquidationRecord ensureRequested(NewFrontiersWorldData data, UUID settlementId,
+            long tick, String reason, DestructionCause cause, String attackerFactionId) {
         if (data == null || settlementId == null || !data.isWritable()) return null;
         synchronized (data) {
             Optional<SettlementLiquidationRecord> existing = data.liquidationRecord(settlementId);
             if (existing.isPresent()) {
                 lockLedger(data, settlementId);
                 return existing.get();
+            }
+            SettlementRecord settlement = data.get(settlementId).orElse(null);
+            if (settlement == null || cause == null || cause == DestructionCause.UNRECORDED_LEGACY) {
+                LOGGER.warn("Liquidation request rejected for {}: missing settlement or invalid cause", settlementId);
+                return null;
+            }
+            String previousOwner = settlement.factionId() == null ? "" : settlement.factionId().trim();
+            String attacker = attackerFactionId == null ? "" : attackerFactionId.trim();
+            String beneficiary;
+            try {
+                if (cause == DestructionCause.HOSTILE_FACTION) {
+                    if (previousOwner.isBlank() || attacker.isBlank() || attacker.equals(previousOwner)
+                            || ResourceLocation.tryParse(attacker) == null) {
+                        throw new IllegalArgumentException("invalid hostile attacker/owner faction combination");
+                    }
+                    beneficiary = attacker;
+                } else {
+                    if (!attacker.isBlank()) {
+                        throw new IllegalArgumentException("non-hostile destruction must not specify attacker faction");
+                    }
+                    boolean previousExists = false;
+                    if (!previousOwner.isBlank()) {
+                        ResourceLocation previousId = ResourceLocation.tryParse(previousOwner);
+                        previousExists = previousId != null
+                                && PoliticalRegistry.current().bloc(previousId).isPresent();
+                    }
+                    beneficiary = previousExists ? previousOwner
+                            : SettlementLiquidationRecord.FALLBACK_BENEFICIARY;
+                }
+            } catch (IllegalArgumentException e) {
+                LOGGER.warn("Liquidation request rejected for {}: {}", settlementId, e.getMessage());
+                return null;
             }
             SettlementEconomy economy;
             try {
@@ -128,7 +168,9 @@ public final class SettlementLiquidationService {
                 }
                 SettlementLiquidationRecord record = new SettlementLiquidationRecord(settlementId, operationId,
                         SettlementLiquidationState.SNAPSHOT_SAVED, reason == null ? "" : reason,
-                        safeTick, safeTick, snapshot, null, batches, 0, 0L, message);
+                        safeTick, safeTick, snapshot, null, batches, 0, 0L, message,
+                        cause, previousOwner, attacker, beneficiary,
+                        SettlementLiquidationRecord.PayoutStatus.PENDING, "", 0L, 0L, List.of());
                 data.addLiquidationRecord(record);
                 persisted = true;
                 return record;
@@ -167,7 +209,9 @@ public final class SettlementLiquidationService {
         int work = 0;
         List<UUID> ids = data.liquidationRecords().stream()
                 .filter(record -> record.state() != SettlementLiquidationState.FINALIZED
-                        && record.state() != SettlementLiquidationState.RECOVERY_REQUIRED)
+                        && record.state() != SettlementLiquidationState.FINALIZED_MONETARILY)
+                .filter(record -> !(record.state() == SettlementLiquidationState.RECOVERY_REQUIRED
+                        && record.cause() == DestructionCause.UNRECORDED_LEGACY))
                 .map(SettlementLiquidationRecord::settlementId)
                 .sorted(Comparator.comparing(UUID::toString))
                 .toList();
@@ -186,8 +230,9 @@ public final class SettlementLiquidationService {
         if (record == null) return;
         lockLedger(data, settlementId);
         long safeTick = Math.max(0L, tick);
-        if (record.state() == SettlementLiquidationState.FINALIZED) {
-            // Crash after FINALIZED persistence but before receipt persistence: backfill idempotently.
+        if (record.state() == SettlementLiquidationState.FINALIZED
+                || record.state() == SettlementLiquidationState.FINALIZED_MONETARILY) {
+            // Crash after terminal persistence but before receipt persistence: backfill idempotently.
             String key = "settlement-liquidation:" + settlementId;
             if (!data.isOperationApplied(key)) {
                 try {
@@ -199,6 +244,15 @@ public final class SettlementLiquidationService {
             return;
         }
         if (record.state() == SettlementLiquidationState.RECOVERY_REQUIRED) {
+            try {
+                processMonetaryRecovery(data, record, safeTick);
+            } catch (SettlementDataException | RuntimeException e) {
+                LOGGER.warn("Monetary recovery failed for {}: {}", settlementId, e.getMessage());
+                try {
+                    update(data, record.withMessage(safeTick, "monetary recovery pending: " + e.getMessage()));
+                } catch (SettlementDataException | RuntimeException ignored) {
+                }
+            }
             return;
         }
         try {
@@ -341,7 +395,7 @@ public final class SettlementLiquidationService {
                     }
                     return;
                 }
-                case RECOVERY_REQUIRED, FINALIZED -> { }
+                case RECOVERY_REQUIRED, FINALIZED, FINALIZED_MONETARILY -> { }
             }
         } catch (SettlementDataException | RuntimeException e) {
             LOGGER.warn("Liquidation processing failed for {}: {}", settlementId, e.getMessage());
@@ -374,27 +428,177 @@ public final class SettlementLiquidationService {
                 return;
             }
         }
-        SettlementEconomy economy = data.economy(record.settlementId()).orElse(null);
+        if (record.cause() == DestructionCause.UNRECORDED_LEGACY) {
+            // Legacy records must never auto-payout; finalize physical materialization only.
+            closeLedger(data, record.settlementId());
+            SettlementLiquidationRecord finalized = record.withState(SettlementLiquidationState.FINALIZED, tick,
+                    "materialization verified; legacy record finalized without financial payout");
+            data.updateLiquidationRecord(finalized);
+            recordBaseReceipt(data, record, tick);
+            return;
+        }
+        SettlementLiquidationRecord valued = ensureValuation(data, record, tick);
+        if (valued == null) return;
+        if (!payBeneficiary(data, valued, tick)) return;
+        String payoutReceipt = payoutReceiptKey(valued);
+        SettlementLiquidationRecord paid = valued.withPayout(SettlementLiquidationRecord.PayoutStatus.PAID,
+                payoutReceipt, valued.payoutAmount(), tick, SettlementLiquidationState.MATERIALIZED,
+                "materialization verified; payout credited exact-once");
+        data.updateLiquidationRecord(paid);
+        closeLedger(data, record.settlementId());
+        SettlementLiquidationRecord finalized = paid.withPayout(SettlementLiquidationRecord.PayoutStatus.PAID,
+                payoutReceipt, paid.payoutAmount(), tick, SettlementLiquidationState.FINALIZED,
+                "materialization verified; payout credited exact-once; ledger finalized");
+        data.updateLiquidationRecord(finalized);
+        recordBaseReceipt(data, record, tick);
+    }
+
+    private void processMonetaryRecovery(NewFrontiersWorldData data, SettlementLiquidationRecord record, long tick)
+            throws SettlementDataException {
+        if (record.cause() == DestructionCause.UNRECORDED_LEGACY) {
+            update(data, record.withMessage(tick,
+                    "legacy liquidation lacks destruction ownership metadata; manual review required"));
+            return;
+        }
+        SettlementLiquidationRecord valued = ensureValuation(data, record, tick);
+        if (valued == null) return;
+        if (!payBeneficiary(data, valued, tick)) return;
+        String payoutReceipt = payoutReceiptKey(valued);
+        SettlementLiquidationRecord paid = valued.withPayout(SettlementLiquidationRecord.PayoutStatus.PAID,
+                payoutReceipt, valued.payoutAmount(), tick, SettlementLiquidationState.RECOVERY_REQUIRED,
+                "monetary recovery credited; original snapshot preserved");
+        data.updateLiquidationRecord(paid);
+        closeLedger(data, record.settlementId());
+        SettlementLiquidationRecord finalized = paid.withPayout(SettlementLiquidationRecord.PayoutStatus.PAID,
+                payoutReceipt, paid.payoutAmount(), tick, SettlementLiquidationState.FINALIZED_MONETARILY,
+                "finalized through monetary recovery; original snapshot preserved; exact-once payout completed");
+        data.updateLiquidationRecord(finalized);
+        recordBaseReceipt(data, record, tick);
+    }
+
+    private static SettlementLiquidationRecord ensureValuation(NewFrontiersWorldData data,
+            SettlementLiquidationRecord record, long tick) throws SettlementDataException {
+        if (record.snapshot().isEmpty()) {
+            return record;
+        }
+        if (!record.valuation().isEmpty()) {
+            return record;
+        }
+        Optional<Valuation> valuation = valuate(record.snapshot());
+        if (valuation.isEmpty()) {
+            update(data, record.withMessage(tick, "awaiting authoritative price for one or more liquidation resources"));
+            return null;
+        }
+        SettlementLiquidationRecord valued = record.withValuation(valuation.get().entries(),
+                valuation.get().total(), tick, "valuation persisted total=" + valuation.get().total());
+        data.updateLiquidationRecord(valued);
+        return valued;
+    }
+
+    private static boolean payBeneficiary(NewFrontiersWorldData data, SettlementLiquidationRecord record, long tick)
+            throws SettlementDataException {
+        if (record.cause() == DestructionCause.UNRECORDED_LEGACY) return false;
+        String receiptKey = payoutReceiptKey(record);
+        if (data.isOperationApplied(receiptKey)) return true;
+        if (record.beneficiaryFactionId().isBlank()) {
+            throw new SettlementDataException("liquidation beneficiary missing; refusing arbitrary credit");
+        }
+        long amount = record.payoutAmount();
+        String beneficiary = record.beneficiaryFactionId();
+        if (amount > 0L) {
+            String accountKey = beneficiary.startsWith("neutral:") ? beneficiary : "faction:" + beneficiary;
+            String reference = "liquidation-payout:" + record.operationId();
+            ConquestEstateAccount account = data.conquestEstate(accountKey)
+                    .orElseGet(() -> ConquestEstateAccount.empty(accountKey));
+            if (!account.hasReference(reference)) {
+                long next;
+                try {
+                    next = Math.addExact(account.balance(), amount);
+                } catch (ArithmeticException e) {
+                    throw new SettlementDataException("liquidation payout overflow for " + beneficiary, e);
+                }
+                UUID txId = UUID.nameUUIDFromBytes(("newfrontiers:liquidation-payout:" + record.operationId())
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                ConquestEstateAccount updated = account.withTransaction(new EstateTransaction(txId, accountKey,
+                        amount, "settlement destruction payout " + record.settlementId(), reference, tick, next));
+                data.putConquestEstate(updated);
+            }
+        }
+        data.recordOperationApplied(receiptKey, "liquidation-payout", tick);
+        return true;
+    }
+
+    private static String payoutReceiptKey(SettlementLiquidationRecord record) {
+        return "liquidation-payout:" + record.operationId();
+    }
+
+    private static void closeLedger(NewFrontiersWorldData data, UUID settlementId) throws SettlementDataException {
+        SettlementEconomy economy = data.economy(settlementId).orElse(null);
         if (economy != null && !economy.ledger().balances().isEmpty()) {
             StockLedger zero = new StockLedger();
             zero.lock();
-            SettlementEconomy closed = new SettlementEconomy(record.settlementId(), zero, economy.rules(),
+            SettlementEconomy closed = new SettlementEconomy(settlementId, zero, economy.rules(),
                     economy.currencyBalance(), economy.currencyTransactions());
             data.updateEconomyDuringLiquidation(closed);
         }
-        SettlementLiquidationRecord finalized = record.withState(SettlementLiquidationState.FINALIZED, tick,
-                "materialization verified; ledger finalized");
-        data.updateLiquidationRecord(finalized);
+    }
+
+    private static void recordBaseReceipt(NewFrontiersWorldData data, SettlementLiquidationRecord record, long tick) {
         String key = "settlement-liquidation:" + record.settlementId();
         if (!data.isOperationApplied(key)) {
             try {
                 data.recordOperationApplied(key, "settlement-liquidation", tick);
             } catch (SettlementDataException | RuntimeException e) {
-                // The FINALIZED record is already durable; next process() call backfills the receipt.
                 LOGGER.warn("Could not persist liquidation receipt for {}: {}",
                         record.settlementId(), e.getMessage());
             }
         }
+    }
+
+    public record Valuation(List<SettlementLiquidationRecord.ValuationEntry> entries, long total) {
+        public Valuation {
+            entries = entries == null ? List.of() : List.copyOf(entries);
+            if (total < 0L) throw new IllegalArgumentException("valuation total must not be negative");
+        }
+    }
+
+    /**
+     * Deterministic integer valuation from the authoritative item catalogue pricing (with the
+     * existing market fallback table when no runtime catalogue is initialized). Returns empty if
+     * any resource has no positive authoritative price; never substitutes zero or arbitrary values.
+     */
+    public static Optional<Valuation> valuate(Map<ResourceLocation, Long> snapshot) {
+        TreeMap<ResourceLocation, Long> sorted = new TreeMap<>(Comparator.comparing(ResourceLocation::toString));
+        if (snapshot != null) {
+            for (Map.Entry<ResourceLocation, Long> entry : snapshot.entrySet()) {
+                if (entry.getKey() == null || entry.getValue() == null) continue;
+                if (entry.getValue() <= 0L) continue;
+                sorted.put(entry.getKey(), entry.getValue());
+            }
+        }
+        if (sorted.isEmpty()) {
+            return Optional.of(new Valuation(List.of(), 0L));
+        }
+        List<SettlementLiquidationRecord.ValuationEntry> entries = new ArrayList<>();
+        long total = 0L;
+        for (Map.Entry<ResourceLocation, Long> entry : sorted.entrySet()) {
+            java.util.OptionalLong unitPrice = CataloguePricing.unitPrice(entry.getKey(),
+                    () -> MarketPricing.rawBasePrice(entry.getKey()));
+            if (unitPrice.isEmpty() || unitPrice.getAsLong() <= 0L) {
+                return Optional.empty();
+            }
+            long value;
+            try {
+                value = Math.multiplyExact(entry.getValue(), unitPrice.getAsLong());
+                total = Math.addExact(total, value);
+            } catch (ArithmeticException e) {
+                return Optional.empty();
+            }
+            if (value <= 0L) return Optional.empty();
+            entries.add(new SettlementLiquidationRecord.ValuationEntry(entry.getKey(), entry.getValue(),
+                    unitPrice.getAsLong(), value));
+        }
+        return Optional.of(new Valuation(entries, total));
     }
 
     private static void update(NewFrontiersWorldData data, SettlementLiquidationRecord record)

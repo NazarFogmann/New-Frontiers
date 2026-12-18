@@ -177,9 +177,19 @@ public final class SettlementLiquidationGameTests {
                 helper.fail("repeated liquidation duplicated iron");
                 return;
             }
+            SettlementLiquidationRecord paid = data.liquidationRecord(id).orElseThrow();
+            if (paid.payoutStatus() != SettlementLiquidationRecord.PayoutStatus.PAID
+                    || paid.payoutAmount() <= 0L || paid.beneficiaryFactionId().isBlank()) {
+                helper.fail("non-hostile destruction did not credit previous owner faction: " + paid);
+                return;
+            }
             helper.succeed();
         } finally {
             if (settlement != null) {
+                try {
+                    data.removeLiquidationRecord(settlement.id());
+                } catch (Exception ignored) {
+                }
                 try {
                     data.remove(settlement.id());
                 } catch (Exception ignored) {
@@ -224,10 +234,8 @@ public final class SettlementLiquidationGameTests {
             data.updateEconomyDuringLiquidation(new com.newfrontiers.economy.SettlementEconomy(id,
                     restoredLedger, currentEconomy.rules(), currentEconomy.currencyBalance(),
                     currentEconomy.currencyTransactions()));
-            SettlementLiquidationRecord rolledBack = new SettlementLiquidationRecord(done.settlementId(),
-                    done.operationId(), SettlementLiquidationState.DESTINATION_RESERVED, done.reason(),
-                    done.createdTick(), done.updatedTick(), done.snapshot(), done.snapshotChecksum(),
-                    done.batches(), 0, 0L, "simulated journal rollback");
+            SettlementLiquidationRecord rolledBack = done.withMaterialized(0,
+                    SettlementLiquidationState.DESTINATION_RESERVED, 4L, "simulated journal rollback");
             data.updateLiquidationRecord(rolledBack);
             service.process(data, id, 4L);
             service.process(data, id, 5L);
@@ -244,6 +252,10 @@ public final class SettlementLiquidationGameTests {
             helper.succeed();
         } finally {
             if (settlement != null) {
+                try {
+                    data.removeLiquidationRecord(settlement.id());
+                } catch (Exception ignored) {
+                }
                 try {
                     data.remove(settlement.id());
                 } catch (Exception ignored) {
@@ -293,9 +305,28 @@ public final class SettlementLiquidationGameTests {
                 helper.fail("snapshot was lost on recovery-required state");
                 return;
             }
+            service.process(data, id, 4L);
+            SettlementLiquidationRecord recovered = data.liquidationRecord(id).orElseThrow();
+            if (recovered.state() != SettlementLiquidationState.FINALIZED_MONETARILY
+                    || recovered.payoutStatus() != SettlementLiquidationRecord.PayoutStatus.PAID
+                    || recovered.snapshot().get(IRON) != 64L) {
+                helper.fail("RECOVERY_REQUIRED did not finalize through monetary recovery: "
+                        + recovered.state() + " " + recovered.payoutStatus() + " " + recovered.message());
+                return;
+            }
+            ChestBlockEntity stillUnrelated = (ChestBlockEntity) level.getBlockEntity(target);
+            if (stillUnrelated == null || !stillUnrelated.getItem(0).is(Items.DIAMOND)
+                    || stillUnrelated.getItem(0).getCount() != 3) {
+                helper.fail("monetary recovery modified partially materialized/unrelated chests");
+                return;
+            }
             helper.succeed();
         } finally {
             if (settlement != null) {
+                try {
+                    data.removeLiquidationRecord(settlement.id());
+                } catch (Exception ignored) {
+                }
                 try {
                     data.remove(settlement.id());
                 } catch (Exception ignored) {
