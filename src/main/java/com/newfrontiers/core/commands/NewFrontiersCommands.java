@@ -183,6 +183,7 @@ public final class NewFrontiersCommands {
                 .then(tradecaravanNode())
                 .then(walletNode())
                 .then(militaryNode())
+                .then(com.newfrontiers.warfare.FactionWarfareCommands.node())
                 .then(urbanNode())
                 .then(marketNode())
                 .then(regionalNode())

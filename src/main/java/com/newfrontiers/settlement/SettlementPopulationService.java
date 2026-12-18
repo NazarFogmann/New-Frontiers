@@ -15,6 +15,7 @@ import com.newfrontiers.npc.NpcNeeds;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
+import com.newfrontiers.warfare.FactionWarfareService;
 import com.newfrontiers.production.ProductionSiteService;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -235,6 +236,10 @@ public class SettlementPopulationService {
             }
         } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
+        java.util.Set<UUID> mobilized = com.newfrontiers.warfare.FactionWarfareService.current()
+                .map(service -> service.mobilizedNpcIds(settlementId))
+                .orElse(java.util.Set.of());
+        assigned.removeAll(mobilized);
         return assigned.size();
     }
 

@@ -70,6 +70,16 @@ import com.newfrontiers.military.MilitaryOrganization;
 import com.newfrontiers.military.MilitaryOutpostRecord;
 import com.newfrontiers.military.MilitarySupplyReceipt;
 import com.newfrontiers.military.MilitaryVehicleRecord;
+import com.newfrontiers.warfare.BattleRecord;
+import com.newfrontiers.warfare.CampaignRecord;
+import com.newfrontiers.warfare.FactionDoctrineRecord;
+import com.newfrontiers.warfare.FactionRelationRecord;
+import com.newfrontiers.warfare.MilitaryFormationRecord;
+import com.newfrontiers.warfare.WarRecord;
+import com.newfrontiers.warfare.BattleRecord;
+import com.newfrontiers.warfare.CampaignRecord;
+import com.newfrontiers.warfare.FactionRelationRecord;
+import com.newfrontiers.warfare.MilitaryFormationRecord;
 import com.newfrontiers.market.FinishedPurchase;
 import com.newfrontiers.market.MarketOffer;
 import com.newfrontiers.market.MarketTransaction;
@@ -115,7 +125,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 26;
+    public static final int CURRENT_SCHEMA_VERSION = 27;
     public static final int MAX_RAILWAY_INFRASTRUCTURES = 2048;
     public static final int MAX_RAILWAY_INCIDENTS = 1024;
     public static final int MAX_RAILWAY_MAINTENANCES = 512;
@@ -198,6 +208,12 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_MILITARY_FORWARD_HEADQUARTERS = "militaryForwardHeadquarters";
     private static final String TAG_MILITARY_OUTPOSTS = "militaryOutposts";
     private static final String TAG_MILITARY_SUPPLY_RECEIPTS = "militarySupplyReceipts";
+    private static final String TAG_FACTION_RELATIONS = "factionRelations";
+    private static final String TAG_WARS = "wars";
+    private static final String TAG_MILITARY_FORMATIONS = "militaryFormations";
+    private static final String TAG_CAMPAIGNS = "campaigns";
+    private static final String TAG_BATTLES = "battles";
+    private static final String TAG_FACTION_DOCTRINES = "factionDoctrines";
     private static final String TAG_URBAN_PLANS = "urbanPlans";
     private static final String TAG_SETTLEMENT_PROFILES = "settlementProfiles";
     private static final String TAG_MARKET_OFFERS = "marketOffers";
@@ -279,7 +295,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(22, NewFrontiersWorldData::migrateV22ToV23),
             Map.entry(23, NewFrontiersWorldData::migrateV23ToV24),
             Map.entry(24, NewFrontiersWorldData::migrateV24ToV25),
-            Map.entry(25, NewFrontiersWorldData::migrateV25ToV26));
+            Map.entry(25, NewFrontiersWorldData::migrateV25ToV26),
+            Map.entry(26, NewFrontiersWorldData::migrateV26ToV27));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -370,6 +387,12 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, ForwardHeadquartersRecord> militaryForwardHeadquarters = new LinkedHashMap<>();
     private final Map<UUID, MilitaryOutpostRecord> militaryOutposts = new LinkedHashMap<>();
     private final List<MilitarySupplyReceipt> militarySupplyReceipts = new ArrayList<>();
+    private final Map<UUID, FactionRelationRecord> factionRelations = new LinkedHashMap<>();
+    private final Map<UUID, WarRecord> wars = new LinkedHashMap<>();
+    private final Map<UUID, MilitaryFormationRecord> militaryFormations = new LinkedHashMap<>();
+    private final Map<UUID, CampaignRecord> campaigns = new LinkedHashMap<>();
+    private final Map<UUID, BattleRecord> battles = new LinkedHashMap<>();
+    private final Map<UUID, FactionDoctrineRecord> factionDoctrines = new LinkedHashMap<>();
     private final Map<UUID, UrbanPlan> urbanPlans = new LinkedHashMap<>();
     private final Map<UUID, SettlementProfile> settlementProfiles = new LinkedHashMap<>();
     private final Map<UUID, MarketOffer> marketOffers = new LinkedHashMap<>();
@@ -500,6 +523,7 @@ public final class NewFrontiersWorldData extends SavedData {
         readMilitaryMissions(tag);
         readMilitaryEngagements(tag);
         boolean militarySupportRepaired = readMilitarySupportStores(tag);
+        boolean factionWarfareRepaired = readFactionWarfareStores(tag);
         readPhase11(tag);
         readCentralWarehouses(tag);
         readPerimeterSegments(tag);
@@ -521,7 +545,8 @@ public final class NewFrontiersWorldData extends SavedData {
         boolean trimmedAudits = readSettlementDeletionAudits(tag);
         boolean repaired = quarantinesChanged || lifecycleMarkerChanged || retentionTrimmed
                 || productionRepaired || livingSettlementRepaired || liquidationRepaired
-                || developmentProjectsRepaired || legacyFuelMigrated || militarySupportRepaired;
+                || developmentProjectsRepaired || legacyFuelMigrated || militarySupportRepaired
+                || factionWarfareRepaired;
         repaired |= repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         repaired |= trimmedAudits;
@@ -2095,6 +2120,19 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
+    /** Real 26->27 migration: preserve all state and add empty faction warfare stores. */
+    private static CompoundTag migrateV26ToV27(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_FACTION_RELATIONS);
+        putEmptyListIfAbsent(migrated, TAG_WARS);
+        putEmptyListIfAbsent(migrated, TAG_MILITARY_FORMATIONS);
+        putEmptyListIfAbsent(migrated, TAG_CAMPAIGNS);
+        putEmptyListIfAbsent(migrated, TAG_BATTLES);
+        putEmptyListIfAbsent(migrated, TAG_FACTION_DOCTRINES);
+        migrated.putInt(TAG_SCHEMA_VERSION, 27);
+        return migrated;
+    }
+
     private static boolean isLegacyFuelSiteTag(CompoundTag site) {
         String type = site.contains("typeId", Tag.TAG_STRING) ? site.getString("typeId") : "";
         String building = site.contains("buildingId", Tag.TAG_STRING) ? site.getString("buildingId") : "";
@@ -2608,6 +2646,7 @@ public final class NewFrontiersWorldData extends SavedData {
         }
         root.put(TAG_MILITARY_ENGAGEMENTS, engagementList);
         saveMilitarySupportStores(root);
+        saveFactionWarfareStores(root);
 
         savePhase11(root);
         saveSettlementInfrastructure(root);
@@ -4333,6 +4372,171 @@ public final class NewFrontiersWorldData extends SavedData {
         return List.copyOf(militaryEngagements);
     }
 
+    public Optional<FactionRelationRecord> factionRelation(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(factionRelations.get(id));
+    }
+
+    public List<FactionRelationRecord> factionRelations() {
+        return List.copyOf(factionRelations.values());
+    }
+
+    public void addFactionRelation(FactionRelationRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) throw new SettlementDataException("faction relation must not be null");
+        if (factionRelations.containsKey(record.id())) {
+            throw new SettlementDataException("duplicate faction relation");
+        }
+        if (factionRelations.size() >= 64) throw new SettlementDataException("faction relation cap reached");
+        factionRelations.put(record.id(), record);
+        markDirty();
+    }
+
+    public void updateFactionRelation(FactionRelationRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !factionRelations.containsKey(record.id())) {
+            throw new SettlementDataException("unknown faction relation");
+        }
+        factionRelations.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<WarRecord> war(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(wars.get(id));
+    }
+
+    public List<WarRecord> wars() {
+        return List.copyOf(wars.values());
+    }
+
+    public void addWar(WarRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) throw new SettlementDataException("war must not be null");
+        if (wars.containsKey(record.id())) throw new SettlementDataException("duplicate war");
+        if (wars.size() >= 64) throw new SettlementDataException("war cap reached");
+        wars.put(record.id(), record);
+        markDirty();
+    }
+
+    public void updateWar(WarRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !wars.containsKey(record.id())) {
+            throw new SettlementDataException("unknown war");
+        }
+        wars.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<MilitaryFormationRecord> militaryFormation(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(militaryFormations.get(id));
+    }
+
+    public List<MilitaryFormationRecord> militaryFormations() {
+        return List.copyOf(militaryFormations.values());
+    }
+
+    public void addMilitaryFormation(MilitaryFormationRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) throw new SettlementDataException("military formation must not be null");
+        if (militaryFormations.containsKey(record.id())) {
+            throw new SettlementDataException("duplicate military formation");
+        }
+        if (militaryFormations.size() >= 256) throw new SettlementDataException("military formation cap reached");
+        militaryFormations.put(record.id(), record);
+        markDirty();
+    }
+
+    public void updateMilitaryFormation(MilitaryFormationRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !militaryFormations.containsKey(record.id())) {
+            throw new SettlementDataException("unknown military formation");
+        }
+        militaryFormations.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<CampaignRecord> campaign(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(campaigns.get(id));
+    }
+
+    public List<CampaignRecord> campaigns() {
+        return List.copyOf(campaigns.values());
+    }
+
+    public void addCampaign(CampaignRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) throw new SettlementDataException("campaign must not be null");
+        if (campaigns.containsKey(record.id())) throw new SettlementDataException("duplicate campaign");
+        if (campaigns.size() >= 128) throw new SettlementDataException("campaign cap reached");
+        campaigns.put(record.id(), record);
+        markDirty();
+    }
+
+    public void updateCampaign(CampaignRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !campaigns.containsKey(record.id())) {
+            throw new SettlementDataException("unknown campaign");
+        }
+        campaigns.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<BattleRecord> battle(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(battles.get(id));
+    }
+
+    public List<BattleRecord> battles() {
+        return List.copyOf(battles.values());
+    }
+
+    public void addBattle(BattleRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) throw new SettlementDataException("battle must not be null");
+        if (battles.containsKey(record.id())) throw new SettlementDataException("duplicate battle");
+        if (battles.size() >= 64) throw new SettlementDataException("battle cap reached");
+        battles.put(record.id(), record);
+        markDirty();
+    }
+
+    public void updateBattle(BattleRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !battles.containsKey(record.id())) {
+            throw new SettlementDataException("unknown battle");
+        }
+        battles.put(record.id(), record);
+        markDirty();
+    }
+
+    public Optional<FactionDoctrineRecord> factionDoctrine(UUID id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(factionDoctrines.get(id));
+    }
+
+    public List<FactionDoctrineRecord> factionDoctrines() {
+        return List.copyOf(factionDoctrines.values());
+    }
+
+    public Optional<FactionDoctrineRecord> factionDoctrineByFaction(ResourceLocation factionId) {
+        if (factionId == null) return Optional.empty();
+        return factionDoctrines.values().stream().filter(d -> factionId.equals(d.factionId())).findFirst();
+    }
+
+    public void addFactionDoctrine(FactionDoctrineRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null) throw new SettlementDataException("faction doctrine must not be null");
+        if (factionDoctrines.containsKey(record.id())) throw new SettlementDataException("duplicate faction doctrine");
+        if (factionDoctrines.size() >= 16) throw new SettlementDataException("faction doctrine cap reached");
+        factionDoctrines.put(record.id(), record);
+        markDirty();
+    }
+
+    public void updateFactionDoctrine(FactionDoctrineRecord record) throws SettlementDataException {
+        ensureWritable();
+        if (record == null || !factionDoctrines.containsKey(record.id())) {
+            throw new SettlementDataException("unknown faction doctrine");
+        }
+        factionDoctrines.put(record.id(), record);
+        markDirty();
+    }
+
     public Optional<MilitaryVehicleRecord> militaryVehicle(UUID id) {
         return id == null ? Optional.empty() : Optional.ofNullable(militaryVehicles.get(id));
     }
@@ -5520,6 +5724,16 @@ public final class NewFrontiersWorldData extends SavedData {
         militarySupplyReceipts.removeIf(receipt -> removedMilitaryMissions.contains(receipt.missionId()));
         removed += beforeReceipts - militarySupplyReceipts.size();
         removed += removeMatchingList(militaryEngagements, engagement -> id.equals(engagement.settlementId()));
+        for (CampaignRecord campaign : new ArrayList<>(campaigns.values())) {
+            if (id.equals(campaign.targetSettlementId()) && campaigns.remove(campaign.id()) != null) {
+                removed++;
+            }
+        }
+        for (MilitaryFormationRecord formation : new ArrayList<>(militaryFormations.values())) {
+            if (id.equals(formation.homeSettlementId()) && militaryFormations.remove(formation.id()) != null) {
+                removed++;
+            }
+        }
         removed += removeMatchingValues(urbanPlans, plan -> id.equals(plan.settlementId()));
         removed += removeMatchingValues(settlementProfiles, profile -> id.equals(profile.settlementId()));
         java.util.Set<UUID> removedOffers = new java.util.HashSet<>();
@@ -6612,6 +6826,130 @@ public final class NewFrontiersWorldData extends SavedData {
             receiptList.add(receipt.toTag());
         }
         root.put(TAG_MILITARY_SUPPLY_RECEIPTS, receiptList);
+    }
+
+    private boolean readFactionWarfareStores(CompoundTag tag) {
+        final boolean[] changed = {false};
+        int rejectedBefore = rejected.size();
+        forEachCompound(tag.get(TAG_FACTION_RELATIONS), raw -> {
+            try {
+                FactionRelationRecord record = FactionRelationRecord.fromTag(raw);
+                if (factionRelations.containsKey(record.id())) {
+                    rejected.add(new RejectedRecord(raw, "duplicate faction relation " + record.id()));
+                    return;
+                }
+                if (factionRelations.size() >= 64) {
+                    rejected.add(new RejectedRecord(raw, "faction relation cap exceeded"));
+                    return;
+                }
+                factionRelations.put(record.id(), record);
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed faction relation: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_WARS), raw -> {
+            try {
+                WarRecord record = WarRecord.fromTag(raw);
+                if (wars.containsKey(record.id())) {
+                    rejected.add(new RejectedRecord(raw, "duplicate war " + record.id()));
+                    return;
+                }
+                if (wars.size() >= 64) {
+                    rejected.add(new RejectedRecord(raw, "war cap exceeded"));
+                    return;
+                }
+                wars.put(record.id(), record);
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed war: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_MILITARY_FORMATIONS), raw -> {
+            try {
+                MilitaryFormationRecord record = MilitaryFormationRecord.fromTag(raw);
+                if (militaryFormations.containsKey(record.id())) {
+                    rejected.add(new RejectedRecord(raw, "duplicate military formation " + record.id()));
+                    return;
+                }
+                if (militaryFormations.size() >= 256) {
+                    rejected.add(new RejectedRecord(raw, "military formation cap exceeded"));
+                    return;
+                }
+                militaryFormations.put(record.id(), record);
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed military formation: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_CAMPAIGNS), raw -> {
+            try {
+                CampaignRecord record = CampaignRecord.fromTag(raw);
+                if (campaigns.containsKey(record.id())) {
+                    rejected.add(new RejectedRecord(raw, "duplicate campaign " + record.id()));
+                    return;
+                }
+                if (campaigns.size() >= 128) {
+                    rejected.add(new RejectedRecord(raw, "campaign cap exceeded"));
+                    return;
+                }
+                campaigns.put(record.id(), record);
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed campaign: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_BATTLES), raw -> {
+            try {
+                BattleRecord record = BattleRecord.fromTag(raw);
+                if (battles.containsKey(record.id())) {
+                    rejected.add(new RejectedRecord(raw, "duplicate battle " + record.id()));
+                    return;
+                }
+                if (battles.size() >= 64) {
+                    rejected.add(new RejectedRecord(raw, "battle cap exceeded"));
+                    return;
+                }
+                battles.put(record.id(), record);
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed battle: " + e.getMessage()));
+            }
+        });
+        forEachCompound(tag.get(TAG_FACTION_DOCTRINES), raw -> {
+            try {
+                FactionDoctrineRecord record = FactionDoctrineRecord.fromTag(raw);
+                if (factionDoctrines.containsKey(record.id())) {
+                    rejected.add(new RejectedRecord(raw, "duplicate faction doctrine " + record.id()));
+                    return;
+                }
+                if (factionDoctrines.size() >= 16) {
+                    rejected.add(new RejectedRecord(raw, "faction doctrine cap exceeded"));
+                    return;
+                }
+                factionDoctrines.put(record.id(), record);
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed faction doctrine: " + e.getMessage()));
+            }
+        });
+        if (rejected.size() > rejectedBefore) changed[0] = true;
+        return changed[0];
+    }
+
+    private void saveFactionWarfareStores(CompoundTag root) {
+        ListTag list = new ListTag();
+        for (FactionRelationRecord record : factionRelations.values()) list.add(record.toTag());
+        root.put(TAG_FACTION_RELATIONS, list);
+        list = new ListTag();
+        for (WarRecord record : wars.values()) list.add(record.toTag());
+        root.put(TAG_WARS, list);
+        list = new ListTag();
+        for (MilitaryFormationRecord record : militaryFormations.values()) list.add(record.toTag());
+        root.put(TAG_MILITARY_FORMATIONS, list);
+        list = new ListTag();
+        for (CampaignRecord record : campaigns.values()) list.add(record.toTag());
+        root.put(TAG_CAMPAIGNS, list);
+        list = new ListTag();
+        for (BattleRecord record : battles.values()) list.add(record.toTag());
+        root.put(TAG_BATTLES, list);
+        list = new ListTag();
+        for (FactionDoctrineRecord record : factionDoctrines.values()) list.add(record.toTag());
+        root.put(TAG_FACTION_DOCTRINES, list);
     }
 
     private void saveLiquidationStores(CompoundTag root) {
