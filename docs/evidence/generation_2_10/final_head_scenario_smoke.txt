@@ -1,15 +1,15 @@
 ﻿>>> newfrontiers railway scenario status
-[New Frontiers] settlement=2d55c976-6d04-4047-9cbc-aa7a1a2ceac6 sourceWaypoint=b4ccba85-6439-4b01-8904-81701d7b9e68 destinationWaypoint=3ed61113-4625-4c9f-8faf-d278a49667bf sourceStation=499fba27-f916-4c30-9301-08e3cb22ed5a destinationStation=d460d92a-bf80-4c6b-aab1-abfd81eab304 train=4a2ef000-06aa-4655-ab73-21517f4c1bd3 segment=d66bdd66-7774-41a9-8b5c-33099e7fc900 chest=16, 63, 15 live=TrainSnapshot[id=4a2ef000-06aa-4655-ab73-21517f4c1bd3, name=Scenario Train, currentStationId=00a67f51-d458-4bd6-8f5b-dc8588d550ed, navigationDestinationId=null, navigationActive=false, hasSchedule=false, scheduleState=PRE_TRANSIT, hasConductor=true, carriageCount=2, graphId=a14cc90e-2ce3-42f1-a3b0-92877ba1cf46, status=nav=false track=false conductor=false]
+[New Frontiers] settlement=d94a41f7-a0da-41fe-bd7e-e71cbc49a287 sourceWaypoint=9ad60207-d7c7-4725-b22a-692ac602ab72 destinationWaypoint=0d418e42-128c-4450-86c6-1f8780b70cb3 sourceStation=47159f7f-c290-443b-acfc-c4479c76b3e4 destinationStation=a554ae85-989c-4960-b590-a291c7d6031b train=bdcd44b6-3d36-44f8-ab99-400dbd3c2c3a segment=84c0e2d4-c4fe-4e39-9d6a-3547fcebcc82 chest=16, 63, 15 live=TrainSnapshot[id=bdcd44b6-3d36-44f8-ab99-400dbd3c2c3a, name=Scenario Train, currentStationId=69d773e4-4094-4c5b-a229-cdf5bb572002, navigationDestinationId=null, navigationActive=false, hasSchedule=false, scheduleState=PRE_TRANSIT, hasConductor=true, carriageCount=2, graphId=f007cb19-004a-407e-a12c-4c849f864676, status=nav=false track=false conductor=false]
 
 >>> newfrontiers railway infrastructure scan 512
 [New Frontiers] Railway infrastructure scan complete: scanned=3 infrastructures=3 scanned=6 lastPassScanned=3 lastPassMs=1 damagedObserved=0 openIncidents=0 cursor=0
 
 >>> newfrontiers railway infrastructure list
-[New Frontiers] Railway infrastructure (3): infrastructures=3 scanned=6 lastPassScanned=3 lastPassMs=1 damagedObserved=0 openIncidents=0 cursor=0
-  46a123c3-9218-3f6c-81df-20630fe86d76 kind=STATION status=OPERATIONAL owner=2d55c976-6d04-4047-9cbc-aa7a1a2ceac6 minecraft:overworld@95, 63, 17 source=d460d92a-bf80-4c6b-aab1-abfd81eab304 checked=593
-  9f68f0b1-bbe0-3aff-a8ab-e495b59ec5b9 kind=STATION status=OPERATIONAL owner=2d55c976-6d04-4047-9cbc-aa7a1a2ceac6 minecraft:overworld@16, 63, 17 source=499fba27-f916-4c30-9301-08e3cb22ed5a checked=593
-  ddd2874a-b100-34cd-957e-b4cc0e0f45ae kind=TRACK_SECTION status=OPERATIONAL owner=2d55c976-6d04-4047-9cbc-aa7a1a2ceac6 minecraft:overworld@16, 63, 16 source=d66bdd66-7774-41a9-8b5c-33099e7fc900 checked=593
+[New Frontiers] Railway infrastructure (3): infrastructures=3 scanned=9 lastPassScanned=3 lastPassMs=1 damagedObserved=0 openIncidents=0 cursor=0
+  0a10324b-c7db-3e19-9c18-cf8e5cc2b154 kind=TRACK_SECTION status=OPERATIONAL owner=d94a41f7-a0da-41fe-bd7e-e71cbc49a287 minecraft:overworld@16, 63, 16 source=84c0e2d4-c4fe-4e39-9d6a-3547fcebcc82 checked=241
+  ac955030-7841-32f6-a8a1-50d0374c199c kind=STATION status=OPERATIONAL owner=d94a41f7-a0da-41fe-bd7e-e71cbc49a287 minecraft:overworld@95, 63, 17 source=a554ae85-989c-4960-b590-a291c7d6031b checked=241
+  d084f174-eb0f-3103-a5ce-78e53142ce16 kind=STATION status=OPERATIONAL owner=d94a41f7-a0da-41fe-bd7e-e71cbc49a287 minecraft:overworld@16, 63, 17 source=47159f7f-c290-443b-acfc-c4479c76b3e4 checked=241
 
 >>> newfrontiers map status
-[New Frontiers] Map status: revision=9 publishedRevision=9 markers=4 territories=0 totalTerritoryRecords=0 onlineClients=0 syncPasses=135 lastSyncMs=0.016 lastSnapshotBytes=956 lastDeltaBytes=461 lastPackets=0 snapshots=3 deltas=3 encodeFailures=0
+[New Frontiers] Map status: revision=9 publishedRevision=9 markers=4 territories=0 totalTerritoryRecords=0 onlineClients=0 syncPasses=57 lastSyncMs=0.016 lastSnapshotBytes=956 lastDeltaBytes=461 lastPackets=0 snapshots=3 deltas=3 encodeFailures=0
 
