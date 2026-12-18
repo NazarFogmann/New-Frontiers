@@ -149,8 +149,16 @@ public final class SettlementDevelopmentConstructionService {
                     SettlementDevelopmentRequest.Status.PENDING, "autonomous development need");
             try {
                 data.addDevelopmentRequest(request);
-                SettlementDevelopmentProject project = createProject(requestId, tick);
-                if (project != null) created++;
+                try {
+                    SettlementDevelopmentProject project = createProject(requestId, tick);
+                    if (project != null) created++;
+                } catch (SettlementDataException | RuntimeException e) {
+                    try {
+                        data.removeDevelopmentRequest(requestId);
+                    } catch (SettlementDataException ignored) {
+                    }
+                    throw e;
+                }
             } catch (SettlementDataException | RuntimeException e) {
                 LOGGER.debug("Autonomous development request skipped for {}: {}", settlement.id(), e.getMessage());
             }
@@ -175,6 +183,8 @@ public final class SettlementDevelopmentConstructionService {
             if (active) continue;
             if (definition.unique() && data.buildingsForSettlement(settlement.id()).stream()
                     .anyMatch(b -> b.buildingId().equals(definition.id()))) continue;
+            if (definition.countsTowardSettlementBuildingCap()
+                    && buildingUsage(settlement.id()) >= SettlementBuildingCap.limitFor(data, settlement.id())) continue;
             boolean requested = data.developmentRequests().stream()
                     .filter(r -> r.settlementId().equals(settlement.id()))
                     .filter(r -> r.status() == SettlementDevelopmentRequest.Status.PENDING
@@ -202,7 +212,11 @@ public final class SettlementDevelopmentConstructionService {
         SettlementDevelopmentRequest request = data.developmentRequest(requestId)
                 .orElseThrow(() -> new SettlementDataException("unknown development request: " + requestId));
         Optional<SettlementDevelopmentProject> existing = data.developmentProjectForRequest(requestId);
-        if (existing.isPresent() && existing.get().status().isActive()) return existing.get();
+        if (existing.isPresent()) {
+            if (existing.get().status().isActive()) return existing.get();
+            throw new SettlementDataException("development request already has project " + existing.get().id()
+                    + " in status " + existing.get().status());
+        }
         if (request.status() == SettlementDevelopmentRequest.Status.REJECTED
                 || request.status() == SettlementDevelopmentRequest.Status.CANCELLED
                 || request.status() == SettlementDevelopmentRequest.Status.COMPLETED) {
@@ -224,6 +238,7 @@ public final class SettlementDevelopmentConstructionService {
         if (!isExecutorSupported(definition)) {
             throw new SettlementDataException("building requires unsupported special runtime integration: " + buildingId);
         }
+        requireBuildingCapacity(settlement.id(), definition);
         Map<ItemResource, Integer> required = requiredMaterials(definition);
         long safeTick = Math.max(0L, tick);
         SettlementDevelopmentProject project = new SettlementDevelopmentProject(UUID.randomUUID(), requestId,
@@ -237,6 +252,28 @@ public final class SettlementDevelopmentConstructionService {
                 SettlementDevelopmentRequest.Status.APPROVED, "project " + project.id() + " proposed"));
         data.recordOperationApplied("dev:project:" + requestId, "development-project", safeTick);
         return project;
+    }
+
+    private int buildingUsage(UUID settlementId) {
+        int used = SettlementBuildingCap.usage(data, registry, settlementId).used();
+        for (SettlementDevelopmentProject project : data.developmentProjectsForSettlement(settlementId)) {
+            if (project.status().isActive()
+                    && SettlementBuildingCap.counts(registry, project.buildingId())) {
+                used++;
+            }
+        }
+        return used;
+    }
+
+    private void requireBuildingCapacity(UUID settlementId, BuildingDefinition definition)
+            throws SettlementDataException {
+        if (!definition.countsTowardSettlementBuildingCap()) return;
+        int used = buildingUsage(settlementId);
+        int limit = SettlementBuildingCap.limitFor(data, settlementId);
+        if (used >= limit) {
+            throw new SettlementDataException("settlement building cap reached for development project: "
+                    + used + "/" + limit);
+        }
     }
 
     public static Map<ItemResource, Integer> requiredMaterials(BuildingDefinition definition)
@@ -337,28 +374,13 @@ public final class SettlementDevelopmentConstructionService {
             return block(project, tick, "settlement center chunk is not loaded; site selection deferred safely");
         }
         SiteWorld siteWorld = new WorldSiteView(project.dimension(), occupiedPositions(project), settlement.center());
-        SiteSelector.Constraints constraints = new SiteSelector.Constraints(SITE_RADIUS, SITE_STEP,
-                SITE_MAX_CANDIDATES, 6, 8, 16);
-        BlockPos chosen = null;
-        int chosenRotation = 0;
-        for (int rotation = 0; rotation < 4; rotation++) {
-            int width = BlueprintRotation.rotatedWidth(definition.structure().size().getX(),
-                    definition.structure().size().getZ(), rotation);
-            int depth = BlueprintRotation.rotatedDepth(definition.structure().size().getX(),
-                    definition.structure().size().getZ(), rotation);
-            Vec3i size = new Vec3i(width, definition.structure().size().getY(), depth);
-            Optional<SiteSelector.Candidate> candidate = SiteSelector.select(settlement.center(), size,
-                    definition.placementPolicy(), constraints, siteWorld);
-            if (candidate.isPresent()) {
-                chosen = candidate.get().origin();
-                chosenRotation = rotation;
-                break;
-            }
-        }
-        if (chosen == null) {
+        SiteChoice choice = findSite(project, definition, settlement, siteWorld);
+        if (choice == null) {
             return block(project, tick, "no valid loaded construction site found within " + SITE_RADIUS
                     + " blocks for " + definition.id());
         }
+        BlockPos chosen = choice.origin();
+        int chosenRotation = choice.rotation();
         SettlementDevelopmentProject updated = project.withSite(chosen, chosenRotation,
                 SettlementDevelopmentProject.Status.SITE_RESERVED, tick,
                 "site reserved at " + chosen.toShortString() + " rotation=" + chosenRotation);
@@ -422,6 +444,27 @@ public final class SettlementDevelopmentConstructionService {
         SettlementEconomy economy = data.ensureEconomy(settlement.id());
         int width = definition.structure().size().getX();
         int depth = definition.structure().size().getZ();
+        // Reverse save-order recovery: if SavedData progress persisted while a chunk write for an
+        // earlier block was lost, re-place the missing prefix block without consuming again.
+        for (int prefix = 0; prefix < index; prefix++) {
+            StructureBlueprint.BlockPlacement prior = blocks.get(prefix);
+            int[] rotatedPrior = BlueprintRotation.rotateOffset(prior.x(), prior.y(), prior.z(), width, depth,
+                    project.rotation());
+            BlockPos priorPos = project.origin().offset(rotatedPrior[0], rotatedPrior[1], rotatedPrior[2]);
+            String priorTarget = BlueprintRotation.rotateState(prior.blockState(), project.rotation());
+            if (StructureBlueprint.isAirState(priorTarget)
+                    || world.matchesAuthoredState(project.dimension(), priorPos, priorTarget)) continue;
+            if (!world.isChunkLoaded(project.dimension(), priorPos)) {
+                SettlementDevelopmentProject updated = project.withMessage(tick,
+                        "awaiting loaded chunk for recovery verification at " + priorPos.toShortString());
+                data.updateDevelopmentProject(updated);
+                return updated;
+            }
+            if (!world.place(project.dimension(), priorPos, priorTarget)) {
+                return block(project, tick, "recovery could not restore missing earlier block at "
+                        + priorPos.toShortString());
+            }
+        }
         while (index < blocks.size() && placed < BLOCKS_PER_PASS) {
             StructureBlueprint.BlockPlacement placement = blocks.get(index);
             int[] rotated = BlueprintRotation.rotateOffset(placement.x(), placement.y(), placement.z(), width, depth,
@@ -522,6 +565,10 @@ public final class SettlementDevelopmentConstructionService {
     private SettlementDevelopmentProject complete(SettlementDevelopmentProject project, BuildingDefinition definition,
             SettlementRecord settlement, long tick, SettlementEconomy economy, Map<ItemResource, Integer> reserved)
             throws SettlementDataException {
+        if (definition.countsTowardSettlementBuildingCap()
+                && buildingUsage(settlement.id()) > SettlementBuildingCap.limitFor(data, settlement.id())) {
+            return block(project, tick, "settlement building cap exceeded at completion");
+        }
         int width = definition.structure().size().getX();
         int depth = definition.structure().size().getZ();
         for (StructureBlueprint.BlockPlacement placement : definition.structure().blocks()) {
@@ -630,13 +677,24 @@ public final class SettlementDevelopmentConstructionService {
         if (project.status() != SettlementDevelopmentProject.Status.BLOCKED) {
             throw new SettlementDataException("only BLOCKED projects can be retried");
         }
-        SettlementDevelopmentProject retried = new SettlementDevelopmentProject(project.id(), project.requestId(),
-                project.settlementId(), project.buildingId(), project.dimension(), BlockPos.ZERO, 0,
-                SettlementDevelopmentProject.Status.PROPOSED, 0, project.requiredResources(), Map.of(), Map.of(),
-                project.totalBlocks(), project.createdTick(), Math.max(tick, project.updatedTick()),
-                "retry requested");
+        boolean untouched = project.blockIndex() == 0 && project.consumedResources().isEmpty()
+                && project.reservedResources().isEmpty();
+        SettlementDevelopmentProject retried;
+        if (untouched) {
+            retried = new SettlementDevelopmentProject(project.id(), project.requestId(),
+                    project.settlementId(), project.buildingId(), project.dimension(), BlockPos.ZERO, 0,
+                    SettlementDevelopmentProject.Status.PROPOSED, 0, project.requiredResources(), Map.of(), Map.of(),
+                    project.totalBlocks(), project.createdTick(), Math.max(tick, project.updatedTick()),
+                    "retry requested");
+        } else {
+            // Partially constructed projects resume in place: keep origin, rotation, progress,
+            // reservations and consumed accounting so no resource is charged twice and no
+            // remaining reservation is orphaned.
+            retried = project.withStatus(SettlementDevelopmentProject.Status.CONSTRUCTING,
+                    Math.max(tick, project.updatedTick()), "retry resumes construction in place");
+        }
         data.updateDevelopmentProject(retried);
-        updateRequest(project.requestId(), SettlementDevelopmentRequest.Status.APPROVED, retried.message());
+        updateRequest(project.requestId(), SettlementDevelopmentRequest.Status.IN_PROGRESS, retried.message());
         return retried;
     }
 
@@ -669,6 +727,94 @@ public final class SettlementDevelopmentConstructionService {
         int current = map.getOrDefault(resource, 0);
         if (current <= 1) map.remove(resource);
         else map.put(resource, current - 1);
+    }
+
+    private record SiteChoice(BlockPos origin, int rotation) {
+    }
+
+    private SiteChoice findSite(SettlementDevelopmentProject project, BuildingDefinition definition,
+            SettlementRecord settlement, SiteWorld siteWorld) {
+        BlockPos center = settlement.center();
+        int height = definition.structure().size().getY();
+        for (int rotation = 0; rotation < 4; rotation++) {
+            int width = BlueprintRotation.rotatedWidth(definition.structure().size().getX(),
+                    definition.structure().size().getZ(), rotation);
+            int depth = BlueprintRotation.rotatedDepth(definition.structure().size().getX(),
+                    definition.structure().size().getZ(), rotation);
+            List<int[]> offsets = new ArrayList<>();
+            for (int dx = -SITE_RADIUS; dx <= SITE_RADIUS; dx += SITE_STEP) {
+                for (int dz = -SITE_RADIUS; dz <= SITE_RADIUS; dz += SITE_STEP) {
+                    offsets.add(new int[] {dx, dz});
+                }
+            }
+            offsets.sort(Comparator.comparingInt((int[] o) -> o[0] * o[0] + o[1] * o[1])
+                    .thenComparingInt(o -> Math.abs(o[0]))
+                    .thenComparingInt(o -> Math.abs(o[1]))
+                    .thenComparingInt(o -> o[0])
+                    .thenComparingInt(o -> o[1]));
+            int evaluated = 0;
+            for (int[] offset : offsets) {
+                if (evaluated >= SITE_MAX_CANDIDATES) break;
+                evaluated++;
+                int x = center.getX() + offset[0];
+                int z = center.getZ() + offset[1];
+                int highest = Math.min(center.getY() + 8, world.maxBuildHeight(project.dimension()) - height);
+                int lowest = Math.max(world.minBuildHeight(project.dimension()) + 1, center.getY() - 8);
+                for (int y = highest; y >= lowest; y--) {
+                    BlockPos origin = new BlockPos(x, y, z);
+                    if (footprintOverlaps(project, origin, width, depth)) continue;
+                    if (SiteSelector.validate(origin, new Vec3i(width, height, depth),
+                            definition.placementPolicy(), siteWorld)) {
+                        return new SiteChoice(origin, rotation);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean footprintOverlaps(SettlementDevelopmentProject currentProject, BlockPos origin,
+            int width, int depth) {
+        if (origin == null) return true;
+        ResourceKey<Level> dimension = currentProject.dimension();
+        for (BuildingInstance building : data.buildings()) {
+            if (!building.dimension().equals(dimension)) continue;
+            int[] size = buildingFootprint(building.buildingId());
+            if (rectanglesOverlap(origin, width, depth, building.origin(), size[0], size[1])) return true;
+        }
+        for (ConstructionProject project : data.projects()) {
+            if (!project.dimension().equals(dimension) || project.status().isTerminal()) continue;
+            int[] size = buildingFootprint(project.buildingId());
+            int w = BlueprintRotation.rotatedWidth(size[0], size[1], project.rotation());
+            int d = BlueprintRotation.rotatedDepth(size[0], size[1], project.rotation());
+            if (rectanglesOverlap(origin, width, depth, project.origin(), w, d)) return true;
+        }
+        for (SettlementDevelopmentProject other : data.developmentProjects()) {
+            if (other.id().equals(currentProject.id()) || !other.dimension().equals(dimension)) continue;
+            if (other.status() == SettlementDevelopmentProject.Status.CANCELLED
+                    || other.status() == SettlementDevelopmentProject.Status.COMPLETED) continue;
+            if (other.origin().equals(BlockPos.ZERO)) continue;
+            int[] size = buildingFootprint(other.buildingId());
+            int w = BlueprintRotation.rotatedWidth(size[0], size[1], other.rotation());
+            int d = BlueprintRotation.rotatedDepth(size[0], size[1], other.rotation());
+            if (rectanglesOverlap(origin, width, depth, other.origin(), w, d)) return true;
+        }
+        for (SettlementRecord other : data.settlements()) {
+            if (other.id().equals(currentProject.settlementId()) || !other.dimension().equals(dimension)) continue;
+            if (rectanglesOverlap(origin, width, depth, other.center(), 1, 1)) return true;
+        }
+        return false;
+    }
+
+    private int[] buildingFootprint(ResourceLocation buildingId) {
+        BuildingDefinition def = buildingId == null ? null : registry.get(buildingId).orElse(null);
+        if (def == null) return new int[] {1, 1};
+        return new int[] {def.structure().size().getX(), def.structure().size().getZ()};
+    }
+
+    private static boolean rectanglesOverlap(BlockPos a, int aw, int ad, BlockPos b, int bw, int bd) {
+        return a.getX() < b.getX() + bw && a.getX() + aw > b.getX()
+                && a.getZ() < b.getZ() + bd && a.getZ() + ad > b.getZ();
     }
 
     private List<BlockPos> occupiedPositions(SettlementDevelopmentProject currentProject) {

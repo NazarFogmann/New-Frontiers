@@ -58,7 +58,7 @@ public record SettlementDevelopmentProject(
         }
 
         public boolean isActive() {
-            return this != COMPLETED && this != CANCELLED;
+            return this != COMPLETED && this != CANCELLED && this != BLOCKED;
         }
 
         public boolean canTransitionTo(Status next) {

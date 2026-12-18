@@ -110,19 +110,31 @@ public class SettlementDevelopmentService {
     public SettlementDevelopmentRequest startConstruction(UUID requestId, long tick) throws SettlementDataException {
         SettlementDevelopmentRequest req = data.developmentRequest(requestId)
                 .orElseThrow(() -> new SettlementDataException("unknown development request: " + requestId));
-        if (data.isSettlementLiquidating(req.settlementId())) {
+        if (data.isSettlementLiquidating(req.settlementId()) || data.isSettlementDestroyed(req.settlementId())) {
             throw new SettlementDataException("settlement economy is locked for destruction/liquidation");
+        }
+        if (req.status() == SettlementDevelopmentRequest.Status.COMPLETED
+                || req.status() == SettlementDevelopmentRequest.Status.CANCELLED
+                || req.status() == SettlementDevelopmentRequest.Status.REJECTED) {
+            throw new SettlementDataException("development request is already terminal: " + req.status());
+        }
+        Optional<com.newfrontiers.construction.SettlementDevelopmentConstructionService> executor =
+                com.newfrontiers.construction.SettlementDevelopmentConstructionService.current();
+        if (executor.isPresent()) {
+            // Validate/create the durable project before marking the request IN_PROGRESS so a
+            // failed start never strands the request without a project.
+            com.newfrontiers.construction.SettlementDevelopmentProject project =
+                    executor.get().createProject(req.id(), tick);
+            SettlementDevelopmentRequest updated = new SettlementDevelopmentRequest(req.id(), req.settlementId(),
+                    req.buildingId(), req.priority(), req.requestedTick(),
+                    SettlementDevelopmentRequest.Status.IN_PROGRESS, "IN_PROGRESS");
+            data.updateDevelopmentRequest(updated);
+            executor.get().advanceProject(project.id(), tick);
+            return updated;
         }
         SettlementDevelopmentRequest updated = new SettlementDevelopmentRequest(req.id(), req.settlementId(),
                 req.buildingId(), req.priority(), req.requestedTick(), SettlementDevelopmentRequest.Status.IN_PROGRESS, "IN_PROGRESS");
         data.updateDevelopmentRequest(updated);
-        Optional<com.newfrontiers.construction.SettlementDevelopmentConstructionService> executor =
-                com.newfrontiers.construction.SettlementDevelopmentConstructionService.current();
-        if (executor.isPresent()) {
-            com.newfrontiers.construction.SettlementDevelopmentProject project =
-                    executor.get().createProject(req.id(), tick);
-            executor.get().advanceProject(project.id(), tick);
-        }
         return updated;
     }
 

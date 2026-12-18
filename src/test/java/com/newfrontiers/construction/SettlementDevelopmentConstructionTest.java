@@ -299,9 +299,24 @@ class SettlementDevelopmentConstructionTest {
         assertThrows(SettlementDataException.class, () -> data.addDevelopmentProject(duplicate));
     }
 
+    @Test
+    void schema24MigratesAdditivelyToSchema25WithEmptyDevelopmentProjects() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = settlement(data);
+        var tag = data.save(new net.minecraft.nbt.CompoundTag(), null);
+        tag.putInt("schemaVersion", 24);
+        tag.remove("settlementDevelopmentProjects");
+        NewFrontiersWorldData migrated = NewFrontiersWorldData.load(tag, null);
+        assertEquals(25, migrated.schemaVersion());
+        assertEquals(25, migrated.save(new net.minecraft.nbt.CompoundTag(), null).getInt("schemaVersion"));
+        assertTrue(migrated.developmentProjects().isEmpty());
+        assertTrue(migrated.get(town.id()).isPresent());
+    }
+
     private static final class FakeWorld implements ConstructionWorld {
         final Map<Long, String> blocks = new HashMap<>();
         boolean airGround;
+        boolean failPlace;
 
         private static long key(BlockPos pos) {
             return pos.asLong();
@@ -335,6 +350,7 @@ class SettlementDevelopmentConstructionTest {
 
         @Override
         public boolean place(ResourceKey<Level> dimension, BlockPos pos, String blockState) {
+            if (failPlace) return false;
             blocks.put(key(pos), blockState);
             return true;
         }
@@ -359,5 +375,78 @@ class SettlementDevelopmentConstructionTest {
             for (String value : blocks.values()) if (state.equals(value)) count++;
             return count;
         }
+    }
+
+    @Test
+    void retryBlockedProjectResumesWithoutDoubleChargingOrOrphaningReservations() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = settlement(data);
+        data.ensureEconomy(town.id()).ledger().add(PLANKS, 5L);
+        SettlementDevelopmentRequest request = request(data, town, 1L);
+        FakeWorld world = new FakeWorld();
+        SettlementDevelopmentConstructionService service = new SettlementDevelopmentConstructionService(
+                data, null, world, registry(), null);
+        SettlementDevelopmentProject project = service.createProject(request.id(), 2L);
+        for (int i = 0; i < 4; i++) project = service.advanceProject(project.id(), 10L + i);
+        assertEquals(SettlementDevelopmentProject.Status.CONSTRUCTING, project.status());
+        world.failPlace = true;
+        project = service.advanceProject(project.id(), 20L);
+        assertEquals(SettlementDevelopmentProject.Status.BLOCKED, project.status());
+        assertEquals(5L, data.ensureEconomy(town.id()).ledger().balance(PLANKS));
+        assertEquals(2L, data.ensureEconomy(town.id()).ledger().reserved(PLANKS));
+        world.failPlace = false;
+        SettlementDevelopmentProject retried = service.retryProject(project.id(), 30L);
+        assertEquals(SettlementDevelopmentProject.Status.CONSTRUCTING, retried.status());
+        SettlementDevelopmentProject done = runToTerminal(service, retried.id(), 31L);
+        assertEquals(SettlementDevelopmentProject.Status.COMPLETED, done.status(), done.message());
+        assertEquals(2, done.consumedResources().get(PLANKS));
+        assertEquals(3L, data.ensureEconomy(town.id()).ledger().balance(PLANKS));
+        assertEquals(0L, data.ensureEconomy(town.id()).ledger().reserved(PLANKS));
+    }
+
+    @Test
+    void terminalOrBlockedProjectsCannotBeRevivedAndDoNotStarveScheduler() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = settlement(data);
+        data.ensureEconomy(town.id()).ledger().add(PLANKS, 5L);
+        SettlementDevelopmentRequest completedRequest = request(data, town, 1L);
+        SettlementDevelopmentConstructionService service = new SettlementDevelopmentConstructionService(
+                data, null, new FakeWorld(), registry(), null);
+        SettlementDevelopmentProject completed = runToTerminal(
+                service, service.createProject(completedRequest.id(), 2L).id(), 10L);
+        assertEquals(SettlementDevelopmentProject.Status.COMPLETED, completed.status());
+        assertThrows(SettlementDataException.class, () -> service.createProject(completedRequest.id(), 99L));
+
+        NewFrontiersWorldData other = NewFrontiersWorldData.empty();
+        SettlementRecord otherTown = settlement(other);
+        SettlementDevelopmentConstructionService otherService = new SettlementDevelopmentConstructionService(
+                other, null, new FakeWorld(), registry(), null);
+        SettlementDevelopmentProject blocked = otherService.createProject(request(other, otherTown, 1L).id(), 2L);
+        for (int i = 0; i < 4; i++) blocked = otherService.advanceProject(blocked.id(), 10L + i);
+        assertEquals(SettlementDevelopmentProject.Status.BLOCKED, blocked.status());
+        assertFalse(blocked.status().isActive());
+        UUID blockedRequestId = blocked.requestId();
+        assertThrows(SettlementDataException.class, () -> otherService.createProject(blockedRequestId, 99L));
+        other.ensureEconomy(otherTown.id()).ledger().add(PLANKS, 5L);
+        SettlementDevelopmentProject later = otherService.createProject(request(other, otherTown, 20L).id(), 21L);
+        assertEquals(1, otherService.processOnce(30L, 1), "BLOCKED projects must not consume scheduler slots");
+        assertEquals(SettlementDevelopmentProject.Status.APPROVED,
+                other.developmentProject(later.id()).orElseThrow().status());
+    }
+
+    @Test
+    void settlementBuildingCapRejectsNewDevelopmentProject() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = settlement(data);
+        data.ensureEconomy(town.id()).ledger().add(PLANKS, 5L);
+        for (int i = 0; i < SettlementBuildingCap.MAX_SETTLEMENT_BUILDINGS; i++) {
+            data.addBuilding(new BuildingInstance(UUID.randomUUID(), town.id(), BUILDING, Level.OVERWORLD,
+                    new BlockPos(100 + i * 4, 64, 100), 1L));
+        }
+        SettlementDevelopmentConstructionService service = new SettlementDevelopmentConstructionService(
+                data, null, new FakeWorld(), registry(), null);
+        SettlementDevelopmentRequest request = request(data, town, 1L);
+        assertThrows(SettlementDataException.class, () -> service.createProject(request.id(), 2L));
+        assertTrue(data.developmentProjects().isEmpty());
     }
 }
