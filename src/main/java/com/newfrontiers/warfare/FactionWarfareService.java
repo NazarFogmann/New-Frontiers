@@ -329,21 +329,30 @@ public final class FactionWarfareService {
             DiplomacyService diplomacy = DiplomacyService.current().orElse(null);
             if (diplomacy == null) return;
             var conflicts = diplomacy.conflicts();
-            var existing = conflicts.ongoingBetween(attacker, defender).orElse(null);
-            if (existing != null) {
-                if (existing.status() == com.newfrontiers.diplomacy.ConflictStatus.ACTIVE) return;
-                if (existing.status() == com.newfrontiers.diplomacy.ConflictStatus.PROPOSED
-                        || existing.status() == com.newfrontiers.diplomacy.ConflictStatus.CEASEFIRE) {
-                    // Re-activate via a fresh conflict if transition is not allowed.
-                    try {
-                        conflicts.terminate(existing.id(), "replaced by war");
-                    } catch (RuntimeException ignored) {
-                    }
-                }
-            }
             java.util.Set<ResourceLocation> participants = new java.util.LinkedHashSet<>();
             participants.add(attacker);
             participants.add(defender);
+            com.newfrontiers.diplomacy.DiplomaticConflict existing =
+                    conflicts.ongoingBetween(attacker, defender).orElse(null);
+            if (existing == null) {
+                for (com.newfrontiers.diplomacy.DiplomaticConflict c : diplomacy.data().conflicts()) {
+                    if (!c.status().isTerminal() && c.participants().equals(participants)) {
+                        existing = c;
+                        break;
+                    }
+                }
+            }
+            if (existing != null) {
+                if (existing.status() == com.newfrontiers.diplomacy.ConflictStatus.ACTIVE) return;
+                if (existing.status() == com.newfrontiers.diplomacy.ConflictStatus.PROPOSED) {
+                    conflicts.activate(existing.id());
+                    return;
+                }
+                try {
+                    conflicts.terminate(existing.id(), "replaced by war");
+                } catch (RuntimeException ignored) {
+                }
+            }
             var created = conflicts.create(
                     com.newfrontiers.diplomacy.ConflictType.TERRITORIAL_DISPUTE, attacker, participants,
                     "faction war declaration");
@@ -360,7 +369,19 @@ public final class FactionWarfareService {
             DiplomacyService diplomacy = DiplomacyService.current().orElse(null);
             if (diplomacy == null) return;
             var conflicts = diplomacy.conflicts();
-            var existing = conflicts.ongoingBetween(attacker, defender).orElse(null);
+            com.newfrontiers.diplomacy.DiplomaticConflict existing =
+                    conflicts.ongoingBetween(attacker, defender).orElse(null);
+            if (existing == null) {
+                java.util.Set<ResourceLocation> participants = new java.util.LinkedHashSet<>();
+                participants.add(attacker);
+                participants.add(defender);
+                for (com.newfrontiers.diplomacy.DiplomaticConflict c : diplomacy.data().conflicts()) {
+                    if (!c.status().isTerminal() && c.participants().equals(participants)) {
+                        existing = c;
+                        break;
+                    }
+                }
+            }
             if (existing == null) return;
             if (target == com.newfrontiers.diplomacy.ConflictStatus.CEASEFIRE
                     && existing.status() == com.newfrontiers.diplomacy.ConflictStatus.ACTIVE) {

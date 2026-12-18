@@ -109,11 +109,26 @@ public final class BattlefieldRuntimeGameTests {
             settlements.add(b.id());
             armoryChest(helper, new BlockPos(2, 2, 2), a, level);
             armoryChest(helper, new BlockPos(14, 2, 2), b, level);
+            java.util.Set<ResourceLocation> pairParticipants = new LinkedHashSet<>(List.of(BLOC_A, BLOC_B));
             DiplomaticConflict existing = DiplomacyService.current().orElseThrow().conflicts()
                     .ongoingBetween(BLOC_A, BLOC_B).orElse(null);
+            if (existing == null) {
+                for (DiplomaticConflict candidate : DiplomacyService.current().orElseThrow().data().conflicts()) {
+                    if (!candidate.status().isTerminal() && candidate.participants().equals(pairParticipants)) {
+                        existing = candidate;
+                        break;
+                    }
+                }
+            }
             UUID resolvedConflictId;
             if (existing != null) {
-                resolvedConflictId = existing.id();
+                if (existing.status() == com.newfrontiers.diplomacy.ConflictStatus.PROPOSED) {
+                    DiplomacyService.current().orElseThrow().conflicts().activate(existing.id());
+                    resolvedConflictId = existing.id();
+                    conflictId = resolvedConflictId;
+                } else {
+                    resolvedConflictId = existing.id();
+                }
             } else {
                 DiplomaticConflict conflict = DiplomacyService.current().orElseThrow().conflicts().create(
                         ConflictType.DIPLOMATIC_TENSION, BLOC_A,
