@@ -313,10 +313,104 @@ class SettlementDevelopmentConstructionTest {
         assertTrue(migrated.get(town.id()).isPresent());
     }
 
+    @Test
+    void blockedProjectRejectionAndDestructionCleanupReleaseReservations() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = settlement(data);
+        data.ensureEconomy(town.id()).ledger().add(PLANKS, 10L);
+        SettlementDevelopmentRequest rejectRequest = request(data, town, 1L);
+        SettlementDevelopmentRequest destroyRequest = new SettlementDevelopmentRequest(UUID.randomUUID(), town.id(),
+                BUILDING.toString(), 100, 2L, SettlementDevelopmentRequest.Status.PENDING, "destroy");
+        data.addDevelopmentRequest(destroyRequest);
+        FakeWorld world = new FakeWorld();
+        SettlementDevelopmentConstructionService service = new SettlementDevelopmentConstructionService(
+                data, null, world, registry(), null);
+        SettlementDevelopmentProject toReject = service.createProject(rejectRequest.id(), 2L);
+        for (int i = 0; i < 4; i++) toReject = service.advanceProject(toReject.id(), 10L + i);
+        world.failPlace = true;
+        toReject = service.advanceProject(toReject.id(), 20L);
+        assertEquals(SettlementDevelopmentProject.Status.BLOCKED, toReject.status());
+        assertEquals(2L, data.ensureEconomy(town.id()).ledger().reserved(PLANKS));
+        java.lang.reflect.Field currentField = SettlementDevelopmentConstructionService.class
+                .getDeclaredField("current");
+        currentField.setAccessible(true);
+        currentField.set(null, service);
+        try {
+            new com.newfrontiers.economy.SettlementDevelopmentService(data)
+                    .reject(rejectRequest.id(), "rejected", 30L);
+        } finally {
+            currentField.set(null, null);
+        }
+        assertEquals(SettlementDevelopmentProject.Status.CANCELLED,
+                data.developmentProject(toReject.id()).orElseThrow().status());
+        assertEquals(0L, data.ensureEconomy(town.id()).ledger().reserved(PLANKS));
+
+        SettlementDevelopmentProject toDestroy = service.createProject(destroyRequest.id(), 40L);
+        for (int i = 0; i < 4; i++) toDestroy = service.advanceProject(toDestroy.id(), 41L + i);
+        world.failPlace = true;
+        toDestroy = service.advanceProject(toDestroy.id(), 50L);
+        assertEquals(SettlementDevelopmentProject.Status.BLOCKED, toDestroy.status());
+        assertEquals(2L, data.ensureEconomy(town.id()).ledger().reserved(PLANKS));
+        SettlementDevelopmentConstructionService.cancelActiveForSettlement(data, town.id(), 60L, "destroyed");
+        assertEquals(SettlementDevelopmentProject.Status.CANCELLED,
+                data.developmentProject(toDestroy.id()).orElseThrow().status());
+        assertEquals(0L, data.ensureEconomy(town.id()).ledger().reserved(PLANKS));
+        assertEquals(10L, data.ensureEconomy(town.id()).ledger().balance(PLANKS));
+    }
+
+    @Test
+    void reverseRecoveryRestoresMissingBlockButRefusesAlteredSolidBlock() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = settlement(data);
+        data.ensureEconomy(town.id()).ledger().add(PLANKS, 5L);
+        SettlementDevelopmentRequest request = request(data, town, 1L);
+        FakeWorld world = new FakeWorld();
+        SettlementDevelopmentConstructionService service = new SettlementDevelopmentConstructionService(
+                data, null, world, registry(), null);
+        SettlementDevelopmentProject project = service.createProject(request.id(), 2L);
+        for (int i = 0; i < 4; i++) project = service.advanceProject(project.id(), 10L + i);
+        world.allowPlacesBeforeFailure = 1;
+        project = service.advanceProject(project.id(), 20L);
+        assertEquals(SettlementDevelopmentProject.Status.BLOCKED, project.status());
+        assertEquals(1, project.blockIndex());
+        int[] rotated = BlueprintRotation.rotateOffset(0, 0, 0, 2, 1, project.rotation());
+        BlockPos firstPos = project.origin().offset(rotated[0], rotated[1], rotated[2]);
+        world.allowPlacesBeforeFailure = -1;
+        world.blocks.remove(firstPos.asLong());
+        SettlementDevelopmentProject retried = service.retryProject(project.id(), 25L);
+        SettlementDevelopmentProject restored = runToTerminal(service, retried.id(), 30L);
+        assertEquals(SettlementDevelopmentProject.Status.COMPLETED, restored.status(), restored.message());
+        assertEquals(2, restored.consumedResources().get(PLANKS));
+        assertEquals(3L, data.ensureEconomy(town.id()).ledger().balance(PLANKS));
+
+        NewFrontiersWorldData other = NewFrontiersWorldData.empty();
+        SettlementRecord otherTown = settlement(other);
+        other.ensureEconomy(otherTown.id()).ledger().add(PLANKS, 5L);
+        SettlementDevelopmentRequest secondRequest = request(other, otherTown, 1L);
+        FakeWorld otherWorld = new FakeWorld();
+        SettlementDevelopmentConstructionService otherService = new SettlementDevelopmentConstructionService(
+                other, null, otherWorld, registry(), null);
+        SettlementDevelopmentProject second = otherService.createProject(secondRequest.id(), 2L);
+        for (int i = 0; i < 4; i++) second = otherService.advanceProject(second.id(), 10L + i);
+        otherWorld.allowPlacesBeforeFailure = 1;
+        second = otherService.advanceProject(second.id(), 20L);
+        assertEquals(SettlementDevelopmentProject.Status.BLOCKED, second.status());
+        int[] rotated2 = BlueprintRotation.rotateOffset(0, 0, 0, 2, 1, second.rotation());
+        BlockPos alteredPos = second.origin().offset(rotated2[0], rotated2[1], rotated2[2]);
+        otherWorld.allowPlacesBeforeFailure = -1;
+        otherWorld.blocks.put(alteredPos.asLong(), "minecraft:chest");
+        SettlementDevelopmentProject retriedSecond = otherService.retryProject(second.id(), 25L);
+        second = otherService.advanceProject(retriedSecond.id(), 30L);
+        assertEquals(SettlementDevelopmentProject.Status.BLOCKED, second.status());
+        assertTrue(second.message().contains("recovery refused"), second.message());
+        assertEquals("minecraft:chest", otherWorld.blocks.get(alteredPos.asLong()));
+    }
+
     private static final class FakeWorld implements ConstructionWorld {
         final Map<Long, String> blocks = new HashMap<>();
         boolean airGround;
         boolean failPlace;
+        int allowPlacesBeforeFailure = -1;
 
         private static long key(BlockPos pos) {
             return pos.asLong();
@@ -351,6 +445,8 @@ class SettlementDevelopmentConstructionTest {
         @Override
         public boolean place(ResourceKey<Level> dimension, BlockPos pos, String blockState) {
             if (failPlace) return false;
+            if (allowPlacesBeforeFailure == 0) return false;
+            if (allowPlacesBeforeFailure > 0) allowPlacesBeforeFailure--;
             blocks.put(key(pos), blockState);
             return true;
         }

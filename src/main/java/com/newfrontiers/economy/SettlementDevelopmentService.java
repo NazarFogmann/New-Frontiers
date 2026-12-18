@@ -4,6 +4,7 @@
 package com.newfrontiers.economy;
 
 import com.newfrontiers.construction.ConstructionService;
+import com.newfrontiers.construction.SettlementDevelopmentProject;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.core.persistence.SettlementDevelopmentRequest;
 import com.newfrontiers.settlement.SettlementDataException;
@@ -132,10 +133,7 @@ public class SettlementDevelopmentService {
             executor.get().advanceProject(project.id(), tick);
             return updated;
         }
-        SettlementDevelopmentRequest updated = new SettlementDevelopmentRequest(req.id(), req.settlementId(),
-                req.buildingId(), req.priority(), req.requestedTick(), SettlementDevelopmentRequest.Status.IN_PROGRESS, "IN_PROGRESS");
-        data.updateDevelopmentRequest(updated);
-        return updated;
+        throw new SettlementDataException("development construction executor is not loaded");
     }
 
     public SettlementDevelopmentRequest complete(UUID requestId, long tick) throws SettlementDataException {
@@ -150,20 +148,30 @@ public class SettlementDevelopmentService {
     public SettlementDevelopmentRequest reject(UUID requestId, String message, long tick) throws SettlementDataException {
         SettlementDevelopmentRequest req = data.developmentRequest(requestId)
                 .orElseThrow(() -> new SettlementDataException("unknown development request: " + requestId));
-        data.developmentProjectForRequest(requestId).ifPresent(project -> {
-            if (project.status().isActive()) {
-                try {
-                    com.newfrontiers.construction.SettlementDevelopmentConstructionService service =
-                            com.newfrontiers.construction.SettlementDevelopmentConstructionService.current()
-                                    .orElse(null);
-                    if (service != null) service.cancelProject(project.id(), tick, "development request rejected");
-                } catch (RuntimeException | SettlementDataException ignored) {
+        SettlementDevelopmentProject linked = data.developmentProjectForRequest(requestId).orElse(null);
+        String updatedMessage = message == null ? "REJECTED" : message;
+        if (linked != null && !linked.status().isTerminal()) {
+            // Reject terminalizes BLOCKED projects too and releases any remaining reservations before
+            // the request is marked REJECTED.
+            boolean cancelled = false;
+            try {
+                com.newfrontiers.construction.SettlementDevelopmentConstructionService service =
+                        com.newfrontiers.construction.SettlementDevelopmentConstructionService.current()
+                                .orElse(null);
+                if (service != null) {
+                    cancelled = service.cancelProject(linked.id(), tick, "development request rejected")
+                            .status() == SettlementDevelopmentProject.Status.CANCELLED;
                 }
+            } catch (RuntimeException | SettlementDataException ignored) {
             }
-        });
+            if (!cancelled) {
+                throw new SettlementDataException("cannot reject development request while linked project "
+                        + linked.id() + " is " + linked.status());
+            }
+        }
         SettlementDevelopmentRequest updated = new SettlementDevelopmentRequest(req.id(), req.settlementId(),
                 req.buildingId(), req.priority(), req.requestedTick(), SettlementDevelopmentRequest.Status.REJECTED,
-                message == null ? "REJECTED" : message);
+                updatedMessage);
         data.updateDevelopmentRequest(updated);
         return updated;
     }

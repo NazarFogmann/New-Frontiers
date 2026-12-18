@@ -137,9 +137,12 @@ public final class SettlementDevelopmentConstructionService {
                     .anyMatch(p -> p.status().isActive());
             boolean activeRequest = data.developmentRequests().stream()
                     .filter(r -> r.settlementId().equals(settlement.id()))
-                    .anyMatch(r -> r.status() == SettlementDevelopmentRequest.Status.PENDING
+                    .filter(r -> r.status() == SettlementDevelopmentRequest.Status.PENDING
                             || r.status() == SettlementDevelopmentRequest.Status.APPROVED
-                            || r.status() == SettlementDevelopmentRequest.Status.IN_PROGRESS);
+                            || r.status() == SettlementDevelopmentRequest.Status.IN_PROGRESS)
+                    .anyMatch(r -> data.developmentProjectForRequest(r.id())
+                            .map(project -> project.status().isActive())
+                            .orElse(true));
             if (active || activeRequest) continue;
             Optional<BuildingDefinition> choice = chooseNeedsBuilding(settlement);
             if (choice.isEmpty()) continue;
@@ -190,7 +193,10 @@ public final class SettlementDevelopmentConstructionService {
                     .filter(r -> r.status() == SettlementDevelopmentRequest.Status.PENDING
                             || r.status() == SettlementDevelopmentRequest.Status.APPROVED
                             || r.status() == SettlementDevelopmentRequest.Status.IN_PROGRESS)
-                    .anyMatch(r -> r.buildingId().equals(definition.id().toString()));
+                    .filter(r -> r.buildingId().equals(definition.id().toString()))
+                    .anyMatch(r -> data.developmentProjectForRequest(r.id())
+                            .map(p -> p.status().isActive())
+                            .orElse(true));
             if (requested) continue;
             candidates.add(definition);
         }
@@ -445,25 +451,38 @@ public final class SettlementDevelopmentConstructionService {
         int width = definition.structure().size().getX();
         int depth = definition.structure().size().getZ();
         // Reverse save-order recovery: if SavedData progress persisted while a chunk write for an
-        // earlier block was lost, re-place the missing prefix block without consuming again.
-        for (int prefix = 0; prefix < index; prefix++) {
+        // earlier block was lost, restore only an allowed missing/replaceable prefix block without
+        // consuming again. Any altered solid block (for example a player chest) blocks safely.
+        for (int prefix = 0; prefix < index && placed < BLOCKS_PER_PASS; prefix++) {
             StructureBlueprint.BlockPlacement prior = blocks.get(prefix);
             int[] rotatedPrior = BlueprintRotation.rotateOffset(prior.x(), prior.y(), prior.z(), width, depth,
                     project.rotation());
             BlockPos priorPos = project.origin().offset(rotatedPrior[0], rotatedPrior[1], rotatedPrior[2]);
             String priorTarget = BlueprintRotation.rotateState(prior.blockState(), project.rotation());
-            if (StructureBlueprint.isAirState(priorTarget)
-                    || world.matchesAuthoredState(project.dimension(), priorPos, priorTarget)) continue;
+            if (StructureBlueprint.isAirState(priorTarget)) continue;
+            if (world.matchesAuthoredState(project.dimension(), priorPos, priorTarget)) continue;
             if (!world.isChunkLoaded(project.dimension(), priorPos)) {
                 SettlementDevelopmentProject updated = project.withMessage(tick,
                         "awaiting loaded chunk for recovery verification at " + priorPos.toShortString());
                 data.updateDevelopmentProject(updated);
                 return updated;
             }
+            BlockKind priorKind = world.kindAt(project.dimension(), priorPos);
+            if (priorKind == BlockKind.UNLOADED) {
+                SettlementDevelopmentProject updated = project.withMessage(tick,
+                        "awaiting loaded chunk for recovery verification at " + priorPos.toShortString());
+                data.updateDevelopmentProject(updated);
+                return updated;
+            }
+            if (!definition.placementPolicy().allows(priorKind)) {
+                return block(project, tick, "earlier block altered at " + priorPos.toShortString()
+                        + "; recovery refused to overwrite " + priorKind);
+            }
             if (!world.place(project.dimension(), priorPos, priorTarget)) {
                 return block(project, tick, "recovery could not restore missing earlier block at "
                         + priorPos.toShortString());
             }
+            placed++;
         }
         while (index < blocks.size() && placed < BLOCKS_PER_PASS) {
             StructureBlueprint.BlockPlacement placement = blocks.get(index);
@@ -732,10 +751,18 @@ public final class SettlementDevelopmentConstructionService {
     private record SiteChoice(BlockPos origin, int rotation) {
     }
 
+    private record FootprintRect(int x, int z, int width, int depth) {
+        boolean overlaps(BlockPos origin, int w, int d) {
+            return origin.getX() < x + width && origin.getX() + w > x
+                    && origin.getZ() < z + depth && origin.getZ() + d > z;
+        }
+    }
+
     private SiteChoice findSite(SettlementDevelopmentProject project, BuildingDefinition definition,
             SettlementRecord settlement, SiteWorld siteWorld) {
         BlockPos center = settlement.center();
         int height = definition.structure().size().getY();
+        List<FootprintRect> occupiedRects = occupancyRects(project);
         for (int rotation = 0; rotation < 4; rotation++) {
             int width = BlueprintRotation.rotatedWidth(definition.structure().size().getX(),
                     definition.structure().size().getZ(), rotation);
@@ -762,7 +789,7 @@ public final class SettlementDevelopmentConstructionService {
                 int lowest = Math.max(world.minBuildHeight(project.dimension()) + 1, center.getY() - 8);
                 for (int y = highest; y >= lowest; y--) {
                     BlockPos origin = new BlockPos(x, y, z);
-                    if (footprintOverlaps(project, origin, width, depth)) continue;
+                    if (footprintOverlaps(origin, width, depth, occupiedRects)) continue;
                     if (SiteSelector.validate(origin, new Vec3i(width, height, depth),
                             definition.placementPolicy(), siteWorld)) {
                         return new SiteChoice(origin, rotation);
@@ -773,21 +800,22 @@ public final class SettlementDevelopmentConstructionService {
         return null;
     }
 
-    private boolean footprintOverlaps(SettlementDevelopmentProject currentProject, BlockPos origin,
-            int width, int depth) {
-        if (origin == null) return true;
+    private List<FootprintRect> occupancyRects(SettlementDevelopmentProject currentProject) {
+        List<FootprintRect> rects = new ArrayList<>();
         ResourceKey<Level> dimension = currentProject.dimension();
         for (BuildingInstance building : data.buildings()) {
             if (!building.dimension().equals(dimension)) continue;
             int[] size = buildingFootprint(building.buildingId());
-            if (rectanglesOverlap(origin, width, depth, building.origin(), size[0], size[1])) return true;
+            rects.add(new FootprintRect(building.origin().getX(), building.origin().getZ(),
+                    BlueprintRotation.rotatedWidth(size[0], size[1], building.rotation()),
+                    BlueprintRotation.rotatedDepth(size[0], size[1], building.rotation())));
         }
         for (ConstructionProject project : data.projects()) {
             if (!project.dimension().equals(dimension) || project.status().isTerminal()) continue;
             int[] size = buildingFootprint(project.buildingId());
-            int w = BlueprintRotation.rotatedWidth(size[0], size[1], project.rotation());
-            int d = BlueprintRotation.rotatedDepth(size[0], size[1], project.rotation());
-            if (rectanglesOverlap(origin, width, depth, project.origin(), w, d)) return true;
+            rects.add(new FootprintRect(project.origin().getX(), project.origin().getZ(),
+                    BlueprintRotation.rotatedWidth(size[0], size[1], project.rotation()),
+                    BlueprintRotation.rotatedDepth(size[0], size[1], project.rotation())));
         }
         for (SettlementDevelopmentProject other : data.developmentProjects()) {
             if (other.id().equals(currentProject.id()) || !other.dimension().equals(dimension)) continue;
@@ -795,13 +823,22 @@ public final class SettlementDevelopmentConstructionService {
                     || other.status() == SettlementDevelopmentProject.Status.COMPLETED) continue;
             if (other.origin().equals(BlockPos.ZERO)) continue;
             int[] size = buildingFootprint(other.buildingId());
-            int w = BlueprintRotation.rotatedWidth(size[0], size[1], other.rotation());
-            int d = BlueprintRotation.rotatedDepth(size[0], size[1], other.rotation());
-            if (rectanglesOverlap(origin, width, depth, other.origin(), w, d)) return true;
+            rects.add(new FootprintRect(other.origin().getX(), other.origin().getZ(),
+                    BlueprintRotation.rotatedWidth(size[0], size[1], other.rotation()),
+                    BlueprintRotation.rotatedDepth(size[0], size[1], other.rotation())));
         }
         for (SettlementRecord other : data.settlements()) {
             if (other.id().equals(currentProject.settlementId()) || !other.dimension().equals(dimension)) continue;
-            if (rectanglesOverlap(origin, width, depth, other.center(), 1, 1)) return true;
+            rects.add(new FootprintRect(other.center().getX(), other.center().getZ(), 1, 1));
+        }
+        return rects;
+    }
+
+    private static boolean footprintOverlaps(BlockPos origin, int width, int depth,
+            List<FootprintRect> occupiedRects) {
+        if (origin == null) return true;
+        for (FootprintRect rect : occupiedRects) {
+            if (rect.overlaps(origin, width, depth)) return true;
         }
         return false;
     }
@@ -810,11 +847,6 @@ public final class SettlementDevelopmentConstructionService {
         BuildingDefinition def = buildingId == null ? null : registry.get(buildingId).orElse(null);
         if (def == null) return new int[] {1, 1};
         return new int[] {def.structure().size().getX(), def.structure().size().getZ()};
-    }
-
-    private static boolean rectanglesOverlap(BlockPos a, int aw, int ad, BlockPos b, int bw, int bd) {
-        return a.getX() < b.getX() + bw && a.getX() + aw > b.getX()
-                && a.getZ() < b.getZ() + bd && a.getZ() + ad > b.getZ();
     }
 
     private List<BlockPos> occupiedPositions(SettlementDevelopmentProject currentProject) {
@@ -843,7 +875,7 @@ public final class SettlementDevelopmentConstructionService {
             String reason) {
         if (data == null || settlementId == null) return;
         for (SettlementDevelopmentProject project : data.developmentProjectsForSettlement(settlementId)) {
-            if (!project.status().isActive()) continue;
+            if (project.status().isTerminal()) continue;
             SettlementEconomy economy = data.economy(settlementId).orElse(null);
             if (economy != null && !economy.ledger().isLocked()) {
                 for (Map.Entry<ItemResource, Integer> entry : project.reservedResources().entrySet()) {
