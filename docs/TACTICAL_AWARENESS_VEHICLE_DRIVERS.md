@@ -105,7 +105,7 @@ blocks, ArmorStands) and cleaned up after each scenario. Fixture chunk tickets a
 test chunks entity-ticking for the scenario (equivalent to a player keeping them loaded) and released
 in `finally`; production LOS never force-loads.
 
-Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD `06cffb0`:
+Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD `ba6f0e8`:
 
 - `TA-LOS` 13/13 PASS: open, stone wall, glass, leaves, closed door (real lower/upper halves, EAST facing,
   shaped collision), open door, fence partial, slab partial, radius 50 allowed / 50.1 rejected, unloaded
@@ -129,13 +129,13 @@ Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD
   for 40-block positions in double precision; pure `withinEngagementDistanceSqr` unit tests cover the
   exact inclusive boundary.
 
-## Verification (final HEAD `06cffb0`)
+## Verification (final HEAD `ba6f0e8`)
 
 - JUnit: **955/955** tests, 150 suites, 0 failures/errors/skipped.
 - GameTests: **90/90** required passed in fresh isolated worktree (`e73c39a`/`b24e326`/`06cffb0` runs).
 - Build successful; dev/release licensing 0 errors / 0 warnings.
-- JAR: `build/libs/newfrontiers-0.1.0.jar`, 3,419,786 bytes, 1,076 entries, SHA-256
-  `179C03D51236C28D628F08E8232EF0F3ABEC957B4BE4C96B0A34BF60F215B7E0`.
+- JAR: `build/libs/newfrontiers-0.1.0.jar`, 3,420,438 bytes, 1,076 entries, SHA-256
+  `9E1454D5516E5385F172BCC70BD74E1FB0308FC45A17088459BE82D513BA14E4`.
 - Evidence: `build/runtime-evidence/generation_3_1_autonomous_tactical_closure/`.
 
 ## Limitations / remaining work
