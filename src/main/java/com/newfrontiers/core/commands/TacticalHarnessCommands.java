@@ -175,8 +175,10 @@ public final class TacticalHarnessCommands {
                     == FactionWarfareService.LineOfSight.BLOCKED, "BLOCKED (COLLIDER semantics)",
                     String.valueOf(FactionWarfareService.visibilityOf(observer, target)));
             clearCorridor(level, origin.offset(5, 0, 0), origin.offset(5, 2, 0));
-            BlockState closedDoor = Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.OPEN, false);
-            BlockState openDoor = Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.OPEN, true);
+            BlockState closedDoor = Blocks.OAK_DOOR.defaultBlockState()
+                    .setValue(DoorBlock.FACING, net.minecraft.core.Direction.EAST)
+                    .setValue(DoorBlock.OPEN, false);
+            BlockState openDoor = closedDoor.setValue(DoorBlock.OPEN, true);
             level.setBlock(origin.offset(5, 0, 0), closedDoor, 2);
             level.setBlock(origin.offset(5, 1, 0), closedDoor, 2);
             report.check("closed_door", FactionWarfareService.visibilityOf(observer, target)
@@ -245,6 +247,12 @@ public final class TacticalHarnessCommands {
         // Pure inclusive-boundary policy per category.
         for (WeaponRangeRegistry.Category category : WeaponRangeRegistry.Category.values()) {
             double r = category.maxRangeBlocks();
+            if (Double.isInfinite(r)) {
+                report.check("boundary_" + category.name(),
+                        WeaponRangeRegistry.withinEngagementDistanceSqr(1.0e12D, r),
+                        "unlimited", "true");
+                continue;
+            }
             boolean inside = WeaponRangeRegistry.withinEngagementDistanceSqr((r - 0.01D) * (r - 0.01D), r);
             boolean at = WeaponRangeRegistry.withinEngagementDistanceSqr(r * r, r);
             boolean outside = WeaponRangeRegistry.withinEngagementDistanceSqr((r + 0.01D) * (r + 0.01D), r);
@@ -285,7 +293,8 @@ public final class TacticalHarnessCommands {
                 double horizontalForBoundary = Math.sqrt(Math.max(0.0D, range * range - dy * dy));
                 target.moveTo(0.5D + horizontalForBoundary - 0.05D, BASE_Y, 0.5D, 0.0F, 0.0F);
                 boolean justInside = WeaponRangeRegistry.withinEngagementRange(shooter, target, stack);
-                target.moveTo(0.5D + horizontalForBoundary, BASE_Y, 0.5D, 0.0F, 0.0F);
+                // Floating-point tolerance for the exact boundary: 1e-5 block inside the max.
+                target.moveTo(0.5D + horizontalForBoundary - 1.0E-5D, BASE_Y, 0.5D, 0.0F, 0.0F);
                 boolean exact = WeaponRangeRegistry.withinEngagementRange(shooter, target, stack);
                 target.moveTo(0.5D + horizontalForBoundary + 0.05D, BASE_Y, 0.5D, 0.0F, 0.0F);
                 boolean justOutside = WeaponRangeRegistry.withinEngagementRange(shooter, target, stack);
@@ -376,7 +385,23 @@ public final class TacticalHarnessCommands {
             NpcEntity enemy1 = entityFrom(data, level, enemyRec1.id());
             NpcEntity enemy2 = entityFrom(data, level, enemyRec2.id());
             if (observer == null || farMember == null || enemy1 == null || enemy2 == null) {
-                report.check("entities", false, "all entities present", "missing");
+                StringBuilder detail = new StringBuilder();
+                for (UUID id : npcIds) {
+                    NpcRecord rec = data.npc(id).orElse(null);
+                    detail.append(id).append(":uuid=").append(rec == null ? "norec" : rec.entityUuid())
+                            .append(":entity=").append(rec == null || rec.entityUuid() == null ? "?"
+                                    : level.getEntity(rec.entityUuid())).append("; ");
+                }
+                int loadedNpcs = 0;
+                for (Entity e : level.getEntities().getAll()) {
+                    if (e instanceof NpcEntity npc) {
+                        loadedNpcs++;
+                        detail.append("liveNpc=").append(npc.getUUID()).append("/").append(npc.getNpcId())
+                                .append("; ");
+                    }
+                }
+                detail.append("loadedNpcCount=").append(loadedNpcs);
+                report.check("entities", false, "all entities present", "missing " + detail);
                 return finish(report);
             }
             observer.moveTo(base.getX() + 0.5D, base.getY(), base.getZ() + 0.5D, 0.0F, 0.0F);
