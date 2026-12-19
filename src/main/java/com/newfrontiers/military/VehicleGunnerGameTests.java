@@ -290,6 +290,7 @@ public final class VehicleGunnerGameTests {
             }
         }
         NewFrontiersWorldData data = SettlementService.current().orElseThrow().worldData();
+        com.newfrontiers.warfare.FactionCombatRuntime.start(data);
         long tick = level.getGameTime();
         UUID ownSettlement = UUID.randomUUID();
         UUID enemySettlement = UUID.randomUUID();
