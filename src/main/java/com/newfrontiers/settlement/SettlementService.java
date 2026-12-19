@@ -247,6 +247,13 @@ public final class SettlementService {
     }
 
     /**
+     * Deterministic test-only fault injection point (package-private, never exposed to commands or
+     * production configuration). Receives 0 after settlement ownership mutation and N after the Nth
+     * resident update; throwing invokes the normal capture rollback path.
+     */
+    static volatile java.util.function.IntConsumer captureFaultInjector;
+
+    /**
      * Explicit capture transition: ownership moves to another faction while the settlement, its
      * StockLedger, lifecycle and normal economic simulation remain intact. No liquidation record or
      * destruction payout is created.
@@ -298,9 +305,12 @@ public final class SettlementService {
         try {
             data.update(updated);
             settlementUpdated = true;
+            java.util.function.IntConsumer hook = captureFaultInjector;
+            if (hook != null) hook.accept(0);
             for (NpcRecord npc : updatedNpcs) {
                 data.updateNpc(npc);
                 npcsUpdated++;
+                if (hook != null) hook.accept(npcsUpdated);
             }
             if (!receiptApplied) {
                 data.recordOperationApplied(key, "settlement-capture", Math.max(0L, tick));
