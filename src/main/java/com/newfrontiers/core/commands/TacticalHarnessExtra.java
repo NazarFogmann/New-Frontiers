@@ -20,6 +20,7 @@ import com.newfrontiers.military.SuperbWarfareAdapter;
 import com.newfrontiers.warfare.WeaponRangeRegistry;
 import com.newfrontiers.warfare.FormationContact;
 import com.newfrontiers.warfare.FactionCombatRuntime;
+import com.newfrontiers.warfare.FactionDiplomacy;
 import net.minecraft.world.phys.Vec3;
 import com.newfrontiers.npc.NpcEntity;
 import com.newfrontiers.npc.NpcRecord;
@@ -1158,6 +1159,24 @@ public final class TacticalHarnessExtra {
                         + " neutralBloc=" + FactionCombatRuntime.blocOf(ctx.neutralNpc)
                         + " friendlyBloc=" + FactionCombatRuntime.blocOf(ctx.friendly)
                         + " contacts=[" + cinfo + "]");
+        StringBuilder cdiag = new StringBuilder();
+        for (DiplomaticConflict conflict : warfare.data().conflicts()) {
+            cdiag.append("type=").append(conflict.type()).append(":status=").append(conflict.status())
+                    .append(":participants=").append(conflict.participants()).append("; ");
+        }
+        record("TA-GUNNER", "conflict_diag", true, "diagnostic",
+                "conflicts=[" + cdiag + "] classify_own_neutral="
+                        + FactionDiplomacy.classify(warfare.data(), OWN_BLOC,
+                        "newfrontiers:european_colonial_league"));
+        Vec3 gEye = ctx.gunner.getEyePosition();
+        record("TA-GUNNER", "position_diag", true, "diagnostic",
+                "vehicle=" + fmt(ctx.vehicle.getX()) + "," + fmt(ctx.vehicle.getY()) + "," + fmt(ctx.vehicle.getZ())
+                        + " gunner=" + fmt(ctx.gunner.getX()) + "," + fmt(ctx.gunner.getY()) + "," + fmt(ctx.gunner.getZ())
+                        + " eye=" + fmt(gEye.x) + "," + fmt(gEye.y) + "," + fmt(gEye.z)
+                        + " target=" + fmt(ctx.target.getX()) + "," + fmt(ctx.target.getY()) + "," + fmt(ctx.target.getZ())
+                        + " floatY=" + fmt(ctx.gunner.getY())
+                        + " floor=" + ctx.level.getBlockState(new BlockPos(8, 149, 40))
+                        + " gunnerVehicle=" + ctx.gunner.getVehicle());
         record("TA-GUNNER", "warmup_decision", true, "diagnostic", "last=" + diag.lastDecision()
                 + " aimSet=" + diag.aimSet() + " fireRequests=" + diag.fireRequests()
                 + " rangeRejected=" + diag.rangeRejected() + " losRejected=" + diag.losRejected()
