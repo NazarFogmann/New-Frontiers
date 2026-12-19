@@ -531,6 +531,175 @@ public final class ReflectiveSuperbWarfareAdapter implements SuperbWarfareAdapte
     }
 
     @Override
+    public int aiGunnerSeatIndex(ServerLevel level, UUID entityId) {
+        if (!available || level == null || entityId == null) return -1;
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)) return -1;
+            int turret = readInt(entity, "getTurretControllerIndex", -1);
+            int passenger = readInt(entity, "getPassengerWeaponStationControllerIndex", -1);
+            int seats = Math.max(0, Math.min(64, readInt(entity, "getMaxPassengers", 0)));
+            for (int candidate : new int[] {passenger, turret}) {
+                if (candidate > 0 && candidate < seats && seatHasWeapon(entity, candidate)) return candidate;
+            }
+            return -1;
+        } catch (Throwable e) {
+            return -1;
+        }
+    }
+
+    private boolean seatHasWeapon(Entity entity, int seatIndex) {
+        try {
+            Method getSeat = method(entity.getClass(), "getSeat", int.class);
+            if (getSeat == null) return false;
+            Object seat = getSeat.invoke(entity, seatIndex);
+            if (seat == null) return false;
+            Object weapons = invokeOptional(seat, "weapons");
+            return weapons instanceof List<?> list && !list.isEmpty();
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    @Override
+    public Optional<String> seatWeaponName(ServerLevel level, UUID entityId, int seatIndex) {
+        if (!available || level == null || entityId == null) return Optional.empty();
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)) return Optional.empty();
+            Method getSeat = method(entity.getClass(), "getSeat", int.class);
+            if (getSeat == null) return Optional.empty();
+            Object seat = getSeat.invoke(entity, seatIndex);
+            Object weapons = seat == null ? null : invokeOptional(seat, "weapons");
+            if (weapons instanceof List<?> list && !list.isEmpty() && list.getFirst() != null) {
+                return Optional.of(list.getFirst().toString());
+            }
+            return Optional.empty();
+        } catch (Throwable e) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public boolean setAiGunnerTarget(ServerLevel level, UUID entityId, int seatIndex, String targetUuid) {
+        if (!available || level == null || entityId == null) return false;
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)) return false;
+            int turret = readInt(entity, "getTurretControllerIndex", -1);
+            int passenger = readInt(entity, "getPassengerWeaponStationControllerIndex", -1);
+            String value = targetUuid == null || targetUuid.isBlank() ? "undefined" : targetUuid;
+            boolean applied = false;
+            if (seatIndex == passenger) {
+                Method set = method(entity.getClass(), "setAiPassengerWeaponTargetUUID", String.class);
+                if (set != null) {
+                    set.invoke(entity, value);
+                    applied = true;
+                }
+            }
+            if (seatIndex == turret && (seatIndex != passenger || !applied)) {
+                Method set = method(entity.getClass(), "setAiTurretTargetUUID", String.class);
+                if (set != null) {
+                    set.invoke(entity, value);
+                    applied = true;
+                }
+            }
+            return applied;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    @Override
+    public Optional<net.minecraft.world.phys.Vec3> stationShootPos(ServerLevel level, UUID entityId,
+            net.minecraft.world.entity.LivingEntity gunner, String weaponName) {
+        if (!available || level == null || entityId == null || weaponName == null) return Optional.empty();
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)) return Optional.empty();
+            Method getShootPos = method(entity.getClass(), "getShootPos", String.class, float.class);
+            if (getShootPos == null) return Optional.empty();
+            Object value = getShootPos.invoke(entity, weaponName, 1.0F);
+            return value instanceof net.minecraft.world.phys.Vec3 vec ? Optional.of(vec) : Optional.empty();
+        } catch (Throwable e) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public Optional<net.minecraft.world.phys.Vec3> stationShootVec(ServerLevel level, UUID entityId,
+            String weaponName) {
+        if (!available || level == null || entityId == null || weaponName == null) return Optional.empty();
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)) return Optional.empty();
+            Method getShootVec = method(entity.getClass(), "getShootVec", String.class, float.class);
+            if (getShootVec == null) return Optional.empty();
+            Object value = getShootVec.invoke(entity, weaponName, 1.0F);
+            return value instanceof net.minecraft.world.phys.Vec3 vec ? Optional.of(vec) : Optional.empty();
+        } catch (Throwable e) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public StationState stationState(ServerLevel level, UUID entityId, String weaponName) {
+        if (!available || level == null || entityId == null || weaponName == null) return StationState.UNAVAILABLE;
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)) return StationState.UNAVAILABLE;
+            Method getGunData = method(entity.getClass(), "getGunData", String.class);
+            if (getGunData == null) return StationState.UNAVAILABLE;
+            Object gunData = getGunData.invoke(entity, weaponName);
+            if (gunData == null) return StationState.UNAVAILABLE;
+            Object supplier = invokeOptional(entity, "getAmmoSupplier");
+            Entity ammoSupplier = supplier instanceof Entity e ? e : entity;
+            Method canShoot = method(gunData.getClass(), "canShoot", Entity.class);
+            boolean can = canShoot != null && Boolean.TRUE.equals(canShoot.invoke(gunData, ammoSupplier));
+            Method reloading = method(gunData.getClass(), "reloading");
+            boolean reload = reloading != null && Boolean.TRUE.equals(reloading.invoke(gunData));
+            int loaded = com.newfrontiers.armory.SuperbWarfareGunBridge.loadedAmmo(gunData);
+            int backup = com.newfrontiers.armory.SuperbWarfareGunBridge.backupAmmo(gunData, ammoSupplier);
+            return new StationState(true, can, reload, loaded, backup, "weapon=" + weaponName);
+        } catch (Throwable e) {
+            return StationState.UNAVAILABLE;
+        }
+    }
+
+    @Override
+    public FireResult fireStation(ServerLevel level, UUID entityId,
+            net.minecraft.world.entity.LivingEntity shooter, String weaponName,
+            net.minecraft.world.phys.Vec3 aimPoint) {
+        if (!available || level == null || entityId == null || weaponName == null || aimPoint == null) {
+            return new FireResult(false, false, "vehicle station firing unavailable or missing arguments");
+        }
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)) {
+                return new FireResult(true, false, "vehicle entity is missing");
+            }
+            if (Boolean.TRUE.equals(invokeOptional(entity, "isWreck"))) {
+                return new FireResult(true, false, "vehicle is wrecked");
+            }
+            if (!level.isLoaded(entity.blockPosition())) {
+                return new FireResult(true, false, "vehicle chunk is not loaded");
+            }
+            Method shoot = method(entity.getClass(), "vehicleShoot",
+                    net.minecraft.world.entity.LivingEntity.class, String.class,
+                    net.minecraft.world.phys.Vec3.class);
+            if (shoot == null) {
+                return new FireResult(false, false, "verified vehicleShoot API is unavailable");
+            }
+            shoot.invoke(entity, shooter, weaponName, aimPoint);
+            return new FireResult(true, true, "native vehicleShoot requested " + weaponName);
+        } catch (Throwable e) {
+            Throwable cause = e.getCause() == null ? e : e.getCause();
+            return new FireResult(true, false,
+                    "native vehicleShoot failed: " + cause.getClass().getSimpleName() + ": " + cause.getMessage());
+        }
+    }
+
+    @Override
     public boolean isAmmunitionItem(ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
             return false;

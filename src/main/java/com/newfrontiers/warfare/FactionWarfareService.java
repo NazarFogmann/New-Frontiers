@@ -11,6 +11,7 @@ import com.newfrontiers.warfare.FactionDiplomacy;
 import com.newfrontiers.warfare.MilitaryFormationRecord;
 import com.newfrontiers.military.MilitarySupportService;
 import com.newfrontiers.military.MilitaryVehicleRecord;
+import com.newfrontiers.military.SuperbWarfareAdapter;
 import com.newfrontiers.npc.NpcEntity;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.npc.NpcService;
@@ -90,6 +91,19 @@ public final class FactionWarfareService {
     private final Map<UUID, UUID> pendingDeadVehicleCleanups = new java.util.HashMap<>();
     private final Map<UUID, VehicleSteeringState> vehicleSteeringStates = new java.util.HashMap<>();
     private final Map<UUID, Map<UUID, FormationContact>> formationContacts = new java.util.HashMap<>();
+    private final Map<UUID, UUID> vehicleGunnerTargets = new java.util.HashMap<>();
+    private final Map<UUID, Long> vehicleGunnerLastFireRequest = new java.util.HashMap<>();
+    private long vgAimSet;
+    private long vgFireRequests;
+    private long vgRangeRejected;
+    private long vgLosRejected;
+    private long vgInvalidRejected;
+    private long vgNotReady;
+    private long vgUnsupportedStations;
+    private long vgAimPending;
+    private long vgNoTarget;
+    private long vgNoGunner;
+    private String vgLastDecision = "none";
 
     public FactionWarfareService(NewFrontiersWorldData data, MinecraftServer server,
             com.newfrontiers.core.simulation.SimulationScheduler scheduler) {
@@ -131,6 +145,8 @@ public final class FactionWarfareService {
         nonNpcVisibilityCache.clear();
         pendingDeadVehicleCleanups.clear();
         vehicleSteeringStates.clear();
+        vehicleGunnerTargets.clear();
+        vehicleGunnerLastFireRequest.clear();
         for (MilitaryFormationRecord formation : data.militaryFormations()) {
             releaseFormationVehicleControls(formation);
         }
@@ -203,6 +219,7 @@ public final class FactionWarfareService {
             cleanupPendingDeadVehicleControls();
             moveFormations(now);
             updateFormationAwareness(now);
+            updateVehicleGunners(now);
             advanceCampaigns(now);
         } finally {
             long nanos = Math.max(0L, System.nanoTime() - started);
@@ -1860,8 +1877,249 @@ public final class FactionWarfareService {
                 .anyMatch(f -> formationMembersPresent(List.of(f.id()), level, center, radius));
     }
 
+
+    // ------------------------------------------------ autonomous AI vehicle gunners
+
+    public record VehicleGunnerDiagnostics(long aimSet, long fireRequests, long rangeRejected,
+            long losRejected, long invalidRejected, long notReady, long unsupportedStations,
+            long aimPending, long noTarget, long noGunner, int trackedTargets, String lastDecision) {
+    }
+
+    public VehicleGunnerDiagnostics vehicleGunnerDiagnostics() {
+        return new VehicleGunnerDiagnostics(vgAimSet, vgFireRequests, vgRangeRejected, vgLosRejected,
+                vgInvalidRejected, vgNotReady, vgUnsupportedStations, vgAimPending, vgNoTarget,
+                vgNoGunner, vehicleGunnerTargets.size(), vgLastDecision);
+    }
+
+    private static String vgFormat(double value) {
+        return String.format(java.util.Locale.ROOT, "%.2f", value);
+    }
+
+    /**
+     * Server-authoritative vehicle gunner AI pass (bounded: at most 4 formation vehicles per formation
+     * per battle pass). Seats a real formation NPC in the SW native gunner station, selects targets
+     * from the formation's shared contacts, lets native SW auto-aim rotate the station, then applies
+     * the inclusive 100-block AI engagement limit / LOS / readiness gate before requesting native
+     * Superb Warfare firing through VehicleEntity.vehicleShoot.
+     */
+    private void updateVehicleGunners(long now) {
+        MilitarySupportService support = MilitarySupportService.current().orElse(null);
+        if (support == null || server == null) return;
+        SuperbWarfareAdapter adapter = support.adapter();
+        for (MilitaryFormationRecord formation : data.militaryFormations()) {
+            if (!formationActive(formation)) {
+                clearGunnerTargetsForFormation(formation, adapter);
+                continue;
+            }
+            int vehicleBudget = 4;
+            for (UUID vehicleId : formation.vehicleIds()) {
+                if (vehicleBudget-- <= 0) break;
+                MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
+                if (vehicle == null || vehicle.status() != MilitaryVehicleRecord.Status.ACTIVE) {
+                    clearGunnerTarget(vehicleId, adapter);
+                    continue;
+                }
+                ServerLevel level = server.getLevel(vehicle.dimension());
+                if (level == null || !level.isLoaded(vehicle.position())) continue;
+                Entity vehicleEntity = level.getEntity(vehicle.entityId());
+                if (vehicleEntity == null || vehicleEntity.isRemoved()) {
+                    clearGunnerTarget(vehicleId, adapter);
+                    continue;
+                }
+                int seat = adapter.aiGunnerSeatIndex(level, vehicle.entityId());
+                if (seat < 0) {
+                    vgUnsupportedStations++;
+                    vgLastDecision = "unsupported_station";
+                    clearGunnerTarget(vehicleId, adapter);
+                    continue;
+                }
+                String weaponName = adapter.seatWeaponName(level, vehicle.entityId(), seat).orElse(null);
+                if (weaponName == null) {
+                    vgUnsupportedStations++;
+                    vgLastDecision = "unsupported_weapon";
+                    clearGunnerTarget(vehicleId, adapter);
+                    continue;
+                }
+                NpcEntity gunner = findOrMountGunner(formation, level, vehicleEntity, seat);
+                if (gunner == null) {
+                    vgNoGunner++;
+                    vgLastDecision = "no_gunner";
+                    clearGunnerTarget(vehicleId, adapter);
+                    continue;
+                }
+                LivingEntity target = resolveGunnerTarget(formation, gunner, level, vehicleId);
+                if (target == null) {
+                    vgNoTarget++;
+                    vgLastDecision = "no_target";
+                    adapter.setAiGunnerTarget(level, vehicle.entityId(), seat, null);
+                    continue;
+                }
+                // Native SW auto-aim: synched target UUID drives native turret/station rotation.
+                adapter.setAiGunnerTarget(level, vehicle.entityId(), seat, target.getUUID().toString());
+                vgAimSet++;
+                // Inclusive 100-block AI engagement gate: gunner eye -> target body center.
+                double distanceSq = WeaponRangeRegistry.engagementDistanceSqr(gunner, target);
+                if (!WeaponRangeRegistry.withinEngagementDistanceSqr(distanceSq,
+                        WeaponRangeRegistry.vehicleMountedRange())) {
+                    vgRangeRejected++;
+                    vgLastDecision = "range_rejected:" + vgFormat(Math.sqrt(distanceSq));
+                    vehicleGunnerLastFireRequest.remove(vehicleId);
+                    continue;
+                }
+                if (visibilityOf(vehicleEntity, target) != LineOfSight.VISIBLE) {
+                    vgLosRejected++;
+                    vgLastDecision = "los_blocked";
+                    vehicleGunnerLastFireRequest.remove(vehicleId);
+                    continue;
+                }
+                SuperbWarfareAdapter.StationState state =
+                        adapter.stationState(level, vehicle.entityId(), weaponName);
+                if (!state.available() || !state.canShoot() || state.reloading()
+                        || state.loadedAmmo() <= 0) {
+                    vgNotReady++;
+                    vgLastDecision = !state.available() ? "station_unavailable"
+                            : state.reloading() ? "reloading"
+                            : state.loadedAmmo() <= 0 ? "no_magazine_ammo" : "not_ready";
+                    continue;
+                }
+                Vec3 aimPoint = target.position().add(0.0D,
+                        Math.max(0.1D, target.getBbHeight() * 0.5D), 0.0D);
+                Vec3 origin = adapter.stationShootPos(level, vehicle.entityId(), gunner, weaponName)
+                        .orElseGet(gunner::getEyePosition);
+                Vec3 barrel = adapter.stationShootVec(level, vehicle.entityId(), weaponName).orElse(null);
+                if (barrel == null || barrel.lengthSqr() < 1.0E-8D) {
+                    vgNotReady++;
+                    vgLastDecision = "no_aim_vector";
+                    continue;
+                }
+                Vec3 toTarget = aimPoint.subtract(origin);
+                double alignment = toTarget.lengthSqr() < 1.0E-8D ? 1.0D
+                        : barrel.normalize().dot(toTarget.normalize());
+                if (alignment < 0.985D) {
+                    vgAimPending++;
+                    vgLastDecision = "aiming:" + vgFormat(alignment);
+                    continue;
+                }
+                long lastRequest = vehicleGunnerLastFireRequest.getOrDefault(vehicleId, Long.MIN_VALUE);
+                if (lastRequest != Long.MIN_VALUE && now - lastRequest < 15L) continue;
+                // AI decision gate passed: request one native SW shot.
+                SuperbWarfareAdapter.FireResult fired = adapter.fireStation(level, vehicle.entityId(),
+                        gunner, weaponName, aimPoint);
+                if (fired.supported() && fired.fired()) {
+                    vgFireRequests++;
+                    vehicleGunnerLastFireRequest.put(vehicleId, now);
+                    vgLastDecision = "fire_requested:" + weaponName;
+                } else {
+                    vgNotReady++;
+                    vgLastDecision = "fire_rejected:" + fired.detail();
+                }
+            }
+        }
+    }
+
+    private NpcEntity findOrMountGunner(MilitaryFormationRecord formation, ServerLevel level,
+            Entity vehicleEntity, int gunnerSeat) {
+        Entity driverEntity = vehicleEntity.getFirstPassenger();
+        NpcEntity preferred = null;
+        for (MilitaryFormationRecord.FormationMember member : formation.members()) {
+            NpcRecord npc = data.npc(member.npcId()).orElse(null);
+            if (npc == null || !npc.isAlive() || npc.entityUuid() == null) continue;
+            Entity entity = level.getEntity(npc.entityUuid());
+            if (!(entity instanceof NpcEntity candidate) || !candidate.isAlive()
+                    || candidate == driverEntity) continue;
+            if (candidate.getVehicle() == vehicleEntity) {
+                if (seatIndex(vehicleEntity, candidate) == gunnerSeat) return candidate;
+                if (seatIndex(vehicleEntity, candidate) >= 0) {
+                    changeVehicleSeat(vehicleEntity, candidate, gunnerSeat);
+                    if (seatIndex(vehicleEntity, candidate) == gunnerSeat) return candidate;
+                }
+                continue;
+            }
+            if (preferred == null
+                    && (candidate.getVehicle() == null || !candidate.getVehicle().isAlive())) {
+                preferred = candidate;
+            }
+        }
+        if (preferred == null) return null;
+        if (preferred.getVehicle() != null) preferred.stopRiding();
+        if (!preferred.startRiding(vehicleEntity, true)) return null;
+        changeVehicleSeat(vehicleEntity, preferred, gunnerSeat);
+        if (seatIndex(vehicleEntity, preferred) == gunnerSeat) return preferred;
+        preferred.stopRiding();
+        return null;
+    }
+
+    private static int seatIndex(Entity vehicleEntity, Entity passenger) {
+        try {
+            Object result = vehicleEntity.getClass().getMethod("getSeatIndex", Entity.class)
+                    .invoke(vehicleEntity, passenger);
+            return result instanceof Number number ? number.intValue() : -1;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return -1;
+        }
+    }
+
+    private static void changeVehicleSeat(Entity vehicleEntity, Entity passenger, int seat) {
+        try {
+            vehicleEntity.getClass().getMethod("changeSeat", Entity.class, int.class)
+                    .invoke(vehicleEntity, passenger, seat);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        }
+    }
+
+    private LivingEntity resolveGunnerTarget(MilitaryFormationRecord formation, NpcEntity gunner,
+            ServerLevel level, UUID vehicleId) {
+        UUID latched = vehicleGunnerTargets.get(vehicleId);
+        if (latched != null) {
+            Entity entity = level.getEntity(latched);
+            if (entity instanceof LivingEntity living && isValidGunnerTarget(gunner, living, level)) {
+                return living;
+            }
+            vehicleGunnerTargets.remove(vehicleId);
+            vgInvalidRejected++;
+        }
+        for (FormationContact contact : prioritizedContactsForFormation(formation.id())) {
+            Entity entity = level.getEntity(contact.targetEntityId());
+            if (!(entity instanceof LivingEntity living)) continue;
+            if (!isValidGunnerTarget(gunner, living, level)) {
+                vgInvalidRejected++;
+                continue;
+            }
+            vehicleGunnerTargets.put(vehicleId, living.getUUID());
+            return living;
+        }
+        return null;
+    }
+
+    private boolean isValidGunnerTarget(NpcEntity gunner, LivingEntity target, ServerLevel level) {
+        return target.isAlive() && !target.isRemoved() && level.isLoaded(target.blockPosition())
+                && FactionCombatRuntime.isValidNpcTarget(gunner, target);
+    }
+
+    private void clearGunnerTarget(UUID vehicleId, SuperbWarfareAdapter adapter) {
+        vehicleGunnerTargets.remove(vehicleId);
+        vehicleGunnerLastFireRequest.remove(vehicleId);
+        try {
+            MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
+            if (vehicle == null || server == null || adapter == null) return;
+            ServerLevel level = server.getLevel(vehicle.dimension());
+            if (level == null || !level.isLoaded(vehicle.position())) return;
+            int seat = adapter.aiGunnerSeatIndex(level, vehicle.entityId());
+            if (seat >= 0) adapter.setAiGunnerTarget(level, vehicle.entityId(), seat, null);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void clearGunnerTargetsForFormation(MilitaryFormationRecord formation, SuperbWarfareAdapter adapter) {
+        if (formation == null) return;
+        List<UUID> ids = new ArrayList<>(formation.vehicleIds());
+        ids.addAll(formation.artilleryIds());
+        for (UUID id : ids) clearGunnerTarget(id, adapter);
+    }
+
     private void releaseFormationVehicleControls(MilitaryFormationRecord formation) {
         if (formation == null) return;
+        MilitarySupportService.current().ifPresent(s -> clearGunnerTargetsForFormation(formation, s.adapter()));
         List<UUID> allVehicleIds = new ArrayList<>(formation.vehicleIds());
         allVehicleIds.addAll(formation.artilleryIds());
         for (UUID vehicleId : allVehicleIds) {

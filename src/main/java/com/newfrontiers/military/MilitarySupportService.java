@@ -126,6 +126,11 @@ public final class MilitarySupportService {
         return data;
     }
 
+    /** Narrow Superb Warfare compatibility adapter used by the vehicle gunner controller. */
+    public SuperbWarfareAdapter adapter() {
+        return sw;
+    }
+
     private void schedule() {
         if (!active || scheduler == null) {
             return;

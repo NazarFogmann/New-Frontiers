@@ -78,6 +78,7 @@ public final class TacticalHarnessCommands {
                 .then(Commands.literal("nav").executes(TacticalHarnessCommands::runNavAsync))
                 .then(Commands.literal("ammo-prepare").executes(TacticalHarnessCommands::runAmmoPrepare))
                 .then(Commands.literal("ammo-verify").executes(TacticalHarnessCommands::runAmmoVerify))
+                .then(Commands.literal("gunner").executes(TacticalHarnessCommands::runGunnerAsync))
                 .then(Commands.literal("status").executes(TacticalHarnessCommands::runStatus))
                 .then(Commands.literal("reset").executes(TacticalHarnessCommands::runReset));
     }
@@ -124,6 +125,17 @@ public final class TacticalHarnessCommands {
                 source.sendSuccess(() -> Component.literal("[NFH] " + out), false);
             }
         }
+        return 1;
+    }
+
+    private static int runGunnerAsync(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (TacticalHarnessRuntime.busy() || TacticalHarnessExtra.busy()) {
+            source.sendFailure(Component.literal("[NFH] TA-GUNNER not started: another async scenario is running"));
+            return 0;
+        }
+        TacticalHarnessExtra.startGunner(source);
+        source.sendSuccess(() -> Component.literal("[NFH] TA-GUNNER started; poll 'newfrontiers tactical status'"), false);
         return 1;
     }
 

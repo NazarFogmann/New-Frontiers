@@ -98,6 +98,54 @@ public interface SuperbWarfareAdapter {
         return false;
     }
 
+    /**
+     * Seat index (>0) that Superb Warfare natively auto-aims for a Mob passenger weapon controller, or -1
+     * when the vehicle has no separate AI-aimable weapon station (driver seat 0 is never returned).
+     */
+    default int aiGunnerSeatIndex(ServerLevel level, UUID entityId) {
+        return -1;
+    }
+
+    /** Native weapon station identifier for a seat (e.g. "MG1"); empty when the seat has no weapon. */
+    default Optional<String> seatWeaponName(ServerLevel level, UUID entityId, int seatIndex) {
+        return Optional.empty();
+    }
+
+    /** Sets the native Superb Warfare AI target UUID for the gunner station; null clears it. */
+    default boolean setAiGunnerTarget(ServerLevel level, UUID entityId, int seatIndex, String targetUuid) {
+        return false;
+    }
+
+    /** Native station shooting origin (barrel position) for a weapon. */
+    default Optional<net.minecraft.world.phys.Vec3> stationShootPos(ServerLevel level, UUID entityId,
+            net.minecraft.world.entity.LivingEntity gunner, String weaponName) {
+        return Optional.empty();
+    }
+
+    /** Native station barrel direction vector. */
+    default Optional<net.minecraft.world.phys.Vec3> stationShootVec(ServerLevel level, UUID entityId,
+            String weaponName) {
+        return Optional.empty();
+    }
+
+    /** Native GunData readiness/ammunition state for a station weapon. */
+    default StationState stationState(ServerLevel level, UUID entityId, String weaponName) {
+        return StationState.UNAVAILABLE;
+    }
+
+    /** Requests one native Superb Warfare vehicle weapon shot through VehicleEntity.vehicleShoot. */
+    default FireResult fireStation(ServerLevel level, UUID entityId,
+            net.minecraft.world.entity.LivingEntity shooter, String weaponName,
+            net.minecraft.world.phys.Vec3 aimPoint) {
+        return new FireResult(false, false, "vehicle station firing unavailable");
+    }
+
+    record StationState(boolean available, boolean canShoot, boolean reloading, int loadedAmmo,
+            int backupAmmo, String detail) {
+        public static final StationState UNAVAILABLE = new StationState(false, false, false, 0, 0,
+                "unavailable");
+    }
+
     record VehicleSnapshot(UUID entityId, String entityTypeId, BlockPos position, float health,
             float maxHealth, int energy, int maxEnergy, boolean hasEnergyStorage, boolean wreck,
             boolean mortar, int seatCapacity, List<String> supportedRoles, int ammoCount) {
