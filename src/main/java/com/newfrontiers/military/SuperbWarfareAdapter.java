@@ -33,7 +33,7 @@ public interface SuperbWarfareAdapter {
             "superbwarfare:large_anti_air_missile", "superbwarfare:large_anti_ground_missile",
             "superbwarfare:extra_large_anti_ground_missile", "superbwarfare:small_aerial_bomb",
             "superbwarfare:medium_aerial_bomb", "superbwarfare:large_aerial_bomb",
-            "superbwarfare:swarm_drone");
+            "superbwarfare:swarm_drone", "superbwarfare:rifle_ammo");
 
     boolean available();
 

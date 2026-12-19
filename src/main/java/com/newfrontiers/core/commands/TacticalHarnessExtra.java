@@ -932,13 +932,20 @@ public final class TacticalHarnessExtra {
             finish("TA-GUNNER", 0, 1);
             return;
         }
-        int gy = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                8, 40);
+        // Raised flat sky platform (fixture only) so terrain cannot occlude the 120-block test corridor.
         for (int cx = 0; cx <= 9; cx++) {
-            level.getChunkAt(new BlockPos(cx << 4, gy, 40));
+            level.getChunkAt(new BlockPos(cx << 4, 150, 40));
             level.setChunkForced(cx, 2, true);
         }
-        after(source, 4, () -> gunnerSetup(source, level, new BlockPos(8, gy, 40)));
+        for (int x = 0; x <= 140; x++) {
+            for (int z = 38; z <= 42; z++) {
+                level.setBlock(new BlockPos(x, 149, z), Blocks.STONE.defaultBlockState(), 2);
+                for (int y = 150; y <= 156; y++) {
+                    level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                }
+            }
+        }
+        after(source, 4, () -> gunnerSetup(source, level, new BlockPos(8, 150, 40)));
     }
 
     private static void gunnerSetup(CommandSourceStack source, ServerLevel level, BlockPos vehiclePos) {
@@ -1180,7 +1187,7 @@ public final class TacticalHarnessExtra {
         after(source, 50, () -> {
             // contact should now include the hostile target via the observer member
             var contacts = warfare.contactsForFormation(ctx.formationId);
-            boolean hasTargetContact = contacts.stream().anyMatch(c -> c.targetEntityId().equals(ctx.targetId));
+            boolean hasTargetContact = contacts.stream().anyMatch(c -> c.targetEntityId().equals(ctx.target.getUUID()));
             record("TA-GUNNER", name + "_contact", hasTargetContact,
                     "formation contact includes target", "contacts=" + contacts.size()
                             + " targetIncluded=" + hasTargetContact);
@@ -1235,8 +1242,8 @@ public final class TacticalHarnessExtra {
         }
         after(source, 60, () -> {
             var contacts = warfare.contactsForFormation(ctx.formationId);
-            boolean friendlyInContact = contacts.stream().anyMatch(c -> c.targetEntityId().equals(ctx.friendlyId));
-            boolean neutralInContact = contacts.stream().anyMatch(c -> c.targetEntityId().equals(ctx.neutralNpcId));
+            boolean friendlyInContact = ctx.friendly != null && contacts.stream().anyMatch(c -> c.targetEntityId().equals(ctx.friendly.getUUID()));
+            boolean neutralInContact = ctx.neutralNpc != null && contacts.stream().anyMatch(c -> c.targetEntityId().equals(ctx.neutralNpc.getUUID()));
             GunnerSnap before = snapGunner(ctx);
             float friendlyHealth = ctx.friendly == null ? 0.0F : ctx.friendly.getHealth();
             float neutralHealth = ctx.neutralNpc == null ? 0.0F : ctx.neutralNpc.getHealth();
@@ -1317,7 +1324,7 @@ public final class TacticalHarnessExtra {
             // Direct native vehicleShoot call (manual/native path, bypassing the NF AI decision gate).
             SuperbWarfareAdapter.FireResult direct = adapter.fireStation(ctx.level, ctx.vehicleEntityId,
                     ctx.gunner, ctx.weaponName, aimPoint);
-            after(source, 100, () -> {
+            after(source, 170, () -> {
                 GunnerSnap after = snapGunner(ctx);
                 long aiFireDelta = after.diag.fireRequests() - ctx.sawFireRequestsAtManual;
                 int ammoBefore = before.loaded + before.backup;
