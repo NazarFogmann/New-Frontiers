@@ -1110,17 +1110,50 @@ public final class FactionWarfareService {
         return blocked ? LineOfSight.BLOCKED : LineOfSight.UNAVAILABLE;
     }
 
+    /** Exact voxel traversal (Amanatides-Woo) so closed doors can never be skipped by coarse stepping. */
     private static boolean closedDoorBlocksLine(net.minecraft.world.level.Level level, Vec3 start, Vec3 end) {
-        double distance = start.distanceTo(end);
-        int steps = Math.max(1, (int) Math.ceil(distance / 0.25D));
-        for (int i = 1; i < steps; i++) {
-            double t = i / (double) steps;
-            Vec3 p = start.lerp(end, t);
-            var state = level.getBlockState(new net.minecraft.core.BlockPos((int) Math.floor(p.x),
-                    (int) Math.floor(p.y), (int) Math.floor(p.z)));
-            if (state.getBlock() instanceof net.minecraft.world.level.block.DoorBlock
-                    && !state.getValue(net.minecraft.world.level.block.DoorBlock.OPEN)) {
-                return true;
+        double dx = end.x - start.x;
+        double dy = end.y - start.y;
+        double dz = end.z - start.z;
+        int x = (int) Math.floor(start.x);
+        int y = (int) Math.floor(start.y);
+        int z = (int) Math.floor(start.z);
+        int endX = (int) Math.floor(end.x);
+        int endY = (int) Math.floor(end.y);
+        int endZ = (int) Math.floor(end.z);
+        int stepX = dx > 0.0D ? 1 : (dx < 0.0D ? -1 : 0);
+        int stepY = dy > 0.0D ? 1 : (dy < 0.0D ? -1 : 0);
+        int stepZ = dz > 0.0D ? 1 : (dz < 0.0D ? -1 : 0);
+        double tDeltaX = dx == 0.0D ? Double.MAX_VALUE : Math.abs(1.0D / dx);
+        double tDeltaY = dy == 0.0D ? Double.MAX_VALUE : Math.abs(1.0D / dy);
+        double tDeltaZ = dz == 0.0D ? Double.MAX_VALUE : Math.abs(1.0D / dz);
+        double tMaxX = dx == 0.0D ? Double.MAX_VALUE
+                : (stepX > 0 ? (x + 1 - start.x) : (start.x - x)) * tDeltaX;
+        double tMaxY = dy == 0.0D ? Double.MAX_VALUE
+                : (stepY > 0 ? (y + 1 - start.y) : (start.y - y)) * tDeltaY;
+        double tMaxZ = dz == 0.0D ? Double.MAX_VALUE
+                : (stepZ > 0 ? (z + 1 - start.z) : (start.z - z)) * tDeltaZ;
+        int guard = Math.abs(endX - x) + Math.abs(endY - y) + Math.abs(endZ - z) + 4;
+        boolean first = true;
+        while (guard-- > 0) {
+            if (!first) {
+                var state = level.getBlockState(new net.minecraft.core.BlockPos(x, y, z));
+                if (state.getBlock() instanceof net.minecraft.world.level.block.DoorBlock
+                        && !state.getValue(net.minecraft.world.level.block.DoorBlock.OPEN)) {
+                    return true;
+                }
+            }
+            first = false;
+            if (x == endX && y == endY && z == endZ) break;
+            if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
+                x += stepX;
+                tMaxX += tDeltaX;
+            } else if (tMaxY <= tMaxZ) {
+                y += stepY;
+                tMaxY += tDeltaY;
+            } else {
+                z += stepZ;
+                tMaxZ += tDeltaZ;
             }
         }
         return false;
