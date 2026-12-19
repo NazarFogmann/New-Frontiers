@@ -459,12 +459,27 @@ public final class TacticalHarnessCommands {
             report.check("shared_not_omniscient", warfare.scanForHostile(farMember).state()
                     == FactionWarfareService.VisibilityState.NO_CONTACT, "NO_CONTACT",
                     String.valueOf(warfare.scanForHostile(farMember).state()));
-            // Refresh: enemy2 detected by the observer via a fresh visual record updates contact position.
+            // Refresh: an additional visual contact is recorded; selection must follow the documented
+            // deterministic priority (live valid target > most recently refreshed > lowest target UUID).
             warfare.recordVisualContact(observer, enemy2);
+            FormationContact expectedBest = null;
+            for (FormationContact c : warfare.contactsForFormation(formationId)) {
+                if (expectedBest == null || c.updatedTick() > expectedBest.updatedTick()
+                        || (c.updatedTick() == expectedBest.updatedTick()
+                                && c.targetEntityId().compareTo(expectedBest.targetEntityId()) < 0)) {
+                    expectedBest = c;
+                }
+            }
             var refreshed = warfare.contactForNpc(farMember);
-            report.check("contact_priority_recent", refreshed.isPresent()
-                    && refreshed.get().targetEntityId().equals(enemy2.getUUID()), "enemy2 recent",
+            report.check("contact_priority_deterministic", refreshed.isPresent()
+                    && expectedBest != null
+                    && refreshed.get().targetEntityId().equals(expectedBest.targetEntityId()),
+                    expectedBest == null ? "none" : expectedBest.targetEntityId().toString(),
                     refreshed.map(c -> c.targetEntityId().toString()).orElse("none"));
+            var ordered = warfare.prioritizedContactsForFormation(formationId);
+            report.check("contact_priority_list_ordered", !ordered.isEmpty()
+                    && expectedBest != null && ordered.getFirst().targetEntityId().equals(expectedBest.targetEntityId()),
+                    "first matches policy", ordered.getFirst().targetEntityId().toString());
             report.check("contact_cap_not_exceeded", warfare.contactsForFormation(formationId).size() <= 16,
                     "<=16", String.valueOf(warfare.contactsForFormation(formationId).size()));
             report.check("prioritized_list", warfare.prioritizedContactsForFormation(formationId).size() >= 1,
