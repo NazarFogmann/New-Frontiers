@@ -2007,7 +2007,8 @@ public final class FactionWarfareService {
                     denyGunnerFire(gunner);
                     continue;
                 }
-                if (visibilityOf(vehicleEntity, target) != LineOfSight.VISIBLE) {
+                // LOS uses the actual gunner eye origin, consistent with the range gate.
+                if (visibilityOf(gunner, target) != LineOfSight.VISIBLE) {
                     vgLosRejected++;
                     vgLastDecision = "los_blocked";
                     denyGunnerFire(gunner);
