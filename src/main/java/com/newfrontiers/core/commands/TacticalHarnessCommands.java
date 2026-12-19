@@ -341,6 +341,11 @@ public final class TacticalHarnessCommands {
         level.getChunkAt(base);
         level.getChunkAt(far);
         level.getChunkAt(base.offset(40, 0, 0));
+        // Fixture preparation only: keep the fixture chunks entity-ticking for the duration of the
+        // scenario (equivalent to a player keeping them loaded); production LOS never force-loads.
+        level.setChunkForced(base.getX() >> 4, base.getZ() >> 4, true);
+        level.setChunkForced(far.getX() >> 4, far.getZ() >> 4, true);
+        level.setChunkForced((base.getX() + 40) >> 4, base.getZ() >> 4, true);
         clearCorridor(level, base.offset(-2, 0, 0), base.offset(48, 3, 0));
         long tick = level.getGameTime();
         List<UUID> settlements = new ArrayList<>();
@@ -493,6 +498,9 @@ public final class TacticalHarnessCommands {
                 }
             }
             clearCorridor(level, base.offset(-2, 0, 0), base.offset(48, 3, 0));
+            level.setChunkForced(base.getX() >> 4, base.getZ() >> 4, false);
+            level.setChunkForced(far.getX() >> 4, far.getZ() >> 4, false);
+            level.setChunkForced((base.getX() + 40) >> 4, base.getZ() >> 4, false);
         }
         return finish(report);
     }
