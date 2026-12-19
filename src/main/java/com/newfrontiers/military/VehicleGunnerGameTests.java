@@ -94,10 +94,8 @@ public final class VehicleGunnerGameTests {
         }
         int seat = adapter.aiGunnerSeatIndex(level, vehicleId);
         String weapon = seat >= 0 ? adapter.seatWeaponName(level, vehicleId, seat).orElse("") : "";
-        SuperbWarfareAdapter.StationState ready = adapter.stationState(level, vehicleId, weapon);
-        if (seat <= 0 || weapon.isEmpty() || !ready.available() || !ready.canShoot() || ready.backupAmmo() <= 0) {
-            helper.fail("bmp_2 native gunner station not ready: seat=" + seat + " weapon=" + weapon
-                    + " state=" + ready);
+        if (seat <= 0 || weapon.isEmpty()) {
+            helper.fail("bmp_2 has no native gunner station: seat=" + seat + " weapon=" + weapon);
             vehicle.discard();
             return;
         }
@@ -132,31 +130,42 @@ public final class VehicleGunnerGameTests {
         target.setNoGravity(true);
         target.moveTo(targetPos.x, center.getY(), targetPos.z, 0.0F, 0.0F);
         level.addFreshEntity(target);
-        int backupBefore = ready.backupAmmo();
-        int firedCount = 0;
-        Vec3 aim = new Vec3(targetPos.x, target.getY() + 1.0D, targetPos.z);
-        for (int i = 0; i < 3; i++) {
-            SuperbWarfareAdapter.FireResult fired =
-                    adapter.fireStation(level, vehicleId, gunner, weapon, aim);
-            if (fired.supported() && fired.fired()) firedCount++;
-        }
-        final int firedCalls = firedCount;
-        helper.runAfterDelay(25, () -> {
-            SuperbWarfareAdapter.StationState afterStation = adapter.stationState(level, vehicleId, weapon);
-            boolean ammoUsed = firedCalls > 0 && afterStation.backupAmmo() < backupBefore;
-            boolean damaged = !target.isAlive() || target.getHealth() < target.getMaxHealth();
-            float health = target.getHealth();
-            int backupAfter = afterStation.backupAmmo();
-            gunner.stopRiding();
-            gunner.discard();
-            target.discard();
-            vehicle.discard();
-            if (!ammoUsed || !damaged) {
-                helper.fail("native gunner fire did not consume ammo and damage target: fired=" + firedCalls
-                        + " backup=" + backupBefore + "->" + backupAfter + " targetHealth=" + health);
+        helper.runAfterDelay(10, () -> {
+            SuperbWarfareAdapter.StationState ready = adapter.stationState(level, vehicleId, weapon);
+            if (!ready.available() || !ready.canShoot() || ready.backupAmmo() <= 0) {
+                gunner.stopRiding();
+                gunner.discard();
+                target.discard();
+                vehicle.discard();
+                helper.fail("bmp_2 native gunner station not ready after tick: state=" + ready);
                 return;
             }
-            helper.succeed();
+            int backupBefore = ready.backupAmmo();
+            int firedCount = 0;
+            Vec3 aim = new Vec3(targetPos.x, target.getY() + 1.0D, targetPos.z);
+            for (int i = 0; i < 3; i++) {
+                SuperbWarfareAdapter.FireResult fired =
+                        adapter.fireStation(level, vehicleId, gunner, weapon, aim);
+                if (fired.supported() && fired.fired()) firedCount++;
+            }
+            final int firedCalls = firedCount;
+            helper.runAfterDelay(25, () -> {
+                SuperbWarfareAdapter.StationState afterStation = adapter.stationState(level, vehicleId, weapon);
+                boolean ammoUsed = firedCalls > 0 && afterStation.backupAmmo() < backupBefore;
+                boolean damaged = !target.isAlive() || target.getHealth() < target.getMaxHealth();
+                float health = target.getHealth();
+                int backupAfter = afterStation.backupAmmo();
+                gunner.stopRiding();
+                gunner.discard();
+                target.discard();
+                vehicle.discard();
+                if (!ammoUsed || !damaged) {
+                    helper.fail("native gunner fire did not consume ammo and damage target: fired=" + firedCalls
+                            + " backup=" + backupBefore + "->" + backupAfter + " targetHealth=" + health);
+                    return;
+                }
+                helper.succeed();
+            });
         });
     }
 
