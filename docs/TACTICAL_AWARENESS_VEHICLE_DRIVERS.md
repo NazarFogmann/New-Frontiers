@@ -52,7 +52,7 @@ boundary is inclusive (`withinEngagementDistanceSqr`: `distanceSqr <= maxRange^2
 | SNIPER | 40 | awm, svd, k_98, m_98b, mosin_nagant, ntw_20, hunting_rifle |
 | ROCKET | 40 | rpg, javelin, igla_9k38 (fallback rpg/rocket/launcher names) |
 | EXPLOSIVE | 40 | m_79 |
-| VEHICLE_MOUNTED | 100 | constant only; **no production caller/interception** (native SW vehicle weapon path not intercepted) |
+| VEHICLE_MOUNTED | 100 | `FactionWarfareService.updateVehicleGunners` inclusive pre-fire gate for autonomous vehicle gunners (gunner eye→target body center; 100 allowed, >100 rejected); manual/direct `vehicleShoot` bypasses the AI decision gate |
 | MORTAR | native infinity | mortar (native SW range preserved via `MilitarySupportService.fireMortar`) |
 | MELEE | 3 | iron/wooden/stone/diamond/netherite swords (also empty hand) |
 | UNKNOWN | 10 | conservative fallback, never 100 |
@@ -204,3 +204,69 @@ Independent QA on `9721bf7` found no P0/P1 but flagged weak harness assertions a
 - TA-SCHED strictness: UNAVAILABLE excluded from scanned observers and asserted zero; cache dedupe requires `cacheHitsThisTick >= 10` every tick; budget check uses diagnostics budget.
 - TA-FIRE releases forced fixture chunks; busy/reset commands refuse while a scenario is running; docs/results counts corrected (JAR 1,079 entries).
 - Re-verified at `5ffd107`: TA-FIRE 20/20 PASS, TA-SCHED 27/27 PASS on dedicated server; JUnit 955/955 (150 suites), GameTests 90/90 fresh, licensing 0/0; JAR 3,445,520 bytes, SHA-256 `42105677848484C5DA78035A7EC2DB9A018344DEC3B8B1616A446C91772866D1`.
+
+## Autonomous AI vehicle gunner closure (final code HEAD `eba0e34`)
+
+Implemented on real Superb Warfare 0.8.9.2 vehicles exposing a separate native weapon station (verified on
+`superbwarfare:bmp_2`: driver seat 0, gunner seat 1 `MG1`):
+
+- Adapter contracts in `SuperbWarfareAdapter`/`ReflectiveSuperbWarfareAdapter`: `aiGunnerSeatIndex`, `seatWeaponName`,
+  `setAiGunnerTarget` (native synched AI target UUID), `gunnerAimDot` (native HUD shoot position/direction),
+  `stationState` (`GunData.canShoot`, reloading, loaded/backup ammo), `stationShootPos/Vec` and `fireStation`
+  (`VehicleEntity.vehicleShoot`). `VERIFIED_AMMUNITION_IDS` includes `superbwarfare:rifle_ammo` for MG stations.
+- Production controller `FactionWarfareService.updateVehicleGunners` driven by `VehicleGunnerTicker`
+  (`ServerTickEvent.Post`, every 5 ticks; bounded max 4 formation vehicles per pass). Per vehicle it seats a
+  real formation NPC gunner in the native gunner station with `changeSeat` while the real driver stays seat 0,
+  charges the native AI target from deterministic hostile formation contacts (latching valid targets), rejects
+  friendly/neutral/dead/invalid/unloaded targets, enforces an inclusive 100-block pre-fire gate from gunner eye
+  to target body center (`engagementDistanceSqr`/`withinEngagementDistanceSqr`, 100 allowed, >100 rejected),
+  gunner-eye LOS (`visibilityOf(gunner, target)`), native readiness (`canShoot`/not reloading) and aim alignment
+  (`gunnerAimDot >= 0.99`). Only after all gates pass does it assign the live Mob target, enabling SW's own
+  native AI firing loop (`VehicleEntity.baseTick`: canShoot + aimed <4deg -> `VehicleEntity.vehicleShoot`) which
+  consumes native ammo, obeys native heat/reload state, spawns native projectiles and applies native damage.
+  Any gate failure clears the Mob target so native SW cannot fire. Manual/direct `fireStation`/`vehicleShoot`
+  calls are not gated. `NpcFactionTargetGoal`/`TradeCaravanHostileTargetGoal` skip seated passengers so their
+  own target goals cannot bypass the controller; cleanup clears targets and dismounts crew on disband, death,
+  invalid target, vehicle destruction/decommission and inactive formation.
+- Driver fix retained: `driveVehicleWithNativeInputs` starts the native SW engine (`setEngineStart`/`Over`) so
+  track energy/input update proceeds; FC-04 navigation uses real PathNavigation with bounded obstacle detours.
+
+### Dedicated-server runtime evidence on `eba0e34` (disposable worlds, RCON 25575, real SW 0.8.9.2)
+
+- **TA-GUNNER 38/38 PASS**: real `bmp_2`, driver seat0 + gunner seat1 `MG1`; native station ready; target
+  distances 50/99/99.9999/100 allowed with real ammo consumption and target health loss (e.g. 50: 20+ rounds and
+  health drop), 100.02/101/120 rejected with rangeRejected increments and unchanged ammo; 99→120→99 boundary
+  crossing resumes fire; friendly/neutral contacts/fire rejected; LOS wall blocks then resumes; manual direct
+  native `vehicleShoot` burst at 120 fires, consumes ammo and damages target while AI request count stays 0;
+  dead target rejected; disband dismounts driver/gunner.
+- **TA-GUNNER-RESTART prepare 7/7 + verify 8/8 PASS**: active gunner state saved with target moved beyond the
+  AI cap/observer radius (ammo/health conserved in quiet window); save/stop/restart same world; records,
+  vehicle entity and crew seats restore identically, exactly one gunner entity and 2 passengers, native ammo
+  restored exactly (2051→2051) with no duplication; moving target back into range/LOS triggers observer
+  re-detection, controller resumes, fireRequests>0, ammo consumed and target health drops (e.g. 1024→773);
+  disband cleanup dismounts crew.
+- **Regression scenarios re-run on eba0e34**: TA-FIRE 20/20 (real SW glock/M4/AWM/RPG; out-of-range no ammo/
+  damage, in-range native fire + damage, wall LOS blocks; assertions use native clamped 1024 max health),
+  TA-SCHED 27/27 (80 formations/160 observers, 64-scan budget, deferral, cache, cap 16 eviction, 1200-tick TTL),
+  TA-VEH 13/13 (real bmp_2 engine start, movement/steering, disband stop/release), TA-NAV 7/7 (real NPC FC-04
+  obstacle detour and arrival, no teleport).
+- **Automated**: JUnit 958/958 (0 failures/errors/skipped; added `VehicleGunnerContractTest`: inclusive 100
+  boundary, target filtering, graceful unavailable adapter); GameTests 92/92 fresh isolated (added
+  `VehicleGunnerGameTests` in isolated batch `vehicle_gunner`: native bmp_2 station fire consumes ammo and
+  damages real zombie target; controller mounts crew and disband cleans targets/crew); `test build
+  validateReleaseLicensing` successful (licensing 0 errors/0 warnings). JAR 3,515,155 bytes, 1,087 entries,
+  SHA-256 `16A7F35959DD2A5CE61C77EAF07F13A40FEC7FCCF9A0BA20D6905EDE8DEA1F78`.
+- **Evidence:** `build/runtime-evidence/generation_3_1_autonomous_vehicle_gunner/` incl. results, logs,
+  transcripts and Non-Execution Register.
+
+### Remaining limitations / not executed
+
+- No integrated dedicated-server + real-client multiplayer/scale soak for the gunner controller; all runtime
+  runs used disposable worlds and permission-4 NF_TACTICAL_HARNESS RCON commands.
+- AI gunner target selection is bounded to hostile NPC formation contacts (friendly/neutral/dead/invalid and
+  players are not AI gunner targets); manual firing remains the native SW path.
+- Vehicle-mounted 100-block range uses the documented gunner-eye→target-body-center convention; MG stations
+  consume native container/backup ammo directly (no magazine reload cycle), while `canShoot`/heat/ammo still
+  gate every native shot.
+- Produced evidence on `eba0e34`; independent QA report and local bundle are recorded separately after this
+  documentation commit.
