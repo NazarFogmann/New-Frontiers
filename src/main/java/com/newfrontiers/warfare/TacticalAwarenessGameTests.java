@@ -26,7 +26,7 @@ public final class TacticalAwarenessGameTests {
     public static void visualDetectionRespectsWallsOpeningsAndRadius(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos base = helper.absolutePos(new BlockPos(8, 3, 8));
-        for (int dx = -1; dx <= 12; dx++) {
+        for (int dx = -1; dx <= 52; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 level.setBlockAndUpdate(base.offset(dx, -1, dz), Blocks.STONE.defaultBlockState());
                 for (int dy = 0; dy <= 3; dy++) {
