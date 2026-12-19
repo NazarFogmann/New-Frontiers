@@ -13,6 +13,7 @@ import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.npc.NpcRegistry;
 import com.newfrontiers.npc.NpcService;
 import com.newfrontiers.settlement.SettlementRecord;
+import com.newfrontiers.settlement.SettlementService;
 import com.newfrontiers.settlement.SettlementStage;
 import com.newfrontiers.warfare.FactionWarfareService;
 import com.newfrontiers.warfare.MilitaryFormationRecord;
@@ -190,7 +191,7 @@ public final class VehicleGunnerGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos center = helper.absolutePos(new BlockPos(8, 4, 8));
         preparePad(level, center, -2, 2);
-        NewFrontiersWorldData data = warfare.data();
+        NewFrontiersWorldData data = SettlementService.current().orElseThrow().worldData();
         long tick = level.getGameTime();
         UUID settlementId = UUID.randomUUID();
         UUID orgId = UUID.randomUUID();
@@ -288,7 +289,7 @@ public final class VehicleGunnerGameTests {
                 }
             }
         }
-        NewFrontiersWorldData data = warfare.data();
+        NewFrontiersWorldData data = SettlementService.current().orElseThrow().worldData();
         long tick = level.getGameTime();
         UUID ownSettlement = UUID.randomUUID();
         UUID enemySettlement = UUID.randomUUID();
