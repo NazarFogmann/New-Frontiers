@@ -1755,6 +1755,28 @@ public final class TacticalHarnessExtra {
             finishCounted("TA-GUNNER-RESTART");
             return;
         }
+        // Quiet the fixture before saving so startup idle ticks cannot destroy the target before
+        // verification: reset damage, move the target beyond the 100-block AI cap and out of the
+        // observer's 50-block detection radius, let contacts expire, then persist the GNU state.
+        ctx.target.setHealth(ctx.target.getMaxHealth());
+        ctx.target.moveTo(ctx.vehiclePos.getX() + 150.0D, ctx.groundY, ctx.vehiclePos.getZ() + 0.5D, 0.0F, 0.0F);
+        if (ctx.observer != null) {
+            ctx.observer.moveTo(ctx.vehiclePos.getX() + 45.0D, ctx.groundY, ctx.vehiclePos.getZ(), 0.0F, 0.0F);
+        }
+        after(source, 100, () -> gunnerRestartWriteState(source, ctx));
+    }
+
+    private static void gunnerRestartWriteState(CommandSourceStack source, GunnerCtx ctx) {
+        FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
+        SuperbWarfareAdapter adapter = gunnerAdapter();
+        if (warfare == null || adapter == null) return;
+        GunnerSnap snap = snapGunner(ctx);
+        long fireRequests = snap.diag == null ? -1L : snap.diag.fireRequests();
+        record("TA-GUNNER-RESTART", "prepare_quiet_after_damage", ctx.target.isAlive() && snap.backup > 0
+                        && !warfare.contactsForFormation(ctx.formationId).stream()
+                                .anyMatch(c -> c.targetEntityId().equals(ctx.target.getUUID())),
+                "target out of detection/range is quiet before save",
+                "targetHealth=" + snap.health + " backup=" + snap.backup + " fireRequests=" + fireRequests);
         try {
             String content = "formationId=" + ctx.formationId
                     + "\nvehicleId=" + ctx.vehicleId
@@ -1901,8 +1923,8 @@ public final class TacticalHarnessExtra {
         SuperbWarfareAdapter.StationState state0 = adapter.stationState(level, vehicleEntityId, weapon);
         int backup0 = state0.backupAmmo();
         record("TA-GUNNER-RESTART-VERIFY", "ammo_persisted", state0.available() && backup0 > 0
-                        && backup0 <= savedBackup,
-                "assigned native ammo persists without duplication (AI may have resumed while starting)",
+                        && backup0 == savedBackup,
+                "assigned native ammo persists exactly without duplication while target is quiet",
                 "saved=" + savedBackup + " restored=" + backup0 + " canShoot=" + state0.canShoot());
         GunnerCtx ctx = new GunnerCtx(level, vehicleEntity.blockPosition(), (int) vehicleEntity.getY());
         ctx.formationId = formationId;
@@ -1923,7 +1945,10 @@ public final class TacticalHarnessExtra {
         ctx.observer = observer;
         ctx.target = target;
         final int baselineBackup = backup0;
-        after(source, 140, () -> gunnerRestartVerifyAfter(source, map, ctx, baselineBackup,
+        // Bring the target back into the gunner's engagement envelope and observer range so the
+        // restart verification observes fresh re-detection and resumed native firing/damage.
+        placeGunnerTarget(ctx, 50.0D, true);
+        after(source, 60, () -> gunnerRestartVerifyAfter(source, map, ctx, baselineBackup,
                 savedBackup, savedHealth, gunSeat));
     }
 
