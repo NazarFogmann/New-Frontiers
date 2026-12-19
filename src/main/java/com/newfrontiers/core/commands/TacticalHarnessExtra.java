@@ -934,20 +934,22 @@ public final class TacticalHarnessExtra {
             finish("TA-GUNNER", 0, 1);
             return;
         }
-        // Raised flat sky platform (fixture only) so terrain cannot occlude the 120-block test corridor.
+        // Ground-level cleared corridor (fixture only) so terrain cannot occlude the 120-block test ray.
+        int gy = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                8, 40);
         for (int cx = 0; cx <= 9; cx++) {
-            level.getChunkAt(new BlockPos(cx << 4, 150, 40));
+            level.getChunkAt(new BlockPos(cx << 4, gy, 40));
             level.setChunkForced(cx, 2, true);
         }
         for (int x = 0; x <= 140; x++) {
             for (int z = 38; z <= 42; z++) {
-                level.setBlock(new BlockPos(x, 149, z), Blocks.STONE.defaultBlockState(), 2);
-                for (int y = 150; y <= 156; y++) {
+                level.setBlock(new BlockPos(x, gy - 1, z), Blocks.STONE.defaultBlockState(), 2);
+                for (int y = gy; y <= gy + 10; y++) {
                     level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
                 }
             }
         }
-        after(source, 4, () -> gunnerSetup(source, level, new BlockPos(8, 150, 40)));
+        after(source, 4, () -> gunnerSetup(source, level, new BlockPos(8, gy, 40)));
     }
 
     private static void gunnerSetup(CommandSourceStack source, ServerLevel level, BlockPos vehiclePos) {
@@ -1439,13 +1441,19 @@ public final class TacticalHarnessExtra {
             } catch (Exception ignored) {
             }
         }
-        try {
-            if (data != null) {
-                if (ctx.ownId != null) data.remove(ctx.ownId);
-                if (ctx.enemyId != null) data.remove(ctx.enemyId);
-                if (ctx.neutralId != null) data.remove(ctx.neutralId);
+        if (data != null) {
+            try {
                 if (ctx.conflictId != null) data.removeConflict(ctx.conflictId);
+            } catch (Exception ignored) {
             }
+            for (UUID sid : new UUID[] {ctx.ownId, ctx.enemyId, ctx.neutralId}) {
+                try {
+                    if (sid != null) data.remove(sid);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        try {
             if (ctx.vehicle != null && !ctx.vehicle.isRemoved()) ctx.vehicle.discard();
         } catch (Exception ignored) {
         }
