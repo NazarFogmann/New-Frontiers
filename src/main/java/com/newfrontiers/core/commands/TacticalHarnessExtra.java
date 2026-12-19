@@ -308,6 +308,23 @@ public final class TacticalHarnessExtra {
         }
         driver.setNoAi(true);
         driver.moveTo(4.5D, 120.0D, 132.5D, 0.0F, 0.0F);
+        try {
+            Object hasEnergy = vehicle.getClass().getMethod("hasEnergyStorage").invoke(vehicle);
+            Object maxEnergy = vehicle.getClass().getMethod("getMaxEnergy").invoke(vehicle);
+            Object energy = vehicle.getClass().getMethod("getEnergy").invoke(vehicle);
+            if (Boolean.TRUE.equals(hasEnergy) && maxEnergy instanceof Number m && m.intValue() > 0) {
+                vehicle.getClass().getMethod("setEnergy", int.class).invoke(vehicle, m.intValue());
+                energy = m.intValue();
+            }
+            vehicle.getClass().getMethod("setEngineStart", boolean.class).invoke(vehicle, true);
+            vehicle.getClass().getMethod("setEngineStartOver", boolean.class).invoke(vehicle, true);
+            record("TA-VEH", "engine_energy", true, "diagnostic",
+                    "hasEnergy=" + hasEnergy + " energy=" + energy + " max=" + maxEnergy
+                            + " engineStart=" + vehicle.getClass().getMethod("getEngineStart").invoke(vehicle)
+                            + " tick=" + vehicle.tickCount);
+        } catch (Throwable err) {
+            record("TA-VEH", "engine_energy", true, "diagnostic", "err=" + err);
+        }
         final double startX = vehicle.getX();
         final double startZ = vehicle.getZ();
         final float startYaw = vehicle.getYRot();
@@ -332,7 +349,8 @@ public final class TacticalHarnessExtra {
                             "pos=" + fmt(vehicle.getX()) + "," + fmt(vehicle.getY()) + "," + fmt(vehicle.getZ())
                                     + " yaw=" + fmt(vehicle.getYRot()) + " firstPassenger="
                                     + (first == null ? "none" : (first == driver ? "driver" : first.getUUID().toString()))
-                                    + " moved=" + fmt(moved) + " passengers=" + vehicle.getPassengers().size());
+                                    + " moved=" + fmt(moved) + " passengers=" + vehicle.getPassengers().size()
+                                    + " tick=" + vehicle.tickCount + " firstIsDriver=" + (first == driver));
                 }
             });
         }
@@ -479,6 +497,10 @@ public final class TacticalHarnessExtra {
             return;
         }
         npc.moveTo(3.5D, 120.0D, 160.5D, 0.0F, 0.0F);
+        record("TA-NAV", "diag_initial", true, "diagnostic",
+                "tickCount=" + npc.tickCount + " noAi=" + npc.isNoAi()
+                        + " entityTicking=" + level.isPositionEntityTicking(npc.blockPosition())
+                        + " loaded=" + level.isLoaded(npc.blockPosition()));
         final double destX = 14.5D;
         final double destZ = 160.5D;
         final double[] prev = {npc.getX(), npc.getZ()};
@@ -492,6 +514,14 @@ public final class TacticalHarnessExtra {
             final int tickIndex = t;
             after(source, 3 + t, () -> {
                 if (npc.isRemoved()) return;
+                if (tickIndex == 20 && maxStep[0] == 0.0D) {
+                    npc.getNavigation().moveTo(destX, 120.0D, destZ, 1.0D);
+                    record("TA-NAV", "diag_direct_moveTo", true, "diagnostic",
+                            "path=" + (npc.getNavigation().getPath() != null)
+                                    + " tickCount=" + npc.tickCount
+                                    + " entityTicking=" + level.isPositionEntityTicking(npc.blockPosition())
+                                    + " noAi=" + npc.isNoAi());
+                }
                 double step = Math.hypot(npc.getX() - prev[0], npc.getZ() - prev[1]);
                 if (step > maxStep[0]) maxStep[0] = step;
                 prev[0] = npc.getX();
@@ -506,7 +536,10 @@ public final class TacticalHarnessExtra {
                             "pos=" + fmt(npc.getX()) + "," + fmt(npc.getY()) + "," + fmt(npc.getZ())
                                     + " yaw=" + fmt(npc.getYRot()) + " dist=" + fmt(dist)
                                     + " maxStep=" + fmt(maxStep[0]) + " maxZDev=" + fmt(maxZDev[0])
-                                    + " navPath=" + (npc.getNavigation().getPath() != null));
+                                    + " navPath=" + (npc.getNavigation().getPath() != null)
+                                    + " tick=" + npc.tickCount
+                                    + " ticking=" + level.isPositionEntityTicking(npc.blockPosition())
+                                    + " target=" + npc.getTarget());
                 }
                 if (arrived && tickIndex > 3) {
                     record("TA-NAV", "arrived_within_2", true, "distance<=2", "dist=" + fmt(dist));

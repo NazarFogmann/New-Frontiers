@@ -1774,6 +1774,12 @@ public final class FactionWarfareService {
      */
     private void driveVehicleWithNativeInputs(Entity vehicle, BlockPos target, long now) {
         if (vehicle == null) return;
+        // Real NPC driver starts the native SW engine before throttle/steering inputs are applied.
+        try {
+            vehicle.getClass().getMethod("setEngineStart", boolean.class).invoke(vehicle, true);
+            vehicle.getClass().getMethod("setEngineStartOver", boolean.class).invoke(vehicle, true);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        }
         VehicleSteeringState state = vehicleSteeringStates.computeIfAbsent(vehicle.getUUID(), id -> new VehicleSteeringState());
         if (state.blockedUntilTick > now) {
             try {
