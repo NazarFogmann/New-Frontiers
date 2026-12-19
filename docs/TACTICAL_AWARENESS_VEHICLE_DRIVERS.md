@@ -205,7 +205,7 @@ Independent QA on `9721bf7` found no P0/P1 but flagged weak harness assertions a
 - TA-FIRE releases forced fixture chunks; busy/reset commands refuse while a scenario is running; docs/results counts corrected (JAR 1,079 entries).
 - Re-verified at `5ffd107`: TA-FIRE 20/20 PASS, TA-SCHED 27/27 PASS on dedicated server; JUnit 955/955 (150 suites), GameTests 90/90 fresh, licensing 0/0; JAR 3,445,520 bytes, SHA-256 `42105677848484C5DA78035A7EC2DB9A018344DEC3B8B1616A446C91772866D1`.
 
-## Autonomous AI vehicle gunner closure (final code HEAD `5e12725`)
+## Autonomous AI vehicle gunner closure (final code HEAD `f2c6397`)
 
 Implemented on real Superb Warfare 0.8.9.2 vehicles exposing a separate native weapon station (verified on
 `superbwarfare:bmp_2`: driver seat 0, gunner seat 1 `MG1`):
@@ -231,7 +231,7 @@ Implemented on real Superb Warfare 0.8.9.2 vehicles exposing a separate native w
 - Driver fix retained: `driveVehicleWithNativeInputs` starts the native SW engine (`setEngineStart`/`Over`) so
   track energy/input update proceeds; FC-04 navigation uses real PathNavigation with bounded obstacle detours.
 
-### Dedicated-server runtime evidence on `5e12725` (disposable worlds, RCON 25575, real SW 0.8.9.2)
+### Dedicated-server runtime evidence on `f2c6397` (disposable worlds, RCON 25575, real SW 0.8.9.2)
 
 - **TA-GUNNER 38/38 PASS**: real `bmp_2`, driver seat0 + gunner seat1 `MG1`; native station ready; target
   runtime phases 50/99/99.9999 allowed (exact 100.0 inclusive boundary unit-tested) with real ammo consumption and target health loss (e.g. 50: 20+ rounds and
@@ -245,7 +245,7 @@ Implemented on real Superb Warfare 0.8.9.2 vehicles exposing a separate native w
   restored exactly (2051→2051) with no duplication; moving target back into range/LOS triggers observer
   re-detection, controller resumes, fireRequests>0, ammo consumed and target health drops (e.g. 1024→773);
   disband cleanup dismounts crew.
-- **Regression scenarios re-run on 5e12725**: TA-FIRE 20/20 (real SW glock/M4/AWM/RPG; out-of-range no ammo/
+- **Regression scenarios re-run on f2c6397**: TA-FIRE 20/20 (real SW glock/M4/AWM/RPG; out-of-range no ammo/
   damage, in-range native fire + damage, wall LOS blocks; assertions use native clamped 1024 max health),
   TA-SCHED 27/27 (80 formations/160 observers, 64-scan budget, deferral, cache, cap 16 eviction, 1200-tick TTL),
   TA-VEH 13/13 (real bmp_2 engine start, movement/steering, disband stop/release), TA-NAV 7/7 (real NPC FC-04
@@ -254,12 +254,12 @@ Implemented on real Superb Warfare 0.8.9.2 vehicles exposing a separate native w
   boundary, target filtering, graceful unavailable adapter); GameTests 93/93 fresh isolated (added
   `VehicleGunnerGameTests` in isolated batch `vehicle_gunner`: native bmp_2 station fire consumes ammo and
   damages real zombie target; controller mounts crew and disband cleans targets/crew); `test build
-  validateReleaseLicensing` successful (licensing 0 errors/0 warnings). JAR 3,520,936 bytes, 1,087 entries,
-  SHA-256 `DA164C2EE9FD60368FCF90E9F460642A2D4E6371CBE619921B93488C454D6A6B`.
+  validateReleaseLicensing` successful (licensing 0 errors/0 warnings). JAR 3,521,578 bytes, 1,087 entries,
+  SHA-256 `1E9EE7679B9406860D157CD2F7B573B8C5E08EEDE1BB54563946F5C24C22B38F`.
 - **Evidence:** `build/runtime-evidence/generation_3_1_autonomous_vehicle_gunner/` incl. results, logs,
   transcripts and Non-Execution Register.
 
-- **QA P1 remediation (code `5e12725`)**: the engagement gate is now literally revalidated at the native SHOT tick,
+- **QA P1 remediation (code `f2c6397`)**: the engagement gate is now literally revalidated at the native SHOT tick,
   not only every 5 controller ticks. `NpcEntity.getTarget()` consults
   `FactionWarfareService.isVehicleGunnerTargetValid(gunner, target)` on every read while the gunner is a managed
   vehicle gunner: registered authorization must match and the target must be alive/loaded/hostile, within the
@@ -272,6 +272,15 @@ Implemented on real Superb Warfare 0.8.9.2 vehicles exposing a separate native w
   The same remediation also: disables seated NPC melee (`NpcEntity.doHurtTarget` returns false while mounted); clears
   managed/auth state, Mob targets and native AI target UUID in disband/destroy/decommission/dead-vehicle cleanup paths;
   rotates the per-formation 4-vehicle budget cursor; and removes the fixture military-vehicle record in harness cleanup.
+- **QA round-2 N1 remediation and deterministic eviction**: ejected/removed crew no longer retain permanent
+  managed-gunner taint: `managedGunnerVehicles` maps gunner UUID to vehicle entity UUID and
+  `clearManagedGunnersForVehicle` purges managed/auth state and Mob targets by vehicle mapping even when crew
+  are already on foot (SW wreck `ejectPassengers` or vehicle removal), called from `clearGunnerTarget`,
+  `releaseVehicleControls` and dead-vehicle cleanup; controller also treats native `VehicleSnapshot.wreck()` as
+  inactive and calls release/clear. Dynamic GameTest now also stops riding before disband and asserts the
+  ejected gunner is no longer managed and has no target. Also fixed deterministic contact-cap eviction:
+  when the map is full at the same tick, an incoming lower-priority (lower UUID) contact is rejected instead
+  of evicting a higher UUID, so eviction is order-independent (TA-SCHED 27/27 on fresh world and retry).
 - **QA P2 documentation/evidence accuracy remediation**: runtime range phase distance is 99.9999 (exact 100.0 inclusive
   boundary is asserted by `VehicleGunnerContractTest`); GameTest native-fire assertions check fired calls > 0, ammo
   decrease and real target damage; lifecycle cleanup statements are qualified to distinguish runtime-tested disband/
@@ -287,5 +296,5 @@ Implemented on real Superb Warfare 0.8.9.2 vehicles exposing a separate native w
 - Vehicle-mounted 100-block range uses the documented gunner-eye→target-body-center convention; MG stations
   consume native container/backup ammo directly (no magazine reload cycle), while `canShoot`/heat/ammo still
   gate every native shot.
-- Produced evidence on `5e12725`; independent QA report and local bundle are recorded separately after this
+- Produced evidence on `f2c6397`; independent QA report and local bundle are recorded separately after this
   documentation commit.

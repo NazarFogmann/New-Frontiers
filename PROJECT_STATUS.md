@@ -7,7 +7,7 @@
 **Verification:** 958/958 JUnit tests (151 suites), 93/93 required GameTests in fresh isolated GameTestServer worktree, dedicated-server liquidation/construction/Artillery & Military Transport runtime evidence (real SW lav_25 + mortar, HQ real SW sandbag deployment, actual mortar shell replenishment/firing, outpost maintenance/refill over 24000 game ticks with restart persistence, enemy/ownership/unloaded safety), dev/release licensing 0 errors/0 warnings, full build successful. See `docs/GENERATION_3_0_TRANSACTION_RECOVERY.md`, `docs/GENERATION_3_0_RUNTIME_VALIDATION.md`, `docs/GENERATION_3_0_QA_CLOSURE.md`, `docs/GENERATION_3_0_DEVELOPMENT_EXECUTION.md`, `docs/ARTILLERY_MILITARY_TRANSPORT.md`, `docs/SUPERB_WARFARE_MORTAR_RESEARCH.md`, `docs/evidence/artillery_military_transport/`, `docs/evidence/generation_3_0_construction/` and prior generation docs.
 **Known deferred / environment-limited items:** optional Xaero rendering absent in available runtime (no-Xaero path verified for two clients), protected production-world schema copy migration not performed (representative fixtures verified), live organic construction event not observed on tested terrain, process-kill mid-write crash injection not performed, automated station rebuild/reassociation and material-backed curve/tunnel repair deferred (station recorded MANUAL_REQUIRED), Xaero/rendering of new railway markers NOT VERIFIED; see `docs/GENERATION_2_10_RAILWAY_SECURITY_MAINTENANCE.md` and `docs/GENERATION_2_9_QA.md`.
 
-## Generation 3.1 autonomous vehicle gunner closure (final code HEAD 5e12725)
+## Generation 3.1 autonomous vehicle gunner closure (final code HEAD f2c6397)
 
 - Real Superb Warfare 0.8.9.2 native gunner station support added to the reflective adapter and `FactionWarfareService`
   (`VehicleGunnerTicker` 5-tick pass, bounded 4 vehicles/formation; real NPC driver seat 0 + separate NPC gunner seat 1).
@@ -17,19 +17,19 @@
   loop (native ammo, heat/reload state, projectile and damage). Manual/direct `vehicleShoot` remains unaffected.
   Seated passengers skip independent target-acquisition goals; disband/death/destruction/decommission/inactive
   formation cleanup clears targets and dismounts crew. Vehicle driver engine-start fix and FC-04 navigation remain.
-- Dedicated-server runtime on 5e12725: TA-FIRE 20/20, TA-SCHED 27/27, TA-VEH 13/13, TA-NAV 7/7, TA-GUNNER 38/38,
+- Dedicated-server runtime on f2c6397: TA-FIRE 20/20, TA-SCHED 27/27, TA-VEH 13/13, TA-NAV 7/7, TA-GUNNER 38/38,
   TA-GUNNER-RESTART prepare 7/7 + verify 8/8 (save/stop/restart exact ammo/crew persistence, no duplicates,
   re-detected target and resumed native damage). Automated: JUnit 958/958, GameTests 93/93 fresh isolated,
-  build + dev/release licensing pass; JAR 3,520,936 bytes / 1,087 entries SHA-256
-  `DA164C2EE9FD60368FCF90E9F460642A2D4E6371CBE619921B93488C454D6A6B`. Evidence:
+  build + dev/release licensing pass; JAR 3,521,578 bytes / 1,087 entries SHA-256
+  `1E9EE7679B9406860D157CD2F7B573B8C5E08EEDE1BB54563946F5C24C22B38F`. Evidence:
   `build/runtime-evidence/generation_3_1_autonomous_vehicle_gunner/`.
-- QA P1 remediation on exact final code HEAD `5e12725`: literal pre-fire validation now runs in
+- QA P1 remediation on exact final code HEAD `f2c6397`: literal pre-fire validation now runs in
   `NpcEntity.getTarget()` on every native SW AI tick (authorization + target alive/loaded/hostile + inclusive
   100-block gunner-eye range + gunner-eye LOS); out-of-range/dead reads return null immediately and clear the
   target. Death/destruction/decommission cleanup paths clear managed/auth state, Mob targets and native AI
   target UUID; seated NPC melee disabled; per-formation vehicle budget cursor rotates. GameTest count is now
   93/93 (isolated batches `vehicle_gunner` and `vehicle_gunner_gate`); runtime TA-GUNNER/restart and
-  TA-FIRE/SCHED/VEH/NAV re-run PASS on 5e12725 (see evidence results and QA report).
+  TA-FIRE/SCHED/VEH/NAV re-run PASS on f2c6397 (see evidence results and QA report).
 - Remaining limits: no integrated multiplayer/scale soak for gunner path; test-only RCON harness uses disposable
   worlds; AI gunner contacts are hostile NPCs only; MG stations use native container/backup ammo (no magazine
   reload cycle).
