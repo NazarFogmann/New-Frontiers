@@ -105,7 +105,7 @@ blocks, ArmorStands) and cleaned up after each scenario. Fixture chunk tickets a
 test chunks entity-ticking for the scenario (equivalent to a player keeping them loaded) and released
 in `finally`; production LOS never force-loads.
 
-Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD `f280efd`:
+Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD `9dab4a9`:
 
 - `TA-LOS` 13/13 PASS: open, stone wall, glass, leaves, closed door (real lower/upper halves, EAST facing,
   shaped collision), open door, fence partial, slab partial, radius 50 allowed / 50.1 rejected, unloaded
@@ -129,13 +129,13 @@ Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD
   for 40-block positions in double precision; pure `withinEngagementDistanceSqr` unit tests cover the
   exact inclusive boundary.
 
-## Verification (final HEAD `f280efd`)
+## Verification (final HEAD `9dab4a9`)
 
 - JUnit: **955/955** tests, 150 suites, 0 failures/errors/skipped.
 - GameTests: **90/90** required passed in fresh isolated worktree (`e73c39a`/`b24e326`/`06cffb0` runs).
 - Build successful; dev/release licensing 0 errors / 0 warnings.
-- JAR: `build/libs/newfrontiers-0.1.0.jar`, 3,423,304 bytes, 1,076 entries, SHA-256
-  `326A07055F334183094B1C3190F49DD2F317F36DEE32F7E3CC3E642E304D1C52`.
+- JAR: `build/libs/newfrontiers-0.1.0.jar`, 3,423,791 bytes, 1,076 entries, SHA-256
+  `B886D76D76FDC47E2D754BE5BF6E276D3BBD1B93DB4B4292FD25F504D504D11E`.
 - Evidence: `build/runtime-evidence/generation_3_1_autonomous_tactical_closure/`.
 
 ## Limitations / remaining work
@@ -168,5 +168,12 @@ Independent read-only QA of a6f0e8 reported one P1 and material P2 items; all w
 - Harness cleans up its temporary conflict and engagement records (NewFrontiersWorldData.removeConflict
   and emoveFactionEngagement added).
 - Re-verified at 280efd: JUnit 955/955, GameTests 90/90 fresh, licensing 0/0, dedicated-server
-  harness TA-LOS 13/13, TA-RANGE 23/23, TA-CONTACTS 13/13, TA-EVIDENCE 2/2; JAR 3,423,304 bytes,
-  SHA-256 326A07055F334183094B1C3190F49DD2F317F36DEE32F7E3CC3E642E304D1C52.
+  harness TA-LOS 13/13, TA-RANGE 23/23, TA-CONTACTS 13/13, TA-EVIDENCE 2/2; JAR 3,423,791 bytes,
+  SHA-256 B886D76D76FDC47E2D754BE5BF6E276D3BBD1B93DB4B4292FD25F504D504D11E.
+QA re-review residuals addressed in 9dab4a9: prioritizedContactsForFormation validates hostility against the formation's
+faction bloc; cleanupPendingDeadVehicleControls also scans persisted dead/decommissioned vehicle records (survives
+restart; no longer only in-memory) and eleaseFormationVehicleControls includes artillery; a fully deferred awareness
+pass rotates the cursor so later formations are not permanently starved. Remaining residual risks documented by QA and
+still open: remediation-specific unit/GameTest coverage not added (tests stay 955/90); per-tick firing LOS gate cost
+unmeasured in dense battles; dedicated-server runtime for firing/ammo, vehicles, restart, FC-04, overload fairness remains
+not executed.
