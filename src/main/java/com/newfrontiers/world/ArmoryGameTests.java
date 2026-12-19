@@ -258,7 +258,11 @@ public final class ArmoryGameTests {
         containerA.setItem(0, issuedWeapon);
         containerA.setItem(1, new ItemStack(regItem("superbwarfare:handgun_ammo"), 34));
         containerA.setChanged();
-        BlockPos deathPos = helper.absolutePos(new BlockPos(10, 2, 10));
+        BlockPos structureOrigin = helper.absolutePos(BlockPos.ZERO);
+        // Keep the death position inside the loaded GameTest chunk; a cell across a chunk border
+        // can be unloaded (ammo drops are legitimately deferred until the death chunk loads).
+        BlockPos deathPos = new BlockPos((structureOrigin.getX() & ~15) + 12, structureOrigin.getY() + 2,
+                (structureOrigin.getZ() & ~15) + 12);
         data.putFactionTerritory(new FactionTerritory(UUID.randomUUID(), FACTION_DEATH_B,
                 level.dimension().location().toString(),
                 List.of(FactionTerritory.chunkKey(deathPos.getX() >> 4, deathPos.getZ() >> 4)),
