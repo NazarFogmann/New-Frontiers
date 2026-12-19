@@ -393,7 +393,12 @@ public final class VehicleGunnerGameTests {
                                 + " tBloc=" + com.newfrontiers.warfare.FactionCombatRuntime.blocOf(t)
                                 + " tAlive=" + t.isAlive()
                                 + " valid=" + com.newfrontiers.warfare.FactionCombatRuntime.isValidNpcTarget(o, t)
-                                + " distSq=" + o.distanceToSqr(t));
+                                + " distSq=" + o.distanceToSqr(t)
+                                + " oNpcId=" + o.getNpcId()
+                                + " tNpcId=" + t.getNpcId()
+                                + " oRecord=" + data.npc(o.getNpcId()).isPresent()
+                                + " runtimeDataNull=" + (com.newfrontiers.warfare.FactionCombatRuntime.data() == null)
+                                + " sameData=" + (com.newfrontiers.warfare.FactionCombatRuntime.data() == data));
                     }
                     warfare.vehicleGunnerTick();
                     if (g.getTarget() != t) {
