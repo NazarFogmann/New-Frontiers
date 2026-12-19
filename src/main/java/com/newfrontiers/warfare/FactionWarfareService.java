@@ -75,6 +75,7 @@ public final class FactionWarfareService {
     private long lastTickNanos;
     private long worstTickNanos;
     private int awarenessFormationCursor;
+    private final Map<UUID, VehicleSteeringState> vehicleSteeringStates = new java.util.HashMap<>();
     private final Map<UUID, Map<UUID, FormationContact>> formationContacts = new java.util.HashMap<>();
 
     public FactionWarfareService(NewFrontiersWorldData data, MinecraftServer server,
@@ -1191,6 +1192,13 @@ public final class FactionWarfareService {
         awarenessFormationCursor = (start + processed) % activeFormations.size();
     }
 
+    private static final class VehicleSteeringState {
+        double lastX;
+        double lastZ;
+        int noProgressTicks;
+        long blockedUntilTick;
+    }
+
     private void moveFormations(long now) {
         for (MilitaryFormationRecord formation : data.militaryFormations()) {
             if (formation.status() == MilitaryFormationRecord.FormationStatus.DISBANDED
@@ -1227,6 +1235,8 @@ public final class FactionWarfareService {
                             : level.getEntity(refreshed.entityUuid());
                 }
                 if (entity instanceof NpcEntity npcEntity) {
+                    // Mounted vehicle drivers are controlled by native SW vehicle inputs.
+                    if (npcEntity.getVehicle() != null) continue;
                     // Active hostile target/combat AI owns movement; do not overwrite it.
                     if (npcEntity.getTarget() != null && npcEntity.getTarget().isAlive()) continue;
                     try {
@@ -1244,7 +1254,7 @@ public final class FactionWarfareService {
                 if (vehicleEntity == null || vehicleEntity.isRemoved()) continue;
                 NpcEntity driver = findOrMountDriver(formation, level, vehicleEntity);
                 if (driver == null || vehicleEntity.getFirstPassenger() != driver) continue;
-                driveVehicleWithNativeInputs(vehicleEntity, target);
+                driveVehicleWithNativeInputs(vehicleEntity, target, now);
             }
         }
     }
@@ -1287,12 +1297,41 @@ public final class FactionWarfareService {
      * Native SW control: the real seated NPC is the controlling passenger; inputs are applied to
      * SW's vehicle input state and its own engine/physics perform movement. No delta/teleport.
      */
-    private static void driveVehicleWithNativeInputs(Entity vehicle, BlockPos target) {
+    private void driveVehicleWithNativeInputs(Entity vehicle, BlockPos target, long now) {
+        if (vehicle == null) return;
+        VehicleSteeringState state = vehicleSteeringStates.computeIfAbsent(vehicle.getUUID(), id -> new VehicleSteeringState());
+        if (state.blockedUntilTick > now) {
+            try {
+                vehicle.getClass().getMethod("setForwardInputDown", boolean.class).invoke(vehicle, false);
+                vehicle.getClass().getMethod("setBackInputDown", boolean.class).invoke(vehicle, false);
+                vehicle.getClass().getMethod("setLeftInputDown", boolean.class).invoke(vehicle, false);
+                vehicle.getClass().getMethod("setRightInputDown", boolean.class).invoke(vehicle, false);
+                vehicle.getClass().getMethod("setSprintInputDown", boolean.class).invoke(vehicle, false);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+            }
+            return;
+        }
         try {
             double dx = target.getX() + 0.5 - vehicle.getX();
             double dz = target.getZ() + 0.5 - vehicle.getZ();
             double dist = Math.sqrt(dx * dx + dz * dz);
+            boolean progress = false;
+            if (state.lastX != 0.0D || state.lastZ != 0.0D) {
+                double moved = Math.hypot(vehicle.getX() - state.lastX, vehicle.getZ() - state.lastZ);
+                if (moved >= 0.5D) progress = true;
+            } else {
+                progress = true;
+            }
+            state.lastX = vehicle.getX();
+            state.lastZ = vehicle.getZ();
+            if (progress) state.noProgressTicks = 0;
+            else state.noProgressTicks += 20;
             boolean move = dist > 3.0D;
+            if (state.noProgressTicks >= 60) {
+                move = false;
+                state.blockedUntilTick = now + 100L;
+                state.noProgressTicks = 0;
+            }
             double desiredYaw = Math.toDegrees(Math.atan2(-dx, dz));
             double diff = net.minecraft.util.Mth.wrapDegrees(desiredYaw - vehicle.getYRot());
             boolean left = move && diff > 4.0D;
