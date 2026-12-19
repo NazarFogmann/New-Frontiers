@@ -921,7 +921,9 @@ public final class TacticalHarnessExtra {
         ctx.target.setHealth(ctx.target.getMaxHealth());
         ctx.target.moveTo(eye.x + dx, ctx.groundY, eye.z, 0.0F, 0.0F);
         if (refreshObserver && ctx.observer != null) {
-            ctx.observer.moveTo(eye.x + dx - 4.0D, ctx.groundY, eye.z, 0.0F, 0.0F);
+            // Keep the observer off the firing line (it only shares visual contacts; it must not
+            // intercept projectiles aimed at the target).
+            ctx.observer.moveTo(eye.x + dx - 4.0D, ctx.groundY, eye.z + 6.0D, 0.0F, 0.0F);
         }
     }
 
@@ -943,7 +945,7 @@ public final class TacticalHarnessExtra {
             level.setChunkForced(cx, 2, true);
         }
         for (int x = 0; x <= 140; x++) {
-            for (int z = 38; z <= 42; z++) {
+            for (int z = 32; z <= 47; z++) {
                 level.setBlock(new BlockPos(x, gy - 1, z), Blocks.STONE.defaultBlockState(), 2);
                 for (int y = gy; y <= gy + 10; y++) {
                     level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
