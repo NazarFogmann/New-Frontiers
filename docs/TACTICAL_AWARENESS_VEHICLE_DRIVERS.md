@@ -166,14 +166,31 @@ Independent read-only QA of a6f0e8 reported one P1 and material P2 items; all w
 - Dead-vehicle cleanup retries when the vehicle chunk later loads (pendingDeadVehicleCleanups),
   artillery dead entries are cleaned, and anonymous/dead non-member NPC passengers are dismounted.
 - Harness cleans up its temporary conflict and engagement records (NewFrontiersWorldData.removeConflict
-  and emoveFactionEngagement added).
+  and 
+emoveFactionEngagement added).
 - Re-verified at 280efd: JUnit 955/955, GameTests 90/90 fresh, licensing 0/0, dedicated-server
   harness TA-LOS 13/13, TA-RANGE 23/23, TA-CONTACTS 13/13, TA-EVIDENCE 2/2; JAR 3,423,791 bytes,
   SHA-256 B886D76D76FDC47E2D754BE5BF6E276D3BBD1B93DB4B4292FD25F504D504D11E.
 QA re-review residuals addressed in 9dab4a9: prioritizedContactsForFormation validates hostility against the formation's
 faction bloc; cleanupPendingDeadVehicleControls also scans persisted dead/decommissioned vehicle records (survives
-restart; no longer only in-memory) and eleaseFormationVehicleControls includes artillery; a fully deferred awareness
+restart; no longer only in-memory) and 
+eleaseFormationVehicleControls includes artillery; a fully deferred awareness
 pass rotates the cursor so later formations are not permanently starved. Remaining residual risks documented by QA and
 still open: remediation-specific unit/GameTest coverage not added (tests stay 955/90); per-tick firing LOS gate cost
 unmeasured in dense battles; dedicated-server runtime for firing/ammo, vehicles, restart, FC-04, overload fairness remains
 not executed.
+
+## Final runtime closure campaign (code HEAD `9721bf7`)
+
+Scheduler/vehicle/range harness extended with tick-driven async scenarios (`TacticalHarnessRuntime`):
+- TA-FIRE 20/20 PASS on dedicated server: real SW M4/AWM/Glock-17/RPG NPC loadouts; out-of-range (25/30/47/47,
+  within 50-block detection) no ammo change/no damage; in-range (6/10/20/20) native firing, ammo consumption and
+  target damage; solid wall blocked LOS stopped firing with no further ammo use.
+- TA-SCHED 25/25 PASS: 80 active formations x 2 spawned members (160 observers); every tick scans=64/deferred=96
+  across 16 rotated ticks; all 160 observers scanned; cache hits 225; 18 simultaneous contact records -> cap 16
+  with deterministic eviction of the two lowest UUIDs; contacts expired after 1200 ticks (list/lookup empty).
+- Vehicle-mounted 100-block range: SW `VehicleFireMessage` network handler -> `VehicleEntity.vehicleShoot`
+  overloads (inspected via javap); `ClientVehicleFireEvent` is client-only; no server-side cancellable event.
+  Requires mixin into external Kotlin `VehicleEntity`; not implemented. Explicit scope exclusion: not enforced.
+- Still not executed on dedicated server: physical NPC vehicle driver movement/lifecycle/restart (TA-07/08/09),
+  FC-04 navigation fixture (TA-10), genuine restart persistence (TA-09/TA-11/FC-02).
