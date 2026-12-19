@@ -351,6 +351,8 @@ public final class VehicleGunnerGameTests {
                 }
             }
             driver.moveTo(center.getX() + 0.5, center.getY(), center.getZ() + 0.5, 0F, 0F);
+            observer.moveTo(center.getX() + 12.5, center.getY(), center.getZ() + 4.5, 0F, 0F);
+            target.moveTo(center.getX() + 20.5, center.getY(), center.getZ() + 0.5, 0F, 0F);
             driver.startRiding(vehicle, true);
             changeSeat(vehicle, driver, 0);
             data.addMilitaryFormation(new MilitaryFormationRecord(formationId, ResourceLocation.parse(OWN_BLOC),
@@ -380,9 +382,17 @@ public final class VehicleGunnerGameTests {
                     if (g == null || o == null || t == null) {
                         throw new IllegalStateException("dynamic gate entities unloaded");
                     }
+                    o.moveTo(center.getX() + 12.5, center.getY(), center.getZ() + 4.5, 0F, 0F);
+                    t.moveTo(center.getX() + 20.5, center.getY(), center.getZ() + 0.5, 0F, 0F);
                     var scan = warfare.scanForHostile(o);
                     if (!scan.visible() || scan.target() != t) {
-                        throw new IllegalStateException("observer did not detect target: " + scan);
+                        throw new IllegalStateException("observer did not detect target: " + scan
+                                + " oPos=" + o.position() + " tPos=" + t.position()
+                                + " oBloc=" + com.newfrontiers.warfare.FactionCombatRuntime.blocOf(o)
+                                + " tBloc=" + com.newfrontiers.warfare.FactionCombatRuntime.blocOf(t)
+                                + " tAlive=" + t.isAlive()
+                                + " valid=" + com.newfrontiers.warfare.FactionCombatRuntime.isValidNpcTarget(o, t)
+                                + " distSq=" + o.distanceToSqr(t));
                     }
                     warfare.vehicleGunnerTick();
                     if (g.getTarget() != t) {
