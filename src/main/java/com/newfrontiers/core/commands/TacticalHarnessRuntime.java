@@ -177,6 +177,7 @@ public final class TacticalHarnessRuntime {
         int[] ammoBeforeOut;
         float healthBeforeOut;
         int[] ammoBeforeIn;
+        float healthBeforeIn;
         String resultAfterOut = "";
         float healthAfterIn;
         int[] ammoAfterIn;
@@ -370,7 +371,7 @@ public final class TacticalHarnessRuntime {
                 if (lane.gunner == null) continue;
                 if (lane.ammoBeforeOut == null) {
                     lane.ammoBeforeOut = ammo(lane.gunner);
-                    lane.healthBeforeOut = 5000.0F;
+                    lane.healthBeforeOut = lane.target.getMaxHealth();
                 }
                 int[] now = ammo(lane.gunner);
                 boolean unchangedAmmo = now[0] == lane.ammoBeforeOut[0] && now[1] == lane.ammoBeforeOut[1];
@@ -391,6 +392,7 @@ public final class TacticalHarnessRuntime {
             for (FireLane lane : lanes) {
                 if (lane.gunner == null) continue;
                 lane.target.setHealth(5000.0F);
+                lane.healthBeforeIn = lane.target.getHealth();
                 lane.target.moveTo(2.5D + lane.inRange, 120.0D, lane.z + 0.5D, 0.0F, 0.0F);
                 lane.ammoBeforeIn = ammo(lane.gunner);
             }
@@ -402,14 +404,15 @@ public final class TacticalHarnessRuntime {
                 lane.ammoAfterIn = ammo(lane.gunner);
                 lane.inRangeResult = lane.gunner.armoryLastFireResult();
                 lane.healthAfterIn = lane.target.getHealth();
-                boolean fired = lane.inRangeResult.startsWith("fired") || lane.healthAfterIn < 5000.0F;
+                boolean damaged = lane.healthAfterIn < lane.healthBeforeIn;
+                boolean fired = lane.inRangeResult.startsWith("fired") || damaged;
                 boolean consumed = (lane.ammoAfterIn[0] + lane.ammoAfterIn[1])
                         < (lane.ammoBeforeIn[0] + lane.ammoBeforeIn[1]);
-                record("TA-FIRE", "in_range_" + lane.name, fired && consumed && lane.healthAfterIn < 5000.0F,
+                record("TA-FIRE", "in_range_" + lane.name, fired && consumed && damaged,
                         "fired with ammo consumption and target damage at " + lane.inRange + " blocks",
                         "result=" + lane.inRangeResult + " ammo=" + lane.ammoBeforeIn[0] + "+"
                                 + lane.ammoBeforeIn[1] + "->" + lane.ammoAfterIn[0] + "+" + lane.ammoAfterIn[1]
-                                + " targetHealth=" + lane.healthAfterIn);
+                                + " targetHealth=" + lane.healthBeforeIn + "->" + lane.healthAfterIn);
             }
         });
         // Place a solid wall in front of each gunner while the target stays in range.
