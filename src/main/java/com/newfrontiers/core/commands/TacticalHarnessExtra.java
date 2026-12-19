@@ -1267,6 +1267,9 @@ public final class TacticalHarnessExtra {
                     "gunnerYaw=" + fmt(ctx.gunner.getYRot()) + " gunnerPitch=" + fmt(ctx.gunner.getXRot())
                             + " aimDot=" + fmt(dot) + " state=" + phaseState.canShoot() + "/"
                             + phaseState.reloading() + "/" + phaseState.loadedAmmo() + "/" + phaseState.backupAmmo()
+                            + " targetPos=" + ctx.target.position() + " bbH=" + fmt(ctx.target.getBbHeight())
+                            + " eyeY=" + fmt(ctx.gunner.getEyeY()) + " aimY=" + fmt(aimPoint.y)
+                            + " targetAABB=" + ctx.target.getBoundingBox()
                             + " last=" + before.diag.lastDecision());
             double actualDistance = Math.sqrt(WeaponRangeRegistry.engagementDistanceSqr(ctx.gunner, ctx.target));
             if ("at_50".equals(name)) {
