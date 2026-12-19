@@ -164,6 +164,8 @@ public final class TacticalHarnessRuntime {
         final int outRange;
         final int inRange;
         final int z;
+        UUID gunnerId;
+        UUID targetId;
         NpcEntity gunner;
         NpcEntity target;
         int[] ammoBeforeOut;
@@ -186,6 +188,49 @@ public final class TacticalHarnessRuntime {
         }
     }
 
+    private static void resolveFireEntities(CommandSourceStack source, ServerLevel level,
+            NewFrontiersWorldData data, ArmoryService armory, List<FireLane> lanes, int attempt) {
+        boolean unresolved = false;
+        for (FireLane lane : lanes) {
+            if (lane.gunnerId == null || lane.gunner != null) continue;
+            NpcRecord gRec = data.npc(lane.gunnerId).orElse(null);
+            NpcRecord tRec = data.npc(lane.targetId).orElse(null);
+            NpcEntity gunner = gRec == null || gRec.entityUuid() == null ? null
+                    : level.getEntity(gRec.entityUuid()) instanceof NpcEntity n ? n : null;
+            NpcEntity target = tRec == null || tRec.entityUuid() == null ? null
+                    : level.getEntity(tRec.entityUuid()) instanceof NpcEntity n ? n : null;
+            if (gunner == null || target == null) {
+                unresolved = true;
+                continue;
+            }
+            gunner.setNoAi(true);
+            target.setNoAi(true);
+            if (target.getAttribute(Attributes.MAX_HEALTH) != null) {
+                target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(500.0D);
+                target.setHealth(500.0F);
+            }
+            ArmoryRecords.LoadoutRecord loadout = armory.ensureLoadout(lane.gunnerId, lane.role);
+            armory.hydrateEntity(gunner, loadout);
+            gunner.moveTo(2.5D, 120.0D, lane.z + 0.5D, 0.0F, 0.0F);
+            target.moveTo(2.5D + lane.outRange, 120.0D, lane.z + 0.5D, 0.0F, 0.0F);
+            lane.gunner = gunner;
+            lane.target = target;
+            record("TA-FIRE", "entities_" + lane.name, true, "loaded gunner+target",
+                    "gunner=" + gunner.getUUID() + " target=" + target.getUUID()
+                            + " outRange=" + lane.outRange);
+        }
+        if (unresolved && attempt < 6) {
+            final int next = attempt + 1;
+            after(source, 2, () -> resolveFireEntities(source, level, data, armory, lanes, next));
+        } else if (unresolved) {
+            for (FireLane lane : lanes) {
+                if (lane.gunnerId != null && lane.gunner == null) {
+                    record("TA-FIRE", "entities_" + lane.name, false, "loaded gunner+target",
+                            "unresolved after " + attempt + " attempts");
+                }
+            }
+        }
+    }
     public static void startFire(CommandSourceStack source) {
         if (!"IDLE".equals(state) && !state.startsWith("DONE")) {
             state = "RUNNING fire (busy)";
@@ -271,30 +316,22 @@ public final class TacticalHarnessRuntime {
                 NpcRecord tRec = npcService.create(enemy.id(), "HFireTarget " + lane.name, level,
                         new BlockPos(2, 120, lane.z), tick);
                 npcIds.add(tRec.id());
-                NpcEntity gunner = spawnEntity(source.getServer(), data, level, npcService, gRec.id());
-                NpcEntity target = spawnEntity(source.getServer(), data, level, npcService, tRec.id());
-                if (gunner == null || target == null) {
-                    record("TA-FIRE", "spawn_" + lane.name, false, "gunner+target", "missing");
+                lane.gunnerId = gRec.id();
+                lane.targetId = tRec.id();
+                NpcService.ActionResult gSpawn = npcService.spawn(source.getServer(), gRec.id());
+                NpcService.ActionResult tSpawn = npcService.spawn(source.getServer(), tRec.id());
+                if (!gSpawn.success() || !tSpawn.success()) {
+                    record("TA-FIRE", "spawn_" + lane.name, false, "gunner+target spawned",
+                            "gunner=" + gSpawn.message() + " target=" + tSpawn.message());
                     continue;
                 }
-                gunner.setNoAi(true);
-                target.setNoAi(true);
-                if (target.getAttribute(Attributes.MAX_HEALTH) != null) {
-                    target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(500.0D);
-                    target.setHealth(500.0F);
-                }
                 ArmoryRecords.LoadoutRecord loadout = armory.ensureLoadout(gRec.id(), lane.role);
-                armory.hydrateEntity(gunner, loadout);
                 Item expectedItem = item(lane.weaponId);
                 boolean weaponOk = !loadout.weapon().isEmpty() && expectedItem != null
                         && loadout.weapon().is(expectedItem);
                 record("TA-FIRE", "loadout_" + lane.name, weaponOk, lane.weaponId,
                         String.valueOf(BuiltInRegistries.ITEM.getKey(loadout.weapon().getItem()))
                                 + " carried=" + loadout.carried().size());
-                gunner.moveTo(2.5D, 120.0D, lane.z + 0.5D, 0.0F, 0.0F);
-                target.moveTo(2.5D + lane.outRange, 120.0D, lane.z + 0.5D, 0.0F, 0.0F);
-                lane.gunner = gunner;
-                lane.target = target;
             }
         } catch (Exception e) {
             record("TA-FIRE", "setup_exception", false, "no exception",
@@ -302,8 +339,11 @@ public final class TacticalHarnessRuntime {
             finish("TA-FIRE", 0, 1);
             return;
         }
+        final List<FireLane> fireLanes = lanes;
+        // Resolve spawned entities on following ticks (entity-ticking chunk visibility) and place them.
+        after(source, 2, () -> resolveFireEntities(source, level, data, armory, fireLanes, 0));
         // Baseline ammo/health right before the out-of-range observation window.
-        after(source, 3, () -> {
+        after(source, 5, () -> {
             for (FireLane lane : lanes) {
                 if (lane.gunner == null) continue;
                 lane.ammoBeforeOut = ammo(lane.gunner);
@@ -311,9 +351,13 @@ public final class TacticalHarnessRuntime {
             }
         });
         // Check 1: out-of-range targets (but within 50-block detection) must not fire or consume ammo.
-        after(source, 83, () -> {
+        after(source, 90, () -> {
             for (FireLane lane : lanes) {
                 if (lane.gunner == null) continue;
+                if (lane.ammoBeforeOut == null) {
+                    lane.ammoBeforeOut = ammo(lane.gunner);
+                    lane.healthBeforeOut = 500.0F;
+                }
                 int[] now = ammo(lane.gunner);
                 boolean unchangedAmmo = now[0] == lane.ammoBeforeOut[0] && now[1] == lane.ammoBeforeOut[1];
                 boolean unchangedHealth = lane.target.getHealth() == lane.healthBeforeOut;
@@ -329,7 +373,7 @@ public final class TacticalHarnessRuntime {
             }
         });
         // Move targets into range.
-        after(source, 85, () -> {
+        after(source, 92, () -> {
             for (FireLane lane : lanes) {
                 if (lane.gunner == null) continue;
                 lane.target.setHealth(Math.max(lane.target.getHealth(), 400.0F));
@@ -338,7 +382,7 @@ public final class TacticalHarnessRuntime {
             }
         });
         // Check 2: in-range visible targets must fire through real Superb Warfare with ammo/damage.
-        after(source, 245, () -> {
+        after(source, 252, () -> {
             for (FireLane lane : lanes) {
                 if (lane.gunner == null) continue;
                 lane.ammoAfterIn = ammo(lane.gunner);
@@ -355,7 +399,7 @@ public final class TacticalHarnessRuntime {
             }
         });
         // Place a solid wall in front of each gunner while the target stays in range.
-        after(source, 247, () -> {
+        after(source, 254, () -> {
             for (FireLane lane : lanes) {
                 if (lane.gunner == null) continue;
                 int wallX = 4;
@@ -364,14 +408,14 @@ public final class TacticalHarnessRuntime {
                 }
             }
         });
-        after(source, 272, () -> {
+        after(source, 279, () -> {
             for (FireLane lane : lanes) {
                 if (lane.gunner == null) continue;
                 lane.ammoAfterWall = ammo(lane.gunner);
             }
         });
         // Check 3: blocked LOS must stop firing without further ammo consumption.
-        after(source, 342, () -> {
+        after(source, 349, () -> {
             int pass = 0;
             int fail = 0;
             for (FireLane lane : lanes) {
@@ -421,15 +465,11 @@ public final class TacticalHarnessRuntime {
         }
         state = "RUNNING scheduler";
         ServerLevel level = source.getServer().overworld();
-        FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
-        NpcService npcService = NpcService.current().orElse(null);
-        if (warfare == null || npcService == null) {
+        if (FactionWarfareService.current().isEmpty() || NpcService.current().isEmpty()) {
             record("TA-SCHED", "services", false, "warfare+npc", "missing");
             finish("TA-SCHED", 0, 1);
             return;
         }
-        NewFrontiersWorldData data = warfare.data();
-        long tick = level.getGameTime();
         BlockPos base = new BlockPos(0, 120, 96);
         BlockPos capBase = new BlockPos(40, 120, 110);
         level.getChunkAt(base);
@@ -450,6 +490,20 @@ public final class TacticalHarnessRuntime {
                 }
             }
         }
+        // Let the fixture chunks become entity-ticking before spawning entities into them.
+        after(source, 4, () -> schedulerSetup(source, level, base, capBase));
+    }
+
+    private static void schedulerSetup(CommandSourceStack source, ServerLevel level, BlockPos base, BlockPos capBase) {
+        FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
+        NpcService npcService = NpcService.current().orElse(null);
+        if (warfare == null || npcService == null) {
+            record("TA-SCHED", "services_late", false, "warfare+npc", "missing");
+            finish("TA-SCHED", 0, 1);
+            return;
+        }
+        NewFrontiersWorldData data = warfare.data();
+        long tick = level.getGameTime();
         List<UUID> settlements = new ArrayList<>();
         List<UUID> npcIds = new ArrayList<>();
         List<UUID> formationIds = new ArrayList<>();
