@@ -525,6 +525,12 @@ public final class TacticalHarnessCommands {
                 } catch (Exception ignored) {
                 }
             }
+            if (conflictId != null) {
+                try {
+                    data.removeConflict(conflictId);
+                } catch (Exception ignored) {
+                }
+            }
             clearCorridor(level, base.offset(-2, 0, 0), base.offset(48, 3, 0));
             level.setChunkForced(base.getX() >> 4, base.getZ() >> 4, false);
             level.setChunkForced((base.getX() + 40) >> 4, base.getZ() >> 4, false);
@@ -563,11 +569,13 @@ public final class TacticalHarnessCommands {
         BattleRecord battle = new BattleRecord(UUID.randomUUID(), campaignId, ResourceLocation.parse(attackerBloc),
                 ResourceLocation.parse(defenderBloc), BattleRecord.BattleStatus.ACTIVE, level.dimension(),
                 new BlockPos(0, BASE_Y, 0), 32, List.of(), null, tick - 5L, tick - 5L, 0L, "", "harness battle");
+        List<UUID> engagementIds = new ArrayList<>();
         try {
             FactionEngagementRecord unrelated = new FactionEngagementRecord(UUID.randomUUID(), "NPC_DAMAGE",
                     UUID.randomUUID(), attackerBloc, UUID.randomUUID(), defenderBloc, 1.0D, "harness",
                     "unrelated cross-faction engagement", tick);
             data.addFactionEngagement(unrelated);
+            engagementIds.add(unrelated.id());
             report.check("empty_participants_zero", warfare.battleEvidenceCount(emptyCampaign, battle) == 0L, "0",
                     String.valueOf(warfare.battleEvidenceCount(emptyCampaign, battle)));
 
@@ -596,9 +604,11 @@ public final class TacticalHarnessCommands {
                     List.of(formationId), 0, 0L, 10L, 1200L, tick - 5L, tick - 5L, 0L, "",
                     "harness participant campaign");
             // Unrelated evidence must still not count when the only participant has no matching record.
-            data.addFactionEngagement(new FactionEngagementRecord(UUID.randomUUID(), "NPC_DAMAGE",
+            FactionEngagementRecord attributed = new FactionEngagementRecord(UUID.randomUUID(), "NPC_DAMAGE",
                     participantEntity, attackerBloc, UUID.randomUUID(), defenderBloc, 2.0D, "harness",
-                    "participant attributed", tick + 1L));
+                    "participant attributed", tick + 1L);
+            data.addFactionEngagement(attributed);
+            engagementIds.add(attributed.id());
             report.check("participant_attributed_counted",
                     warfare.battleEvidenceCount(participantCampaign, battle) == 1L, "1",
                     String.valueOf(warfare.battleEvidenceCount(participantCampaign, battle)));
@@ -616,6 +626,13 @@ public final class TacticalHarnessCommands {
             }
         } catch (Exception e) {
             report.check("exception", false, "no exception", e.getClass().getSimpleName() + ": " + e.getMessage());
+        } finally {
+            for (UUID engagementId : engagementIds) {
+                try {
+                    data.removeFactionEngagement(engagementId);
+                } catch (Exception ignored) {
+                }
+            }
         }
         return finish(report);
     }

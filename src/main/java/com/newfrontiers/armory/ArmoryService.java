@@ -676,8 +676,8 @@ public final class ArmoryService {
             npc.setArmoryScanCooldown(npc.armoryScanCooldown() - 1);
         } else {
             // All target acquisition goes through the single bounded visibility scheduler.
-            npc.setArmoryScanCooldown(20);
             TargetAcquisition acquisition = acquireTarget(npc, role);
+            npc.setArmoryScanCooldown(acquisition.deferred() ? 1 : 20);
             if (acquisition.target() != null) {
                 npc.setTarget(acquisition.target());
                 npc.setArmoryLastTarget(acquisition.target().getUUID(),
@@ -702,7 +702,7 @@ public final class ArmoryService {
             npc.setArmoryLastFireResult("out_of_range", now());
             return;
         }
-        if (!npc.hasLineOfSight(living)) {
+        if (!com.newfrontiers.warfare.FactionWarfareService.hasVisualLineOfSight(npc, living)) {
             npc.getNavigation().moveTo(living, 1.0D);
             npc.setArmoryLastFireResult("no line of sight / moving", now());
             return;
@@ -770,6 +770,12 @@ public final class ArmoryService {
         var result = service.scanForHostile(npc);
         if (result.visible()) return new TargetAcquisition(result.target(), false);
         if (result.deferred()) return new TargetAcquisition(null, true);
+        // Non-NPC threats (players, hostile mobs, hostile caravans) stay centrally budgeted/cached.
+        var nonNpc = service.scanForNonNpcThreat(npc,
+                candidate -> isValidThreat(npc, candidate, role),
+                com.newfrontiers.warfare.FactionWarfareService.DETECTION_RADIUS);
+        if (nonNpc.visible()) return new TargetAcquisition(nonNpc.target(), false);
+        if (nonNpc.deferred()) return new TargetAcquisition(null, true);
         var shared = service.contactForNpc(npc);
         if (shared.isPresent() && npc.level() instanceof ServerLevel serverLevel) {
             Entity resolved = serverLevel.getEntity(shared.get().targetEntityId());
@@ -790,8 +796,8 @@ public final class ArmoryService {
         if (npc.armoryScanCooldown() > 0) {
             npc.setArmoryScanCooldown(npc.armoryScanCooldown() - 1);
         } else {
-            npc.setArmoryScanCooldown(20);
             TargetAcquisition acquisition = acquireTarget(npc, role);
+            npc.setArmoryScanCooldown(acquisition.deferred() ? 1 : 20);
             if (acquisition.target() != null) {
                 npc.setTarget(acquisition.target());
                 npc.setArmoryLastTarget(acquisition.target().getUUID(), "melee eligible");
@@ -811,7 +817,7 @@ public final class ArmoryService {
             npc.setArmoryLastFireResult("out_of_range", now());
             return;
         }
-        if (!npc.hasLineOfSight(living)) {
+        if (!com.newfrontiers.warfare.FactionWarfareService.hasVisualLineOfSight(npc, living)) {
             npc.getNavigation().moveTo(living, 1.0D);
             return;
         }

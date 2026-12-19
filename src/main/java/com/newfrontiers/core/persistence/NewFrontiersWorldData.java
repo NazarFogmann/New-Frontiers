@@ -3067,6 +3067,13 @@ public final class NewFrontiersWorldData extends SavedData {
         markDirty();
     }
 
+    public boolean removeConflict(UUID id) throws SettlementDataException {
+        ensureWritable();
+        boolean removed = id != null && conflicts.remove(id) != null;
+        if (removed) markDirty();
+        return removed;
+    }
+
     public List<DiplomaticEvent> diplomaticHistory() {
         return List.copyOf(diplomaticHistory);
     }
@@ -7913,6 +7920,13 @@ public final class NewFrontiersWorldData extends SavedData {
         factionEngagements.add(engagement);
         trimList(factionEngagements, MAX_FACTION_ENGAGEMENTS);
         markDirty();
+    }
+
+    public boolean removeFactionEngagement(UUID id) throws SettlementDataException {
+        ensureWritable();
+        boolean removed = id != null && factionEngagements.removeIf(e -> id.equals(e.id()));
+        if (removed) markDirty();
+        return removed;
     }
 
     private void ensureWritable() throws SettlementDataException {

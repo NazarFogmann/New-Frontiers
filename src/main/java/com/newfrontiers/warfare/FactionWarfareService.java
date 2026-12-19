@@ -83,8 +83,11 @@ public final class FactionWarfareService {
     private long visibilityCacheHitsTotal;
     private long visibilityDeferredTotal;
     private long visibilityBudgetExhaustedTicks;
+    private long visibilityExhaustedCountedTick = Long.MIN_VALUE;
     private long visibilityCacheTick;
     private final Map<UUID, CachedVisibility> visibilityCache = new java.util.HashMap<>();
+    private final Map<UUID, CachedVisibility> nonNpcVisibilityCache = new java.util.HashMap<>();
+    private final Map<UUID, UUID> pendingDeadVehicleCleanups = new java.util.HashMap<>();
     private final Map<UUID, VehicleSteeringState> vehicleSteeringStates = new java.util.HashMap<>();
     private final Map<UUID, Map<UUID, FormationContact>> formationContacts = new java.util.HashMap<>();
 
@@ -125,6 +128,8 @@ public final class FactionWarfareService {
         current = null;
         formationContacts.clear();
         visibilityCache.clear();
+        nonNpcVisibilityCache.clear();
+        pendingDeadVehicleCleanups.clear();
         vehicleSteeringStates.clear();
         for (MilitaryFormationRecord formation : data.militaryFormations()) {
             releaseFormationVehicleControls(formation);
@@ -195,6 +200,7 @@ public final class FactionWarfareService {
         long started = System.nanoTime();
         long now = now();
         try {
+            cleanupPendingDeadVehicleControls();
             moveFormations(now);
             updateFormationAwareness(now);
             advanceCampaigns(now);
@@ -1041,6 +1047,7 @@ public final class FactionWarfareService {
                         || vehicle.status() == MilitaryVehicleRecord.Status.DECOMMISSIONED) {
                     lostVehicles++;
                     changed = true;
+                    releaseDeadVehicleControls(formation, vehicle);
                 } else {
                     remainingArtillery.add(artilleryId);
                 }
@@ -1076,9 +1083,38 @@ public final class FactionWarfareService {
     private void releaseDeadVehicleControls(MilitaryFormationRecord formation, MilitaryVehicleRecord vehicle) {
         if (vehicle == null || server == null) return;
         ServerLevel level = server.getLevel(vehicle.dimension());
-        if (level == null || !level.isLoaded(vehicle.position())) return;
-        Entity entity = level.getEntity(vehicle.entityId());
-        if (entity != null && !entity.isRemoved()) releaseVehicleControls(formation, level, entity);
+        Entity entity = level != null && level.isLoaded(vehicle.position())
+                ? level.getEntity(vehicle.entityId()) : null;
+        if (entity != null && !entity.isRemoved()) {
+            releaseVehicleControls(formation, level, entity);
+            pendingDeadVehicleCleanups.remove(vehicle.id());
+        } else {
+            // Vehicle chunk unloaded or entity gone: retry cleanup when the area becomes available.
+            pendingDeadVehicleCleanups.putIfAbsent(vehicle.id(),
+                    formation == null ? new UUID(0L, 0L) : formation.id());
+        }
+    }
+
+    /** Bounded retry of dead-vehicle driver cleanup deferred while the vehicle chunk was unloaded. */
+    private void cleanupPendingDeadVehicleControls() {
+        if (pendingDeadVehicleCleanups.isEmpty() || server == null) return;
+        for (UUID vehicleId : new ArrayList<>(pendingDeadVehicleCleanups.keySet())) {
+            MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
+            if (vehicle == null) {
+                pendingDeadVehicleCleanups.remove(vehicleId);
+                continue;
+            }
+            ServerLevel level = server.getLevel(vehicle.dimension());
+            if (level == null || !level.isLoaded(vehicle.position())) continue;
+            Entity entity = level.getEntity(vehicle.entityId());
+            if (entity != null && !entity.isRemoved()) {
+                UUID formationId = pendingDeadVehicleCleanups.get(vehicleId);
+                MilitaryFormationRecord formation = formationId == null ? null
+                        : data.militaryFormation(formationId).orElse(null);
+                releaseVehicleControls(formation, level, entity);
+            }
+            pendingDeadVehicleCleanups.remove(vehicleId);
+        }
     }
 
     /** Tri-state visual visibility: unavailable (unloaded world data) is never reported as blocked or clear. */
@@ -1164,19 +1200,45 @@ public final class FactionWarfareService {
         return visibilityOf(observer, target) == LineOfSight.VISIBLE;
     }
 
+    /** Exact 2D chunk-grid traversal: every chunk crossed by the ray must already be loaded. */
     private static boolean chunksLoadedForLine(net.minecraft.world.level.Level level, Vec3 start, Vec3 end) {
         if (level == null || start == null || end == null) return false;
-        double distance = start.distanceTo(end);
-        int steps = Math.max(1, (int) Math.ceil(distance / 8.0D));
-        for (int i = 0; i <= steps; i++) {
-            double t = i / (double) steps;
-            Vec3 p = start.lerp(end, t);
-            if (!level.isLoaded(new net.minecraft.core.BlockPos((int) Math.floor(p.x),
-                    (int) Math.floor(p.y), (int) Math.floor(p.z)))) {
-                return false;
+        int y = (int) Math.floor(start.y);
+        double sx = start.x / 16.0D;
+        double sz = start.z / 16.0D;
+        double ex = end.x / 16.0D;
+        double ez = end.z / 16.0D;
+        int cx = (int) Math.floor(sx);
+        int cz = (int) Math.floor(sz);
+        int tx = (int) Math.floor(ex);
+        int tz = (int) Math.floor(ez);
+        if (!chunkLoaded(level, cx, cz, y)) return false;
+        double dx = ex - sx;
+        double dz = ez - sz;
+        int stepX = dx > 0.0D ? 1 : (dx < 0.0D ? -1 : 0);
+        int stepZ = dz > 0.0D ? 1 : (dz < 0.0D ? -1 : 0);
+        double tDeltaX = dx == 0.0D ? Double.MAX_VALUE : Math.abs(1.0D / dx);
+        double tDeltaZ = dz == 0.0D ? Double.MAX_VALUE : Math.abs(1.0D / dz);
+        double tMaxX = dx == 0.0D ? Double.MAX_VALUE
+                : (stepX > 0 ? (cx + 1 - sx) : (sx - cx)) * tDeltaX;
+        double tMaxZ = dz == 0.0D ? Double.MAX_VALUE
+                : (stepZ > 0 ? (cz + 1 - sz) : (sz - cz)) * tDeltaZ;
+        int guard = Math.abs(tx - cx) + Math.abs(tz - cz) + 4;
+        while ((cx != tx || cz != tz) && guard-- > 0) {
+            if (tMaxX <= tMaxZ) {
+                cx += stepX;
+                tMaxX += tDeltaX;
+            } else {
+                cz += stepZ;
+                tMaxZ += tDeltaZ;
             }
+            if (!chunkLoaded(level, cx, cz, y)) return false;
         }
-        return true;
+        return chunkLoaded(level, cx, cz, y);
+    }
+
+    private static boolean chunkLoaded(net.minecraft.world.level.Level level, int chunkX, int chunkZ, int y) {
+        return level.isLoaded(new net.minecraft.core.BlockPos(chunkX << 4, y, chunkZ << 4));
     }
 
     public long battleEvidenceCount(CampaignRecord campaign, BattleRecord battle) {
@@ -1213,7 +1275,13 @@ public final class FactionWarfareService {
 
     public List<FormationContact> contactsForFormation(UUID formationId) {
         Map<UUID, FormationContact> map = formationId == null ? null : formationContacts.get(formationId);
-        return map == null ? List.of() : List.copyOf(map.values());
+        if (map == null || map.isEmpty()) return List.of();
+        long now = now();
+        List<FormationContact> live = new ArrayList<>();
+        for (FormationContact c : map.values()) {
+            if (now - c.updatedTick() <= CONTACT_TTL_TICKS) live.add(c);
+        }
+        return List.copyOf(live);
     }
 
     public Optional<FormationContact> contactForNpc(NpcEntity npc) {
@@ -1223,23 +1291,31 @@ public final class FactionWarfareService {
         return selectContact(formation.id(), npc);
     }
 
+    private boolean contactTargetValid(FormationContact c, NpcEntity observer) {
+        if (c == null || server == null) return false;
+        for (ServerLevel level : server.getAllLevels()) {
+            Entity entity = level.getEntity(c.targetEntityId());
+            if (entity != null) {
+                return entity instanceof LivingEntity living && living.isAlive()
+                        && (observer == null || FactionCombatRuntime.isValidNpcTarget(observer, living));
+            }
+        }
+        return false;
+    }
+
     /**
      * Deterministic contact priority: live/valid target first, then most recently refreshed, then
-     * lowest target UUID. Ties never depend on map iteration order.
+     * lowest target UUID. Expired contacts are never returned; ties never depend on map order.
      */
     private Optional<FormationContact> selectContact(UUID formationId, NpcEntity observer) {
         Map<UUID, FormationContact> map = formationId == null ? null : formationContacts.get(formationId);
         if (map == null || map.isEmpty()) return Optional.empty();
-        ServerLevel level = observer != null && observer.level() instanceof ServerLevel sl ? sl : null;
+        long now = now();
         FormationContact best = null;
         boolean bestValid = false;
         for (FormationContact c : map.values()) {
-            boolean valid = false;
-            if (level != null) {
-                Entity entity = level.getEntity(c.targetEntityId());
-                valid = entity instanceof LivingEntity living && living.isAlive()
-                        && (observer == null || FactionCombatRuntime.isValidNpcTarget(observer, living));
-            }
+            if (now - c.updatedTick() > CONTACT_TTL_TICKS) continue;
+            boolean valid = contactTargetValid(c, observer);
             if (best == null || compareContacts(c, valid, best, bestValid) < 0) {
                 best = c;
                 bestValid = valid;
@@ -1258,8 +1334,16 @@ public final class FactionWarfareService {
     public List<FormationContact> prioritizedContactsForFormation(UUID formationId) {
         Map<UUID, FormationContact> map = formationId == null ? null : formationContacts.get(formationId);
         if (map == null || map.isEmpty()) return List.of();
-        List<FormationContact> list = new ArrayList<>(map.values());
-        list.sort((a, b) -> compareContacts(a, true, b, true));
+        long now = now();
+        List<FormationContact> list = new ArrayList<>();
+        Map<UUID, Boolean> valid = new java.util.HashMap<>();
+        for (FormationContact c : map.values()) {
+            if (now - c.updatedTick() > CONTACT_TTL_TICKS) continue;
+            list.add(c);
+            valid.put(c.targetEntityId(), contactTargetValid(c, null));
+        }
+        list.sort((a, b) -> compareContacts(a, Boolean.TRUE.equals(valid.get(a.targetEntityId())),
+                b, Boolean.TRUE.equals(valid.get(b.targetEntityId()))));
         return List.copyOf(list);
     }
 
@@ -1273,8 +1357,19 @@ public final class FactionWarfareService {
         UUID targetId = target.getUUID();
         FormationContact existing = map.get(targetId);
         if (existing == null && map.size() >= MAX_CONTACTS_PER_FORMATION) {
-            map.entrySet().removeIf(e -> now - e.getValue().updatedTick() > CONTACT_TTL_TICKS
-                    || e.getValue().updatedTick() == oldestUpdatedTick(map));
+            // Drop expired contacts first; if still full, evict exactly the oldest (tie-break UUID).
+            map.entrySet().removeIf(e -> now - e.getValue().updatedTick() > CONTACT_TTL_TICKS);
+            if (map.size() >= MAX_CONTACTS_PER_FORMATION) {
+                Map.Entry<UUID, FormationContact> oldest = null;
+                for (Map.Entry<UUID, FormationContact> e : map.entrySet()) {
+                    if (oldest == null || e.getValue().updatedTick() < oldest.getValue().updatedTick()
+                            || (e.getValue().updatedTick() == oldest.getValue().updatedTick()
+                                    && e.getKey().compareTo(oldest.getKey()) < 0)) {
+                        oldest = e;
+                    }
+                }
+                if (oldest != null) map.remove(oldest.getKey());
+            }
         }
         if (existing == null && map.size() >= MAX_CONTACTS_PER_FORMATION) return;
         BlockPos pos = BlockPos.containing(target.getX(), target.getY(), target.getZ());
@@ -1284,12 +1379,6 @@ public final class FactionWarfareService {
             map.put(targetId, new FormationContact(targetId, pos, existing.detectorEntityId(),
                     existing.detectedTick(), now));
         }
-    }
-
-    private static long oldestUpdatedTick(Map<UUID, FormationContact> map) {
-        long oldest = Long.MAX_VALUE;
-        for (FormationContact c : map.values()) oldest = Math.min(oldest, c.updatedTick());
-        return oldest;
     }
 
     public enum VisibilityState { VISIBLE, NO_CONTACT, DEFERRED, UNAVAILABLE }
@@ -1322,6 +1411,7 @@ public final class FactionWarfareService {
         long nowTick = now();
         if (visibilityCacheTick != nowTick) {
             visibilityCache.clear();
+            nonNpcVisibilityCache.clear();
             visibilityScansThisTick = 0;
             visibilityDeferredThisTick = 0;
             visibilityQueuedThisTick = 0;
@@ -1342,7 +1432,10 @@ public final class FactionWarfareService {
         if (visibilityScansThisTick >= visibilityScanBudgetPerTick) {
             visibilityDeferredThisTick++;
             visibilityDeferredTotal++;
-            visibilityBudgetExhaustedTicks++;
+            if (visibilityExhaustedCountedTick != nowTick) {
+                visibilityExhaustedCountedTick = nowTick;
+                visibilityBudgetExhaustedTicks++;
+            }
             return VisibilityResult.DEFERRED_RESULT;
         }
         visibilityScansThisTick++;
@@ -1377,6 +1470,73 @@ public final class FactionWarfareService {
         return Optional.ofNullable(scanForHostile(observer).target());
     }
 
+    /**
+     * Budgeted, cached acquisition of non-NPC threats (players, hostile mobs, hostile caravans)
+     * for ArmoryService. Shares the same global per-tick budget and tri-state semantics as
+     * scanForHostile; never performs an unbudgeted world scan.
+     */
+    public VisibilityResult scanForNonNpcThreat(NpcEntity observer,
+            java.util.function.Predicate<LivingEntity> filter, double radius) {
+        if (observer == null || observer.getNpcId() == null || !observer.isAlive() || filter == null) {
+            return VisibilityResult.UNAVAILABLE_RESULT;
+        }
+        if (!observer.level().isLoaded(observer.blockPosition())) return VisibilityResult.UNAVAILABLE_RESULT;
+        long nowTick = now();
+        if (visibilityCacheTick != nowTick) {
+            visibilityCache.clear();
+            nonNpcVisibilityCache.clear();
+            visibilityScansThisTick = 0;
+            visibilityDeferredThisTick = 0;
+            visibilityQueuedThisTick = 0;
+            visibilityCacheTick = nowTick;
+        }
+        visibilityQueuedThisTick++;
+        UUID observerId = observer.getUUID();
+        CachedVisibility cached = nonNpcVisibilityCache.get(observerId);
+        if (cached != null) {
+            visibilityCacheHitsTotal++;
+            Entity resolved = (cached.targetId != null && observer.level() instanceof ServerLevel sl)
+                    ? sl.getEntity(cached.targetId) : null;
+            if (resolved instanceof LivingEntity living && living.isAlive()) {
+                return new VisibilityResult(VisibilityState.VISIBLE, living);
+            }
+            return VisibilityResult.NONE;
+        }
+        if (visibilityScansThisTick >= visibilityScanBudgetPerTick) {
+            visibilityDeferredThisTick++;
+            visibilityDeferredTotal++;
+            if (visibilityExhaustedCountedTick != nowTick) {
+                visibilityExhaustedCountedTick = nowTick;
+                visibilityBudgetExhaustedTicks++;
+            }
+            return VisibilityResult.DEFERRED_RESULT;
+        }
+        visibilityScansThisTick++;
+        visibilityScansTotal++;
+        List<LivingEntity> candidates = new ArrayList<>();
+        boolean unavailable = false;
+        for (LivingEntity c : observer.level().getEntitiesOfClass(LivingEntity.class,
+                observer.getBoundingBox().inflate(radius, Math.min(radius, 16.0D), radius),
+                c -> c != observer && !(c instanceof NpcEntity) && c.isAlive()
+                        && observer.distanceToSqr(c) <= radius * radius && filter.test(c))) {
+            LineOfSight visibility = visibilityOf(observer, c);
+            if (visibility == LineOfSight.VISIBLE) candidates.add(c);
+            else if (visibility == LineOfSight.UNAVAILABLE) unavailable = true;
+        }
+        if (candidates.isEmpty()) {
+            if (unavailable) return VisibilityResult.DEFERRED_RESULT;
+            nonNpcVisibilityCache.put(observerId, new CachedVisibility(null, nowTick));
+            return VisibilityResult.NONE;
+        }
+        candidates.sort((a, b) -> {
+            int distance = Double.compare(observer.distanceToSqr(a), observer.distanceToSqr(b));
+            return distance != 0 ? distance : a.getUUID().toString().compareTo(b.getUUID().toString());
+        });
+        LivingEntity target = candidates.getFirst();
+        nonNpcVisibilityCache.put(observerId, new CachedVisibility(target.getUUID(), nowTick));
+        return new VisibilityResult(VisibilityState.VISIBLE, target);
+    }
+
     public record VisibilityDiagnostics(int budgetPerTick, int queuedThisTick, int scansThisTick,
             int deferredThisTick, int cacheHitsThisTick, long scansTotal, long cacheHitsTotal,
             long deferredTotal, long budgetExhaustedTicks, int cachedObservers) {
@@ -1407,6 +1567,7 @@ public final class FactionWarfareService {
         for (int index = 0; index < activeFormations.size() && processed < formationBudget; index++) {
             MilitaryFormationRecord formation = activeFormations.get((start + index) % activeFormations.size());
             int memberBudget = 4;
+            boolean deferred = false;
             for (MilitaryFormationRecord.FormationMember member : formation.members()) {
                 if (memberBudget-- <= 0) break;
                 NpcRecord npc = data.npc(member.npcId()).orElse(null);
@@ -1415,8 +1576,13 @@ public final class FactionWarfareService {
                 if (level == null || !level.isLoaded(npc.homePosition())) continue;
                 Entity entity = level.getEntity(npc.entityUuid());
                 if (!(entity instanceof NpcEntity observer) || !observer.isAlive()) continue;
-                scanForHostile(observer);
+                if (scanForHostile(observer).deferred()) {
+                    deferred = true;
+                    break;
+                }
             }
+            // Budget exhaustion keeps the cursor on this formation so it is not skipped next pass.
+            if (deferred) break;
             processed++;
         }
         awarenessFormationCursor = (start + processed) % activeFormations.size();
@@ -1516,18 +1682,21 @@ public final class FactionWarfareService {
     private void releaseVehicleControls(MilitaryFormationRecord formation, ServerLevel level, Entity vehicleEntity) {
         if (vehicleEntity == null) return;
         zeroVehicleInputs(vehicleEntity);
-        if (level == null || formation == null) return;
-        for (MilitaryFormationRecord.FormationMember member : formation.members()) {
-            NpcRecord npc = data.npc(member.npcId()).orElse(null);
-            if (npc == null || npc.entityUuid() == null) continue;
-            Entity npcEntity = level.getEntity(npc.entityUuid());
-            if (npcEntity instanceof NpcEntity n && n.getVehicle() == vehicleEntity) n.stopRiding();
+        if (level != null && formation != null) {
+            for (MilitaryFormationRecord.FormationMember member : formation.members()) {
+                NpcRecord npc = data.npc(member.npcId()).orElse(null);
+                if (npc == null || npc.entityUuid() == null) continue;
+                Entity npcEntity = level.getEntity(npc.entityUuid());
+                if (npcEntity instanceof NpcEntity n && n.getVehicle() == vehicleEntity) n.stopRiding();
+            }
         }
         Entity first = vehicleEntity.getFirstPassenger();
-        if (first instanceof NpcEntity seated && (!seated.isAlive()
-                || (seated.getNpcId() != null && formation.members().stream()
-                        .noneMatch(m -> m.npcId().equals(seated.getNpcId()))))) {
-            seated.stopRiding();
+        if (first instanceof NpcEntity seated) {
+            boolean member = formation != null && seated.getNpcId() != null && formation.members().stream()
+                    .anyMatch(m -> m.npcId().equals(seated.getNpcId()));
+            if (!seated.isAlive() || seated.getNpcId() == null || !member) {
+                seated.stopRiding();
+            }
         }
     }
 
