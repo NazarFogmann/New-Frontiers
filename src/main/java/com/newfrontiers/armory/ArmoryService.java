@@ -678,7 +678,9 @@ public final class ArmoryService {
         if (npc.armoryScanCooldown() > 0) {
             npc.setArmoryScanCooldown(npc.armoryScanCooldown() - 1);
         } else {
-            npc.setArmoryScanCooldown(5);
+            // Detection is bounded to the 50-block formation-awareness radius and is not repeated every
+            // tick; the formation service also performs a budgeted 64-formation/4-member pass.
+            npc.setArmoryScanCooldown(20);
             LivingEntity target = selectTarget(npc, role, com.newfrontiers.warfare.FactionWarfareService.DETECTION_RADIUS);
             if (target != null) {
                 npc.setTarget(target);
@@ -707,7 +709,7 @@ public final class ArmoryService {
                     });
             return;
         }
-        if (npc.distanceToSqr(living) > weaponRange * weaponRange + 1.0) {
+        if (npc.distanceToSqr(living) > weaponRange * weaponRange) {
             npc.getNavigation().moveTo(living, 1.0D);
             npc.setArmoryLastFireResult("out_of_range", now());
             return;
@@ -771,7 +773,11 @@ public final class ArmoryService {
         }
         ItemStack weapon = npc.getMainHandItem();
         boolean crossbow = weapon.is(Items.CROSSBOW);
-        double meleeRange = crossbow ? 20.0D : 3.0D;
+        boolean bow = weapon.is(Items.BOW);
+        double meleeRange = (crossbow || bow)
+                ? com.newfrontiers.warfare.WeaponRangeRegistry.maxEngagementRange(weapon.getItem().builtInRegistryHolder().key().location())
+                : 3.0D;
+        if (meleeRange <= 0.0D) meleeRange = 3.0D;
         if (npc.distanceToSqr(living) > meleeRange * meleeRange || !npc.hasLineOfSight(living)) {
             npc.getNavigation().moveTo(living, 1.0D);
             return;
