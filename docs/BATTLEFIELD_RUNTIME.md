@@ -216,7 +216,7 @@ Evidence: `build/runtime-evidence/generation_3_1_final_closure/`.
   prior closure raw log. Driverless vehicle BR-08/FC-21 remains externally BLOCKED. Integrated multiplayer + 1000-NPC
   validation NOT RUN.
 
-### Final verification (`8b45d63` + QA tests/docs)
+### Final verification (`6ffc984`; code behavior `8b45d63`, QA test/docs hardening)
 
 - JUnit: 952/952 (149 suites), 0 failures/errors/skipped (includes CaptureFaultInjectionTest, duplicate-active-war
   rejection and shared-conflict hasOtherActiveWar guard test).
