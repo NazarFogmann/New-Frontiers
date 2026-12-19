@@ -106,12 +106,18 @@ public final class TacticalHarnessRuntime {
         return b.toString();
     }
 
-    public static void reset() {
+    public static boolean reset() {
+        if (busy()) return false;
         synchronized (TASKS) {
             TASKS.clear();
         }
         RESULTS.clear();
         state = "IDLE";
+        return true;
+    }
+
+    public static boolean busy() {
+        return !("IDLE".equals(state) || state.startsWith("DONE"));
     }
 
     private static void record(String scenario, String key, boolean ok, String expected, String actual) {
@@ -206,8 +212,8 @@ public final class TacticalHarnessRuntime {
             gunner.setNoAi(true);
             target.setNoAi(true);
             if (target.getAttribute(Attributes.MAX_HEALTH) != null) {
-                target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(500.0D);
-                target.setHealth(500.0F);
+                target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(5000.0D);
+                target.setHealth(5000.0F);
             }
             ArmoryRecords.LoadoutRecord loadout;
             try {
@@ -364,7 +370,7 @@ public final class TacticalHarnessRuntime {
                 if (lane.gunner == null) continue;
                 if (lane.ammoBeforeOut == null) {
                     lane.ammoBeforeOut = ammo(lane.gunner);
-                    lane.healthBeforeOut = 500.0F;
+                    lane.healthBeforeOut = 5000.0F;
                 }
                 int[] now = ammo(lane.gunner);
                 boolean unchangedAmmo = now[0] == lane.ammoBeforeOut[0] && now[1] == lane.ammoBeforeOut[1];
@@ -384,7 +390,7 @@ public final class TacticalHarnessRuntime {
         after(source, 92, () -> {
             for (FireLane lane : lanes) {
                 if (lane.gunner == null) continue;
-                lane.target.setHealth(Math.max(lane.target.getHealth(), 400.0F));
+                lane.target.setHealth(5000.0F);
                 lane.target.moveTo(2.5D + lane.inRange, 120.0D, lane.z + 0.5D, 0.0F, 0.0F);
                 lane.ammoBeforeIn = ammo(lane.gunner);
             }
@@ -396,10 +402,10 @@ public final class TacticalHarnessRuntime {
                 lane.ammoAfterIn = ammo(lane.gunner);
                 lane.inRangeResult = lane.gunner.armoryLastFireResult();
                 lane.healthAfterIn = lane.target.getHealth();
-                boolean fired = lane.inRangeResult.startsWith("fired") || lane.healthAfterIn < 400.0F;
+                boolean fired = lane.inRangeResult.startsWith("fired") || lane.healthAfterIn < 5000.0F;
                 boolean consumed = (lane.ammoAfterIn[0] + lane.ammoAfterIn[1])
                         < (lane.ammoBeforeIn[0] + lane.ammoBeforeIn[1]);
-                record("TA-FIRE", "in_range_" + lane.name, fired && consumed && lane.healthAfterIn < 400.0F,
+                record("TA-FIRE", "in_range_" + lane.name, fired && consumed && lane.healthAfterIn < 5000.0F,
                         "fired with ammo consumption and target damage at " + lane.inRange + " blocks",
                         "result=" + lane.inRangeResult + " ammo=" + lane.ammoBeforeIn[0] + "+"
                                 + lane.ammoBeforeIn[1] + "->" + lane.ammoAfterIn[0] + "+" + lane.ammoAfterIn[1]
@@ -414,11 +420,7 @@ public final class TacticalHarnessRuntime {
                 for (int dy = 0; dy <= 2; dy++) {
                     level.setBlock(new BlockPos(wallX, 120 + dy, lane.z), Blocks.STONE.defaultBlockState(), 2);
                 }
-            }
-        });
-        after(source, 279, () -> {
-            for (FireLane lane : lanes) {
-                if (lane.gunner == null) continue;
+                lane.target.setHealth(5000.0F);
                 lane.ammoAfterWall = ammo(lane.gunner);
             }
         });
@@ -434,11 +436,12 @@ public final class TacticalHarnessRuntime {
                 int[] now = ammo(lane.gunner);
                 lane.wallResult = lane.gunner.armoryLastFireResult();
                 boolean ok = now[0] == lane.ammoAfterWall[0] && now[1] == lane.ammoAfterWall[1]
-                        && !lane.wallResult.startsWith("fired");
+                        && lane.wallResult.contains("no line of sight");
                 if (ok) pass++;
                 else fail++;
                 record("TA-FIRE", "wall_blocks_" + lane.name, ok,
-                        "ammo unchanged " + lane.ammoAfterWall[0] + "+" + lane.ammoAfterWall[1],
+                        "ammo unchanged " + lane.ammoAfterWall[0] + "+" + lane.ammoAfterWall[1]
+                                + " and no line of sight",
                         "ammo=" + now[0] + "+" + now[1] + " result=" + lane.wallResult);
             }
             // Count earlier checks recorded in RESULTS for the summary.
@@ -456,6 +459,9 @@ public final class TacticalHarnessRuntime {
                 for (UUID sid : settlements) data.remove(sid);
                 data.removeConflict(conflictId);
             } catch (Exception ignored) {
+            }
+            for (int cx = 0; cx <= 3; cx++) {
+                level.setChunkForced(cx, 4, false);
             }
             synchronized (TASKS) {
                 TASKS.clear();
@@ -612,6 +618,16 @@ public final class TacticalHarnessRuntime {
                 record("TA-SCHED", "contact_cap_16", false, "cap observer + 18 enemies",
                         "observer=" + capObserver + " enemies=" + capEnemies.size());
             }
+            // Record a genuine contact on the main formation so expiry is exercised there too.
+            if (!observers.isEmpty() && mainEnemy != null && !formationIdList.isEmpty()) {
+                warfare.recordVisualContact(observers.getFirst(), mainEnemy);
+                int mainSize = warfare.contactsForFormation(formationIdList.getFirst()).size();
+                record("TA-SCHED", "main_contact_created", mainSize >= 1, ">=1 main contact",
+                        "size=" + mainSize);
+            } else {
+                record("TA-SCHED", "main_contact_created", false, "main observer+enemy+formation",
+                        "observers=" + observers.size() + " enemy=" + mainEnemy);
+            }
             // Teleport all hostile candidates far outside detection/loaded range so contacts can expire.
             for (NpcEntity e : enemies) e.moveTo(2000.5D, 120.0D, 2000.5D, 0.0F, 0.0F);
             for (NpcEntity e : capEnemies) e.moveTo(2010.5D, 120.0D, 2000.5D, 0.0F, 0.0F);
@@ -622,6 +638,8 @@ public final class TacticalHarnessRuntime {
             final List<NpcEntity> observerList = new ArrayList<>(observers);
             final int totalTicks = 16;
             final int[] startCursor = {0};
+            final int[] unavailableCount = {0};
+            final int[] cacheTickOk = {0};
             for (int t = 0; t < totalTicks; t++) {
                 final int step = t;
                 after(source, 2 + step, () -> {
@@ -639,9 +657,11 @@ public final class TacticalHarnessRuntime {
                             scannedCounts.merge(observer.getUUID(), 1, Integer::sum);
                         } else if (result.deferred()) {
                             deferred++;
-                        } else {
+                        } else if (result.state() == FactionWarfareService.VisibilityState.NO_CONTACT) {
                             none++;
                             scannedCounts.merge(observer.getUUID(), 1, Integer::sum);
+                        } else {
+                            unavailableCount[0]++;
                         }
                     }
                     // Ten repeated calls must be served from the per-tick cache, not new scans.
@@ -651,6 +671,7 @@ public final class TacticalHarnessRuntime {
                     startCursor[0] = (start + 32) % Math.max(1, n);
                     var diag = warfare.visibilityDiagnostics();
                     int scansDelta = diag.scansThisTick();
+                    if (diag.cacheHitsThisTick() >= 10) cacheTickOk[0]++;
                     tickStats.add(new int[] {scansDelta, deferred, visible, none, diag.budgetPerTick()});
                     record("TA-SCHED", "tick_" + step + "_budget", scansDelta <= diag.budgetPerTick(),
                             "scans<=" + diag.budgetPerTick(),
@@ -667,8 +688,12 @@ public final class TacticalHarnessRuntime {
                     maxScans = Math.max(maxScans, stat[0]);
                     totalDeferred += stat[1];
                 }
-                record("TA-SCHED", "budget_never_exceeded", maxScans <= 64 && !tickStats.isEmpty(),
-                        "maxScans<=64 per tick", "maxScans=" + maxScans + " ticks=" + tickStats.size());
+                int budgetPerTick = warfare.visibilityDiagnostics().budgetPerTick();
+                record("TA-SCHED", "budget_never_exceeded", maxScans <= budgetPerTick && !tickStats.isEmpty(),
+                        "maxScans<=" + budgetPerTick + " per tick",
+                        "maxScans=" + maxScans + " ticks=" + tickStats.size());
+                record("TA-SCHED", "no_unavailable_observers", unavailableCount[0] == 0,
+                        "unavailable=0", "unavailable=" + unavailableCount[0]);
                 record("TA-SCHED", "overload_deferred", totalDeferred > 0,
                         "deferred>0 with " + obsCount + " observers", "deferredTotal=" + totalDeferred);
                 int scannedObservers = scannedCounts.size();
@@ -676,8 +701,9 @@ public final class TacticalHarnessRuntime {
                         "all " + obsCount + " observers scanned within " + totalTicks + " ticks",
                         "scannedObservers=" + scannedObservers);
                 var diag = warfare.visibilityDiagnostics();
-                record("TA-SCHED", "cache_dedupe", diag.cacheHitsTotal() > 0,
-                        "cacheHitsTotal>0", "cacheHitsTotal=" + diag.cacheHitsTotal()
+                record("TA-SCHED", "cache_dedupe", cacheTickOk[0] == tickStats.size(),
+                        "cacheHitsThisTick>=10 every tick (" + tickStats.size() + ")",
+                        "ticksOk=" + cacheTickOk[0] + " cacheHitsTotal=" + diag.cacheHitsTotal()
                                 + " scansTotal=" + diag.scansTotal()
                                 + " budgetExhaustedTicks=" + diag.budgetExhaustedTicks());
             });

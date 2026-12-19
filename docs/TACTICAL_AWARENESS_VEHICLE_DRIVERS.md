@@ -1,9 +1,9 @@
 # Generation 3.1 — Tactical Awareness, Weapon Ranges & Native Vehicle Drivers
 
-Status: **PARTIALLY COMPLETE**. Automated suites pass and a dedicated-server harness executed
-LOS/range/contact/evidence scenarios. Firing/ammo conservation, vehicle driving, restart persistence,
-FC-04 navigation, scheduler overload fairness and contact expiry were NOT executed on a dedicated
-server in this pass.
+Status: **PARTIALLY COMPLETE**. Automated suites pass and dedicated-server harness scenarios executed
+LOS/range/contact/evidence (9dab4a9) and real SW firing/ammo/LOS gating plus 80-formation scheduler
+budget/fairness/contact-cap/TTL expiry (9721bf7). Vehicle driving, restart persistence, FC-04 navigation
+and vehicle-mounted weapon range enforcement remain NOT executed / not implemented (see final section).
 
 ## Shared formation awareness (implemented)
 

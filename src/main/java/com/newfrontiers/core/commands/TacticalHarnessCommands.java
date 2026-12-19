@@ -80,6 +80,10 @@ public final class TacticalHarnessCommands {
 
     private static int runFireAsync(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
+        if (TacticalHarnessRuntime.busy()) {
+            source.sendFailure(Component.literal("[NFH] TA-FIRE not started: another async scenario is running"));
+            return 0;
+        }
         TacticalHarnessRuntime.startFire(source);
         source.sendSuccess(() -> Component.literal("[NFH] TA-FIRE started; poll 'newfrontiers tactical status'"), false);
         return 1;
@@ -87,6 +91,10 @@ public final class TacticalHarnessCommands {
 
     private static int runSchedulerAsync(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
+        if (TacticalHarnessRuntime.busy()) {
+            source.sendFailure(Component.literal("[NFH] TA-SCHED not started: another async scenario is running"));
+            return 0;
+        }
         TacticalHarnessRuntime.startScheduler(source);
         source.sendSuccess(() -> Component.literal("[NFH] TA-SCHED started; poll 'newfrontiers tactical status'"), false);
         return 1;
@@ -103,7 +111,10 @@ public final class TacticalHarnessCommands {
 
     private static int runReset(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
-        TacticalHarnessRuntime.reset();
+        if (!TacticalHarnessRuntime.reset()) {
+            source.sendFailure(Component.literal("[NFH] reset refused: async scenario still running"));
+            return 0;
+        }
         source.sendSuccess(() -> Component.literal("[NFH] async harness state reset"), false);
         return 1;
     }
