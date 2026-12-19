@@ -219,8 +219,16 @@ public final class NpcService {
         reclaimNpcAssets(npc, server);
         cleanupNpcRecords(data, npcId);
         data.removeNpc(npcId);
-        // Always reconcile the settlement aggregate, including temporary escort removal.
-        syncSettlementPopulation(npc.settlementId(), server == null ? 0L : server.getTickCount());
+        // Always reconcile the settlement aggregate, including temporary escort removal, but
+        // never turn a committed deletion into a partial failure when the settlement is gone.
+        if (data.get(npc.settlementId()).isPresent() && data.isWritable()) {
+            try {
+                syncSettlementPopulation(npc.settlementId(), server == null ? 0L : server.getTickCount());
+            } catch (SettlementDataException | RuntimeException e) {
+                org.slf4j.LoggerFactory.getLogger(NpcService.class).debug(
+                        "Population reconcile after NPC {} deletion deferred: {}", npcId, e.getMessage());
+            }
+        }
         return record;
     }
 

@@ -127,6 +127,30 @@ public final class WeaponRangeRegistry {
         return Category.VEHICLE_MOUNTED.maxRangeBlocks();
     }
 
+    /** Squared blocks between shooter eye position and target body center. */
+    public static double engagementDistanceSqr(net.minecraft.world.entity.Entity shooter,
+                                                net.minecraft.world.entity.Entity target) {
+        if (shooter == null || target == null) return Double.POSITIVE_INFINITY;
+        net.minecraft.world.phys.Vec3 eye = shooter.getEyePosition();
+        if (eye == null) eye = shooter.position().add(0.0D, shooter.getEyeHeight(), 0.0D);
+        net.minecraft.world.phys.Vec3 center = target.position()
+                .add(0.0D, Math.max(0.1D, target.getBbHeight() * 0.5D), 0.0D);
+        return eye.distanceToSqr(center);
+    }
+
+    /** Inclusive boundary check: distance exactly equal to max range is allowed. */
+    public static boolean withinEngagementDistanceSqr(double distanceSqr, double maxRangeBlocks) {
+        if (Double.isNaN(distanceSqr) || maxRangeBlocks < 0.0D) return false;
+        if (Double.isInfinite(maxRangeBlocks)) return true;
+        return distanceSqr <= maxRangeBlocks * maxRangeBlocks;
+    }
+
+    public static boolean withinEngagementRange(net.minecraft.world.entity.Entity shooter,
+                                                net.minecraft.world.entity.Entity target,
+                                                net.minecraft.world.item.ItemStack weapon) {
+        return withinEngagementDistanceSqr(engagementDistanceSqr(shooter, target), maxEngagementRange(weapon));
+    }
+
     public static Map<String, Category> catalogue() {
         return BY_ID;
     }

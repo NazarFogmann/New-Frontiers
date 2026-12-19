@@ -77,6 +77,12 @@ public final class FactionWarfareService {
     private int awarenessFormationCursor;
     private int visibilityScanBudgetPerTick = 64;
     private int visibilityScansThisTick;
+    private int visibilityDeferredThisTick;
+    private int visibilityQueuedThisTick;
+    private long visibilityScansTotal;
+    private long visibilityCacheHitsTotal;
+    private long visibilityDeferredTotal;
+    private long visibilityBudgetExhaustedTicks;
     private long visibilityCacheTick;
     private final Map<UUID, CachedVisibility> visibilityCache = new java.util.HashMap<>();
     private final Map<UUID, VehicleSteeringState> vehicleSteeringStates = new java.util.HashMap<>();
@@ -118,6 +124,11 @@ public final class FactionWarfareService {
         active = false;
         current = null;
         formationContacts.clear();
+        visibilityCache.clear();
+        vehicleSteeringStates.clear();
+        for (MilitaryFormationRecord formation : data.militaryFormations()) {
+            releaseFormationVehicleControls(formation);
+        }
     }
 
     private void schedule() {
@@ -1005,6 +1016,7 @@ public final class FactionWarfareService {
                 if (npc == null || !npc.isAlive()) {
                     casualties++;
                     changed = true;
+                    dismountNpcRecord(npc);
                 } else {
                     remaining.add(member);
                 }
@@ -1017,6 +1029,7 @@ public final class FactionWarfareService {
                         || vehicle.status() == MilitaryVehicleRecord.Status.DECOMMISSIONED) {
                     lostVehicles++;
                     changed = true;
+                    releaseDeadVehicleControls(formation, vehicle);
                 } else {
                     remainingVehicles.add(vehicleId);
                 }
@@ -1049,23 +1062,51 @@ public final class FactionWarfareService {
         }
     }
 
-    /** Server-authoritative visual check: eye ray to head and torso/center, collider blocks only. */
-    public static boolean hasVisualLineOfSight(Entity observer, Entity target) {
-        if (observer == null || target == null || observer.level() != target.level()) return false;
+    private void dismountNpcRecord(NpcRecord npc) {
+        if (npc == null || npc.entityUuid() == null || server == null) return;
+        ServerLevel level = server.getLevel(npc.dimension());
+        if (level == null || !level.isLoaded(npc.homePosition())) return;
+        Entity entity = level.getEntity(npc.entityUuid());
+        if (entity instanceof NpcEntity npcEntity && npcEntity.getVehicle() != null) {
+            zeroVehicleInputs(npcEntity.getVehicle());
+            npcEntity.stopRiding();
+        }
+    }
+
+    private void releaseDeadVehicleControls(MilitaryFormationRecord formation, MilitaryVehicleRecord vehicle) {
+        if (vehicle == null || server == null) return;
+        ServerLevel level = server.getLevel(vehicle.dimension());
+        if (level == null || !level.isLoaded(vehicle.position())) return;
+        Entity entity = level.getEntity(vehicle.entityId());
+        if (entity != null && !entity.isRemoved()) releaseVehicleControls(formation, level, entity);
+    }
+
+    /** Tri-state visual visibility: unavailable (unloaded world data) is never reported as blocked or clear. */
+    public enum LineOfSight { VISIBLE, BLOCKED, UNAVAILABLE }
+
+    public static LineOfSight visibilityOf(Entity observer, Entity target) {
+        if (observer == null || target == null || observer.level() != target.level()) return LineOfSight.UNAVAILABLE;
         if (!observer.level().isLoaded(observer.blockPosition()) || !observer.level().isLoaded(target.blockPosition())) {
-            return false;
+            return LineOfSight.UNAVAILABLE;
         }
         Vec3 start = observer.getEyePosition();
         if (start == null) start = observer.position().add(0.0D, observer.getEyeHeight(), 0.0D);
         Vec3 center = target.position().add(0.0D, Math.max(0.1D, target.getBbHeight() * 0.5D), 0.0D);
         Vec3 head = target.getEyePosition() == null ? center : target.getEyePosition();
         Vec3[] samples = new Vec3[] {head, center};
+        boolean blocked = false;
         for (Vec3 sample : samples) {
-            if (!chunksLoadedForLine(observer.level(), start, sample)) return false;
+            if (!chunksLoadedForLine(observer.level(), start, sample)) return LineOfSight.UNAVAILABLE;
             ClipContext clip = new ClipContext(start, sample, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, observer);
-            if (observer.level().clip(clip).getType() == HitResult.Type.MISS) return true;
+            if (observer.level().clip(clip).getType() == HitResult.Type.MISS) return LineOfSight.VISIBLE;
+            blocked = true;
         }
-        return false;
+        return blocked ? LineOfSight.BLOCKED : LineOfSight.UNAVAILABLE;
+    }
+
+    /** Server-authoritative visual check: eye ray to head and torso/center, collider blocks only. */
+    public static boolean hasVisualLineOfSight(Entity observer, Entity target) {
+        return visibilityOf(observer, target) == LineOfSight.VISIBLE;
     }
 
     private static boolean chunksLoadedForLine(net.minecraft.world.level.Level level, Vec3 start, Vec3 end) {
@@ -1083,7 +1124,16 @@ public final class FactionWarfareService {
         return true;
     }
 
-    public static boolean withinDetectionRadiusAndVisible(NpcEntity observer, Entity target, double radius) {
+    public long battleEvidenceCount(CampaignRecord campaign, BattleRecord battle) {
+        return battleEvidence(campaign, battle);
+    }
+
+    /** True only when every chunk crossed by the visibility ray is loaded; no force-loading. */
+    public static boolean lineOfSightDataAvailable(net.minecraft.world.level.Level level, Vec3 start, Vec3 end) {
+        return chunksLoadedForLine(level, start, end);
+    }
+
+    public static boolean withinDetectionRadiusAndVisible(Entity observer, Entity target, double radius) {
         if (observer == null || target == null || observer == target || !observer.isAlive() || !target.isAlive()) return false;
         double r2 = radius * radius;
         if (observer.distanceToSqr(target) > r2) return false;
@@ -1113,18 +1163,49 @@ public final class FactionWarfareService {
 
     public Optional<FormationContact> contactForNpc(NpcEntity npc) {
         if (npc == null || npc.getNpcId() == null) return Optional.empty();
-        Map<UUID, FormationContact> map = formationForNpc(npc.getNpcId())
-                .map(f -> formationContacts.get(f.id())).orElse(null);
+        MilitaryFormationRecord formation = formationForNpc(npc.getNpcId()).orElse(null);
+        if (formation == null) return Optional.empty();
+        return selectContact(formation.id(), npc);
+    }
+
+    /**
+     * Deterministic contact priority: live/valid target first, then most recently refreshed, then
+     * lowest target UUID. Ties never depend on map iteration order.
+     */
+    private Optional<FormationContact> selectContact(UUID formationId, NpcEntity observer) {
+        Map<UUID, FormationContact> map = formationId == null ? null : formationContacts.get(formationId);
         if (map == null || map.isEmpty()) return Optional.empty();
-        // Deterministic priority: most recently updated contact, then smallest target UUID.
+        ServerLevel level = observer != null && observer.level() instanceof ServerLevel sl ? sl : null;
         FormationContact best = null;
+        boolean bestValid = false;
         for (FormationContact c : map.values()) {
-            if (best == null || c.updatedTick() > best.updatedTick()
-                    || (c.updatedTick() == best.updatedTick() && c.targetEntityId().compareTo(best.targetEntityId()) < 0)) {
+            boolean valid = false;
+            if (level != null) {
+                Entity entity = level.getEntity(c.targetEntityId());
+                valid = entity instanceof LivingEntity living && living.isAlive()
+                        && (observer == null || FactionCombatRuntime.isValidNpcTarget(observer, living));
+            }
+            if (best == null || compareContacts(c, valid, best, bestValid) < 0) {
                 best = c;
+                bestValid = valid;
             }
         }
         return Optional.ofNullable(best);
+    }
+
+    private static int compareContacts(FormationContact a, boolean aValid, FormationContact b, boolean bValid) {
+        if (aValid != bValid) return aValid ? -1 : 1;
+        int updated = Long.compare(b.updatedTick(), a.updatedTick());
+        if (updated != 0) return updated;
+        return a.targetEntityId().compareTo(b.targetEntityId());
+    }
+
+    public List<FormationContact> prioritizedContactsForFormation(UUID formationId) {
+        Map<UUID, FormationContact> map = formationId == null ? null : formationContacts.get(formationId);
+        if (map == null || map.isEmpty()) return List.of();
+        List<FormationContact> list = new ArrayList<>(map.values());
+        list.sort((a, b) -> compareContacts(a, true, b, true));
+        return List.copyOf(list);
     }
 
     public void recordVisualContact(NpcEntity observer, LivingEntity target) {
@@ -1156,43 +1237,102 @@ public final class FactionWarfareService {
         return oldest;
     }
 
-    /** Direct visible hostile within 50 blocks (LOS respected); records formation contact. */
-    public Optional<LivingEntity> detectVisibleHostile(NpcEntity observer) {
-        if (observer == null || observer.getNpcId() == null || !observer.isAlive()) return Optional.empty();
-        if (!observer.level().isLoaded(observer.blockPosition())) return Optional.empty();
-        // Centralized, globally budgeted cache: one scan per observer per scheduling interval.
+    public enum VisibilityState { VISIBLE, NO_CONTACT, DEFERRED, UNAVAILABLE }
+
+    public record VisibilityResult(VisibilityState state, LivingEntity target) {
+        public static final VisibilityResult NONE = new VisibilityResult(VisibilityState.NO_CONTACT, null);
+        public static final VisibilityResult DEFERRED_RESULT = new VisibilityResult(VisibilityState.DEFERRED, null);
+        public static final VisibilityResult UNAVAILABLE_RESULT = new VisibilityResult(VisibilityState.UNAVAILABLE, null);
+
+        public boolean visible() {
+            return state == VisibilityState.VISIBLE && target != null;
+        }
+
+        public boolean deferred() {
+            return state == VisibilityState.DEFERRED;
+        }
+    }
+
+    /**
+     * Single authoritative hostile-visibility scheduler. All visibility callers go through this
+     * method. Work is deduplicated per observer per server tick (cache), capped by a global
+     * per-tick scan budget, and deferred requests return DEFERRED rather than a false negative.
+     * Unavailable world data (unloaded chunks) is reported as UNAVAILABLE/DEFERRED, never hidden.
+     */
+    public VisibilityResult scanForHostile(NpcEntity observer) {
+        if (observer == null || observer.getNpcId() == null || !observer.isAlive()) {
+            return VisibilityResult.UNAVAILABLE_RESULT;
+        }
+        if (!observer.level().isLoaded(observer.blockPosition())) return VisibilityResult.UNAVAILABLE_RESULT;
         long nowTick = now();
         if (visibilityCacheTick != nowTick) {
             visibilityCache.clear();
             visibilityScansThisTick = 0;
+            visibilityDeferredThisTick = 0;
+            visibilityQueuedThisTick = 0;
             visibilityCacheTick = nowTick;
         }
+        visibilityQueuedThisTick++;
         UUID observerId = observer.getUUID();
         CachedVisibility cached = visibilityCache.get(observerId);
         if (cached != null) {
-            Entity resolved = (cached.targetId != null && observer.level() instanceof ServerLevel sl) ? sl.getEntity(cached.targetId) : null;
-            if (resolved instanceof LivingEntity living && living.isAlive()) return Optional.of(living);
-            return Optional.empty();
+            visibilityCacheHitsTotal++;
+            Entity resolved = (cached.targetId != null && observer.level() instanceof ServerLevel sl)
+                    ? sl.getEntity(cached.targetId) : null;
+            if (resolved instanceof LivingEntity living && living.isAlive()) {
+                return new VisibilityResult(VisibilityState.VISIBLE, living);
+            }
+            return VisibilityResult.NONE;
         }
-        // Global per-tick budget gate.
         if (visibilityScansThisTick >= visibilityScanBudgetPerTick) {
-            return Optional.empty(); // deferred; not silently treated as visible/hidden
+            visibilityDeferredThisTick++;
+            visibilityDeferredTotal++;
+            visibilityBudgetExhaustedTicks++;
+            return VisibilityResult.DEFERRED_RESULT;
         }
         visibilityScansThisTick++;
-        List<NpcEntity> candidates = observer.level().getEntitiesOfClass(NpcEntity.class,
+        visibilityScansTotal++;
+        List<NpcEntity> candidates = new ArrayList<>();
+        boolean unavailable = false;
+        for (NpcEntity c : observer.level().getEntitiesOfClass(NpcEntity.class,
                 observer.getBoundingBox().inflate(DETECTION_RADIUS, DETECTION_RADIUS, DETECTION_RADIUS),
                 c -> c != observer && c.isAlive() && FactionCombatRuntime.isValidNpcTarget(observer, c)
-                        && observer.distanceToSqr(c) <= DETECTION_RADIUS * DETECTION_RADIUS
-                        && hasVisualLineOfSight(observer, c));
-        if (candidates.isEmpty()) {
-            visibilityCache.put(observerId, new CachedVisibility(null, nowTick));
-            return Optional.empty();
+                        && observer.distanceToSqr(c) <= DETECTION_RADIUS * DETECTION_RADIUS)) {
+            LineOfSight visibility = visibilityOf(observer, c);
+            if (visibility == LineOfSight.VISIBLE) candidates.add(c);
+            else if (visibility == LineOfSight.UNAVAILABLE) unavailable = true;
         }
-        candidates.sort(Comparator.comparingDouble(observer::distanceToSqr));
-        LivingEntity target = candidates.getFirst();
+        if (candidates.isEmpty()) {
+            if (unavailable) return VisibilityResult.DEFERRED_RESULT;
+            visibilityCache.put(observerId, new CachedVisibility(null, nowTick));
+            return VisibilityResult.NONE;
+        }
+        candidates.sort((a, b) -> {
+            int distance = Double.compare(observer.distanceToSqr(a), observer.distanceToSqr(b));
+            return distance != 0 ? distance : a.getUUID().toString().compareTo(b.getUUID().toString());
+        });
+        NpcEntity target = candidates.getFirst();
         visibilityCache.put(observerId, new CachedVisibility(target.getUUID(), nowTick));
         recordVisualContact(observer, target);
-        return Optional.of(target);
+        return new VisibilityResult(VisibilityState.VISIBLE, target);
+    }
+
+    /** Direct visible hostile within 50 blocks (LOS respected); records formation contact. */
+    public Optional<LivingEntity> detectVisibleHostile(NpcEntity observer) {
+        return Optional.ofNullable(scanForHostile(observer).target());
+    }
+
+    public record VisibilityDiagnostics(int budgetPerTick, int queuedThisTick, int scansThisTick,
+            int deferredThisTick, int cacheHitsThisTick, long scansTotal, long cacheHitsTotal,
+            long deferredTotal, long budgetExhaustedTicks, int cachedObservers) {
+    }
+
+    public VisibilityDiagnostics visibilityDiagnostics() {
+        return new VisibilityDiagnostics(visibilityScanBudgetPerTick, visibilityQueuedThisTick,
+                visibilityScansThisTick, visibilityDeferredThisTick,
+                Math.max(0, visibilityQueuedThisTick - visibilityScansThisTick - visibilityDeferredThisTick),
+                visibilityScansTotal, visibilityCacheHitsTotal, visibilityDeferredTotal,
+                visibilityBudgetExhaustedTicks, visibilityCache.size());
     }
 
     private void updateFormationAwareness(long now) {
@@ -1220,7 +1360,7 @@ public final class FactionWarfareService {
                 if (level == null || !level.isLoaded(npc.homePosition())) continue;
                 Entity entity = level.getEntity(npc.entityUuid());
                 if (!(entity instanceof NpcEntity observer) || !observer.isAlive()) continue;
-                detectVisibleHostile(observer);
+                scanForHostile(observer);
             }
             processed++;
         }
@@ -1288,10 +1428,16 @@ public final class FactionWarfareService {
             }
             for (UUID vehicleId : formation.vehicleIds()) {
                 MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
-                if (vehicle == null || vehicle.status() != MilitaryVehicleRecord.Status.ACTIVE) continue;
+                if (vehicle == null) continue;
                 ServerLevel level = server == null ? null : server.getLevel(vehicle.dimension());
+                Entity vehicleEntity = level != null && level.isLoaded(vehicle.position())
+                        ? level.getEntity(vehicle.entityId()) : null;
+                if (vehicle.status() != MilitaryVehicleRecord.Status.ACTIVE) {
+                    // Destroyed/decommissioned vehicles never retain a seated driver or control state.
+                    releaseVehicleControls(formation, level, vehicleEntity);
+                    continue;
+                }
                 if (level == null || !level.isLoaded(vehicle.position()) || !level.isLoaded(target)) continue;
-                Entity vehicleEntity = level.getEntity(vehicle.entityId());
                 if (vehicleEntity == null || vehicleEntity.isRemoved()) continue;
                 NpcEntity driver = findOrMountDriver(formation, level, vehicleEntity);
                 if (driver == null || vehicleEntity.getFirstPassenger() != driver) continue;
@@ -1300,7 +1446,48 @@ public final class FactionWarfareService {
         }
     }
 
+    private static void zeroVehicleInputs(Entity vehicle) {
+        if (vehicle == null) return;
+        try {
+            vehicle.getClass().getMethod("setForwardInputDown", boolean.class).invoke(vehicle, false);
+            vehicle.getClass().getMethod("setBackInputDown", boolean.class).invoke(vehicle, false);
+            vehicle.getClass().getMethod("setLeftInputDown", boolean.class).invoke(vehicle, false);
+            vehicle.getClass().getMethod("setRightInputDown", boolean.class).invoke(vehicle, false);
+            vehicle.getClass().getMethod("setSprintInputDown", boolean.class).invoke(vehicle, false);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        }
+    }
+
+    private void releaseVehicleControls(MilitaryFormationRecord formation, ServerLevel level, Entity vehicleEntity) {
+        if (vehicleEntity == null) return;
+        zeroVehicleInputs(vehicleEntity);
+        if (level == null || formation == null) return;
+        for (MilitaryFormationRecord.FormationMember member : formation.members()) {
+            NpcRecord npc = data.npc(member.npcId()).orElse(null);
+            if (npc == null || npc.entityUuid() == null) continue;
+            Entity npcEntity = level.getEntity(npc.entityUuid());
+            if (npcEntity instanceof NpcEntity n && n.getVehicle() == vehicleEntity) n.stopRiding();
+        }
+        Entity first = vehicleEntity.getFirstPassenger();
+        if (first instanceof NpcEntity seated && (!seated.isAlive()
+                || (seated.getNpcId() != null && formation.members().stream()
+                        .noneMatch(m -> m.npcId().equals(seated.getNpcId()))))) {
+            seated.stopRiding();
+        }
+    }
+
     private NpcEntity findOrMountDriver(MilitaryFormationRecord formation, ServerLevel level, Entity vehicleEntity) {
+        // Dead or orphaned drivers are always dismounted before seat selection.
+        Entity first = vehicleEntity.getFirstPassenger();
+        if (first instanceof NpcEntity seated) {
+            NpcRecord seatedRecord = seated.getNpcId() == null ? null : data.npc(seated.getNpcId()).orElse(null);
+            boolean member = seated.getNpcId() != null && formation.members().stream()
+                    .anyMatch(m -> m.npcId().equals(seated.getNpcId()));
+            if (!seated.isAlive() || seatedRecord == null || !seatedRecord.isAlive() || !member) {
+                zeroVehicleInputs(vehicleEntity);
+                seated.stopRiding();
+            }
+        }
         NpcEntity candidate = null;
         for (MilitaryFormationRecord.FormationMember member : formation.members()) {
             NpcRecord npc = data.npc(member.npcId()).orElse(null);
@@ -1429,22 +1616,7 @@ public final class FactionWarfareService {
             if (level == null || !level.isLoaded(vehicle.position())) continue;
             Entity entity = level.getEntity(vehicle.entityId());
             if (entity == null || entity.isRemoved()) continue;
-            try {
-                entity.getClass().getMethod("setForwardInputDown", boolean.class).invoke(entity, false);
-                entity.getClass().getMethod("setBackInputDown", boolean.class).invoke(entity, false);
-                entity.getClass().getMethod("setLeftInputDown", boolean.class).invoke(entity, false);
-                entity.getClass().getMethod("setRightInputDown", boolean.class).invoke(entity, false);
-                entity.getClass().getMethod("setSprintInputDown", boolean.class).invoke(entity, false);
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-            }
-            for (MilitaryFormationRecord.FormationMember member : formation.members()) {
-                NpcRecord npc = data.npc(member.npcId()).orElse(null);
-                if (npc == null || npc.entityUuid() == null) continue;
-                Entity npcEntity = level.getEntity(npc.entityUuid());
-                if (npcEntity instanceof NpcEntity n && n.getVehicle() == entity) {
-                    n.stopRiding();
-                }
-            }
+            releaseVehicleControls(formation, level, entity);
         }
     }
 

@@ -45,4 +45,24 @@ class WeaponRangeRegistryTest {
         assertEquals(WeaponRangeRegistry.Category.SHOTGUN, WeaponRangeRegistry.classify(id("m_870")));
         assertEquals(WeaponRangeRegistry.Category.UNKNOWN, WeaponRangeRegistry.classify(ResourceLocation.parse("mod:thing")));
     }
+
+    @Test
+    void inclusiveRangeHelperUsesDocumentedBoundariesForEveryCategory() {
+        for (WeaponRangeRegistry.Category category : WeaponRangeRegistry.Category.values()) {
+            double r = category.maxRangeBlocks();
+            if (Double.isInfinite(r)) {
+                assertTrue(WeaponRangeRegistry.withinEngagementDistanceSqr(1.0e12D, r), "native unlimited " + category);
+                continue;
+            }
+            assertTrue(WeaponRangeRegistry.withinEngagementDistanceSqr((r - 0.01D) * (r - 0.01D), r),
+                    "just inside " + category);
+            assertTrue(WeaponRangeRegistry.withinEngagementDistanceSqr(r * r, r), "exact boundary " + category);
+            assertTrue(!WeaponRangeRegistry.withinEngagementDistanceSqr((r + 0.01D) * (r + 0.01D), r),
+                    "just outside " + category);
+        }
+        assertTrue(!WeaponRangeRegistry.withinEngagementDistanceSqr(Double.NaN, 10.0D));
+        assertEquals(3.0D, WeaponRangeRegistry.maxEngagementRange((net.minecraft.world.item.ItemStack) null));
+        assertEquals(3.0D, WeaponRangeRegistry.Category.MELEE.maxRangeBlocks());
+        assertEquals(100.0D, WeaponRangeRegistry.Category.VEHICLE_MOUNTED.maxRangeBlocks());
+    }
 }

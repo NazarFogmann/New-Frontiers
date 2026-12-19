@@ -40,23 +40,32 @@ public final class NpcFactionTargetGoal extends Goal {
             return false;
         }
         cooldown = 20;
-        if (current != null) {
-            mob.setTarget(null);
-        }
-        LivingEntity found = FactionWarfareService.current()
-                .flatMap(service -> service.detectVisibleHostile(mob)).orElse(null);
-        if (found == null) {
-            var contact = FactionWarfareService.current().flatMap(service -> service.contactForNpc(mob)).orElse(null);
-            if (contact != null && mob.level() instanceof ServerLevel serverLevel) {
-                var entity = serverLevel.getEntity(contact.targetEntityId());
-                if (entity instanceof NpcEntity npc && npc.isAlive()
-                        && FactionCombatRuntime.isValidNpcTarget(mob, npc)
-                        && FactionWarfareService.hasVisualLineOfSight(mob, npc)) {
-                    found = npc;
+        LivingEntity found = null;
+        boolean deferred = false;
+        if (FactionWarfareService.current().isPresent()) {
+            FactionWarfareService service = FactionWarfareService.current().get();
+            var result = service.scanForHostile(mob);
+            if (result.visible()) {
+                found = result.target();
+            } else if (result.deferred()) {
+                deferred = true;
+            } else {
+                var contact = service.contactForNpc(mob).orElse(null);
+                if (contact != null && mob.level() instanceof ServerLevel serverLevel) {
+                    var entity = serverLevel.getEntity(contact.targetEntityId());
+                    if (entity instanceof NpcEntity npc && npc.isAlive()
+                            && FactionCombatRuntime.isValidNpcTarget(mob, npc)
+                            && FactionWarfareService.hasVisualLineOfSight(mob, npc)) {
+                        found = npc;
+                    }
                 }
             }
         }
-        if (found == null) return false;
+        if (found == null) {
+            // Deferred (budget/unknown world data) keeps the current target instead of clearing it.
+            if (!deferred && current != null) mob.setTarget(null);
+            return false;
+        }
         mob.setTarget(found);
         return true;
     }
