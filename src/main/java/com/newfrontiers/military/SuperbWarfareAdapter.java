@@ -128,6 +128,12 @@ public interface SuperbWarfareAdapter {
         return Optional.empty();
     }
 
+    /** Angle alignment dot between the native station aim direction and the target aim point. */
+    default Optional<Double> gunnerAimDot(ServerLevel level, UUID entityId,
+            net.minecraft.world.entity.LivingEntity gunner, net.minecraft.world.phys.Vec3 aimPoint) {
+        return Optional.empty();
+    }
+
     /** Native GunData readiness/ammunition state for a station weapon. */
     default StationState stationState(ServerLevel level, UUID entityId, String weaponName) {
         return StationState.UNAVAILABLE;

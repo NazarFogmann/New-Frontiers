@@ -219,7 +219,6 @@ public final class FactionWarfareService {
             cleanupPendingDeadVehicleControls();
             moveFormations(now);
             updateFormationAwareness(now);
-            updateVehicleGunners(now);
             advanceCampaigns(now);
         } finally {
             long nanos = Math.max(0L, System.nanoTime() - started);
@@ -1727,7 +1726,10 @@ public final class FactionWarfareService {
                 NpcRecord npc = data.npc(member.npcId()).orElse(null);
                 if (npc == null || npc.entityUuid() == null) continue;
                 Entity npcEntity = level.getEntity(npc.entityUuid());
-                if (npcEntity instanceof NpcEntity n && n.getVehicle() == vehicleEntity) n.stopRiding();
+                if (npcEntity instanceof NpcEntity n && n.getVehicle() == vehicleEntity) {
+                    denyGunnerFire(n);
+                    n.stopRiding();
+                }
             }
         }
         Entity first = vehicleEntity.getFirstPassenger();
@@ -1885,6 +1887,22 @@ public final class FactionWarfareService {
             long aimPending, long noTarget, long noGunner, int trackedTargets, String lastDecision) {
     }
 
+    /** Server ticker entry (bounded 5-tick cadence): updates NF AI vehicle gunners. */
+    public void vehicleGunnerTick() {
+        if (!active) return;
+        long now = now();
+        try {
+            updateVehicleGunners(now);
+        } catch (RuntimeException e) {
+            failedTicks++;
+            LOGGER.error("Vehicle gunner tick failed", e);
+        }
+    }
+
+    private static void denyGunnerFire(NpcEntity gunner) {
+        if (gunner != null && gunner.getTarget() != null) gunner.setTarget(null);
+    }
+
     public VehicleGunnerDiagnostics vehicleGunnerDiagnostics() {
         return new VehicleGunnerDiagnostics(vgAimSet, vgFireRequests, vgRangeRejected, vgLosRejected,
                 vgInvalidRejected, vgNotReady, vgUnsupportedStations, vgAimPending, vgNoTarget,
@@ -1968,6 +1986,7 @@ public final class FactionWarfareService {
                 if (target == null) {
                     vgNoTarget++;
                     vgLastDecision = "no_target";
+                    denyGunnerFire(gunner);
                     adapter.setAiGunnerTarget(level, vehicle.entityId(), seat, null);
                     continue;
                 }
@@ -1985,13 +2004,13 @@ public final class FactionWarfareService {
                         WeaponRangeRegistry.vehicleMountedRange())) {
                     vgRangeRejected++;
                     vgLastDecision = "range_rejected:" + vgFormat(Math.sqrt(distanceSq));
-                    vehicleGunnerLastFireRequest.remove(vehicleId);
+                    denyGunnerFire(gunner);
                     continue;
                 }
                 if (visibilityOf(vehicleEntity, target) != LineOfSight.VISIBLE) {
                     vgLosRejected++;
                     vgLastDecision = "los_blocked";
-                    vehicleGunnerLastFireRequest.remove(vehicleId);
+                    denyGunnerFire(gunner);
                     continue;
                 }
                 SuperbWarfareAdapter.StationState state =
@@ -2002,37 +2021,25 @@ public final class FactionWarfareService {
                     vgNotReady++;
                     vgLastDecision = !state.available() ? "station_unavailable"
                             : state.reloading() ? "reloading" : "not_ready";
+                    denyGunnerFire(gunner);
                     continue;
                 }
-                Vec3 origin = adapter.stationShootPos(level, vehicle.entityId(), gunner, weaponName)
-                        .orElseGet(gunner::getEyePosition);
-                Vec3 barrel = adapter.stationShootVec(level, vehicle.entityId(), weaponName).orElse(null);
-                if (barrel == null || barrel.lengthSqr() < 1.0E-8D) {
-                    vgNotReady++;
-                    vgLastDecision = "no_aim_vector";
-                    continue;
-                }
-                Vec3 toTarget = aimPoint.subtract(origin);
-                double alignment = toTarget.lengthSqr() < 1.0E-8D ? 1.0D
-                        : barrel.normalize().dot(toTarget.normalize());
-                if (alignment < 0.985D) {
+                double alignment = adapter.gunnerAimDot(level, vehicle.entityId(), gunner, aimPoint)
+                        .orElse(-2.0D);
+                if (alignment < 0.99D) {
                     vgAimPending++;
                     vgLastDecision = "aiming:" + vgFormat(alignment);
+                    denyGunnerFire(gunner);
                     continue;
                 }
-                long lastRequest = vehicleGunnerLastFireRequest.getOrDefault(vehicleId, Long.MIN_VALUE);
-                if (lastRequest != Long.MIN_VALUE && now - lastRequest < 15L) continue;
-                // AI decision gate passed: request one native SW shot.
-                SuperbWarfareAdapter.FireResult fired = adapter.fireStation(level, vehicle.entityId(),
-                        gunner, weaponName, aimPoint);
-                if (fired.supported() && fired.fired()) {
-                    vgFireRequests++;
-                    vehicleGunnerLastFireRequest.put(vehicleId, now);
-                    vgLastDecision = "fire_requested:" + weaponName;
-                } else {
-                    vgNotReady++;
-                    vgLastDecision = "fire_rejected:" + fired.detail();
-                }
+                // All server-authoritative AI engagement gates passed (target hostility, loaded
+                // chunks, inclusive 100-block range, LOS, native readiness, aim alignment). Assigning
+                // the live Mob target enables Superb Warfare's own native AI gunner firing loop
+                // (baseTick: canShoot + aimed <4deg -> VehicleEntity.vehicleShoot) with native ammo,
+                // reload, projectile and damage; denying clears the target so SW cannot fire.
+                gunner.setTarget(target);
+                vgFireRequests++;
+                vgLastDecision = "engage_allowed:" + weaponName;
             }
         }
     }
@@ -2124,6 +2131,12 @@ public final class FactionWarfareService {
             if (vehicle == null || server == null || adapter == null) return;
             ServerLevel level = server.getLevel(vehicle.dimension());
             if (level == null || !level.isLoaded(vehicle.position())) return;
+            Entity vehicleEntity = level.getEntity(vehicle.entityId());
+            if (vehicleEntity != null) {
+                for (Entity passenger : vehicleEntity.getPassengers()) {
+                    if (passenger instanceof NpcEntity npc) denyGunnerFire(npc);
+                }
+            }
             int seat = adapter.aiGunnerSeatIndex(level, vehicle.entityId());
             if (seat >= 0) adapter.setAiGunnerTarget(level, vehicle.entityId(), seat, null);
         } catch (RuntimeException ignored) {

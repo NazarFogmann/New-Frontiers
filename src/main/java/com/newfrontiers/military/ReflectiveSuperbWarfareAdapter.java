@@ -643,6 +643,33 @@ public final class ReflectiveSuperbWarfareAdapter implements SuperbWarfareAdapte
     }
 
     @Override
+    public Optional<Double> gunnerAimDot(ServerLevel level, UUID entityId,
+            net.minecraft.world.entity.LivingEntity gunner, net.minecraft.world.phys.Vec3 aimPoint) {
+        if (!available || level == null || entityId == null || gunner == null || aimPoint == null) {
+            return Optional.empty();
+        }
+        try {
+            Entity entity = level.getEntity(entityId);
+            if (entity == null || entity.isRemoved() || !isVehicleEntity(entity)) return Optional.empty();
+            Method getPos = method(entity.getClass(), "getShootPos",
+                    net.minecraft.world.entity.Entity.class, float.class);
+            Method getDir = method(entity.getClass(), "getShootDirectionForHud",
+                    net.minecraft.world.entity.Entity.class, float.class);
+            if (getPos == null || getDir == null) return Optional.empty();
+            Object posObj = getPos.invoke(entity, gunner, 1.0F);
+            Object dirObj = getDir.invoke(entity, gunner, 1.0F);
+            if (!(posObj instanceof net.minecraft.world.phys.Vec3 pos)
+                    || !(dirObj instanceof net.minecraft.world.phys.Vec3 dir)) return Optional.empty();
+            net.minecraft.world.phys.Vec3 toTarget = aimPoint.subtract(pos);
+            if (toTarget.lengthSqr() < 1.0E-8D) return Optional.of(1.0D);
+            if (dir.lengthSqr() < 1.0E-8D) return Optional.of(-1.0D);
+            return Optional.of(dir.normalize().dot(toTarget.normalize()));
+        } catch (Throwable e) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
     public StationState stationState(ServerLevel level, UUID entityId, String weaponName) {
         if (!available || level == null || entityId == null || weaponName == null) return StationState.UNAVAILABLE;
         try {

@@ -26,6 +26,11 @@ public final class NpcFactionTargetGoal extends Goal {
         if (mob.getNpcId() == null || !mob.isAlive()) {
             return false;
         }
+        // Seated vehicle passengers (driver/gunner) are controlled by the vehicle gunner
+        // controller; autonomous target goals must not bypass its engagement gates.
+        if (mob.isPassenger()) {
+            return false;
+        }
         LivingEntity current = mob.getTarget();
         if (current != null && !(current instanceof NpcEntity)) {
             // Never clear or override non-NPC targets (mobs, players, caravans); central validation
@@ -72,6 +77,7 @@ public final class NpcFactionTargetGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
+        if (mob.isPassenger()) return false;
         var target = mob.getTarget();
         return target instanceof NpcEntity npc && FactionCombatRuntime.isValidNpcTarget(mob, npc);
     }
@@ -79,7 +85,8 @@ public final class NpcFactionTargetGoal extends Goal {
     @Override
     public void stop() {
         var target = mob.getTarget();
-        if (target instanceof NpcEntity npc && !FactionCombatRuntime.isValidNpcTarget(mob, npc)) {
+        if (mob.isPassenger()
+                || (target instanceof NpcEntity npc && !FactionCombatRuntime.isValidNpcTarget(mob, npc))) {
             mob.setTarget(null);
         }
     }

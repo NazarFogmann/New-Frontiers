@@ -24,6 +24,8 @@ public final class TradeCaravanHostileTargetGoal extends Goal {
     @Override
     public boolean canUse() {
         if (mob.getNpcId() == null || !mob.isAlive()) return false;
+        // Seated vehicle passengers are controlled by the vehicle gunner controller.
+        if (mob.isPassenger()) return false;
         TradeCaravanService service = TradeCaravanService.current().orElse(null);
         if (service == null) return false;
         LivingEntity current = mob.getTarget();
@@ -47,6 +49,7 @@ public final class TradeCaravanHostileTargetGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
+        if (mob.isPassenger()) return false;
         var target = mob.getTarget();
         return target instanceof TradeCaravanEntity caravan
                 && FactionCombatRuntime.isValidCombatTarget(mob, caravan);
@@ -55,8 +58,8 @@ public final class TradeCaravanHostileTargetGoal extends Goal {
     @Override
     public void stop() {
         var target = mob.getTarget();
-        if (target instanceof TradeCaravanEntity caravan
-                && !FactionCombatRuntime.isValidCombatTarget(mob, caravan)) {
+        if (mob.isPassenger() || (target instanceof TradeCaravanEntity caravan
+                && !FactionCombatRuntime.isValidCombatTarget(mob, caravan))) {
             mob.setTarget(null);
         }
     }
