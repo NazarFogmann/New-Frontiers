@@ -269,7 +269,7 @@ public final class VehicleGunnerGameTests {
         }
     }
 
-    @GameTest(template = "gametest_large_empty", batch = "vehicle_gunner", timeoutTicks = 100, required = true)
+    @GameTest(template = "gametest_large_empty", batch = "vehicle_gunner_gate", timeoutTicks = 100, required = true)
     public static void controllerTargetGateIsRevalidatedAtReadAndClearsOnDeath(GameTestHelper helper)
             throws Exception {
         FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
