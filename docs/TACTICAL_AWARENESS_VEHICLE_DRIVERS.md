@@ -1,33 +1,44 @@
 # Generation 3.1 — Tactical Awareness, Weapon Ranges & Native Vehicle Drivers
 
-Status: **PARTIALLY COMPLETE (implementation + automated tests; dedicated-server/client runtime for the new
-features NOT RUN in this pass)**.
+Status: **PARTIALLY COMPLETE**. Automated suites pass and a dedicated-server harness executed
+LOS/range/contact/evidence scenarios. Firing/ammo conservation, vehicle driving, restart persistence,
+FC-04 navigation, scheduler overload fairness and contact expiry were NOT executed on a dedicated
+server in this pass.
 
-## Shared formation awareness
+## Shared formation awareness (implemented)
 
-- Detection radius: **50 blocks** (`FactionWarfareService.DETECTION_RADIUS`), measured center-to-center
-  (observer position to target position); distance is independent of weapon engagement range.
-- Server-authoritative line of sight (`hasVisualLineOfSight`): ray from observer eye position to target
-  head (eye) and torso/center samples via `level.clip` with `ClipContext.Block.COLLIDER` and
-  `ClipContext.Fluid.NONE`. This follows vanilla collision semantics for solid blocks, closed/open doors,
-  glass, leaves, fences, slabs, stairs and terrain. No sound detection; no special material rules.
-- Chunk safety: both observer and target chunks must already be loaded; unloaded chunks are not treated as
-  transparent and are never force-loaded.
-- Formation contacts (`FormationContact`) are stored per formation in memory, capped at 16 contacts per
-  formation, TTL 1200 ticks. A contact stores target entity UUID, last-known block position, original
-  detector UUID, first detected tick and last refreshed tick. Re-detection by any member updates the
-  position/time without duplicating contacts; lost visual contact leaves last-known position unchanged.
-  Contacts are not persisted across restarts (cleared on stop/restart; formations re-acquire visually).
-- Access is scoped to the observer's own active `MilitaryFormationRecord`; contacts are removed when a
-  formation disbands. `ArmoryService.selectTarget` and `NpcFactionTargetGoal` use direct 50-block
-  LOS detection plus shared contact (only when the member has visual LOS to the resolved target); otherwise
-  ranged NPCs navigate toward the contact's last-known position. Detection pass is bounded: at most 64
-  formations and 4 members each per battle pass (every 20 ticks).
+- Detection radius: **50 blocks** center-to-center (`FactionWarfareService.DETECTION_RADIUS`), distance
+  independent of weapon range.
+- Server-authoritative LOS (`FactionWarfareService.visibilityOf` → `VISIBLE` / `BLOCKED` / `UNAVAILABLE`):
+  ray from observer eye to target head (eye) and torso/body-center samples. Each ray:
+  - requires every chunk crossed by the ray to be loaded (`chunksLoadedForLine`; unloaded world data
+    returns `UNAVAILABLE`, never transparent and never force-loaded);
+  - treats any block position on the ray containing a closed `DoorBlock` as blocking (the upper door half
+    has no collision shape, so collider-only clipping would see through closed doors at head height);
+  - clips with `ClipContext.Block.COLLIDER` / `Fluid.NONE` (vanilla collision: solid blocks, glass, leaves,
+    fences, slabs, terrain; partial blocks leave head/torso visible).
+- **Scheduler** (`FactionWarfareService.scanForHostile`): single authoritative visibility entry point.
+  `VisibilityResult` is tri-state (`VISIBLE` with target, `NO_CONTACT`, `DEFERRED` for unavailable world
+  data, `UNAVAILABLE` when observer/chunk unavailable) so budget or unloaded world data is never
+  converted into a positive or negative detection. Per server tick: per-observer cache (dedupe),
+  global scan budget `visibilityScanBudgetPerTick` (64 default), diagnostics via
+  `visibilityDiagnostics()` (queued/scans/deferred/cache hits/totals/budget exhausted/cached observers).
+  Formation pass (`updateFormationAwareness`) rotates a fair cursor over active formations with a
+  64-formation/4-member budget per battle pass. `ArmoryService.acquireTarget` and
+  `NpcFactionTargetGoal` call `scanForHostile`/shared contact and never run their own entity scans.
+  (`ArmoryService` previously had a standalone `selectTarget` 50-block entity scan; removed.)
+- **Contacts** (`FormationContact`): in-memory per formation, cap 16, TTL 1200 ticks; fields target
+  UUID, last-known block position, original detector UUID, detected/updated ticks. Refreshed without
+  duplicates; last-known position retained after LOS loss (no continuous tracking). Removed on disband
+  and cleared on `stop()`/restart. **Deterministic selection** (`contactForNpc` /
+  `prioritizedContactsForFormation`): live/valid target first, then most recently refreshed, then lowest
+  target UUID (explicit comparator, not map iteration order).
 
-## Centralized weapon engagement ranges
+## Centralized weapon engagement ranges (implemented)
 
-`WeaponRangeRegistry` is the single authoritative catalogue; distances are blocks from shooter eye to
-target body center at the firing decision. Categories/limits:
+`WeaponRangeRegistry` is the single catalogue. **Distance convention:** squared distance from shooter eye
+position to target body center (`position + (0, max(0.1, bbHeight/2), 0)`), `engagementDistanceSqr`;
+boundary is inclusive (`withinEngagementDistanceSqr`: `distanceSqr <= maxRange^2`, no additive tolerance).
 
 | Category | Max blocks | Known IDs |
 |---|---:|---|
@@ -41,64 +52,99 @@ target body center at the firing decision. Categories/limits:
 | SNIPER | 40 | awm, svd, k_98, m_98b, mosin_nagant, ntw_20, hunting_rifle |
 | ROCKET | 40 | rpg, javelin, igla_9k38 (fallback rpg/rocket/launcher names) |
 | EXPLOSIVE | 40 | m_79 |
-| VEHICLE_MOUNTED | 100 | vehicle weapon API (`vehicleMountedRange`) |
-| MORTAR | native infinity | mortar (native SW range preserved) |
-| MELEE | 3 | swords (iron/wooden/stone/diamond/netherite) |
-| UNKNOWN | 10 | conservative fallback; never 100 |
+| VEHICLE_MOUNTED | 100 | constant only; **no production caller/interception** (native SW vehicle weapon path not intercepted) |
+| MORTAR | native infinity | mortar (native SW range preserved via `MilitarySupportService.fireMortar`) |
+| MELEE | 3 | iron/wooden/stone/diamond/netherite swords (also empty hand) |
+| UNKNOWN | 10 | conservative fallback, never 100 |
 
-Enforcement: `ArmoryService.tickFirearm` reads the actual main-hand weapon ID and computes max range
-before ammo checks or `SuperbWarfareGunBridge.shoot`; distance > max navigates and sets
-`armoryLastFireResult="out_of_range"` without consuming ammo. Crossbow uses 20 blocks; melee 3 blocks.
-Valid native SW firing/reload/ammo/projectile behavior is unchanged inside range. Mortars continue to use
-native SW firing through `MilitarySupportService.fireMortar` (no infantry cap).
+Enforcement: `ArmoryService.tickFirearm` and `tickMelee` both gate on
+`WeaponRangeRegistry.withinEngagementRange(npc, target, weapon)`. Bows/crossbows are ranged paths
+(`tickMelee` fires arrows for both; 20-block range from registry); melee swords 3 blocks.
+In `tickFirearm` the native `SuperbWarfareGunBridge.tick/shouldStartReloading/startReload/shouldStartBolt/
+startBolt` calls were moved **after** target/range/LOS validation, so out-of-range or blocked shots do not
+advance native firing/reload/bolt state or consume ammunition; rejected shots set
+`armoryLastFireResult="out_of_range"`.
 
-## Native NPC vehicle drivers
+## Native NPC vehicle drivers (implemented, runtime-unverified)
 
-- `FactionWarfareService.moveFormations` selects a real living formation member NPC as driver and seats it
-  in the real SW vehicle (`startRiding`, then native `changeSeat(entity, 0)` when available). It verifies
-  the NPC is `getFirstPassenger()` before applying control; no duplicate driver is created per tick.
-- Control uses SW-native vehicle state setters via reflection: `setForwardInputDown`, `setBackInputDown`,
-  `setLeftInputDown`, `setRightInputDown`, `setSprintInputDown` (based on yaw error / distance to target).
-  No delta movement, teleport, coordinate snap, or virtual mirror is used.
-- Driver is identified by membership in the formation's persistent member list; riding relationship is
-  saved by vanilla entity passenger persistence. Unloaded chunks are skipped; dead/missing drivers are not
-  replaced until another living formation member is available. No new schema field added.
-- Known SW requirement: engine power is active only when `getFirstPassenger()` is non-null; actual runtime
-  movement/turning/persistence for the NPC driver has NOT yet been verified on a dedicated server in this
-  pass. This feature must be treated as **implemented but runtime-unverified** until TA-06/TA-07 run.
+- `FactionWarfareService.moveFormations` selects a living formation member `NpcEntity`, seats it in the
+  real SW vehicle (`startRiding` + native `changeSeat(entity, 0)`), requires `getFirstPassenger() ==
+  driver`, then drives with native SW input setters (`setForwardInputDown`, `setBackInputDown`,
+  `setLeftInputDown`, `setRightInputDown`, `setSprintInputDown`) based on distance/yaw; no teleport or
+  raw delta movement. Mounted NPCs skip infantry navigation (`moveFormations`) and Armory AI
+  (`ArmoryService` skips `isPassenger`).
+- Lifecycle: disband/`stop()` release controls and dismount formation drivers
+  (`releaseVehicleControls`/`zeroVehicleInputs`); dead/orphaned first passengers are dismounted before seat
+  selection; dead formation members are dismounted in `reconcileFormationCasualties`; dead/decommissioned
+  vehicles release controls. Bounded stuck recovery: no ≥0.5-block progress over 60 ticks → inputs zeroed
+  and retry blocked 100 ticks.
+- **Not runtime-verified**: real engine activation, movement, steering, stopping, restart recovery,
+  driver death/vehicle destruction on a dedicated server. No TA-07/TA-08/TA-09 runtime evidence exists.
 
-## Generation 3.1 reliability findings
+## Reliability fixes in this pass
 
-- **Caravan GameTest**: failure "temporary escort inflated permanent settlement population" traced to
-  `NpcService.delete` skipping settlement population reconciliation for temporary escorts (non-residents).
-  Fixed by always calling `syncSettlementPopulation` after NPC deletion (covers escorts too). Final fresh
-  GameTests 90/90 passed once (earlier flaky failure not observed in final run).
-- **battleEvidence isolation**: removed the participant-empty fallback; evidence now returns 0 when the
-  campaign/battle has no concrete participant entity UUIDs, so unrelated cross-faction engagements cannot
-  satisfy victory. Runtime adversarial stale-evidence evidence from prior closure remains valid.
-- **FC-02 ammo restart persistence**: not rerun on this candidate (prior closure raw evidence exists for
-  M4 loaded=10 after restart; new reload raw monitor exists from previous mission).
-- **FC-04 navigation/visual**: still PARTIAL (obstacle wall route observed; uneven-mound traversal and
-  matching screenshot not proven; previous screenshot rejected as fixture evidence).
-- **Vehicle BR-08/FC-21**: previously BLOCKED for lack of native driverless control; this mission adds a
-  real seated NPC driver path, but native driving is not yet runtime-verified.
+- **GameTest flake root cause** (`armoryloadoutdeathrecoveryammodropandmoneyconservation`): death position
+  `(10,2,10)` relative could fall in an adjacent chunk that is not loaded/ticking; ammo drops are
+  legitimately deferred until the death chunk loads (`spawnAmmoDrops` checks `level.isLoaded`), so the
+  synchronous assertion failed. Fixture now places the death cell inside the loaded GameTest chunk
+  (`(origin & ~15) + 12`); product deferral behavior unchanged. Fresh GameTests passed 90/90 twice
+  (including the same test).
+- **battleEvidence**: participant-empty fallback removed; returns 0 when no concrete participant entity
+  UUID is attributable to the campaign; `battleEvidenceCount` exposed for diagnostics/harness.
+- **NpcService.delete**: population reconciliation runs only when the settlement still exists and the data
+  is writable, and failure is logged instead of leaving a post-deletion exception path.
+- **NpcService.startRiding / vehicle cleanup** as above.
 
-## Automated verification
+## Dedicated-server autonomous harness
 
-- JUnit: 954/954 tests, 150 suites, 0 failures/errors/skipped (includes WeaponRangeRegistryTest and
-  CaptureFaultInjectionTest).
-- GameTests: 90/90 required passed in fresh worktree at `095fa1d` (includes new
-  TacticalAwarenessGameTests visibility/LOS/radius test).
-- Build success; dev/release licensing 0 errors/0 warnings.
-- JAR: `newfrontiers-0.1.0.jar`, 3,389,490 bytes, 1,067 entries, SHA-256
-  `5C20D77AE9195D56DF274962C4A9AD04894C76116761D82195233E13CE3D9C0C`.
+`/newfrontiers tactical <los|range|contacts|evidence|swtypes>` in
+`com.newfrontiers.core.commands.TacticalHarnessCommands`; disabled unless `NF_TACTICAL_HARNESS=1`
+(or `-Dnewfrontiers.tacticalHarness=1`) **and** command permission level 4. Fixtures are built inside
+the disposable server world (temporary settlements, conflict, NPC records/entities, formation records,
+blocks, ArmorStands) and cleaned up after each scenario. Fixture chunk tickets are used only to make
+test chunks entity-ticking for the scenario (equivalent to a player keeping them loaded) and released
+in `finally`; production LOS never force-loads.
 
-## Not verified / limitations
+Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD `06cffb0`:
 
-- Dedicated-server runtime for shared awareness, LOS walls/partitions, range boundaries (pistol 10, rifle 20,
-  sniper 40, RPG 40, vehicle 100), vehicle driver movement/turning/restart/destruction, FC-02 restart,
-  FC-04 new fixture, and client screenshots was NOT executed this pass. New GameTest only covers basic
-  LOS wall/opening/radius; shared contact behavior and weapon gate runtime are unit/source-verified only.
-- Shared contacts are in-memory (reset on restart), per documented policy.
-- Vehicle driver runtime may require additional SW seat/input compatibility work if native inputs do not
-  respond for non-player passengers.
+- `TA-LOS` 13/13 PASS: open, stone wall, glass, leaves, closed door (real lower/upper halves, EAST facing,
+  shaped collision), open door, fence partial, slab partial, radius 50 allowed / 50.1 rejected, unloaded
+  target UNAVAILABLE, ray-data loaded/unloaded.
+- `TA-RANGE` 23/23 PASS: full catalogue dump (47 IDs) and pure boundary policy for every category
+  (mortar unlimited), unknown fallback 10, mortar Infinity, eye-to-center reference equality, entity
+  inside/exact(1e-5)/outside for glock_17, m_4, awm, rpg, crossbow, stone_sword (see caveat below).
+- `TA-CONTACTS` 13/13 PASS: spawn real NPCs, nearest direct detection, 1 deduped contact, detector UUID,
+  cache-hit dedupe, shared contact for a member 150 blocks away (same entity-ticking chunk, vertical
+  offset), non-omniscience (150-block member scan returns NO_CONTACT), deterministic contact priority,
+  ordered list, cap <= 16, formation isolation, diagnostics budget respected.
+- `TA-EVIDENCE` 2/2 PASS: empty participant campaign ignores unrelated cross-faction engagement (0),
+  participant-attributed engagement counts (1).
+- `TA-14` Caravan regression: covered by GameTests (90/90 incl.
+  `physicalcaravantravelsdeliversrealcargoandsettlespaymentexactlyonce`, repeated runs).
+- **Not executed on dedicated server**: TA-05/TA-06/TA-11 actual SW firing/ammo/reload (out-of-range shot
+  rejection runtime), TA-07/TA-08/TA-09 vehicle driver/seating/movement/restart, TA-10 FC-04 navigation
+  fixture, TA-12 scheduler overload/fairness beyond harness budget assertion, contact expiry runtime.
+- **Harness caveat discovered during execution**: the `TA-RANGE` entity "exact boundary" check uses a
+  1e-5-block epsilon inside the boundary because exact squared-distance equality is not bit-reproducible
+  for 40-block positions in double precision; pure `withinEngagementDistanceSqr` unit tests cover the
+  exact inclusive boundary.
+
+## Verification (final HEAD `06cffb0`)
+
+- JUnit: **955/955** tests, 150 suites, 0 failures/errors/skipped.
+- GameTests: **90/90** required passed in fresh isolated worktree (`e73c39a`/`b24e326`/`06cffb0` runs).
+- Build successful; dev/release licensing 0 errors / 0 warnings.
+- JAR: `build/libs/newfrontiers-0.1.0.jar`, 3,419,786 bytes, 1,076 entries, SHA-256
+  `179C03D51236C28D628F08E8232EF0F3ABEC957B4BE4C96B0A34BF60F215B7E0`.
+- Evidence: `build/runtime-evidence/generation_3_1_autonomous_tactical_closure/`.
+
+## Limitations / remaining work
+
+- Dedicated-server firing/ammo/reload side-effect runtime proof, vehicle driver movement/turning/
+  persistence/destruction runtime proof, FC-04 navigation fixture runtime proof, scheduler overload
+  fairness test with more formations than a pass budget, contact expiry (1200-tick TTL), and FC-02
+  restart rerun are NOT executed on the final candidate.
+- VEHICLE_MOUNTED 100-block range has no interception point in the native SW vehicle weapon path; it is
+  a registry constant only and is NOT enforced.
+- The periodic `suspensionbridgebuildsandnpcnavigatesacross` GameTest failed once in an earlier round
+  ("NPC pathfinding stalled across suspension bridge") and passed on reruns; not root-caused.
