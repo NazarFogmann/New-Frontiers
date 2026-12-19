@@ -71,7 +71,41 @@ public final class TacticalHarnessCommands {
                 .then(Commands.literal("range").executes(TacticalHarnessCommands::runRange))
                 .then(Commands.literal("contacts").executes(TacticalHarnessCommands::runContacts))
                 .then(Commands.literal("evidence").executes(TacticalHarnessCommands::runEvidence))
-                .then(Commands.literal("swtypes").executes(TacticalHarnessCommands::runSwTypes));
+                .then(Commands.literal("swtypes").executes(TacticalHarnessCommands::runSwTypes))
+                .then(Commands.literal("fire").executes(TacticalHarnessCommands::runFireAsync))
+                .then(Commands.literal("scheduler").executes(TacticalHarnessCommands::runSchedulerAsync))
+                .then(Commands.literal("status").executes(TacticalHarnessCommands::runStatus))
+                .then(Commands.literal("reset").executes(TacticalHarnessCommands::runReset));
+    }
+
+    private static int runFireAsync(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        TacticalHarnessRuntime.startFire(source);
+        source.sendSuccess(() -> Component.literal("[NFH] TA-FIRE started; poll 'newfrontiers tactical status'"), false);
+        return 1;
+    }
+
+    private static int runSchedulerAsync(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        TacticalHarnessRuntime.startScheduler(source);
+        source.sendSuccess(() -> Component.literal("[NFH] TA-SCHED started; poll 'newfrontiers tactical status'"), false);
+        return 1;
+    }
+
+    private static int runStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        for (String line : TacticalHarnessRuntime.statusText().split("\n")) {
+            final String out = line;
+            source.sendSuccess(() -> Component.literal("[NFH] " + out), false);
+        }
+        return 1;
+    }
+
+    private static int runReset(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        TacticalHarnessRuntime.reset();
+        source.sendSuccess(() -> Component.literal("[NFH] async harness state reset"), false);
+        return 1;
     }
 
     private static final class Report {
