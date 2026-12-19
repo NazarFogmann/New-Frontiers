@@ -194,3 +194,13 @@ Scheduler/vehicle/range harness extended with tick-driven async scenarios (`Tact
   Requires mixin into external Kotlin `VehicleEntity`; not implemented. Explicit scope exclusion: not enforced.
 - Still not executed on dedicated server: physical NPC vehicle driver movement/lifecycle/restart (TA-07/08/09),
   FC-04 navigation fixture (TA-10), genuine restart persistence (TA-09/TA-11/FC-02).
+
+
+### QA P2 harness-truthfulness remediation (code HEAD `5ffd107`)
+
+Independent QA on `9721bf7` found no P0/P1 but flagged weak harness assertions and cleanup/docs defects; all were addressed:
+- Genuine main-formation contact created before candidates moved away (`main_contact_created` PASS size=1), so both cap and main formation expiry checks are non-vacuous.
+- Wall LOS check: wall placed and ammo baseline captured in the same tick; targets kept alive (5000 max health) and wall_blocks_* now require `no line of sight / moving` plus unchanged ammo (all 4 PASS).
+- TA-SCHED strictness: UNAVAILABLE excluded from scanned observers and asserted zero; cache dedupe requires `cacheHitsThisTick >= 10` every tick; budget check uses diagnostics budget.
+- TA-FIRE releases forced fixture chunks; busy/reset commands refuse while a scenario is running; docs/results counts corrected (JAR 1,079 entries).
+- Re-verified at `5ffd107`: TA-FIRE 20/20 PASS, TA-SCHED 27/27 PASS on dedicated server; JUnit 955/955 (150 suites), GameTests 90/90 fresh, licensing 0/0; JAR 3,445,520 bytes, SHA-256 `42105677848484C5DA78035A7EC2DB9A018344DEC3B8B1616A446C91772866D1`.
