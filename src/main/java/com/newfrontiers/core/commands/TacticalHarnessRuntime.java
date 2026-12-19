@@ -209,7 +209,15 @@ public final class TacticalHarnessRuntime {
                 target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(500.0D);
                 target.setHealth(500.0F);
             }
-            ArmoryRecords.LoadoutRecord loadout = armory.ensureLoadout(lane.gunnerId, lane.role);
+            ArmoryRecords.LoadoutRecord loadout;
+            try {
+                loadout = armory.ensureLoadout(lane.gunnerId, lane.role);
+            } catch (Exception e) {
+                record("TA-FIRE", "loadout_retry_" + lane.name, false, "loadout issued",
+                        e.getClass().getSimpleName() + ": " + e.getMessage());
+                unresolved = true;
+                continue;
+            }
             armory.hydrateEntity(gunner, loadout);
             gunner.moveTo(2.5D, 120.0D, lane.z + 0.5D, 0.0F, 0.0F);
             target.moveTo(2.5D + lane.outRange, 120.0D, lane.z + 0.5D, 0.0F, 0.0F);
