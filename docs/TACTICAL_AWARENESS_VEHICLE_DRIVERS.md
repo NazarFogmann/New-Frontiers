@@ -90,8 +90,8 @@ native SW firing through `MilitarySupportService.fireMortar` (no infantry cap).
 - GameTests: 90/90 required passed in fresh worktree at `095fa1d` (includes new
   TacticalAwarenessGameTests visibility/LOS/radius test).
 - Build success; dev/release licensing 0 errors/0 warnings.
-- JAR: `newfrontiers-0.1.0.jar`, 3,389,044 bytes, 1,067 entries, SHA-256
-  `6CE81B343D6924A04BBB362D5328777386EF8A40CCF3E729FCDFD311B659A4E8`.
+- JAR: `newfrontiers-0.1.0.jar`, 3,389,490 bytes, 1,067 entries, SHA-256
+  `5C20D77AE9195D56DF274962C4A9AD04894C76116761D82195233E13CE3D9C0C`.
 
 ## Not verified / limitations
 
