@@ -62,6 +62,8 @@ public final class TacticalAwarenessGameTests {
             return;
         }
         // Detection radius is 50 blocks, independent of weapon range.
+        target.moveTo(base.getX() + 49.5, base.getY(), base.getZ() + 0.5, 0F, 0F);
+        level.getChunkAt(target.blockPosition()); // GameTest harness chunk preparation only
         target.moveTo(base.getX() + 50.5, base.getY(), base.getZ() + 0.5, 0F, 0F);
         if (FactionWarfareService.withinDetectionRadiusAndVisible(observer, target, 50.0)) {
             helper.fail("target beyond 50-block detection radius was detected");
