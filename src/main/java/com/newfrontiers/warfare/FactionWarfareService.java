@@ -1418,7 +1418,14 @@ public final class FactionWarfareService {
                         oldest = e;
                     }
                 }
-                if (oldest != null) map.remove(oldest.getKey());
+                if (oldest != null) {
+                    // If the incoming contact ties the oldest tick and has a lower UUID, it is the
+                    // lower-priority entry itself; reject it instead of evicting a higher UUID.
+                    if (oldest.getValue().updatedTick() == now && targetId.compareTo(oldest.getKey()) < 0) {
+                        return;
+                    }
+                    map.remove(oldest.getKey());
+                }
             }
         }
         if (existing == null && map.size() >= MAX_CONTACTS_PER_FORMATION) return;
