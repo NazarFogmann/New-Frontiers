@@ -1269,6 +1269,11 @@ public final class TacticalHarnessExtra {
                             + phaseState.reloading() + "/" + phaseState.loadedAmmo() + "/" + phaseState.backupAmmo()
                             + " last=" + before.diag.lastDecision());
             double actualDistance = Math.sqrt(WeaponRangeRegistry.engagementDistanceSqr(ctx.gunner, ctx.target));
+            if ("at_50".equals(name)) {
+                gunnerProbePeak = 0;
+                gunnerProbeSample = "";
+                after(source, 4, () -> probeGunnerProjectiles(source, ctx, 0, 0));
+            }
             after(source, 100, () -> {
                 GunnerSnap after = snapGunner(ctx);
                 long fireDelta = after.diag.fireRequests() - before.diag.fireRequests();
@@ -1301,6 +1306,40 @@ public final class TacticalHarnessExtra {
                 after(source, 2, () -> runGunnerPhase(source, ctx));
             });
         });
+    }
+
+    private static int gunnerProbePeak;
+    private static String gunnerProbeSample = "";
+
+    private static void probeGunnerProjectiles(CommandSourceStack source, GunnerCtx ctx, int step, int ignoredPeak) {
+        if (ctx.target == null || !ctx.target.isAlive()) return;
+        try {
+            var list = ctx.level.getEntitiesOfClass(net.minecraft.world.entity.projectile.Projectile.class,
+                    ctx.target.getBoundingBox().inflate(140.0D), p -> p.isAlive());
+            int count = list.size();
+            if (count > gunnerProbePeak) gunnerProbePeak = count;
+            if (count > 0 && !gunnerProbeSample.isEmpty()) {
+                // retain first captured sample for this probe window
+            } else if (count > 0) {
+                var p = list.getFirst();
+                var owner = p.getOwner();
+                gunnerProbeSample = "pos=" + p.position() + " owner="
+                        + (owner == null ? "null" : owner.getClass().getSimpleName()) + " vel="
+                        + p.getDeltaMovement() + " type=" + p.getType();
+            }
+            if (step == 0 || step == 4 || step == 20) {
+                record("TA-GUNNER", "projectile_probe_" + step, true, "diagnostic",
+                        "count=" + count + " peak=" + gunnerProbePeak + " targetHealth=" + ctx.target.getHealth()
+                                + " sample=" + gunnerProbeSample + " gunnerBloc="
+                                + FactionCombatRuntime.blocOf(ctx.gunner) + " targetBloc="
+                                + FactionCombatRuntime.blocOf(ctx.target));
+            }
+        } catch (Throwable ignored) {
+        }
+        if (step < 90) {
+            final int next = step + 2;
+            after(source, 2, () -> probeGunnerProjectiles(source, ctx, next, 0));
+        }
     }
 
     private static void runGunnerFriendlyNeutral(CommandSourceStack source, GunnerCtx ctx) {
