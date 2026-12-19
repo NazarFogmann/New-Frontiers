@@ -210,6 +210,13 @@ public final class FactionWarfareService {
         }
     }
 
+    private boolean hasOtherActiveWar(ResourceLocation a, ResourceLocation b, UUID excludedWarId) {
+        return data.wars().stream().anyMatch(w -> !w.id().equals(excludedWarId)
+                && (w.status() == WarRecord.WarStatus.ACTIVE || w.status() == WarRecord.WarStatus.DECLARED)
+                && ((w.aggressorFaction().equals(a) && w.defenderFaction().equals(b))
+                        || (w.aggressorFaction().equals(b) && w.defenderFaction().equals(a))));
+    }
+
     private boolean hasActiveWar(ResourceLocation a, ResourceLocation b) {
         return data.wars().stream().anyMatch(w ->
                 (w.status() == WarRecord.WarStatus.ACTIVE || w.status() == WarRecord.WarStatus.DECLARED)
@@ -1217,8 +1224,10 @@ public final class FactionWarfareService {
                 ensureFactionRelation(war.aggressorFaction(), war.defenderFaction(),
                         FactionRelationRecord.RelationState.NEUTRAL, completed ? 0 : -20, war.id(), now,
                         completed ? "peace after objectives" : "war ended without objectives");
-                closeConflict(war.aggressorFaction(), war.defenderFaction(),
-                        com.newfrontiers.diplomacy.ConflictStatus.RESOLVED, "war concluded");
+                if (!hasOtherActiveWar(war.aggressorFaction(), war.defenderFaction(), war.id())) {
+                    closeConflict(war.aggressorFaction(), war.defenderFaction(),
+                            com.newfrontiers.diplomacy.ConflictStatus.RESOLVED, "war concluded");
+                }
             } catch (SettlementDataException ignored) {
             }
         }
@@ -1228,6 +1237,9 @@ public final class FactionWarfareService {
             WarRecord.WarCause cause, long now) throws SettlementDataException {
         if (attacker == null || defender == null || attacker.equals(defender)) {
             throw new SettlementDataException("invalid war factions");
+        }
+        if (hasActiveWar(attacker, defender)) {
+            throw new SettlementDataException("an active war already exists between " + attacker + " and " + defender);
         }
         SettlementRecord source = nearestFriendlySettlement(attacker, data.settlements().stream()
                 .filter(s -> defender.toString().equals(s.blocId())).findFirst().orElse(null));
@@ -1286,8 +1298,10 @@ public final class FactionWarfareService {
         });
         ensureFactionRelation(war.aggressorFaction(), war.defenderFaction(),
                 FactionRelationRecord.RelationState.CEASEFIRE, -25, war.id(), now, "ceasefire");
-        closeConflict(war.aggressorFaction(), war.defenderFaction(),
-                com.newfrontiers.diplomacy.ConflictStatus.CEASEFIRE, "ceasefire");
+        if (!hasOtherActiveWar(war.aggressorFaction(), war.defenderFaction(), war.id())) {
+            closeConflict(war.aggressorFaction(), war.defenderFaction(),
+                    com.newfrontiers.diplomacy.ConflictStatus.CEASEFIRE, "ceasefire");
+        }
     }
 
     public void peace(UUID warId, long now) throws SettlementDataException {
@@ -1307,8 +1321,10 @@ public final class FactionWarfareService {
         });
         ensureFactionRelation(war.aggressorFaction(), war.defenderFaction(),
                 FactionRelationRecord.RelationState.NEUTRAL, 0, war.id(), now, "peace");
-        closeConflict(war.aggressorFaction(), war.defenderFaction(),
-                com.newfrontiers.diplomacy.ConflictStatus.RESOLVED, "peace");
+        if (!hasOtherActiveWar(war.aggressorFaction(), war.defenderFaction(), war.id())) {
+            closeConflict(war.aggressorFaction(), war.defenderFaction(),
+                    com.newfrontiers.diplomacy.ConflictStatus.RESOLVED, "peace");
+        }
     }
 
     public void prepareSettlementDeletion(UUID settlementId) throws SettlementDataException {
@@ -1345,8 +1361,10 @@ public final class FactionWarfareService {
                     data.updateWar(new WarRecord(war.id(), war.aggressorFaction(), war.defenderFaction(),
                             war.cause(), WarRecord.WarStatus.ENDED, war.startTick(), now(),
                             war.campaignIds(), "STRATEGIC_DEFEAT", now(), "target settlement deleted"));
-                    closeConflict(war.aggressorFaction(), war.defenderFaction(),
-                            com.newfrontiers.diplomacy.ConflictStatus.RESOLVED, "target settlement deleted");
+                    if (!hasOtherActiveWar(war.aggressorFaction(), war.defenderFaction(), war.id())) {
+                        closeConflict(war.aggressorFaction(), war.defenderFaction(),
+                                com.newfrontiers.diplomacy.ConflictStatus.RESOLVED, "target settlement deleted");
+                    }
                 } catch (SettlementDataException ignored) {
                 }
             }

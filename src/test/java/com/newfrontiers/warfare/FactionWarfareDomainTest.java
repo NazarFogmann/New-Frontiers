@@ -107,6 +107,24 @@ class FactionWarfareDomainTest {
     }
 
     @Test
+    void duplicateAdminWarDeclarationIsRejected() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        data.add(new SettlementRecord(UUID.randomUUID(), "A", "newfrontiers:north_american", NWU,
+                Level.OVERWORLD, new BlockPos(0, 64, 0), SettlementStage.CAMP, 1, 1L));
+        data.add(new SettlementRecord(UUID.randomUUID(), "B", "newfrontiers:chinese", ECL,
+                Level.OVERWORLD, new BlockPos(60, 64, 0), SettlementStage.CAMP, 1, 1L));
+        FactionWarfareService service = new FactionWarfareService(data, null, null).withClock(() -> 10L);
+        service.declareWarAdmin(ResourceLocation.parse(NWU), ResourceLocation.parse(ECL),
+                WarRecord.WarCause.ADMINISTRATIVE, 10L);
+        assertEquals(1, data.wars().size());
+        assertEquals(1, data.campaigns().size());
+        assertThrows(SettlementDataException.class, () -> service.declareWarAdmin(
+                ResourceLocation.parse(NWU), ResourceLocation.parse(ECL),
+                WarRecord.WarCause.ADMINISTRATIVE, 11L));
+        assertEquals(1, data.wars().size(), "duplicate admin war must not create a second active war");
+    }
+
+    @Test
     void battleEvidenceRequiresAttributedCrossFactionCombat() {
         String a = NWU;
         String b = ECL;
