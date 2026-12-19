@@ -181,8 +181,12 @@ public final class TacticalHarnessCommands {
             BlockState openDoor = closedDoor.setValue(DoorBlock.OPEN, true);
             level.setBlock(origin.offset(5, 0, 0), closedDoor, 2);
             level.setBlock(origin.offset(5, 1, 0), closedDoor, 2);
+            var doorRead = level.getBlockState(origin.offset(5, 0, 0));
+            var doorShape = doorRead.getCollisionShape(level, origin.offset(5, 0, 0));
             report.check("closed_door", FactionWarfareService.visibilityOf(observer, target)
-                    == FactionWarfareService.LineOfSight.BLOCKED, "BLOCKED",
+                    == FactionWarfareService.LineOfSight.BLOCKED,
+                    "BLOCKED [state=" + doorRead + " shapeEmpty=" + doorShape.isEmpty() + " bounds="
+                            + doorShape.bounds() + "]",
                     String.valueOf(FactionWarfareService.visibilityOf(observer, target)));
             level.setBlock(origin.offset(5, 0, 0), openDoor, 2);
             level.setBlock(origin.offset(5, 1, 0), openDoor, 2);
@@ -405,7 +409,10 @@ public final class TacticalHarnessCommands {
                                 .append("; ");
                     }
                 }
-                detail.append("loadedNpcCount=").append(loadedNpcs);
+                detail.append("loadedNpcCount=").append(loadedNpcs)
+                        .append(" farLoaded=").append(level.isLoaded(far))
+                        .append(" farEntityTicking=").append(level.isPositionEntityTicking(far))
+                        .append(" baseEntityTicking=").append(level.isPositionEntityTicking(base));
                 report.check("entities", false, "all entities present", "missing " + detail);
                 return finish(report);
             }
