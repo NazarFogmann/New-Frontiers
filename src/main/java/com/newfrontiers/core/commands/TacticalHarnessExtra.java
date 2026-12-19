@@ -944,8 +944,23 @@ public final class TacticalHarnessExtra {
             level.getChunkAt(new BlockPos(cx << 4, gy, 40));
             level.setChunkForced(cx, 2, true);
         }
+        for (int cz = 0; cz <= 10; cz++) {
+            for (int cx = 0; cx <= 1; cx++) {
+                level.getChunkAt(new BlockPos(cx << 4, gy, cz << 4));
+                level.setChunkForced(cx, cz, true);
+            }
+        }
         for (int x = 0; x <= 140; x++) {
             for (int z = 32; z <= 47; z++) {
+                level.setBlock(new BlockPos(x, gy - 1, z), Blocks.STONE.defaultBlockState(), 2);
+                for (int y = gy; y <= gy + 10; y++) {
+                    level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                }
+            }
+        }
+        // +Z north-south secondary corridor for the manual direct-native-fire isolation phase.
+        for (int x = 0; x <= 20; x++) {
+            for (int z = 0; z <= 170; z++) {
                 level.setBlock(new BlockPos(x, gy - 1, z), Blocks.STONE.defaultBlockState(), 2);
                 for (int y = gy; y <= gy + 10; y++) {
                     level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
@@ -1397,7 +1412,21 @@ public final class TacticalHarnessExtra {
         FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
         SuperbWarfareAdapter adapter = gunnerAdapter();
         if (warfare == null || adapter == null) return;
-        placeGunnerTarget(ctx, 120.0D, true);
+        // The direct native vehicleShoot(LivingEntity, weaponName, targetPos) path uses the
+        // seat-weapon string direction; place the target 120 blocks along that native direction
+        // (beyond the 100-block AI decision cap) with the observer off the firing line.
+        Vec3 stationPos = adapter.stationShootPos(ctx.level, ctx.vehicleEntityId, ctx.gunner, ctx.weaponName)
+                .orElseGet(ctx.gunner::getEyePosition);
+        Vec3 stationDir = adapter.stationShootVec(ctx.level, ctx.vehicleEntityId, ctx.weaponName)
+                .orElse(new Vec3(0.0D, 0.0D, 1.0D)).normalize();
+        Vec3 manualTargetPos = stationPos.add(stationDir.scale(120.0D));
+        Vec3 manualPerp = new Vec3(-stationDir.z, 0.0D, stationDir.x).normalize();
+        ctx.target.setHealth(ctx.target.getMaxHealth());
+        ctx.target.moveTo(manualTargetPos.x, ctx.groundY, manualTargetPos.z, 0.0F, 0.0F);
+        if (ctx.observer != null) {
+            Vec3 observerPos = manualTargetPos.subtract(stationDir.scale(4.0D)).add(manualPerp.scale(8.0D));
+            ctx.observer.moveTo(observerPos.x, ctx.groundY, observerPos.z, 0.0F, 0.0F);
+        }
         after(source, 50, () -> {
             GunnerSnap before = snapGunner(ctx);
             ctx.sawFireRequestsAtManual = before.diag.fireRequests();
@@ -1407,7 +1436,7 @@ public final class TacticalHarnessExtra {
             int directCalls = 0;
             boolean directSupported = true;
             String directDetail = "";
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 12; i++) {
                 SuperbWarfareAdapter.FireResult direct = adapter.fireStation(ctx.level, ctx.vehicleEntityId,
                         ctx.gunner, ctx.weaponName, aimPoint);
                 directSupported &= direct.supported();
