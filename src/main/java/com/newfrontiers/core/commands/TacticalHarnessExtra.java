@@ -273,7 +273,7 @@ public final class TacticalHarnessExtra {
             final UUID vehicleEntityId = vehicle.entityId();
             final UUID ownId = own.id();
             after(source, 3, () -> vehicleResolveAndRun(source, level, ownId, driverId, vehicleId,
-                    vehicleEntityId, formationId, target));
+                    vehicleEntityId, formationId, target, 0));
         } catch (Exception e) {
             record("TA-VEH", "setup_exception", false, "no exception",
                     e.getClass().getSimpleName() + ": " + e.getMessage());
@@ -282,7 +282,7 @@ public final class TacticalHarnessExtra {
     }
 
     private static void vehicleResolveAndRun(CommandSourceStack source, ServerLevel level, UUID ownId,
-            UUID driverId, UUID vehicleId, UUID vehicleEntityId, UUID formationId, BlockPos target) {
+            UUID driverId, UUID vehicleId, UUID vehicleEntityId, UUID formationId, BlockPos target, int attempt) {
         FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
         NpcService npcService = NpcService.current().orElse(null);
         if (warfare == null || npcService == null) {
@@ -296,6 +296,12 @@ public final class TacticalHarnessExtra {
         NpcEntity driver = driverRec == null || driverRec.entityUuid() == null ? null
                 : level.getEntity(driverRec.entityUuid()) instanceof NpcEntity n ? n : null;
         if (vehicle == null || driver == null) {
+            if (attempt < 10) {
+                final int next = attempt + 1;
+                after(source, 2, () -> vehicleResolveAndRun(source, level, ownId, driverId, vehicleId,
+                        vehicleEntityId, formationId, target, next));
+                return;
+            }
             record("TA-VEH", "entities", false, "vehicle+driver entities", "vehicle=" + vehicle + " driver=" + driver);
             finish("TA-VEH", 0, 1);
             return;
@@ -441,7 +447,7 @@ public final class TacticalHarnessExtra {
                     0, 0, tick, tick, "harness nav formation"));
             final UUID npcId = rec.id();
             final UUID ownId = own.id();
-            after(source, 3, () -> navRun(source, level, ownId, npcId, formationId, dest));
+            after(source, 3, () -> navRun(source, level, ownId, npcId, formationId, dest, 0));
         } catch (Exception e) {
             record("TA-NAV", "setup_exception", false, "no exception",
                     e.getClass().getSimpleName() + ": " + e.getMessage());
@@ -450,7 +456,7 @@ public final class TacticalHarnessExtra {
     }
 
     private static void navRun(CommandSourceStack source, ServerLevel level, UUID ownId, UUID npcId,
-            UUID formationId, BlockPos dest) {
+            UUID formationId, BlockPos dest, int attempt) {
         FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
         NpcService npcService = NpcService.current().orElse(null);
         if (warfare == null || npcService == null) {
@@ -463,6 +469,11 @@ public final class TacticalHarnessExtra {
         NpcEntity npc = rec == null || rec.entityUuid() == null ? null
                 : level.getEntity(rec.entityUuid()) instanceof NpcEntity n ? n : null;
         if (npc == null) {
+            if (attempt < 10) {
+                final int next = attempt + 1;
+                after(source, 2, () -> navRun(source, level, ownId, npcId, formationId, dest, next));
+                return;
+            }
             record("TA-NAV", "npc_entity", false, "navigating NPC", "missing");
             finish("TA-NAV", 0, 1);
             return;
@@ -636,7 +647,7 @@ public final class TacticalHarnessExtra {
             final UUID targetId = targetRec.id();
             final UUID ownId = own.id();
             final UUID enemyId = enemy.id();
-            after(source, 3, () -> ammoRun(source, level, gunnerId, targetId, ownId, enemyId, conflictId));
+            after(source, 3, () -> ammoRun(source, level, gunnerId, targetId, ownId, enemyId, conflictId, 0));
         } catch (Exception e) {
             record("TA-AMMO", "setup_exception", false, "no exception",
                     e.getClass().getSimpleName() + ": " + e.getMessage());
@@ -645,7 +656,7 @@ public final class TacticalHarnessExtra {
     }
 
     private static void ammoRun(CommandSourceStack source, ServerLevel level, UUID gunnerId, UUID targetId,
-            UUID ownId, UUID enemyId, UUID conflictId) {
+            UUID ownId, UUID enemyId, UUID conflictId, int attempt) {
         FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
         NpcService npcService = NpcService.current().orElse(null);
         ArmoryService armory = ArmoryService.current().orElse(null);
@@ -662,6 +673,11 @@ public final class TacticalHarnessExtra {
         NpcEntity target = tRec == null || tRec.entityUuid() == null ? null
                 : level.getEntity(tRec.entityUuid()) instanceof NpcEntity n ? n : null;
         if (gunner == null || target == null) {
+            if (attempt < 10) {
+                final int next = attempt + 1;
+                after(source, 2, () -> ammoRun(source, level, gunnerId, targetId, ownId, enemyId, conflictId, next));
+                return;
+            }
             record("TA-AMMO", "entities", false, "gunner+target", "gunner=" + gunner + " target=" + target);
             finish("TA-AMMO", 0, 1);
             return;
