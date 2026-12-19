@@ -172,3 +172,48 @@ Dedicated-server and real-client campaign on isolated worktrees `g31-fc-server`/
 - Build success; dev/release licensing 0 errors/0 warnings.
 - JAR: `newfrontiers-0.1.0.jar`, 3,375,870 bytes, 1,063 entries,
   SHA-256 `BF4E136EB15DD8F96A95252DC094F287B2A31DDBE2EFA07A1DA14EAA0F4697E2`.
+
+## Final Closure Verification (2026-12-19, baseline `a181e1e`, code `8b45d63`)
+
+Focused disposable dedicated-server/client campaign on fresh flat worlds (`g31-final-server`/`g31-final-client`).
+Evidence: `build/runtime-evidence/generation_3_1_final_closure/`.
+
+- **FC-02 PASS**: raw monitor captured native AK-47 reload lifecycle: issued loaded=0 with carried `rifle_ammo x60`;
+  ReloadState=2/ReloadTime 59→3; after reload loaded=26/carried x30; firing decremented 26→24→23. No duplication.
+  Persistence across restart also supported by prior closure `post_restart1.txt` (Founder M4 loaded=10).
+- **FC-04 PARTIAL**: real wall (x=2130, 6 high, z28..52) and raised stone uneven fixture; one real NPC observed east
+  of wall (2138.5,34.3), Founder against west face when combat began; all-unit reach/uneven traversal not proven.
+  One client screenshot captured but frame content did not match fixture and is not used as proof.
+- **FC-05 PASS**: trapped union Founder in sealed obsidian cage 100 blocks from target; monitor showed MARCHING deadline,
+  retry 1/3 at ~6s, retry 2/3 at ~12s, then campaign/war/formations cleaned to 0 at ~18s (1000 tps), target ownership
+  and population preserved. No endless loop/leak.
+- **FC-06 PASS (deterministic JUnit injection)**: package-private `SettlementService.captureFaultInjector` throws after
+  settlement + first resident mutation; `CaptureFaultInjectionTest` verifies full rollback (owner, both residents,
+  ledger, no receipt/liquidation) and successful single retry. Runtime precondition/retry atomicity retained from
+  previous closure evidence.
+- **FC-08 PASS**: direct `war peace` on ACTIVE autonomous war: war ENDED PEACE_TREATY, campaign CANCELLED, formations
+  DISBANDED, activeConflicts=0, repeated peace idempotent, no further engagements, persisted across restart. Defect
+  found in run1 (duplicate admin war + peace closing shared conflict) fixed in `8b45d63`; duplicate admin declarations
+  now rejected and conflict close guarded by other active wars; JUnit regression added.
+- **FC-10 PASS**: active SECURING occupation 20→280/1200; direct peace cancelled campaign/occupation, disbanded
+  formations, ended war PEACE_TREATY, resolved conflict, no capture; OccB owner eastern_pact, culture Chinese, pop 1
+  far resident, StockLedger iron 5 preserved; idempotent peace and restart persistence verified.
+- **FC-12/FC-13/FC-14 PASS (adversarial runtime)**: campaign A produced attributed Adv NPC_ATTACK records t=29812..29832;
+  A cancelled; after all six near combatants killed with `/kill` (six DEATH genericKill actor=null records at t=30722,
+  far resident alive), campaign B created ~t=30722 processed with no victory; engagements count stayed 55, no capture,
+  target owner eastern_pact and far resident alive after bounded failure cleanup and restart. Old A evidence tick <
+  B.createdTick, participant UUIDs, cross-faction bloc attribution and unattributed deaths all excluded; unit coverage
+  remains in `FactionWarfareDomainTest`.
+- **Remaining gaps**: FC-04 obstacle/uneven full traversal partial; screenshot visual verification weak (one frame
+  inconsistent, not used); fault injection is JUnit-level (no production command); FC-02 restart persistence relies on
+  prior closure raw log. Driverless vehicle BR-08/FC-21 remains externally BLOCKED. Integrated multiplayer + 1000-NPC
+  validation NOT RUN.
+
+### Final verification (`8b45d63`)
+
+- JUnit: 951/951 (149 suites), 0 failures/errors/skipped.
+- GameTests: first fresh-worktree run hit pre-existing flaky `physicalcaravantravelsdeliversrealcargoandsettlespaymentexactlyonce`;
+  immediate rerun passed all 89/89 required in 3.424s.
+- Build success; dev/release licensing 0 errors/0 warnings.
+- JAR: `newfrontiers-0.1.0.jar`, 3,376,301 bytes, 1,063 entries,
+  SHA-256 `56ECED663A5FFAF6C5C98DCDDB34684D214A5F6A21A1A1D5DAC8488D2781D46D`.
