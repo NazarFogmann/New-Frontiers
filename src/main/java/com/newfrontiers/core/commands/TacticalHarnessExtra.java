@@ -1758,6 +1758,7 @@ public final class TacticalHarnessExtra {
         // Quiet the fixture before saving so startup idle ticks cannot destroy the target before
         // verification: reset damage, move the target beyond the 100-block AI cap and out of the
         // observer's 50-block detection radius, let contacts expire, then persist the GNU state.
+        ctx.sawFireRequestsAtManual = snap.diag == null ? 0L : snap.diag.fireRequests();
         ctx.target.setHealth(ctx.target.getMaxHealth());
         ctx.target.moveTo(ctx.vehiclePos.getX() + 150.0D, ctx.groundY, ctx.vehiclePos.getZ() + 0.5D, 0.0F, 0.0F);
         if (ctx.observer != null) {
@@ -1773,10 +1774,12 @@ public final class TacticalHarnessExtra {
         GunnerSnap snap = snapGunner(ctx);
         long fireRequests = snap.diag == null ? -1L : snap.diag.fireRequests();
         record("TA-GUNNER-RESTART", "prepare_quiet_after_damage", ctx.target.isAlive() && snap.backup > 0
-                        && !warfare.contactsForFormation(ctx.formationId).stream()
-                                .anyMatch(c -> c.targetEntityId().equals(ctx.target.getUUID())),
-                "target out of detection/range is quiet before save",
-                "targetHealth=" + snap.health + " backup=" + snap.backup + " fireRequests=" + fireRequests);
+                        && snap.health >= ctx.target.getMaxHealth()
+                        && fireRequests == ctx.sawFireRequestsAtManual,
+                "target moved beyond AI rate is quiet before save (no new AI fire/ammo use)",
+                "targetHealth=" + snap.health + " backup=" + snap.backup + " fireRequests=" + fireRequests
+                        + " quietBaseline=" + ctx.sawFireRequestsAtManual
+                        + " contacts=" + warfare.contactsForFormation(ctx.formationId).size());
         try {
             String content = "formationId=" + ctx.formationId
                     + "\nvehicleId=" + ctx.vehicleId
