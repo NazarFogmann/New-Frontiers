@@ -600,6 +600,7 @@ public final class ArmoryService {
         UUID npcId = entity.getNpcId();
         NpcRecord npc = data.npc(npcId).orElse(null);
         if (npc == null || !npc.isAlive()) return;
+        if (entity.isPassenger()) return; // seated vehicle driver: native vehicle control owns behavior
         if (NpcRole.isRailwayMaintainer(npc.professionId())) {
             ArmoryRecords.LoadoutRecord record = data.loadout(npcId).orElse(null);
             boolean compliant = record != null && record.weapon().isEmpty()

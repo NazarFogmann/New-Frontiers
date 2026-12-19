@@ -1231,7 +1231,16 @@ public final class FactionWarfareService {
             if (!npc.dimension().equals(level.dimension())) continue;
             Entity entity = level.getEntity(npc.entityUuid());
             if (!(entity instanceof NpcEntity npcEntity) || !npcEntity.isAlive()) continue;
-            if (npcEntity.getVehicle() == vehicleEntity) return npcEntity;
+            if (npcEntity.getVehicle() == vehicleEntity) {
+                if (vehicleEntity.getFirstPassenger() == npcEntity) return npcEntity;
+                try {
+                    vehicleEntity.getClass().getMethod("changeSeat", Entity.class, int.class)
+                            .invoke(vehicleEntity, npcEntity, 0);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                }
+                if (vehicleEntity.getFirstPassenger() == npcEntity) return npcEntity;
+                continue;
+            }
             if (candidate == null && (npcEntity.getVehicle() == null || !npcEntity.getVehicle().isAlive())) {
                 candidate = npcEntity;
             }
@@ -1305,9 +1314,38 @@ public final class FactionWarfareService {
                 .anyMatch(f -> formationMembersPresent(List.of(f.id()), level, center, radius));
     }
 
+    private void releaseFormationVehicleControls(MilitaryFormationRecord formation) {
+        if (formation == null) return;
+        for (UUID vehicleId : formation.vehicleIds()) {
+            MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
+            if (vehicle == null || server == null) continue;
+            ServerLevel level = server.getLevel(vehicle.dimension());
+            if (level == null || !level.isLoaded(vehicle.position())) continue;
+            Entity entity = level.getEntity(vehicle.entityId());
+            if (entity == null || entity.isRemoved()) continue;
+            try {
+                entity.getClass().getMethod("setForwardInputDown", boolean.class).invoke(entity, false);
+                entity.getClass().getMethod("setBackInputDown", boolean.class).invoke(entity, false);
+                entity.getClass().getMethod("setLeftInputDown", boolean.class).invoke(entity, false);
+                entity.getClass().getMethod("setRightInputDown", boolean.class).invoke(entity, false);
+                entity.getClass().getMethod("setSprintInputDown", boolean.class).invoke(entity, false);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+            }
+            for (MilitaryFormationRecord.FormationMember member : formation.members()) {
+                NpcRecord npc = data.npc(member.npcId()).orElse(null);
+                if (npc == null || npc.entityUuid() == null) continue;
+                Entity npcEntity = level.getEntity(npc.entityUuid());
+                if (npcEntity instanceof NpcEntity n && n.getVehicle() == entity) {
+                    n.stopRiding();
+                }
+            }
+        }
+    }
+
     private void disband(MilitaryFormationRecord formation, long now, String message) {
         if (formation == null) return;
         formationContacts.remove(formation.id());
+        releaseFormationVehicleControls(formation);
         for (MilitaryFormationRecord.FormationMember member : formation.members()) {
             try {
                 data.npc(member.npcId()).ifPresent(npc -> {
