@@ -1891,6 +1891,23 @@ public final class FactionWarfareService {
                 vgNoGunner, vehicleGunnerTargets.size(), vgLastDecision);
     }
 
+    private static void aimGunnerAt(LivingEntity gunner, Vec3 aimPoint) {
+        double dx = aimPoint.x - gunner.getX();
+        double dy = aimPoint.y - gunner.getEyeY();
+        double dz = aimPoint.z - gunner.getZ();
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0D);
+        float pitch = (float) (-Math.toDegrees(Math.atan2(dy, Math.max(1.0E-4D, horizontal))));
+        gunner.setYRot(yaw);
+        gunner.setXRot(pitch);
+        gunner.setYHeadRot(yaw);
+        gunner.setYBodyRot(yaw);
+        gunner.yRotO = yaw;
+        gunner.xRotO = pitch;
+        gunner.yHeadRotO = yaw;
+        gunner.yBodyRotO = yaw;
+    }
+
     private static String vgFormat(double value) {
         return String.format(java.util.Locale.ROOT, "%.2f", value);
     }
@@ -1957,6 +1974,11 @@ public final class FactionWarfareService {
                 // Native SW auto-aim: synched target UUID drives native turret/station rotation.
                 adapter.setAiGunnerTarget(level, vehicle.entityId(), seat, target.getUUID().toString());
                 vgAimSet++;
+                Vec3 aimPoint = target.position().add(0.0D,
+                        Math.max(0.1D, target.getBbHeight() * 0.5D), 0.0D);
+                // Server-authoritative gunner aiming: face the target so the passenger weapon station
+                // direction follows the target (native SW rotate ticks complement this).
+                aimGunnerAt(gunner, aimPoint);
                 // Inclusive 100-block AI engagement gate: gunner eye -> target body center.
                 double distanceSq = WeaponRangeRegistry.engagementDistanceSqr(gunner, target);
                 if (!WeaponRangeRegistry.withinEngagementDistanceSqr(distanceSq,
@@ -1982,8 +2004,6 @@ public final class FactionWarfareService {
                             : state.reloading() ? "reloading" : "not_ready";
                     continue;
                 }
-                Vec3 aimPoint = target.position().add(0.0D,
-                        Math.max(0.1D, target.getBbHeight() * 0.5D), 0.0D);
                 Vec3 origin = adapter.stationShootPos(level, vehicle.entityId(), gunner, weaponName)
                         .orElseGet(gunner::getEyePosition);
                 Vec3 barrel = adapter.stationShootVec(level, vehicle.entityId(), weaponName).orElse(null);

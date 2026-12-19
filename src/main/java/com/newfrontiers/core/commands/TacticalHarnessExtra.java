@@ -878,6 +878,7 @@ public final class TacticalHarnessExtra {
         int gunSeat = -1;
         int phaseIndex = 0;
         long sawFireRequestsAtManual = -1L;
+        final List<DiplomaticConflict> touchedNeutralConflicts = new ArrayList<>();
 
         GunnerCtx(ServerLevel level, BlockPos vehiclePos, int groundY) {
             this.level = level;
@@ -989,6 +990,19 @@ public final class TacticalHarnessExtra {
                     ConflictStatus.ACTIVE, ResourceLocation.parse(OWN_BLOC),
                     Set.of(ResourceLocation.parse(OWN_BLOC), ResourceLocation.parse(ENEMY_BLOC)),
                     tick, tick, 0L, "harness gunner conflict"));
+            for (DiplomaticConflict conflict : new ArrayList<>(data.conflicts())) {
+                if (conflict.status() == ConflictStatus.ACTIVE && conflict.involves(
+                        ResourceLocation.parse(OWN_BLOC),
+                        ResourceLocation.parse("newfrontiers:european_colonial_league"))) {
+                    try {
+                        DiplomaticConflict ceasefire = conflict.withStatus(ConflictStatus.CEASEFIRE, tick,
+                                "harness gunner neutral fixture");
+                        data.updateConflict(ceasefire);
+                        ctx.touchedNeutralConflicts.add(conflict);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
             UUID orgId = UUID.randomUUID();
             data.addMilitaryOrganization(new MilitaryOrganization(orgId, own.id(), OWN_BLOC, "HGunnerOrg",
                     "GARRISON", "ACTIVE", tick, tick, "harness gunner organization"));
@@ -1226,6 +1240,15 @@ public final class TacticalHarnessExtra {
                     "formation contact includes target", "contacts=" + contacts.size()
                             + " targetIncluded=" + hasTargetContact);
             GunnerSnap before = snapGunner(ctx);
+            Vec3 aimPoint = ctx.target.position().add(0.0D,
+                    Math.max(0.1D, ctx.target.getBbHeight() * 0.5D), 0.0D);
+            Vec3 stationVec = adapter.stationShootVec(ctx.level, ctx.vehicleEntityId, ctx.weaponName).orElse(null);
+            Vec3 toTarget = aimPoint.subtract(ctx.gunner.getEyePosition());
+            double dot = stationVec == null ? -2.0D : stationVec.normalize().dot(toTarget.normalize());
+            record("TA-GUNNER", name + "_aimdiag", true, "diagnostic",
+                    "gunnerYaw=" + fmt(ctx.gunner.getYRot()) + " gunnerPitch=" + fmt(ctx.gunner.getXRot())
+                            + " stationVec=" + stationVec + " dotToTarget=" + fmt(dot)
+                            + " last=" + before.diag.lastDecision());
             double actualDistance = Math.sqrt(WeaponRangeRegistry.engagementDistanceSqr(ctx.gunner, ctx.target));
             after(source, 240, () -> {
                 GunnerSnap after = snapGunner(ctx);
@@ -1446,6 +1469,14 @@ public final class TacticalHarnessExtra {
                 if (ctx.conflictId != null) data.removeConflict(ctx.conflictId);
             } catch (Exception ignored) {
             }
+            for (DiplomaticConflict touched : new ArrayList<>(ctx.touchedNeutralConflicts)) {
+                try {
+                    data.updateConflict(touched.withStatus(ConflictStatus.ACTIVE, touched.endedTick() == 0L
+                            ? 1L : touched.endedTick(), "harness gunner neutral fixture restored active"));
+                } catch (Exception ignored) {
+                }
+            }
+            ctx.touchedNeutralConflicts.clear();
             for (UUID sid : new UUID[] {ctx.ownId, ctx.enemyId, ctx.neutralId}) {
                 try {
                     if (sid != null) data.remove(sid);
