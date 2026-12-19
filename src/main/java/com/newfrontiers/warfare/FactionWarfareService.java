@@ -210,7 +210,7 @@ public final class FactionWarfareService {
         }
     }
 
-    private boolean hasOtherActiveWar(ResourceLocation a, ResourceLocation b, UUID excludedWarId) {
+    boolean hasOtherActiveWar(ResourceLocation a, ResourceLocation b, UUID excludedWarId) {
         return data.wars().stream().anyMatch(w -> !w.id().equals(excludedWarId)
                 && (w.status() == WarRecord.WarStatus.ACTIVE || w.status() == WarRecord.WarStatus.DECLARED)
                 && ((w.aggressorFaction().equals(a) && w.defenderFaction().equals(b))

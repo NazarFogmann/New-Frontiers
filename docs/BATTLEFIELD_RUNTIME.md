@@ -178,12 +178,16 @@ Dedicated-server and real-client campaign on isolated worktrees `g31-fc-server`/
 Focused disposable dedicated-server/client campaign on fresh flat worlds (`g31-final-server`/`g31-final-client`).
 Evidence: `build/runtime-evidence/generation_3_1_final_closure/`.
 
-- **FC-02 PASS**: raw monitor captured native AK-47 reload lifecycle: issued loaded=0 with carried `rifle_ammo x60`;
-  ReloadState=2/ReloadTime 59→3; after reload loaded=26/carried x30; firing decremented 26→24→23. No duplication.
-  Persistence across restart also supported by prior closure `post_restart1.txt` (Founder M4 loaded=10).
-- **FC-04 PARTIAL**: real wall (x=2130, 6 high, z28..52) and raised stone uneven fixture; one real NPC observed east
-  of wall (2138.5,34.3), Founder against west face when combat began; all-unit reach/uneven traversal not proven.
-  One client screenshot captured but frame content did not match fixture and is not used as proof.
+- **FC-02 PASS**: raw monitor captured native AK-47 reload lifecycle. GunB2 initially unarmed was resupplied mid-run
+  via diagnostic warehouse item insert, issued loaded=0 with carried `rifle_ammo x60`; ReloadState 2/ReloadTime 59→3;
+  after reload `loaded=26`, carried x30 (30 consumed to fill magazine; 4 fired before the first sync snapshot, fire=fired:native);
+  subsequent snapshots 26→24→23; conservation 23 loaded + 30 carried + 7 fired = 60. No duplication. Persistence across
+  restart relies on prior closure `post_restart1.txt` (Founder M4 loaded=10), not rerun on this HEAD.
+- **FC-04 PARTIAL**: real wall (x=2130, 6 high z28..52) and raised stone uneven fixture at x=2115..2119 y=-59 z20..24.
+  Live observations (not archived raw) had ObstC1 east of wall (~2138.5,34.3) and Founder at west face (~2129.5,37.4);
+  server run2 log records both attackers later dying near x~2149,z~72..74, supporting arrival near target. Raised-mound
+  traversal/complete path detail not proven. One client screenshot captured but frame content did not match fixture and
+  is not used as proof.
 - **FC-05 PASS**: trapped union Founder in sealed obsidian cage 100 blocks from target; monitor showed MARCHING deadline,
   retry 1/3 at ~6s, retry 2/3 at ~12s, then campaign/war/formations cleaned to 0 at ~18s (1000 tps), target ownership
   and population preserved. No endless loop/leak.
@@ -198,22 +202,27 @@ Evidence: `build/runtime-evidence/generation_3_1_final_closure/`.
 - **FC-10 PASS**: active SECURING occupation 20→280/1200; direct peace cancelled campaign/occupation, disbanded
   formations, ended war PEACE_TREATY, resolved conflict, no capture; OccB owner eastern_pact, culture Chinese, pop 1
   far resident, StockLedger iron 5 preserved; idempotent peace and restart persistence verified.
-- **FC-12/FC-13/FC-14 PASS (adversarial runtime)**: campaign A produced attributed Adv NPC_ATTACK records t=29812..29832;
-  A cancelled; after all six near combatants killed with `/kill` (six DEATH genericKill actor=null records at t=30722,
-  far resident alive), campaign B created ~t=30722 processed with no victory; engagements count stayed 55, no capture,
-  target owner eastern_pact and far resident alive after bounded failure cleanup and restart. Old A evidence tick <
-  B.createdTick, participant UUIDs, cross-faction bloc attribution and unattributed deaths all excluded; unit coverage
-  remains in `FactionWarfareDomainTest`.
+- **FC-12/FC-13/FC-14 PASS (adversarial runtime)**: campaign A produced attributed Adv NPC_ATTACK records at t=29812
+  and 29832 (archived in `fc12_14_persisted_engagements.txt`); A cancelled. In a frozen tick, campaign B was declared
+  (createdTick 30722, deadline 36722) and all six near combatants killed with `/kill` (six DEATH genericKill actor=null
+  records at t=30722; far resident alive). B processed with no victory; engagements count stayed 55, no capture, target
+  owner eastern_pact and far resident alive after bounded failure cleanup/restart. Old A evidence t<30722 excluded by
+  createdTick; same-tick unattributed DEATH excluded by actor/bloc attribution (not createdTick). Unit tests cover
+  attributed helper and hasOtherActiveWar; `battleEvidence` participant/tick filters are runtime-verified but not
+  directly unit-tested. Residual hardening note: battleEvidence participant-empty fallback accepts any attributed pair
+  engagement after createdTick.
 - **Remaining gaps**: FC-04 obstacle/uneven full traversal partial; screenshot visual verification weak (one frame
   inconsistent, not used); fault injection is JUnit-level (no production command); FC-02 restart persistence relies on
   prior closure raw log. Driverless vehicle BR-08/FC-21 remains externally BLOCKED. Integrated multiplayer + 1000-NPC
   validation NOT RUN.
 
-### Final verification (`8b45d63`)
+### Final verification (`8b45d63` + QA tests/docs)
 
-- JUnit: 951/951 (149 suites), 0 failures/errors/skipped.
-- GameTests: first fresh-worktree run hit pre-existing flaky `physicalcaravantravelsdeliversrealcargoandsettlespaymentexactlyonce`;
-  immediate rerun passed all 89/89 required in 3.424s.
+- JUnit: 952/952 (149 suites), 0 failures/errors/skipped (includes CaptureFaultInjectionTest, duplicate-active-war
+  rejection and shared-conflict hasOtherActiveWar guard test).
+- GameTests: fresh-worktree first run failed unresolved `physicalcaravantravelsdeliversrealcargoandsettlespaymentexactlyonce`
+  ("temporary escort inflated permanent settlement population"); immediate rerun passed all 89/89 required in 3.424s.
+  This diff does not touch caravan code; cause not investigated in this mission and it is not claimed as previously documented flaky.
 - Build success; dev/release licensing 0 errors/0 warnings.
-- JAR: `newfrontiers-0.1.0.jar`, 3,376,301 bytes, 1,063 entries,
-  SHA-256 `56ECED663A5FFAF6C5C98DCDDB34684D214A5F6A21A1A1D5DAC8488D2781D46D`.
+- JAR: `newfrontiers-0.1.0.jar`, 3,376,300 bytes, 1,063 entries,
+  SHA-256 `C5FE1AB8A84E3F4B052116A326CDD9DDC773074209006DA88172A57A0240306C`.

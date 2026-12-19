@@ -125,6 +125,28 @@ class FactionWarfareDomainTest {
     }
 
     @Test
+    void sharedConflictPreservationDetectsOtherActiveWar() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        UUID c = UUID.randomUUID();
+        data.addWar(new WarRecord(a, ResourceLocation.parse(NWU), ResourceLocation.parse(ECL),
+                WarRecord.WarCause.ADMINISTRATIVE, WarRecord.WarStatus.ACTIVE, 1L, 1L, List.of(), "", 0L, ""));
+        data.addWar(new WarRecord(b, ResourceLocation.parse(ECL), ResourceLocation.parse(NWU),
+                WarRecord.WarCause.RETALIATION, WarRecord.WarStatus.ACTIVE, 1L, 1L, List.of(), "", 0L, ""));
+        data.addWar(new WarRecord(c, ResourceLocation.parse(NWU), ResourceLocation.parse(ECL),
+                WarRecord.WarCause.OTHER, WarRecord.WarStatus.ENDED, 1L, 1L, List.of(), "PEACE", 2L, ""));
+        FactionWarfareService service = new FactionWarfareService(data, null, null);
+        assertTrue(service.hasOtherActiveWar(ResourceLocation.parse(NWU), ResourceLocation.parse(ECL), a),
+                "second active war keeps shared diplomatic conflict open");
+        assertTrue(service.hasOtherActiveWar(ResourceLocation.parse(NWU), ResourceLocation.parse(ECL), b));
+        data.updateWar(new WarRecord(b, ResourceLocation.parse(ECL), ResourceLocation.parse(NWU),
+                WarRecord.WarCause.RETALIATION, WarRecord.WarStatus.CEASEFIRE, 1L, 2L, List.of(), "", 0L, ""));
+        assertFalse(service.hasOtherActiveWar(ResourceLocation.parse(NWU), ResourceLocation.parse(ECL), a),
+                "ceasefire and ended wars no longer hold the conflict open");
+    }
+
+    @Test
     void battleEvidenceRequiresAttributedCrossFactionCombat() {
         String a = NWU;
         String b = ECL;
