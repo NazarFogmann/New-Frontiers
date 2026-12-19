@@ -64,7 +64,7 @@ public final class VehicleGunnerGameTests {
         method.invoke(vehicle, passenger, seat);
     }
 
-    @GameTest(template = "gametest_large_empty", timeoutTicks = 100, required = true)
+    @GameTest(template = "gametest_large_empty", batch = "vehicle_gunner", timeoutTicks = 100, required = true)
     public static void nativeBmp2GunnerStationFireConsumesAmmoAndDamagesTarget(GameTestHelper helper)
             throws Exception {
         ServerLevel level = helper.getLevel();
@@ -120,13 +120,14 @@ public final class VehicleGunnerGameTests {
         Vec3 stationDir = adapter.stationShootVec(level, vehicleId, weapon)
                 .orElse(new Vec3(0.0D, 0.0D, 1.0D)).normalize();
         Vec3 targetPos = stationPos.add(stationDir.scale(10.0D));
-        ArmorStand target = EntityType.ARMOR_STAND.create(level);
+        net.minecraft.world.entity.monster.Zombie target = EntityType.ZOMBIE.create(level);
         if (target == null) {
-            helper.fail("could not create target armor stand");
+            helper.fail("could not create target mob");
             gunner.discard();
             vehicle.discard();
             return;
         }
+        target.setNoAi(true);
         target.setNoGravity(true);
         target.moveTo(targetPos.x, center.getY(), targetPos.z, 0.0F, 0.0F);
         level.addFreshEntity(target);
@@ -169,7 +170,7 @@ public final class VehicleGunnerGameTests {
         });
     }
 
-    @GameTest(template = "gametest_large_empty", timeoutTicks = 100, required = true)
+    @GameTest(template = "gametest_large_empty", batch = "vehicle_gunner", timeoutTicks = 100, required = true)
     public static void vehicleGunnerControllerMountsCrewAndDisbandCleansUp(GameTestHelper helper)
             throws Exception {
         FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
