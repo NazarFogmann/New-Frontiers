@@ -1274,11 +1274,6 @@ public final class TacticalHarnessExtra {
                             + " targetAABB=" + ctx.target.getBoundingBox()
                             + " last=" + before.diag.lastDecision());
             double actualDistance = Math.sqrt(WeaponRangeRegistry.engagementDistanceSqr(ctx.gunner, ctx.target));
-            if ("at_50".equals(name)) {
-                gunnerProbePeak = 0;
-                gunnerProbeSample = "";
-                after(source, 4, () -> probeGunnerProjectiles(source, ctx, 0, 0));
-            }
             after(source, 100, () -> {
                 GunnerSnap after = snapGunner(ctx);
                 long fireDelta = after.diag.fireRequests() - before.diag.fireRequests();
@@ -1294,8 +1289,9 @@ public final class TacticalHarnessExtra {
                             "fireRequests+" + fireDelta + " rangeRejected+" + rangeDelta
                                     + " losRejected+" + losDelta + " ammo " + ammoBefore + "->" + ammoAfter
                                     + " targetHealth " + before.health + "->" + after.health);
-                    record("TA-GUNNER", name + "_native_fire_effect", ammoAfter < ammoBefore || healthDropped,
-                            "native ammunition consumption or projectile damage",
+                    record("TA-GUNNER", name + "_native_fire_effect",
+                            ammoAfter < ammoBefore && healthDropped,
+                            "native ammunition consumption and projectile damage",
                             "ammo " + ammoBefore + "->" + ammoAfter + " health " + before.health + "->"
                                     + after.health + " last=" + after.diag.lastDecision());
                 } else {
@@ -1311,40 +1307,6 @@ public final class TacticalHarnessExtra {
                 after(source, 2, () -> runGunnerPhase(source, ctx));
             });
         });
-    }
-
-    private static int gunnerProbePeak;
-    private static String gunnerProbeSample = "";
-
-    private static void probeGunnerProjectiles(CommandSourceStack source, GunnerCtx ctx, int step, int ignoredPeak) {
-        if (ctx.target == null || !ctx.target.isAlive()) return;
-        try {
-            var list = ctx.level.getEntitiesOfClass(net.minecraft.world.entity.projectile.Projectile.class,
-                    ctx.target.getBoundingBox().inflate(140.0D), p -> p.isAlive());
-            int count = list.size();
-            if (count > gunnerProbePeak) gunnerProbePeak = count;
-            if (count > 0 && !gunnerProbeSample.isEmpty()) {
-                // retain first captured sample for this probe window
-            } else if (count > 0) {
-                var p = list.getFirst();
-                var owner = p.getOwner();
-                gunnerProbeSample = "pos=" + p.position() + " owner="
-                        + (owner == null ? "null" : owner.getClass().getSimpleName()) + " vel="
-                        + p.getDeltaMovement() + " type=" + p.getType();
-            }
-            if (step == 0 || step == 4 || step == 20) {
-                record("TA-GUNNER", "projectile_probe_" + step, true, "diagnostic",
-                        "count=" + count + " peak=" + gunnerProbePeak + " targetHealth=" + ctx.target.getHealth()
-                                + " sample=" + gunnerProbeSample + " gunnerBloc="
-                                + FactionCombatRuntime.blocOf(ctx.gunner) + " targetBloc="
-                                + FactionCombatRuntime.blocOf(ctx.target));
-            }
-        } catch (Throwable ignored) {
-        }
-        if (step < 90) {
-            final int next = step + 2;
-            after(source, 2, () -> probeGunnerProjectiles(source, ctx, next, 0));
-        }
     }
 
     private static void runGunnerFriendlyNeutral(CommandSourceStack source, GunnerCtx ctx) {
@@ -1441,19 +1403,30 @@ public final class TacticalHarnessExtra {
             ctx.sawFireRequestsAtManual = before.diag.fireRequests();
             Vec3 aimPoint = ctx.target.position().add(0.0D,
                     Math.max(0.1D, ctx.target.getBbHeight() * 0.5D), 0.0D);
-            // Direct native vehicleShoot call (manual/native path, bypassing the NF AI decision gate).
-            SuperbWarfareAdapter.FireResult direct = adapter.fireStation(ctx.level, ctx.vehicleEntityId,
-                    ctx.gunner, ctx.weaponName, aimPoint);
+            // Direct native vehicleShoot calls (manual/native path, bypassing the NF AI decision gate).
+            int directCalls = 0;
+            boolean directSupported = true;
+            String directDetail = "";
+            for (int i = 0; i < 6; i++) {
+                SuperbWarfareAdapter.FireResult direct = adapter.fireStation(ctx.level, ctx.vehicleEntityId,
+                        ctx.gunner, ctx.weaponName, aimPoint);
+                directSupported &= direct.supported();
+                if (direct.fired()) directCalls++;
+                if (!direct.detail().isEmpty()) directDetail = direct.detail();
+            }
+            final int firedDirect = directCalls;
+            final boolean supportedDirect = directSupported;
+            final String manualDetail = directDetail;
             after(source, 100, () -> {
                 GunnerSnap after = snapGunner(ctx);
                 long aiFireDelta = after.diag.fireRequests() - ctx.sawFireRequestsAtManual;
                 int ammoBefore = before.loaded + before.backup;
                 int ammoAfter = after.loaded + after.backup;
-                boolean nativeEffect = ammoAfter < ammoBefore || after.health < before.health;
+                boolean nativeEffect = ammoAfter < ammoBefore && after.health < before.health;
                 record("TA-GUNNER", "manual_native_fire_unaffected",
-                        direct.supported() && direct.fired() && aiFireDelta == 0 && nativeEffect,
+                        supportedDirect && firedDirect > 0 && aiFireDelta == 0 && nativeEffect,
                         "direct native vehicleShoot fires beyond AI limit; NF AI gate still rejects",
-                        "direct=" + direct.fired() + ":" + direct.detail() + " aiFireRequests+" + aiFireDelta
+                        "direct=" + firedDirect + ":" + manualDetail + " aiFireRequests+" + aiFireDelta
                                 + " ammo " + ammoBefore + "->" + ammoAfter + " health " + before.health
                                 + "->" + after.health);
                 runGunnerDeadTarget(source, ctx);
