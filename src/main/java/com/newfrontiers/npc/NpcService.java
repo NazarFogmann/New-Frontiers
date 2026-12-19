@@ -219,9 +219,8 @@ public final class NpcService {
         reclaimNpcAssets(npc, server);
         cleanupNpcRecords(data, npcId);
         data.removeNpc(npcId);
-        if (npc.isResident()) {
-            syncSettlementPopulation(npc.settlementId(), server == null ? 0L : server.getTickCount());
-        }
+        // Always reconcile the settlement aggregate, including temporary escort removal.
+        syncSettlementPopulation(npc.settlementId(), server == null ? 0L : server.getTickCount());
         return record;
     }
 

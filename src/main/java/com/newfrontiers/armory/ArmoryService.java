@@ -673,12 +673,12 @@ public final class ArmoryService {
         if (SuperbWarfareGunBridge.shouldStartBolt(gunData)) SuperbWarfareGunBridge.startBolt(gunData);
         if (npc.armoryFireCooldown() > 0) npc.setArmoryFireCooldown(npc.armoryFireCooldown() - 1);
         NpcRole role = NpcRole.parse(record.role());
-        double range = roleRange(role);
+        double weaponRange = com.newfrontiers.warfare.WeaponRangeRegistry.maxEngagementRange(npc.getMainHandItem());
         if (npc.armoryScanCooldown() > 0) {
             npc.setArmoryScanCooldown(npc.armoryScanCooldown() - 1);
         } else {
             npc.setArmoryScanCooldown(5);
-            LivingEntity target = selectTarget(npc, role, range);
+            LivingEntity target = selectTarget(npc, role, com.newfrontiers.warfare.FactionWarfareService.DETECTION_RADIUS);
             if (target != null) {
                 npc.setTarget(target);
                 npc.setArmoryLastTarget(target.getUUID(), "eligible:" + target.getType().toShortString());
@@ -694,9 +694,24 @@ public final class ArmoryService {
         if (!(target instanceof LivingEntity living) || !living.isAlive()
                 || !isValidThreat(npc, living, role)) {
             if (target != null) npc.setTarget(null);
+            com.newfrontiers.warfare.FactionWarfareService.current()
+                    .flatMap(service -> service.contactForNpc(npc))
+                    .ifPresent(contact -> {
+                        BlockPos pos = contact.lastKnownPosition();
+                        if (npc.level().isLoaded(pos) && npc.distanceToSqr(pos.getX() + 0.5, pos.getY(),
+                                pos.getZ() + 0.5) > 4.0) {
+                            npc.getNavigation().moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 1.0D);
+                            npc.setArmoryLastFireResult("investigating shared contact", now());
+                        }
+                    });
             return;
         }
-        if (npc.distanceToSqr(living) > range * range + 1.0 || !npc.hasLineOfSight(living)) {
+        if (npc.distanceToSqr(living) > weaponRange * weaponRange + 1.0) {
+            npc.getNavigation().moveTo(living, 1.0D);
+            npc.setArmoryLastFireResult("out_of_range", now());
+            return;
+        }
+        if (!npc.hasLineOfSight(living)) {
             npc.getNavigation().moveTo(living, 1.0D);
             npc.setArmoryLastFireResult("no line of sight / moving", now());
             return;
@@ -755,7 +770,8 @@ public final class ArmoryService {
         }
         ItemStack weapon = npc.getMainHandItem();
         boolean crossbow = weapon.is(Items.CROSSBOW);
-        if (npc.distanceToSqr(living) > (crossbow ? 256.0 : 12.0) || !npc.hasLineOfSight(living)) {
+        double meleeRange = crossbow ? 20.0D : 3.0D;
+        if (npc.distanceToSqr(living) > meleeRange * meleeRange || !npc.hasLineOfSight(living)) {
             npc.getNavigation().moveTo(living, 1.0D);
             return;
         }
@@ -803,18 +819,32 @@ public final class ArmoryService {
     private LivingEntity selectTarget(NpcEntity npc, NpcRole role, double range) {
         LivingEntity existing = npc.getTarget();
         if (existing != null && existing.isAlive() && isValidThreat(npc, existing, role)) return existing;
-        if (role == NpcRole.ANTI_ARMOR || role == NpcRole.SNIPER) {
-            List<LivingEntity> candidates = npc.level().getEntitiesOfClass(LivingEntity.class,
-                    npc.getBoundingBox().inflate(range, 8.0, range),
-                    candidate -> candidate != npc && isValidThreat(npc, candidate, role));
-            candidates.sort(Comparator.comparingDouble(npc::distanceToSqr));
-            return candidates.isEmpty() ? null : candidates.getFirst();
+        if (range >= com.newfrontiers.warfare.FactionWarfareService.DETECTION_RADIUS) {
+            var direct = com.newfrontiers.warfare.FactionWarfareService.current()
+                    .flatMap(service -> service.detectVisibleHostile(npc));
+            if (direct.isPresent()) return direct.get();
+            var shared = com.newfrontiers.warfare.FactionWarfareService.current()
+                    .flatMap(service -> service.contactForNpc(npc));
+            if (shared.isPresent() && npc.level() instanceof ServerLevel serverLevel) {
+                Entity resolved = serverLevel.getEntity(shared.get().targetEntityId());
+                if (resolved instanceof LivingEntity living && living.isAlive() && isValidThreat(npc, living, role)
+                        && com.newfrontiers.warfare.FactionWarfareService.hasVisualLineOfSight(npc, living)) {
+                    return living;
+                }
+            }
         }
         List<LivingEntity> candidates = npc.level().getEntitiesOfClass(LivingEntity.class,
-                npc.getBoundingBox().inflate(Math.min(range, 28.0), 8.0, Math.min(range, 28.0)),
-                candidate -> candidate != npc && isValidThreat(npc, candidate, role));
+                npc.getBoundingBox().inflate(range, Math.min(range, 16.0), range),
+                candidate -> candidate != npc && isValidThreat(npc, candidate, role)
+                        && com.newfrontiers.warfare.FactionWarfareService.hasVisualLineOfSight(npc, candidate));
         candidates.sort(Comparator.comparingDouble(npc::distanceToSqr));
-        return candidates.isEmpty() ? null : candidates.getFirst();
+        if (candidates.isEmpty()) return null;
+        LivingEntity chosen = candidates.getFirst();
+        if (chosen instanceof com.newfrontiers.npc.NpcEntity) {
+            com.newfrontiers.warfare.FactionWarfareService.current()
+                    .ifPresent(service -> service.recordVisualContact(npc, chosen));
+        }
+        return chosen;
     }
 
     /** Threat validity only; engagement range is checked separately so far targets are kept and pursued. */

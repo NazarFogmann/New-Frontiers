@@ -34,6 +34,9 @@ import net.minecraft.world.level.Level;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +54,9 @@ public final class FactionWarfareService {
     public static final int MAX_MARCH_ATTEMPTS = 3;
     public static final long MARCH_NO_PROGRESS_TIMEOUT_TICKS = 6000L;
     public static final long MARCH_RETRY_COOLDOWN_TICKS = 1200L;
+    public static final double DETECTION_RADIUS = 50.0D;
+    public static final long CONTACT_TTL_TICKS = 1200L;
+    public static final int MAX_CONTACTS_PER_FORMATION = 16;
 
     private static FactionWarfareService current;
 
@@ -67,6 +73,7 @@ public final class FactionWarfareService {
     private long failedTicks;
     private long lastTickNanos;
     private long worstTickNanos;
+    private final Map<UUID, Map<UUID, FormationContact>> formationContacts = new java.util.HashMap<>();
 
     public FactionWarfareService(NewFrontiersWorldData data, MinecraftServer server,
             com.newfrontiers.core.simulation.SimulationScheduler scheduler) {
@@ -103,6 +110,7 @@ public final class FactionWarfareService {
     public void stop() {
         active = false;
         current = null;
+        formationContacts.clear();
     }
 
     private void schedule() {
@@ -170,6 +178,7 @@ public final class FactionWarfareService {
         long now = now();
         try {
             moveFormations(now);
+            updateFormationAwareness(now);
             advanceCampaigns(now);
         } finally {
             long nanos = Math.max(0L, System.nanoTime() - started);
@@ -807,13 +816,15 @@ public final class FactionWarfareService {
                 }
             });
         }
+        // Evidence must be attributable to a concrete participant entity of this campaign/battle.
+        if (participants.isEmpty()) return 0L;
         long count = 0L;
         for (FactionEngagementRecord e : data.factionEngagements()) {
             if (e.tick() < campaign.createdTick()) continue;
             if ("AMMO_CONSUMED".equals(e.type())) continue;
             boolean involvesParticipant = (e.actorEntityId() != null && participants.contains(e.actorEntityId()))
                     || (e.targetEntityId() != null && participants.contains(e.targetEntityId()));
-            if (!involvesParticipant && !participants.isEmpty()) continue;
+            if (!involvesParticipant) continue;
             if (isAttributedCrossFactionCombat(e, attacker, defender)) count++;
         }
         return count;
@@ -1031,6 +1042,129 @@ public final class FactionWarfareService {
         }
     }
 
+    /** Server-authoritative visual check: eye ray to head and torso/center, collider blocks only. */
+    public static boolean hasVisualLineOfSight(Entity observer, Entity target) {
+        if (observer == null || target == null || observer.level() != target.level()) return false;
+        if (!observer.level().isLoaded(observer.blockPosition()) || !observer.level().isLoaded(target.blockPosition())) {
+            return false;
+        }
+        Vec3 start = observer.getEyePosition();
+        if (start == null) start = observer.position().add(0.0D, observer.getEyeHeight(), 0.0D);
+        Vec3 center = target.position().add(0.0D, Math.max(0.1D, target.getBbHeight() * 0.5D), 0.0D);
+        Vec3 head = target.getEyePosition() == null ? center : target.getEyePosition();
+        Vec3[] samples = new Vec3[] {head, center};
+        for (Vec3 sample : samples) {
+            ClipContext clip = new ClipContext(start, sample, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, observer);
+            if (observer.level().clip(clip).getType() == HitResult.Type.MISS) return true;
+        }
+        return false;
+    }
+
+    public static boolean withinDetectionRadiusAndVisible(NpcEntity observer, Entity target, double radius) {
+        if (observer == null || target == null || observer == target || !observer.isAlive() || !target.isAlive()) return false;
+        double r2 = radius * radius;
+        if (observer.distanceToSqr(target) > r2) return false;
+        return hasVisualLineOfSight(observer, target);
+    }
+
+    private boolean formationActive(MilitaryFormationRecord formation) {
+        return formation.status() != MilitaryFormationRecord.FormationStatus.DISBANDED
+                && formation.status() != MilitaryFormationRecord.FormationStatus.DESTROYED;
+    }
+
+    public Optional<MilitaryFormationRecord> formationForNpc(UUID npcId) {
+        if (npcId == null) return Optional.empty();
+        for (MilitaryFormationRecord formation : data.militaryFormations()) {
+            if (!formationActive(formation)) continue;
+            for (MilitaryFormationRecord.FormationMember member : formation.members()) {
+                if (npcId.equals(member.npcId())) return Optional.of(formation);
+            }
+        }
+        return Optional.empty();
+    }
+
+    public List<FormationContact> contactsForFormation(UUID formationId) {
+        Map<UUID, FormationContact> map = formationId == null ? null : formationContacts.get(formationId);
+        return map == null ? List.of() : List.copyOf(map.values());
+    }
+
+    public Optional<FormationContact> contactForNpc(NpcEntity npc) {
+        if (npc == null || npc.getNpcId() == null) return Optional.empty();
+        Map<UUID, FormationContact> map = formationForNpc(npc.getNpcId())
+                .map(f -> formationContacts.get(f.id())).orElse(null);
+        if (map == null || map.isEmpty()) return Optional.empty();
+        return Optional.of(map.values().iterator().next());
+    }
+
+    public void recordVisualContact(NpcEntity observer, LivingEntity target) {
+        if (observer == null || target == null || observer.getNpcId() == null || !target.isAlive()) return;
+        if (!FactionCombatRuntime.isValidNpcTarget(observer, target)) return;
+        MilitaryFormationRecord formation = formationForNpc(observer.getNpcId()).orElse(null);
+        if (formation == null) return;
+        long now = now();
+        Map<UUID, FormationContact> map = formationContacts.computeIfAbsent(formation.id(), id -> new java.util.HashMap<>());
+        UUID targetId = target.getUUID();
+        FormationContact existing = map.get(targetId);
+        if (existing == null && map.size() >= MAX_CONTACTS_PER_FORMATION) {
+            map.entrySet().removeIf(e -> now - e.getValue().updatedTick() > CONTACT_TTL_TICKS
+                    || e.getValue().updatedTick() == oldestUpdatedTick(map));
+        }
+        if (existing == null && map.size() >= MAX_CONTACTS_PER_FORMATION) return;
+        BlockPos pos = BlockPos.containing(target.getX(), target.getY(), target.getZ());
+        if (existing == null) {
+            map.put(targetId, new FormationContact(targetId, pos, observer.getUUID(), now, now));
+        } else {
+            map.put(targetId, new FormationContact(targetId, pos, existing.detectorEntityId(),
+                    existing.detectedTick(), now));
+        }
+    }
+
+    private static long oldestUpdatedTick(Map<UUID, FormationContact> map) {
+        long oldest = Long.MAX_VALUE;
+        for (FormationContact c : map.values()) oldest = Math.min(oldest, c.updatedTick());
+        return oldest;
+    }
+
+    /** Direct visible hostile within 50 blocks (LOS respected); records formation contact. */
+    public Optional<LivingEntity> detectVisibleHostile(NpcEntity observer) {
+        if (observer == null || observer.getNpcId() == null || !observer.isAlive()) return Optional.empty();
+        if (!observer.level().isLoaded(observer.blockPosition())) return Optional.empty();
+        List<NpcEntity> candidates = observer.level().getEntitiesOfClass(NpcEntity.class,
+                observer.getBoundingBox().inflate(DETECTION_RADIUS, DETECTION_RADIUS, DETECTION_RADIUS),
+                c -> c != observer && c.isAlive() && FactionCombatRuntime.isValidNpcTarget(observer, c)
+                        && observer.distanceToSqr(c) <= DETECTION_RADIUS * DETECTION_RADIUS
+                        && hasVisualLineOfSight(observer, c));
+        if (candidates.isEmpty()) return Optional.empty();
+        candidates.sort(Comparator.comparingDouble(observer::distanceToSqr));
+        LivingEntity target = candidates.getFirst();
+        recordVisualContact(observer, target);
+        return Optional.of(target);
+    }
+
+    private void updateFormationAwareness(long now) {
+        formationContacts.entrySet().removeIf(entry -> data.militaryFormation(entry.getKey())
+                .map(f -> !formationActive(f)).orElse(true));
+        for (Map.Entry<UUID, Map<UUID, FormationContact>> entry : formationContacts.entrySet()) {
+            entry.getValue().entrySet().removeIf(e -> now - e.getValue().updatedTick() > CONTACT_TTL_TICKS);
+        }
+        int formationBudget = 64;
+        for (MilitaryFormationRecord formation : data.militaryFormations()) {
+            if (formationBudget-- <= 0) break;
+            if (!formationActive(formation)) continue;
+            int memberBudget = 4;
+            for (MilitaryFormationRecord.FormationMember member : formation.members()) {
+                if (memberBudget-- <= 0) break;
+                NpcRecord npc = data.npc(member.npcId()).orElse(null);
+                if (npc == null || !npc.isAlive() || npc.entityUuid() == null || server == null) continue;
+                ServerLevel level = server.getLevel(npc.dimension());
+                if (level == null || !level.isLoaded(npc.homePosition())) continue;
+                Entity entity = level.getEntity(npc.entityUuid());
+                if (!(entity instanceof NpcEntity observer) || !observer.isAlive()) continue;
+                detectVisibleHostile(observer);
+            }
+        }
+    }
+
     private void moveFormations(long now) {
         for (MilitaryFormationRecord formation : data.militaryFormations()) {
             if (formation.status() == MilitaryFormationRecord.FormationStatus.DISBANDED
@@ -1080,35 +1214,63 @@ public final class FactionWarfareService {
                 if (vehicle == null || vehicle.status() != MilitaryVehicleRecord.Status.ACTIVE) continue;
                 ServerLevel level = server == null ? null : server.getLevel(vehicle.dimension());
                 if (level == null || !level.isLoaded(vehicle.position()) || !level.isLoaded(target)) continue;
-                Entity entity = level.getEntity(vehicle.entityId());
-                if (entity == null || entity.isRemoved()) continue;
-                guideVehicleNative(entity, target);
+                Entity vehicleEntity = level.getEntity(vehicle.entityId());
+                if (vehicleEntity == null || vehicleEntity.isRemoved()) continue;
+                NpcEntity driver = findOrMountDriver(formation, level, vehicleEntity);
+                if (driver == null || vehicleEntity.getFirstPassenger() != driver) continue;
+                driveVehicleWithNativeInputs(vehicleEntity, target);
             }
         }
     }
 
-    /**
-     * Bounded native vehicle steering: uses Superb Warfare's own setTargetSpeed/setRudderRot so the
-     * vehicle's native physics and collision handling remain authoritative. Never teleports or
-     * writes raw delta movement.
-     */
-    private static void guideVehicleNative(Entity entity, BlockPos target) {
-        try {
-            double dx = target.getX() + 0.5 - entity.getX();
-            double dz = target.getZ() + 0.5 - entity.getZ();
-            double dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist < 2.0) {
-                entity.getClass().getMethod("setTargetSpeed", double.class).invoke(entity, 0.0D);
-                return;
+    private NpcEntity findOrMountDriver(MilitaryFormationRecord formation, ServerLevel level, Entity vehicleEntity) {
+        NpcEntity candidate = null;
+        for (MilitaryFormationRecord.FormationMember member : formation.members()) {
+            NpcRecord npc = data.npc(member.npcId()).orElse(null);
+            if (npc == null || !npc.isAlive() || npc.entityUuid() == null) continue;
+            if (!npc.dimension().equals(level.dimension())) continue;
+            Entity entity = level.getEntity(npc.entityUuid());
+            if (!(entity instanceof NpcEntity npcEntity) || !npcEntity.isAlive()) continue;
+            if (npcEntity.getVehicle() == vehicleEntity) return npcEntity;
+            if (candidate == null && (npcEntity.getVehicle() == null || !npcEntity.getVehicle().isAlive())) {
+                candidate = npcEntity;
             }
-            double desiredYaw = Math.toDegrees(Math.atan2(-dx, dz));
-            double diff = net.minecraft.util.Mth.wrapDegrees(desiredYaw - entity.getYRot());
-            float rudder = (float) Math.max(-1.0D, Math.min(1.0D, diff / 45.0D));
-            entity.getClass().getMethod("setRudderRot", float.class).invoke(entity, rudder);
-            entity.getClass().getMethod("setTargetSpeed", double.class).invoke(entity,
-                    Math.min(0.35D, dist / 80.0D));
+        }
+        if (candidate == null) return null;
+        if (candidate.getVehicle() != null) candidate.stopRiding();
+        if (!candidate.startRiding(vehicleEntity, true)) return null;
+        try {
+            vehicleEntity.getClass().getMethod("changeSeat", Entity.class, int.class)
+                    .invoke(vehicleEntity, candidate, 0);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
-            // Non-SW or unsupported entity: no autonomous steering is fabricated.
+            // Seat 0 is normally assigned by startRiding; report failure via first-passenger check.
+        }
+        return vehicleEntity.getFirstPassenger() == candidate ? candidate : null;
+    }
+
+    /**
+     * Native SW control: the real seated NPC is the controlling passenger; inputs are applied to
+     * SW's vehicle input state and its own engine/physics perform movement. No delta/teleport.
+     */
+    private static void driveVehicleWithNativeInputs(Entity vehicle, BlockPos target) {
+        try {
+            double dx = target.getX() + 0.5 - vehicle.getX();
+            double dz = target.getZ() + 0.5 - vehicle.getZ();
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            boolean move = dist > 3.0D;
+            double desiredYaw = Math.toDegrees(Math.atan2(-dx, dz));
+            double diff = net.minecraft.util.Mth.wrapDegrees(desiredYaw - vehicle.getYRot());
+            boolean left = move && diff > 4.0D;
+            boolean right = move && diff < -4.0D;
+            vehicle.getClass().getMethod("setForwardInputDown", boolean.class).invoke(vehicle, move);
+            vehicle.getClass().getMethod("setBackInputDown", boolean.class).invoke(vehicle, false);
+            vehicle.getClass().getMethod("setLeftInputDown", boolean.class).invoke(vehicle, left);
+            vehicle.getClass().getMethod("setRightInputDown", boolean.class).invoke(vehicle, right);
+            try {
+                vehicle.getClass().getMethod("setSprintInputDown", boolean.class).invoke(vehicle, move && Math.abs(diff) < 25.0D);
+            } catch (ReflectiveOperationException ignored) {
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
     }
 
@@ -1145,6 +1307,7 @@ public final class FactionWarfareService {
 
     private void disband(MilitaryFormationRecord formation, long now, String message) {
         if (formation == null) return;
+        formationContacts.remove(formation.id());
         for (MilitaryFormationRecord.FormationMember member : formation.members()) {
             try {
                 data.npc(member.npcId()).ifPresent(npc -> {

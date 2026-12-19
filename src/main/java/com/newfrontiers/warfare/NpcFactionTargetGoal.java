@@ -7,6 +7,7 @@ import com.newfrontiers.npc.NpcEntity;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 
@@ -42,15 +43,21 @@ public final class NpcFactionTargetGoal extends Goal {
         if (current != null) {
             mob.setTarget(null);
         }
-        List<NpcEntity> nearby = mob.level().getEntitiesOfClass(NpcEntity.class,
-                mob.getBoundingBox().inflate(16.0D, 8.0D, 16.0D),
-                candidate -> candidate != mob && candidate.isAlive()
-                        && FactionCombatRuntime.isValidNpcTarget(mob, candidate));
-        if (nearby.isEmpty()) {
-            return false;
+        LivingEntity found = FactionWarfareService.current()
+                .flatMap(service -> service.detectVisibleHostile(mob)).orElse(null);
+        if (found == null) {
+            var contact = FactionWarfareService.current().flatMap(service -> service.contactForNpc(mob)).orElse(null);
+            if (contact != null && mob.level() instanceof ServerLevel serverLevel) {
+                var entity = serverLevel.getEntity(contact.targetEntityId());
+                if (entity instanceof NpcEntity npc && npc.isAlive()
+                        && FactionCombatRuntime.isValidNpcTarget(mob, npc)
+                        && FactionWarfareService.hasVisualLineOfSight(mob, npc)) {
+                    found = npc;
+                }
+            }
         }
-        nearby.sort(Comparator.comparingDouble(mob::distanceToSqr));
-        mob.setTarget(nearby.getFirst());
+        if (found == null) return false;
+        mob.setTarget(found);
         return true;
     }
 
