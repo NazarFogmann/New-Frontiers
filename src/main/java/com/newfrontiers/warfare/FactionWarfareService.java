@@ -1095,26 +1095,35 @@ public final class FactionWarfareService {
         }
     }
 
-    /** Bounded retry of dead-vehicle driver cleanup deferred while the vehicle chunk was unloaded. */
+    /** Bounded retry of dead-vehicle driver cleanup; also scans persisted dead/decommissioned records so
+     *  cleanup still happens after the formation reference was removed or the server restarted. */
     private void cleanupPendingDeadVehicleControls() {
-        if (pendingDeadVehicleCleanups.isEmpty() || server == null) return;
-        for (UUID vehicleId : new ArrayList<>(pendingDeadVehicleCleanups.keySet())) {
-            MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
-            if (vehicle == null) {
-                pendingDeadVehicleCleanups.remove(vehicleId);
-                continue;
-            }
+        if (server == null) return;
+        if (pendingDeadVehicleCleanups.isEmpty() && data.militaryVehicles().isEmpty()) return;
+        for (MilitaryVehicleRecord vehicle : data.militaryVehicles()) {
+            boolean dead = vehicle.status() == MilitaryVehicleRecord.Status.DEAD
+                    || vehicle.status() == MilitaryVehicleRecord.Status.DECOMMISSIONED;
+            if (!dead && !pendingDeadVehicleCleanups.containsKey(vehicle.id())) continue;
             ServerLevel level = server.getLevel(vehicle.dimension());
             if (level == null || !level.isLoaded(vehicle.position())) continue;
             Entity entity = level.getEntity(vehicle.entityId());
             if (entity != null && !entity.isRemoved()) {
-                UUID formationId = pendingDeadVehicleCleanups.get(vehicleId);
+                UUID formationId = pendingDeadVehicleCleanups.get(vehicle.id());
                 MilitaryFormationRecord formation = formationId == null ? null
                         : data.militaryFormation(formationId).orElse(null);
+                if (formation == null) formation = formationContainingVehicle(vehicle.id());
                 releaseVehicleControls(formation, level, entity);
             }
-            pendingDeadVehicleCleanups.remove(vehicleId);
+            pendingDeadVehicleCleanups.remove(vehicle.id());
         }
+    }
+
+    private MilitaryFormationRecord formationContainingVehicle(UUID vehicleId) {
+        if (vehicleId == null) return null;
+        for (MilitaryFormationRecord f : data.militaryFormations()) {
+            if (f.vehicleIds().contains(vehicleId) || f.artilleryIds().contains(vehicleId)) return f;
+        }
+        return null;
     }
 
     /** Tri-state visual visibility: unavailable (unloaded world data) is never reported as blocked or clear. */
@@ -1291,16 +1300,26 @@ public final class FactionWarfareService {
         return selectContact(formation.id(), npc);
     }
 
-    private boolean contactTargetValid(FormationContact c, NpcEntity observer) {
+    private boolean contactTargetValid(FormationContact c, NpcEntity observer, MilitaryFormationRecord formation) {
         if (c == null || server == null) return false;
         for (ServerLevel level : server.getAllLevels()) {
             Entity entity = level.getEntity(c.targetEntityId());
             if (entity != null) {
-                return entity instanceof LivingEntity living && living.isAlive()
-                        && (observer == null || FactionCombatRuntime.isValidNpcTarget(observer, living));
+                if (!(entity instanceof LivingEntity living) || !living.isAlive()) return false;
+                if (observer != null) return FactionCombatRuntime.isValidNpcTarget(observer, living);
+                if (formation != null && entity instanceof NpcEntity other) {
+                    String otherBloc = FactionCombatRuntime.blocOf(other);
+                    return otherBloc != null && !formation.factionId().toString().equals(otherBloc)
+                            && FactionDiplomacy.isHostile(data, formation.factionId().toString(), otherBloc);
+                }
+                return true;
             }
         }
         return false;
+    }
+
+    private boolean contactTargetValid(FormationContact c, NpcEntity observer) {
+        return contactTargetValid(c, observer, null);
     }
 
     /**
@@ -1334,13 +1353,15 @@ public final class FactionWarfareService {
     public List<FormationContact> prioritizedContactsForFormation(UUID formationId) {
         Map<UUID, FormationContact> map = formationId == null ? null : formationContacts.get(formationId);
         if (map == null || map.isEmpty()) return List.of();
+        MilitaryFormationRecord formation = formationId == null ? null
+                : data.militaryFormation(formationId).orElse(null);
         long now = now();
         List<FormationContact> list = new ArrayList<>();
         Map<UUID, Boolean> valid = new java.util.HashMap<>();
         for (FormationContact c : map.values()) {
             if (now - c.updatedTick() > CONTACT_TTL_TICKS) continue;
             list.add(c);
-            valid.put(c.targetEntityId(), contactTargetValid(c, null));
+            valid.put(c.targetEntityId(), contactTargetValid(c, null, formation));
         }
         list.sort((a, b) -> compareContacts(a, Boolean.TRUE.equals(valid.get(a.targetEntityId())),
                 b, Boolean.TRUE.equals(valid.get(b.targetEntityId()))));
@@ -1581,11 +1602,13 @@ public final class FactionWarfareService {
                     break;
                 }
             }
-            // Budget exhaustion keeps the cursor on this formation so it is not skipped next pass.
+            // Budget exhaustion retries the deferred formation first next pass, but if no formation
+            // could be processed at all the cursor still rotates so no formation is permanently starved.
             if (deferred) break;
             processed++;
         }
-        awarenessFormationCursor = (start + processed) % activeFormations.size();
+        int advance = processed == 0 ? 1 : processed;
+        awarenessFormationCursor = (start + advance) % activeFormations.size();
     }
 
     private static final class VehicleSteeringState {
@@ -1833,7 +1856,9 @@ public final class FactionWarfareService {
 
     private void releaseFormationVehicleControls(MilitaryFormationRecord formation) {
         if (formation == null) return;
-        for (UUID vehicleId : formation.vehicleIds()) {
+        List<UUID> allVehicleIds = new ArrayList<>(formation.vehicleIds());
+        allVehicleIds.addAll(formation.artilleryIds());
+        for (UUID vehicleId : allVehicleIds) {
             MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
             if (vehicle == null || server == null) continue;
             ServerLevel level = server.getLevel(vehicle.dimension());
