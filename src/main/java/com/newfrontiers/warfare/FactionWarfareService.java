@@ -30,6 +30,7 @@ import java.util.function.LongSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -73,6 +74,7 @@ public final class FactionWarfareService {
     private long failedTicks;
     private long lastTickNanos;
     private long worstTickNanos;
+    private int awarenessFormationCursor;
     private final Map<UUID, Map<UUID, FormationContact>> formationContacts = new java.util.HashMap<>();
 
     public FactionWarfareService(NewFrontiersWorldData data, MinecraftServer server,
@@ -1054,10 +1056,26 @@ public final class FactionWarfareService {
         Vec3 head = target.getEyePosition() == null ? center : target.getEyePosition();
         Vec3[] samples = new Vec3[] {head, center};
         for (Vec3 sample : samples) {
+            if (!chunksLoadedForLine(observer.level(), start, sample)) return false;
             ClipContext clip = new ClipContext(start, sample, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, observer);
             if (observer.level().clip(clip).getType() == HitResult.Type.MISS) return true;
         }
         return false;
+    }
+
+    private static boolean chunksLoadedForLine(net.minecraft.world.level.Level level, Vec3 start, Vec3 end) {
+        if (level == null || start == null || end == null) return false;
+        double distance = start.distanceTo(end);
+        int steps = Math.max(1, (int) Math.ceil(distance / 8.0D));
+        for (int i = 0; i <= steps; i++) {
+            double t = i / (double) steps;
+            Vec3 p = start.lerp(end, t);
+            if (!level.isLoaded(new net.minecraft.core.BlockPos((int) Math.floor(p.x),
+                    (int) Math.floor(p.y), (int) Math.floor(p.z)))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static boolean withinDetectionRadiusAndVisible(NpcEntity observer, Entity target, double radius) {
@@ -1102,7 +1120,7 @@ public final class FactionWarfareService {
         MilitaryFormationRecord formation = formationForNpc(observer.getNpcId()).orElse(null);
         if (formation == null) return;
         long now = now();
-        Map<UUID, FormationContact> map = formationContacts.computeIfAbsent(formation.id(), id -> new java.util.HashMap<>());
+        Map<UUID, FormationContact> map = formationContacts.computeIfAbsent(formation.id(), id -> new java.util.TreeMap<>());
         UUID targetId = target.getUUID();
         FormationContact existing = map.get(targetId);
         if (existing == null && map.size() >= MAX_CONTACTS_PER_FORMATION) {
@@ -1147,10 +1165,16 @@ public final class FactionWarfareService {
         for (Map.Entry<UUID, Map<UUID, FormationContact>> entry : formationContacts.entrySet()) {
             entry.getValue().entrySet().removeIf(e -> now - e.getValue().updatedTick() > CONTACT_TTL_TICKS);
         }
-        int formationBudget = 64;
+        List<MilitaryFormationRecord> activeFormations = new ArrayList<>();
         for (MilitaryFormationRecord formation : data.militaryFormations()) {
-            if (formationBudget-- <= 0) break;
-            if (!formationActive(formation)) continue;
+            if (formationActive(formation)) activeFormations.add(formation);
+        }
+        if (activeFormations.isEmpty()) return;
+        int start = Math.floorMod(awarenessFormationCursor, activeFormations.size());
+        int processed = 0;
+        int formationBudget = 64;
+        for (int index = 0; index < activeFormations.size() && processed < formationBudget; index++) {
+            MilitaryFormationRecord formation = activeFormations.get((start + index) % activeFormations.size());
             int memberBudget = 4;
             for (MilitaryFormationRecord.FormationMember member : formation.members()) {
                 if (memberBudget-- <= 0) break;
@@ -1162,7 +1186,9 @@ public final class FactionWarfareService {
                 if (!(entity instanceof NpcEntity observer) || !observer.isAlive()) continue;
                 detectVisibleHostile(observer);
             }
+            processed++;
         }
+        awarenessFormationCursor = (start + processed) % activeFormations.size();
     }
 
     private void moveFormations(long now) {

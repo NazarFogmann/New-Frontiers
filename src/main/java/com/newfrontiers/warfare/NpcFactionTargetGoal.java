@@ -39,7 +39,7 @@ public final class NpcFactionTargetGoal extends Goal {
             cooldown--;
             return false;
         }
-        cooldown = 10;
+        cooldown = 20;
         if (current != null) {
             mob.setTarget(null);
         }
