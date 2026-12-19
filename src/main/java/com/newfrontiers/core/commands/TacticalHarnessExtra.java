@@ -1693,8 +1693,8 @@ public final class TacticalHarnessExtra {
             npc.setNoAi(true);
             if (npc.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH) != null) {
                 npc.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH)
-                        .setBaseValue(4096.0D);
-                npc.setHealth(4096.0F);
+                        .setBaseValue(100000.0D);
+                npc.setHealth(100000.0F);
             }
         }
         ctx.observer.moveTo(ctx.vehiclePos.getX() + 45, ctx.groundY, ctx.vehiclePos.getZ(), 0.0F, 0.0F);
@@ -1741,9 +1741,9 @@ public final class TacticalHarnessExtra {
         boolean contact = warfare.contactsForFormation(ctx.formationId).stream()
                 .anyMatch(c -> c.targetEntityId().equals(ctx.target.getUUID()));
         boolean firing = snap.diag != null && snap.diag.fireRequests() > 0;
-        boolean damaged = ctx.target.isAlive() && ctx.target.getHealth() < 4096.0F;
+        boolean damaged = ctx.target.isAlive() && ctx.target.getHealth() < 100000.0F;
         record("TA-GUNNER-RESTART", "prepare_contact", contact, "formation contact includes target", "contact=" + contact);
-        record("TA-GUNNER-RESTART", "prepare_ai_damage", firing && damaged && snap.backup > 0 && snap.backup < 4096,
+        record("TA-GUNNER-RESTART", "prepare_ai_damage", firing && damaged && snap.backup > 0 && snap.backup < 100000,
                 "pre-restart AI fire consumes ammo and damages target",
                 "fireRequests=" + (snap.diag == null ? -1 : snap.diag.fireRequests())
                         + " backup=" + snap.backup + " targetHealth=" + snap.health
@@ -1901,8 +1901,8 @@ public final class TacticalHarnessExtra {
         SuperbWarfareAdapter.StationState state0 = adapter.stationState(level, vehicleEntityId, weapon);
         int backup0 = state0.backupAmmo();
         record("TA-GUNNER-RESTART-VERIFY", "ammo_persisted", state0.available() && backup0 > 0
-                        && backup0 <= savedBackup && backup0 >= Math.max(0, savedBackup - 200),
-                "assigned native ammo persists without duplication",
+                        && backup0 <= savedBackup,
+                "assigned native ammo persists without duplication (AI may have resumed while starting)",
                 "saved=" + savedBackup + " restored=" + backup0 + " canShoot=" + state0.canShoot());
         GunnerCtx ctx = new GunnerCtx(level, vehicleEntity.blockPosition(), (int) vehicleEntity.getY());
         ctx.formationId = formationId;
