@@ -175,12 +175,17 @@ public final class TacticalHarnessCommands {
                     == FactionWarfareService.LineOfSight.BLOCKED, "BLOCKED (COLLIDER semantics)",
                     String.valueOf(FactionWarfareService.visibilityOf(observer, target)));
             clearCorridor(level, origin.offset(5, 0, 0), origin.offset(5, 2, 0));
-            BlockState closedDoor = Blocks.OAK_DOOR.defaultBlockState()
+            level.setBlock(origin.offset(5, -1, 0), Blocks.STONE.defaultBlockState(), 2);
+            BlockState closedLower = Blocks.OAK_DOOR.defaultBlockState()
                     .setValue(DoorBlock.FACING, net.minecraft.core.Direction.EAST)
-                    .setValue(DoorBlock.OPEN, false);
-            BlockState openDoor = closedDoor.setValue(DoorBlock.OPEN, true);
-            level.setBlock(origin.offset(5, 0, 0), closedDoor, 2);
-            level.setBlock(origin.offset(5, 1, 0), closedDoor, 2);
+                    .setValue(DoorBlock.OPEN, false)
+                    .setValue(DoorBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER);
+            BlockState closedUpper = closedLower.setValue(DoorBlock.HALF,
+                    net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER);
+            BlockState openLower = closedLower.setValue(DoorBlock.OPEN, true);
+            BlockState openUpper = closedUpper.setValue(DoorBlock.OPEN, true);
+            level.setBlock(origin.offset(5, 0, 0), closedLower, 2);
+            level.setBlock(origin.offset(5, 1, 0), closedUpper, 2);
             var doorRead = level.getBlockState(origin.offset(5, 0, 0));
             var doorUpper = level.getBlockState(origin.offset(5, 1, 0));
             var doorShape = doorRead.getCollisionShape(level, origin.offset(5, 0, 0));
@@ -189,12 +194,13 @@ public final class TacticalHarnessCommands {
                     "BLOCKED [state=" + doorRead + " upper=" + doorUpper + " shapeEmpty="
                             + doorShape.isEmpty() + "]",
                     String.valueOf(FactionWarfareService.visibilityOf(observer, target)));
-            level.setBlock(origin.offset(5, 0, 0), openDoor, 2);
-            level.setBlock(origin.offset(5, 1, 0), openDoor, 2);
+            level.setBlock(origin.offset(5, 0, 0), openLower, 2);
+            level.setBlock(origin.offset(5, 1, 0), openUpper, 2);
             report.check("open_door", FactionWarfareService.visibilityOf(observer, target)
                     == FactionWarfareService.LineOfSight.VISIBLE, "VISIBLE",
                     String.valueOf(FactionWarfareService.visibilityOf(observer, target)));
             clearCorridor(level, origin.offset(5, 0, 0), origin.offset(5, 2, 0));
+            level.setBlock(origin.offset(5, -1, 0), Blocks.AIR.defaultBlockState(), 2);
             // Fence is 1.5 blocks tall: head sample passes above it (partial visibility).
             level.setBlock(origin.offset(5, 0, 0), Blocks.OAK_FENCE.defaultBlockState(), 2);
             report.check("fence_partial", FactionWarfareService.visibilityOf(observer, target)
