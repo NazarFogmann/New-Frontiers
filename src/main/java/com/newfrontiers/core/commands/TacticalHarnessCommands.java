@@ -142,8 +142,8 @@ public final class TacticalHarnessCommands {
         level.getChunkAt(origin);
         level.getChunkAt(origin.offset(3, 0, 0));
         clearCorridor(level, origin.offset(-2, 0, 0), origin.offset(60, 3, 0));
-        ArmorStand observer = stand(level, 0.5D, BASE_Y, 0.1D);
-        ArmorStand target = stand(level, 10.5D, BASE_Y, 0.1D);
+        ArmorStand observer = stand(level, 0.5D, BASE_Y, 0.5D);
+        ArmorStand target = stand(level, 10.5D, BASE_Y, 0.5D);
         if (observer == null || target == null) {
             report.check("setup", false, "entities created", "null");
             return finish(report);
@@ -214,31 +214,31 @@ public final class TacticalHarnessCommands {
                     String.valueOf(FactionWarfareService.visibilityOf(observer, target)));
             clearCorridor(level, origin.offset(5, 0, 0), origin.offset(5, 2, 0));
             // Radius boundary: 50.0 allowed, 50.1 rejected (distance is entity position based for detection).
-            target.moveTo(50.5D, BASE_Y, 0.1D, 0.0F, 0.0F);
+            target.moveTo(50.5D, BASE_Y, 0.5D, 0.0F, 0.0F);
             report.check("radius_50_allowed", FactionWarfareService.withinDetectionRadiusAndVisible(
                     observer, target, FactionWarfareService.DETECTION_RADIUS), "true",
                     String.valueOf(FactionWarfareService.withinDetectionRadiusAndVisible(
                             observer, target, FactionWarfareService.DETECTION_RADIUS)));
-            target.moveTo(50.6D, BASE_Y, 0.1D, 0.0F, 0.0F);
+            target.moveTo(50.6D, BASE_Y, 0.5D, 0.0F, 0.0F);
             report.check("radius_50.1_rejected", !FactionWarfareService.withinDetectionRadiusAndVisible(
                     observer, target, FactionWarfareService.DETECTION_RADIUS), "false",
                     String.valueOf(FactionWarfareService.withinDetectionRadiusAndVisible(
                             observer, target, FactionWarfareService.DETECTION_RADIUS)));
-            target.moveTo(10.5D, BASE_Y, 0.1D, 0.0F, 0.0F);
+            target.moveTo(10.5D, BASE_Y, 0.5D, 0.0F, 0.0F);
             // Unloaded target chunk reports UNAVAILABLE, never clear or blocked.
-            target.moveTo(200000.5D, BASE_Y, 0.1D, 0.0F, 0.0F);
+            target.moveTo(200000.5D, BASE_Y, 0.5D, 0.0F, 0.0F);
             report.check("unloaded_target_unavailable", FactionWarfareService.visibilityOf(observer, target)
                     == FactionWarfareService.LineOfSight.UNAVAILABLE, "UNAVAILABLE",
                     String.valueOf(FactionWarfareService.visibilityOf(observer, target)));
-            target.moveTo(10.5D, BASE_Y, 0.1D, 0.0F, 0.0F);
+            target.moveTo(10.5D, BASE_Y, 0.5D, 0.0F, 0.0F);
             report.check("ray_data_loaded", FactionWarfareService.lineOfSightDataAvailable(level,
-                    new Vec3(0.5D, BASE_Y + 1.0D, 0.1D), new Vec3(10.5D, BASE_Y + 1.0D, 0.1D)), "true",
+                    new Vec3(0.5D, BASE_Y + 1.0D, 0.5D), new Vec3(10.5D, BASE_Y + 1.0D, 0.5D)), "true",
                     String.valueOf(FactionWarfareService.lineOfSightDataAvailable(level,
-                            new Vec3(0.5D, BASE_Y + 1.0D, 0.1D), new Vec3(10.5D, BASE_Y + 1.0D, 0.1D))));
+                            new Vec3(0.5D, BASE_Y + 1.0D, 0.5D), new Vec3(10.5D, BASE_Y + 1.0D, 0.5D))));
             report.check("ray_data_unloaded_rejected", !FactionWarfareService.lineOfSightDataAvailable(level,
-                    new Vec3(0.5D, BASE_Y + 1.0D, 0.1D), new Vec3(20000.5D, BASE_Y + 1.0D, 0.1D)), "false",
+                    new Vec3(0.5D, BASE_Y + 1.0D, 0.5D), new Vec3(20000.5D, BASE_Y + 1.0D, 0.5D)), "false",
                     String.valueOf(FactionWarfareService.lineOfSightDataAvailable(level,
-                            new Vec3(0.5D, BASE_Y + 1.0D, 0.1D), new Vec3(20000.5D, BASE_Y + 1.0D, 0.1D))));
+                            new Vec3(0.5D, BASE_Y + 1.0D, 0.5D), new Vec3(20000.5D, BASE_Y + 1.0D, 0.5D))));
         } finally {
             observer.discard();
             target.discard();
