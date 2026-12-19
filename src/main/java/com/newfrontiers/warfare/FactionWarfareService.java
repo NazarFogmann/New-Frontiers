@@ -75,6 +75,10 @@ public final class FactionWarfareService {
     private long lastTickNanos;
     private long worstTickNanos;
     private int awarenessFormationCursor;
+    private int visibilityScanBudgetPerTick = 64;
+    private int visibilityScansThisTick;
+    private long visibilityCacheTick;
+    private final Map<UUID, CachedVisibility> visibilityCache = new java.util.HashMap<>();
     private final Map<UUID, VehicleSteeringState> vehicleSteeringStates = new java.util.HashMap<>();
     private final Map<UUID, Map<UUID, FormationContact>> formationContacts = new java.util.HashMap<>();
 
@@ -1112,7 +1116,15 @@ public final class FactionWarfareService {
         Map<UUID, FormationContact> map = formationForNpc(npc.getNpcId())
                 .map(f -> formationContacts.get(f.id())).orElse(null);
         if (map == null || map.isEmpty()) return Optional.empty();
-        return Optional.of(map.values().iterator().next());
+        // Deterministic priority: most recently updated contact, then smallest target UUID.
+        FormationContact best = null;
+        for (FormationContact c : map.values()) {
+            if (best == null || c.updatedTick() > best.updatedTick()
+                    || (c.updatedTick() == best.updatedTick() && c.targetEntityId().compareTo(best.targetEntityId()) < 0)) {
+                best = c;
+            }
+        }
+        return Optional.ofNullable(best);
     }
 
     public void recordVisualContact(NpcEntity observer, LivingEntity target) {
@@ -1148,14 +1160,37 @@ public final class FactionWarfareService {
     public Optional<LivingEntity> detectVisibleHostile(NpcEntity observer) {
         if (observer == null || observer.getNpcId() == null || !observer.isAlive()) return Optional.empty();
         if (!observer.level().isLoaded(observer.blockPosition())) return Optional.empty();
+        // Centralized, globally budgeted cache: one scan per observer per scheduling interval.
+        long nowTick = now();
+        if (visibilityCacheTick != nowTick) {
+            visibilityCache.clear();
+            visibilityScansThisTick = 0;
+            visibilityCacheTick = nowTick;
+        }
+        UUID observerId = observer.getUUID();
+        CachedVisibility cached = visibilityCache.get(observerId);
+        if (cached != null) {
+            Entity resolved = (cached.targetId != null && observer.level() instanceof ServerLevel sl) ? sl.getEntity(cached.targetId) : null;
+            if (resolved instanceof LivingEntity living && living.isAlive()) return Optional.of(living);
+            return Optional.empty();
+        }
+        // Global per-tick budget gate.
+        if (visibilityScansThisTick >= visibilityScanBudgetPerTick) {
+            return Optional.empty(); // deferred; not silently treated as visible/hidden
+        }
+        visibilityScansThisTick++;
         List<NpcEntity> candidates = observer.level().getEntitiesOfClass(NpcEntity.class,
                 observer.getBoundingBox().inflate(DETECTION_RADIUS, DETECTION_RADIUS, DETECTION_RADIUS),
                 c -> c != observer && c.isAlive() && FactionCombatRuntime.isValidNpcTarget(observer, c)
                         && observer.distanceToSqr(c) <= DETECTION_RADIUS * DETECTION_RADIUS
                         && hasVisualLineOfSight(observer, c));
-        if (candidates.isEmpty()) return Optional.empty();
+        if (candidates.isEmpty()) {
+            visibilityCache.put(observerId, new CachedVisibility(null, nowTick));
+            return Optional.empty();
+        }
         candidates.sort(Comparator.comparingDouble(observer::distanceToSqr));
         LivingEntity target = candidates.getFirst();
+        visibilityCache.put(observerId, new CachedVisibility(target.getUUID(), nowTick));
         recordVisualContact(observer, target);
         return Optional.of(target);
     }
@@ -1197,6 +1232,12 @@ public final class FactionWarfareService {
         double lastZ;
         int noProgressTicks;
         long blockedUntilTick;
+    }
+
+    private static final class CachedVisibility {
+        final UUID targetId;
+        final long tick;
+        CachedVisibility(UUID targetId, long tick) { this.targetId = targetId; this.tick = tick; }
     }
 
     private void moveFormations(long now) {

@@ -774,9 +774,15 @@ public final class ArmoryService {
         ItemStack weapon = npc.getMainHandItem();
         boolean crossbow = weapon.is(Items.CROSSBOW);
         boolean bow = weapon.is(Items.BOW);
-        double meleeRange = (crossbow || bow)
-                ? com.newfrontiers.warfare.WeaponRangeRegistry.maxEngagementRange(weapon.getItem().builtInRegistryHolder().key().location())
-                : 3.0D;
+        double meleeRange;
+        if (crossbow || bow) {
+            meleeRange = com.newfrontiers.warfare.WeaponRangeRegistry.maxEngagementRange(
+                    weapon.getItem().builtInRegistryHolder().key().location());
+        } else {
+            meleeRange = com.newfrontiers.warfare.WeaponRangeRegistry.maxEngagementRange(
+                    weapon.getItem().builtInRegistryHolder().key().location());
+            if (meleeRange == Double.POSITIVE_INFINITY || meleeRange > 100.0D) meleeRange = 3.0D;
+        }
         if (meleeRange <= 0.0D) meleeRange = 3.0D;
         if (npc.distanceToSqr(living) > meleeRange * meleeRange || !npc.hasLineOfSight(living)) {
             npc.getNavigation().moveTo(living, 1.0D);
