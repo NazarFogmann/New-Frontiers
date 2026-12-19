@@ -105,7 +105,7 @@ blocks, ArmorStands) and cleaned up after each scenario. Fixture chunk tickets a
 test chunks entity-ticking for the scenario (equivalent to a player keeping them loaded) and released
 in `finally`; production LOS never force-loads.
 
-Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD `ba6f0e8`:
+Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD `f280efd`:
 
 - `TA-LOS` 13/13 PASS: open, stone wall, glass, leaves, closed door (real lower/upper halves, EAST facing,
   shaped collision), open door, fence partial, slab partial, radius 50 allowed / 50.1 rejected, unloaded
@@ -129,13 +129,13 @@ Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD
   for 40-block positions in double precision; pure `withinEngagementDistanceSqr` unit tests cover the
   exact inclusive boundary.
 
-## Verification (final HEAD `ba6f0e8`)
+## Verification (final HEAD `f280efd`)
 
 - JUnit: **955/955** tests, 150 suites, 0 failures/errors/skipped.
 - GameTests: **90/90** required passed in fresh isolated worktree (`e73c39a`/`b24e326`/`06cffb0` runs).
 - Build successful; dev/release licensing 0 errors / 0 warnings.
-- JAR: `build/libs/newfrontiers-0.1.0.jar`, 3,420,438 bytes, 1,076 entries, SHA-256
-  `9E1454D5516E5385F172BCC70BD74E1FB0308FC45A17088459BE82D513BA14E4`.
+- JAR: `build/libs/newfrontiers-0.1.0.jar`, 3,423,304 bytes, 1,076 entries, SHA-256
+  `326A07055F334183094B1C3190F49DD2F317F36DEE32F7E3CC3E642E304D1C52`.
 - Evidence: `build/runtime-evidence/generation_3_1_autonomous_tactical_closure/`.
 
 ## Limitations / remaining work
@@ -148,3 +148,25 @@ Run on isolated worktree dedicated server (RCON 25575, disposable world) at HEAD
   a registry constant only and is NOT enforced.
 - The periodic `suspensionbridgebuildsandnpcnavigatesacross` GameTest failed once in an earlier round
   ("NPC pathfinding stalled across suspension bridge") and passed on reruns; not root-caused.
+
+## QA round and remediation (code HEAD 280efd)
+
+Independent read-only QA of a6f0e8 reported one P1 and material P2 items; all were addressed:
+
+- P1 armory non-NPC target regression: players/hostile mobs/hostile caravans are again acquired, via the
+  new budgeted/cached FactionWarfareService.scanForNonNpcThreat (shares the per-tick visibility budget;
+  no independent entity scan).
+- Firing LOS gates (	ickFirearm, 	ickMelee) now use FactionWarfareService.hasVisualLineOfSight
+  instead of vanilla hasLineOfSight, so closed doors and unloaded chunks gate firing too.
+- prioritizedContactsForFormation is validity-first like contactForNpc; contact list/lookup filter
+  expired TTL entries; full-contact eviction removes exactly one oldest entry instead of all tied entries.
+- updateFormationAwareness keeps its cursor on a formation whose scan was budget-deferred; Armory scan
+  cooldown retries next tick when deferred; udgetExhaustedTicks counts ticks, not calls.
+- chunksLoadedForLine is an exact 2D chunk-grid traversal (no sampling gaps).
+- Dead-vehicle cleanup retries when the vehicle chunk later loads (pendingDeadVehicleCleanups),
+  artillery dead entries are cleaned, and anonymous/dead non-member NPC passengers are dismounted.
+- Harness cleans up its temporary conflict and engagement records (NewFrontiersWorldData.removeConflict
+  and emoveFactionEngagement added).
+- Re-verified at 280efd: JUnit 955/955, GameTests 90/90 fresh, licensing 0/0, dedicated-server
+  harness TA-LOS 13/13, TA-RANGE 23/23, TA-CONTACTS 13/13, TA-EVIDENCE 2/2; JAR 3,423,304 bytes,
+  SHA-256 326A07055F334183094B1C3190F49DD2F317F36DEE32F7E3CC3E642E304D1C52.
