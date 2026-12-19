@@ -21,7 +21,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -422,17 +421,26 @@ public final class VehicleGunnerGameTests {
                         throw new IllegalStateException("dead target remained readable on managed gunner: alive="
                                 + t.isAlive() + " target=" + g.getTarget());
                     }
+                    // Simulate a native SW wreck ejection: crew is on foot before cleanup runs, yet
+                    // vehicle-keyed managed/auth state must still be cleared by disband/cleanup.
+                    g.stopRiding();
+                    if (!FactionWarfareService.isManagedVehicleGunner(g)) {
+                        throw new IllegalStateException("managed-gunner state lost before cleanup");
+                    }
                     MilitaryFormationRecord formation = data.militaryFormation(finalFormation).orElseThrow();
                     warfare.disbandPublic(formation, level.getGameTime(), "gametest gunner dynamic gate disband");
+                    if (FactionWarfareService.isManagedVehicleGunner(g) || g.getTarget() != null) {
+                        throw new IllegalStateException("ejected gunner retained managed/auth state after cleanup: managed="
+                                + FactionWarfareService.isManagedVehicleGunner(g) + " target=" + g.getTarget());
+                    }
                     helper.runAfterDelay(10, () -> {
                         try {
-                            boolean dismounted = g.getVehicle() == null;
-                            cleanupDynamic(data, npcService, level, finalFormation, finalOwn, finalEnemy,
-                                    finalConflict, finalVehicleRecord, finalVehicle, finalNpcIds);
-                            if (!dismounted) {
-                                helper.fail("dynamic gate disband did not dismount gunner");
+                            if (FactionWarfareService.isManagedVehicleGunner(g) || g.getTarget() != null) {
+                                helper.fail("ejected gunner cleanup state reappeared");
                                 return;
                             }
+                            cleanupDynamic(data, npcService, level, finalFormation, finalOwn, finalEnemy,
+                                    finalConflict, finalVehicleRecord, finalVehicle, finalNpcIds);
                             helper.succeed();
                         } catch (Throwable cleanupError) {
                             helper.fail("dynamic gate cleanup failed: " + cleanupError);

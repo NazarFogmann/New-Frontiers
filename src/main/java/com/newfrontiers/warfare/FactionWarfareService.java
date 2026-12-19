@@ -95,6 +95,7 @@ public final class FactionWarfareService {
     private final Map<UUID, Long> vehicleGunnerLastFireRequest = new java.util.HashMap<>();
     private final Map<UUID, UUID> authorizedVehicleGunnerTargets = new java.util.HashMap<>();
     private final java.util.Set<UUID> managedVehicleGunners = new java.util.HashSet<>();
+    private final Map<UUID, UUID> managedGunnerVehicles = new java.util.HashMap<>();
     private final Map<UUID, Integer> vehicleGunnerCursors = new java.util.HashMap<>();
     private long vgAimSet;
     private long vgFireRequests;
@@ -1095,6 +1096,7 @@ public final class FactionWarfareService {
         Entity entity = level.getEntity(npc.entityUuid());
         if (entity instanceof NpcEntity npcEntity && npcEntity.getVehicle() != null) {
             managedVehicleGunners.remove(npcEntity.getUUID());
+            managedGunnerVehicles.remove(npcEntity.getUUID());
             authorizedVehicleGunnerTargets.remove(npcEntity.getUUID());
             npcEntity.setTarget(null);
             zeroVehicleInputs(npcEntity.getVehicle());
@@ -1731,13 +1733,7 @@ public final class FactionWarfareService {
 
     private void clearVehicleGunnerEntityState(ServerLevel level, Entity vehicleEntity) {
         if (vehicleEntity == null) return;
-        for (Entity passenger : vehicleEntity.getPassengers()) {
-            if (passenger instanceof NpcEntity npc) {
-                managedVehicleGunners.remove(npc.getUUID());
-                authorizedVehicleGunnerTargets.remove(npc.getUUID());
-                npc.setTarget(null);
-            }
-        }
+        clearManagedGunnersForVehicle(level, vehicleEntity.getUUID());
         SuperbWarfareAdapter adapter = MilitarySupportService.current()
                 .map(MilitarySupportService::adapter).orElse(null);
         if (adapter != null && level != null) {
@@ -2041,6 +2037,12 @@ public final class FactionWarfareService {
                     clearGunnerTarget(vehicleId, adapter);
                     continue;
                 }
+                if (adapter.inspectVehicle(level, vehicle.entityId()).map(
+                        SuperbWarfareAdapter.VehicleSnapshot::wreck).orElse(false)) {
+                    clearGunnerTarget(vehicleId, adapter);
+                    releaseVehicleControls(formation, level, vehicleEntity);
+                    continue;
+                }
                 int seat = adapter.aiGunnerSeatIndex(level, vehicle.entityId());
                 if (seat < 0) {
                     vgUnsupportedStations++;
@@ -2119,6 +2121,7 @@ public final class FactionWarfareService {
                 // (baseTick: canShoot + aimed <4deg -> VehicleEntity.vehicleShoot) with native ammo,
                 // reload, projectile and damage; denying clears the target so SW cannot fire.
                 managedVehicleGunners.add(gunner.getUUID());
+                managedGunnerVehicles.put(gunner.getUUID(), vehicleEntity.getUUID());
                 authorizedVehicleGunnerTargets.put(gunner.getUUID(), target.getUUID());
                 gunner.setTarget(target);
                 vgFireRequests++;
@@ -2143,12 +2146,14 @@ public final class FactionWarfareService {
             if (candidate.getVehicle() == vehicleEntity) {
                 if (seatIndex(vehicleEntity, candidate) == gunnerSeat) {
                     managedVehicleGunners.add(candidate.getUUID());
+                    managedGunnerVehicles.put(candidate.getUUID(), vehicleEntity.getUUID());
                     return candidate;
                 }
                 if (seatIndex(vehicleEntity, candidate) >= 0) {
                     changeVehicleSeat(vehicleEntity, candidate, gunnerSeat);
                     if (seatIndex(vehicleEntity, candidate) == gunnerSeat) {
                         managedVehicleGunners.add(candidate.getUUID());
+                        managedGunnerVehicles.put(candidate.getUUID(), vehicleEntity.getUUID());
                         return candidate;
                     }
                 }
@@ -2165,6 +2170,7 @@ public final class FactionWarfareService {
         changeVehicleSeat(vehicleEntity, preferred, gunnerSeat);
         if (seatIndex(vehicleEntity, preferred) == gunnerSeat) {
             managedVehicleGunners.add(preferred.getUUID());
+            managedGunnerVehicles.put(preferred.getUUID(), vehicleEntity.getUUID());
             return preferred;
         }
         preferred.stopRiding();
@@ -2223,22 +2229,59 @@ public final class FactionWarfareService {
         vehicleGunnerLastFireRequest.remove(vehicleId);
         try {
             MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
-            if (vehicle == null || server == null || adapter == null) return;
+            if (vehicle == null || server == null) return;
             ServerLevel level = server.getLevel(vehicle.dimension());
-            if (level == null || !level.isLoaded(vehicle.position())) return;
-            Entity vehicleEntity = level.getEntity(vehicle.entityId());
+            if (level != null && level.isLoaded(vehicle.position())) {
+                Entity vehicleEntity = level.getEntity(vehicle.entityId());
+                clearManagedGunnersForVehicle(level, vehicle.entityId());
+                if (vehicleEntity != null && adapter != null) {
+                    int seat = adapter.aiGunnerSeatIndex(level, vehicle.entityId());
+                    if (seat >= 0) adapter.setAiGunnerTarget(level, vehicle.entityId(), seat, null);
+                }
+            } else {
+                // Entity may be unloaded/removed (e.g. wreck/ejection): still purge every
+                // managed/auth mapping associated with this vehicle entity UUID.
+                clearManagedGunnersForVehicle(level, vehicle.entityId());
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /**
+     * Clears managed-gunner and authorization state for every gunner mapped to this vehicle entity,
+     * including crew already ejected by a Superb Warfare wreck or vehicle removal (not only current
+     * passengers). Also clears current passengers defensively and the native AI target UUID.
+     */
+    private void clearManagedGunnersForVehicle(ServerLevel level, UUID vehicleEntityId) {
+        if (vehicleEntityId == null) return;
+        List<UUID> gunners = new ArrayList<>();
+        for (Map.Entry<UUID, UUID> entry : managedGunnerVehicles.entrySet()) {
+            if (vehicleEntityId.equals(entry.getValue())) gunners.add(entry.getKey());
+        }
+        for (UUID gunnerId : gunners) {
+            managedGunnerVehicles.remove(gunnerId);
+            managedVehicleGunners.remove(gunnerId);
+            authorizedVehicleGunnerTargets.remove(gunnerId);
+            if (level != null) {
+                Entity entity = level.getEntity(gunnerId);
+                if (entity instanceof NpcEntity npc) {
+                    authorizedVehicleGunnerTargets.remove(npc.getUUID());
+                    npc.setTarget(null);
+                }
+            }
+        }
+        if (level != null) {
+            Entity vehicleEntity = level.getEntity(vehicleEntityId);
             if (vehicleEntity != null) {
                 for (Entity passenger : vehicleEntity.getPassengers()) {
                     if (passenger instanceof NpcEntity npc) {
+                        managedGunnerVehicles.remove(npc.getUUID());
                         managedVehicleGunners.remove(npc.getUUID());
                         authorizedVehicleGunnerTargets.remove(npc.getUUID());
                         npc.setTarget(null);
                     }
                 }
             }
-            int seat = adapter.aiGunnerSeatIndex(level, vehicle.entityId());
-            if (seat >= 0) adapter.setAiGunnerTarget(level, vehicle.entityId(), seat, null);
-        } catch (RuntimeException ignored) {
         }
     }
 
