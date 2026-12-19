@@ -178,6 +178,29 @@ public class NpcEntity extends PathfinderMob {
     }
 
     @Override
+    public LivingEntity getTarget() {
+        LivingEntity target = super.getTarget();
+        if (target == null || this.level() == null || this.level().isClientSide) {
+            return target;
+        }
+        // Literal pre-fire gate for managed AI vehicle gunners: Superb Warfare's native Mob AI
+        // loop reads getTarget() every tick before its own canShoot/aim/vehicleShoot checks.
+        if (com.newfrontiers.warfare.FactionWarfareService.isManagedVehicleGunner(this)
+                && !com.newfrontiers.warfare.FactionWarfareService.isVehicleGunnerTargetValid(this, target)) {
+            super.setTarget(null);
+            return null;
+        }
+        return target;
+    }
+
+    @Override
+    public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+        // Seated NPCs use native vehicle stations; they must not also perform melee attacks.
+        if (this.isPassenger()) return false;
+        return super.doHurtTarget(target);
+    }
+
+    @Override
     public void tick() {
         if (this.level() != null && !this.level().isClientSide) {
             NpcService.onNpcEntityTick(this);

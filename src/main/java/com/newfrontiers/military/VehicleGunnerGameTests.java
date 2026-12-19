@@ -5,6 +5,9 @@ package com.newfrontiers.military;
 
 import com.newfrontiers.NewFrontiers;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import com.newfrontiers.diplomacy.ConflictStatus;
+import com.newfrontiers.diplomacy.ConflictType;
+import com.newfrontiers.diplomacy.DiplomaticConflict;
 import com.newfrontiers.npc.NpcEntity;
 import com.newfrontiers.npc.NpcRecord;
 import com.newfrontiers.npc.NpcRegistry;
@@ -14,6 +17,9 @@ import com.newfrontiers.settlement.SettlementStage;
 import com.newfrontiers.warfare.FactionWarfareService;
 import com.newfrontiers.warfare.MilitaryFormationRecord;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +29,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.block.Blocks;
@@ -258,6 +265,207 @@ public final class VehicleGunnerGameTests {
             cleanup(data, npcService, level, formationId, orgId, settlementId, driverNpcId, gunnerNpcId,
                     vehicleRecordId, vehicle);
             helper.fail("gunner lifecycle GameTest failed: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    @GameTest(template = "gametest_large_empty", batch = "vehicle_gunner", timeoutTicks = 100, required = true)
+    public static void controllerTargetGateIsRevalidatedAtReadAndClearsOnDeath(GameTestHelper helper)
+            throws Exception {
+        FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
+        NpcService npcService = NpcService.current().orElse(null);
+        MilitarySupportService support = MilitarySupportService.current().orElse(null);
+        if (warfare == null || npcService == null || support == null) {
+            helper.fail("faction warfare, npc or military support service is unavailable");
+            return;
+        }
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(8, 4, 8));
+        for (int x = -3; x <= 24; x++) {
+            for (int z = -3; z <= 6; z++) {
+                level.setBlockAndUpdate(center.offset(x, -1, z), Blocks.STONE.defaultBlockState());
+                for (int y = 0; y <= 5; y++) {
+                    level.setBlockAndUpdate(center.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                }
+            }
+        }
+        NewFrontiersWorldData data = warfare.data();
+        long tick = level.getGameTime();
+        UUID ownSettlement = UUID.randomUUID();
+        UUID enemySettlement = UUID.randomUUID();
+        UUID conflictId = UUID.randomUUID();
+        UUID orgId = UUID.randomUUID();
+        UUID formationId = UUID.randomUUID();
+        UUID vehicleRecordId = null;
+        Entity vehicle = null;
+        List<UUID> npcIds = new ArrayList<>();
+        try {
+            data.add(new SettlementRecord(ownSettlement, "GT_GunnerGateOwn", "newfrontiers:north_american",
+                    OWN_BLOC, level.dimension(), center, SettlementStage.TOWN, 1, tick));
+            data.ensureEconomy(ownSettlement);
+            data.add(new SettlementRecord(enemySettlement, "GT_GunnerGateEnemy", "newfrontiers:soviet",
+                    "newfrontiers:eastern_pact", level.dimension(), center, SettlementStage.TOWN, 1, tick));
+            data.ensureEconomy(enemySettlement);
+            data.addConflict(new DiplomaticConflict(conflictId, ConflictType.TERRITORIAL_DISPUTE,
+                    ConflictStatus.ACTIVE, ResourceLocation.parse(OWN_BLOC),
+                    Set.of(ResourceLocation.parse(OWN_BLOC), ResourceLocation.parse("newfrontiers:eastern_pact")),
+                    tick, tick, 0L, "gametest gunner dynamic gate"));
+            data.addMilitaryOrganization(new MilitaryOrganization(orgId, ownSettlement, OWN_BLOC,
+                    "GT_GunnerGateOrg", "GARRISON", "ACTIVE", tick, tick, "gametest gunner dynamic gate"));
+            MilitaryVehicleRecord vehicleRecord = support.spawnVehicle(orgId, "superbwarfare:bmp_2", center);
+            vehicleRecordId = vehicleRecord.id();
+            vehicle = level.getEntity(vehicleRecord.entityId());
+            if (vehicle == null) throw new IllegalStateException("bmp_2 entity missing");
+            if (new ReflectiveSuperbWarfareAdapter().replenishAmmo(level, vehicleRecord.entityId(),
+                    "superbwarfare:rifle_ammo", 64) <= 0) {
+                throw new IllegalStateException("rifle_ammo rejected by bmp_2");
+            }
+            NpcRecord driverRec = npcService.create(ownSettlement, "GT_GunnerGate Driver", level, center, tick);
+            NpcRecord gunnerRec = npcService.create(ownSettlement, "GT_GunnerGate Gunner", level, center, tick);
+            NpcRecord observerRec = npcService.create(ownSettlement, "GT_GunnerGate Observer", level,
+                    center.offset(12, 0, 4), tick);
+            NpcRecord targetRec = npcService.create(enemySettlement, "GT_GunnerGate Target", level,
+                    center.offset(20, 0, 0), tick);
+            UUID driverId = driverRec.id();
+            UUID gunnerId = gunnerRec.id();
+            UUID observerId = observerRec.id();
+            UUID targetId = targetRec.id();
+            npcIds.addAll(List.of(driverId, gunnerId, observerId, targetId));
+            for (UUID id : npcIds) {
+                if (!npcService.spawn(level.getServer(), id).success()) {
+                    throw new IllegalStateException("could not spawn dynamic gate NPC " + id);
+                }
+            }
+            NpcEntity driver = (NpcEntity) level.getEntity(data.npc(driverId).orElseThrow().entityUuid());
+            NpcEntity gunner = (NpcEntity) level.getEntity(data.npc(gunnerId).orElseThrow().entityUuid());
+            NpcEntity observer = (NpcEntity) level.getEntity(data.npc(observerId).orElseThrow().entityUuid());
+            NpcEntity target = (NpcEntity) level.getEntity(data.npc(targetId).orElseThrow().entityUuid());
+            if (driver == null || gunner == null || observer == null || target == null) {
+                throw new IllegalStateException("dynamic gate NPC entities missing");
+            }
+            for (NpcEntity npc : new NpcEntity[] {driver, gunner, observer, target}) {
+                npc.setNoAi(true);
+                if (npc.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH) != null) {
+                    npc.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH)
+                            .setBaseValue(1024.0D);
+                    npc.setHealth(1024.0F);
+                }
+            }
+            driver.moveTo(center.getX() + 0.5, center.getY(), center.getZ() + 0.5, 0F, 0F);
+            driver.startRiding(vehicle, true);
+            changeSeat(vehicle, driver, 0);
+            data.addMilitaryFormation(new MilitaryFormationRecord(formationId, ResourceLocation.parse(OWN_BLOC),
+                    ownSettlement, MilitaryFormationRecord.FormationType.INFANTRY,
+                    MilitaryFormationRecord.FormationStatus.MOBILIZED,
+                    List.of(new MilitaryFormationRecord.FormationMember(driverId, "INFANTRY", "miner", tick),
+                            new MilitaryFormationRecord.FormationMember(gunnerId, "INFANTRY", "miner", tick),
+                            new MilitaryFormationRecord.FormationMember(observerId, "INFANTRY", "miner", tick)),
+                    List.of(vehicleRecordId), List.of(),
+                    MilitaryFormationRecord.FormationCommand.MOVE, null, null, center, 0, 0, tick, tick,
+                    "gametest gunner dynamic gate formation"));
+            final UUID finalOwn = ownSettlement;
+            final UUID finalEnemy = enemySettlement;
+            final UUID finalConflict = conflictId;
+            final UUID finalFormation = formationId;
+            final UUID finalVehicleRecord = vehicleRecordId;
+            final UUID finalGunnerId = gunnerId;
+            final UUID finalObserverId = observerId;
+            final UUID finalTargetId = targetId;
+            final Entity finalVehicle = vehicle;
+            final List<UUID> finalNpcIds = new ArrayList<>(npcIds);
+            helper.runAfterDelay(12, () -> {
+                try {
+                    NpcEntity g = (NpcEntity) level.getEntity(data.npc(finalGunnerId).orElseThrow().entityUuid());
+                    NpcEntity o = (NpcEntity) level.getEntity(data.npc(finalObserverId).orElseThrow().entityUuid());
+                    NpcEntity t = (NpcEntity) level.getEntity(data.npc(finalTargetId).orElseThrow().entityUuid());
+                    if (g == null || o == null || t == null) {
+                        throw new IllegalStateException("dynamic gate entities unloaded");
+                    }
+                    var scan = warfare.scanForHostile(o);
+                    if (!scan.visible() || scan.target() != t) {
+                        throw new IllegalStateException("observer did not detect target: " + scan);
+                    }
+                    warfare.vehicleGunnerTick();
+                    if (g.getTarget() != t) {
+                        throw new IllegalStateException("controller did not authorize target: "
+                                + warfare.vehicleGunnerDiagnostics());
+                    }
+                    // Literal pre-fire read must revalidate range at NpcEntity.getTarget() immediately.
+                    t.moveTo(center.getX() + 101.5, center.getY(), center.getZ() + 0.5, 0F, 0F);
+                    if (g.getTarget() != null) {
+                        throw new IllegalStateException("out-of-range target remained readable via getTarget()");
+                    }
+                    t.moveTo(center.getX() + 20.5, center.getY(), center.getZ() + 0.5, 0F, 0F);
+                    warfare.vehicleGunnerTick();
+                    if (g.getTarget() != t) {
+                        throw new IllegalStateException("controller did not reauthorize in-range target: "
+                                + warfare.vehicleGunnerDiagnostics());
+                    }
+                    t.hurt(level.damageSources().generic(), 100000.0F);
+                    if (t.isAlive() || g.getTarget() != null) {
+                        throw new IllegalStateException("dead target remained readable on managed gunner: alive="
+                                + t.isAlive() + " target=" + g.getTarget());
+                    }
+                    MilitaryFormationRecord formation = data.militaryFormation(finalFormation).orElseThrow();
+                    warfare.disbandPublic(formation, level.getGameTime(), "gametest gunner dynamic gate disband");
+                    helper.runAfterDelay(10, () -> {
+                        try {
+                            boolean dismounted = g.getVehicle() == null;
+                            cleanupDynamic(data, npcService, level, finalFormation, finalOwn, finalEnemy,
+                                    finalConflict, finalVehicleRecord, finalVehicle, finalNpcIds);
+                            if (!dismounted) {
+                                helper.fail("dynamic gate disband did not dismount gunner");
+                                return;
+                            }
+                            helper.succeed();
+                        } catch (Throwable cleanupError) {
+                            helper.fail("dynamic gate cleanup failed: " + cleanupError);
+                        }
+                    });
+                } catch (Throwable e) {
+                    cleanupDynamic(data, npcService, level, finalFormation, finalOwn, finalEnemy, finalConflict,
+                            finalVehicleRecord, finalVehicle, finalNpcIds);
+                    helper.fail("dynamic pre-fire gate test failed: " + e);
+                }
+            });
+        } catch (Throwable e) {
+            cleanupDynamic(data, npcService, level, formationId, ownSettlement, enemySettlement, conflictId,
+                    vehicleRecordId, vehicle, npcIds);
+            helper.fail("dynamic pre-fire gate setup failed: " + e);
+        }
+    }
+
+    private static void cleanupDynamic(NewFrontiersWorldData data, NpcService npcService, ServerLevel level,
+            UUID formationId, UUID ownSettlement, UUID enemySettlement, UUID conflictId, UUID vehicleRecordId,
+            Entity vehicle, List<UUID> npcIds) {
+        try {
+            data.removeMilitaryFormation(formationId);
+        } catch (Exception ignored) {
+        }
+        for (UUID id : npcIds) {
+            try {
+                npcService.delete(id, level.getServer());
+            } catch (Exception ignored) {
+            }
+        }
+        try {
+            if (vehicleRecordId != null) data.removeMilitaryVehicle(vehicleRecordId);
+        } catch (Exception ignored) {
+        }
+        try {
+            if (vehicle != null && !vehicle.isRemoved()) vehicle.discard();
+        } catch (Exception ignored) {
+        }
+        try {
+            data.removeConflict(conflictId);
+        } catch (Exception ignored) {
+        }
+        try {
+            data.remove(ownSettlement);
+        } catch (Exception ignored) {
+        }
+        try {
+            data.remove(enemySettlement);
+        } catch (Exception ignored) {
         }
     }
 

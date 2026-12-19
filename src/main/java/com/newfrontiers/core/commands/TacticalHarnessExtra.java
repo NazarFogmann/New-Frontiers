@@ -2031,6 +2031,10 @@ public final class TacticalHarnessExtra {
                 }
             }
             try {
+                if (currentWarfare != null && ctx.vehicleId != null) currentWarfare.data().removeMilitaryVehicle(ctx.vehicleId);
+            } catch (Exception ignored) {
+            }
+            try {
                 if (ctx.vehicle != null && !ctx.vehicle.isRemoved()) ctx.vehicle.discard();
             } catch (Exception ignored) {
             }
@@ -2076,6 +2080,10 @@ public final class TacticalHarnessExtra {
                 } catch (Exception ignored) {
                 }
             }
+        }
+        try {
+            if (data != null && ctx.vehicleId != null) data.removeMilitaryVehicle(ctx.vehicleId);
+        } catch (Exception ignored) {
         }
         try {
             if (ctx.vehicle != null && !ctx.vehicle.isRemoved()) ctx.vehicle.discard();
