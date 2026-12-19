@@ -182,11 +182,12 @@ public final class TacticalHarnessCommands {
             level.setBlock(origin.offset(5, 0, 0), closedDoor, 2);
             level.setBlock(origin.offset(5, 1, 0), closedDoor, 2);
             var doorRead = level.getBlockState(origin.offset(5, 0, 0));
+            var doorUpper = level.getBlockState(origin.offset(5, 1, 0));
             var doorShape = doorRead.getCollisionShape(level, origin.offset(5, 0, 0));
             report.check("closed_door", FactionWarfareService.visibilityOf(observer, target)
                     == FactionWarfareService.LineOfSight.BLOCKED,
-                    "BLOCKED [state=" + doorRead + " shapeEmpty=" + doorShape.isEmpty() + " bounds="
-                            + doorShape.bounds() + "]",
+                    "BLOCKED [state=" + doorRead + " upper=" + doorUpper + " shapeEmpty="
+                            + doorShape.isEmpty() + "]",
                     String.valueOf(FactionWarfareService.visibilityOf(observer, target)));
             level.setBlock(origin.offset(5, 0, 0), openDoor, 2);
             level.setBlock(origin.offset(5, 1, 0), openDoor, 2);
@@ -341,14 +342,13 @@ public final class TacticalHarnessCommands {
         String blocOwn = "newfrontiers:new_world_union";
         String blocEnemy = "newfrontiers:eastern_pact";
         BlockPos base = new BlockPos(0, BASE_Y, 24);
-        BlockPos far = new BlockPos(160, BASE_Y, 24);
+        // 150 blocks away in the same already-loaded, entity-ticking chunk (vertical offset).
+        BlockPos far = new BlockPos(0, BASE_Y + 150, 24);
         level.getChunkAt(base);
-        level.getChunkAt(far);
         level.getChunkAt(base.offset(40, 0, 0));
-        // Fixture preparation only: keep the fixture chunks entity-ticking for the duration of the
-        // scenario (equivalent to a player keeping them loaded); production LOS never force-loads.
+        // Fixture preparation only: keep the fixture chunk entity-ticking for the scenario
+        // (equivalent to a player keeping it loaded); production LOS never force-loads.
         level.setChunkForced(base.getX() >> 4, base.getZ() >> 4, true);
-        level.setChunkForced(far.getX() >> 4, far.getZ() >> 4, true);
         level.setChunkForced((base.getX() + 40) >> 4, base.getZ() >> 4, true);
         clearCorridor(level, base.offset(-2, 0, 0), base.offset(48, 3, 0));
         long tick = level.getGameTime();
@@ -506,7 +506,6 @@ public final class TacticalHarnessCommands {
             }
             clearCorridor(level, base.offset(-2, 0, 0), base.offset(48, 3, 0));
             level.setChunkForced(base.getX() >> 4, base.getZ() >> 4, false);
-            level.setChunkForced(far.getX() >> 4, far.getZ() >> 4, false);
             level.setChunkForced((base.getX() + 40) >> 4, base.getZ() >> 4, false);
         }
         return finish(report);

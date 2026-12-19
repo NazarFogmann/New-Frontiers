@@ -1097,11 +1097,33 @@ public final class FactionWarfareService {
         boolean blocked = false;
         for (Vec3 sample : samples) {
             if (!chunksLoadedForLine(observer.level(), start, sample)) return LineOfSight.UNAVAILABLE;
+            // Closed doors block sight explicitly: the upper half of a door has no collision box,
+            // so collider-only clipping would otherwise see through closed doors at head height.
+            if (closedDoorBlocksLine(observer.level(), start, sample)) {
+                blocked = true;
+                continue;
+            }
             ClipContext clip = new ClipContext(start, sample, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, observer);
             if (observer.level().clip(clip).getType() == HitResult.Type.MISS) return LineOfSight.VISIBLE;
             blocked = true;
         }
         return blocked ? LineOfSight.BLOCKED : LineOfSight.UNAVAILABLE;
+    }
+
+    private static boolean closedDoorBlocksLine(net.minecraft.world.level.Level level, Vec3 start, Vec3 end) {
+        double distance = start.distanceTo(end);
+        int steps = Math.max(1, (int) Math.ceil(distance / 0.25D));
+        for (int i = 1; i < steps; i++) {
+            double t = i / (double) steps;
+            Vec3 p = start.lerp(end, t);
+            var state = level.getBlockState(new net.minecraft.core.BlockPos((int) Math.floor(p.x),
+                    (int) Math.floor(p.y), (int) Math.floor(p.z)));
+            if (state.getBlock() instanceof net.minecraft.world.level.block.DoorBlock
+                    && !state.getValue(net.minecraft.world.level.block.DoorBlock.OPEN)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Server-authoritative visual check: eye ray to head and torso/center, collider blocks only. */
