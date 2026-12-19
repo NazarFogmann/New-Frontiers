@@ -79,6 +79,8 @@ public final class TacticalHarnessCommands {
                 .then(Commands.literal("ammo-prepare").executes(TacticalHarnessCommands::runAmmoPrepare))
                 .then(Commands.literal("ammo-verify").executes(TacticalHarnessCommands::runAmmoVerify))
                 .then(Commands.literal("gunner").executes(TacticalHarnessCommands::runGunnerAsync))
+                .then(Commands.literal("gunner-restart-prepare").executes(TacticalHarnessCommands::runGunnerRestartPrepare))
+                .then(Commands.literal("gunner-restart-verify").executes(TacticalHarnessCommands::runGunnerRestartVerify))
                 .then(Commands.literal("status").executes(TacticalHarnessCommands::runStatus))
                 .then(Commands.literal("reset").executes(TacticalHarnessCommands::runReset));
     }
@@ -158,6 +160,28 @@ public final class TacticalHarnessCommands {
         }
         TacticalHarnessRuntime.startScheduler(source);
         source.sendSuccess(() -> Component.literal("[NFH] TA-SCHED started; poll 'newfrontiers tactical status'"), false);
+        return 1;
+    }
+
+    private static int runGunnerRestartPrepare(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (TacticalHarnessRuntime.busy() || TacticalHarnessExtra.busy()) {
+            source.sendFailure(Component.literal("[NFH] TA-GUNNER-RESTART not started: another async scenario is running"));
+            return 0;
+        }
+        TacticalHarnessExtra.startGunnerRestartPrepare(source);
+        source.sendSuccess(() -> Component.literal("[NFH] TA-GUNNER-RESTART prepare started; poll status, then save/stop/restart"), false);
+        return 1;
+    }
+
+    private static int runGunnerRestartVerify(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        if (TacticalHarnessRuntime.busy() || TacticalHarnessExtra.busy()) {
+            source.sendFailure(Component.literal("[NFH] TA-GUNNER-RESTART-VERIFY not started: another async scenario is running"));
+            return 0;
+        }
+        TacticalHarnessExtra.verifyGunnerRestart(source);
+        source.sendSuccess(() -> Component.literal("[NFH] TA-GUNNER-RESTART-VERIFY started; poll status for results"), false);
         return 1;
     }
 

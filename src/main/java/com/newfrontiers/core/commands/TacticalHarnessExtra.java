@@ -1511,6 +1511,506 @@ public final class TacticalHarnessExtra {
         });
     }
 
+    // ------------------------------------------------------- TA-GUNNER-RESTART
+
+    private static final String GUNNER_RESTART_FILE = "tactical_gunner_restart.txt";
+
+    private static void finishCounted(String scenario) {
+        int pass = 0;
+        int fail = 0;
+        List<String> lines = RESULTS.getOrDefault(scenario, List.of());
+        synchronized (lines) {
+            for (String line : lines) {
+                if (line.contains(" PASS ")) pass++;
+                else if (line.contains(" FAIL ")) fail++;
+            }
+        }
+        finish(scenario, pass, fail);
+    }
+
+    public static void startGunnerRestartPrepare(CommandSourceStack source) {
+        if (busy()) return;
+        state = "RUNNING gunner-restart";
+        if (FactionWarfareService.current().isEmpty() || NpcService.current().isEmpty()
+                || MilitarySupportService.current().isEmpty()) {
+            record("TA-GUNNER-RESTART", "services", false, "warfare+npc+military", "missing");
+            finish("TA-GUNNER-RESTART", 0, 1);
+            return;
+        }
+        ServerLevel level = source.getServer().overworld();
+        int gy = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                8, 40);
+        for (int cx = 0; cx <= 9; cx++) {
+            level.getChunkAt(new BlockPos(cx << 4, gy, 40));
+            level.setChunkForced(cx, 2, true);
+        }
+        for (int x = 0; x <= 140; x++) {
+            for (int z = 32; z <= 47; z++) {
+                level.setBlock(new BlockPos(x, gy - 1, z), Blocks.STONE.defaultBlockState(), 2);
+                for (int y = gy; y <= gy + 10; y++) {
+                    level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                }
+            }
+        }
+        after(source, 4, () -> gunnerRestartSetup(source, level, new BlockPos(8, gy, 40)));
+    }
+
+    private static void gunnerRestartSetup(CommandSourceStack source, ServerLevel level, BlockPos vehiclePos) {
+        FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
+        NpcService npcService = NpcService.current().orElse(null);
+        MilitarySupportService support = MilitarySupportService.current().orElse(null);
+        SuperbWarfareAdapter adapter = gunnerAdapter();
+        if (warfare == null || npcService == null || support == null || adapter == null) {
+            record("TA-GUNNER-RESTART", "services_late", false, "services", "missing");
+            finish("TA-GUNNER-RESTART", 0, 1);
+            return;
+        }
+        NewFrontiersWorldData data = warfare.data();
+        long tick = level.getGameTime();
+        GunnerCtx ctx = new GunnerCtx(level, vehiclePos, vehiclePos.getY());
+        try {
+            SettlementRecord own = new SettlementRecord(UUID.randomUUID(), "HGunnerRestartOwn",
+                    "newfrontiers:north_american", OWN_BLOC, level.dimension(), vehiclePos,
+                    SettlementStage.TOWN, 1, 0L);
+            SettlementRecord enemy = new SettlementRecord(UUID.randomUUID(), "HGunnerRestartEnemy",
+                    "newfrontiers:soviet", ENEMY_BLOC, level.dimension(), vehiclePos,
+                    SettlementStage.TOWN, 1, 0L);
+            data.add(own);
+            data.ensureEconomy(own.id());
+            data.add(enemy);
+            data.ensureEconomy(enemy.id());
+            ctx.ownId = own.id();
+            ctx.enemyId = enemy.id();
+            ctx.conflictId = UUID.randomUUID();
+            data.addConflict(new DiplomaticConflict(ctx.conflictId, ConflictType.TERRITORIAL_DISPUTE,
+                    ConflictStatus.ACTIVE, ResourceLocation.parse(OWN_BLOC),
+                    Set.of(ResourceLocation.parse(OWN_BLOC), ResourceLocation.parse(ENEMY_BLOC)),
+                    tick, tick, 0L, "harness gunner restart conflict"));
+            UUID orgId = UUID.randomUUID();
+            data.addMilitaryOrganization(new MilitaryOrganization(orgId, own.id(), OWN_BLOC,
+                    "HGunnerRestartOrg", "GARRISON", "ACTIVE", tick, tick, "harness gunner restart org"));
+            MilitaryVehicleRecord vehicle = null;
+            String lastError = "";
+            for (String type : new String[] {"superbwarfare:bmp_2", "superbwarfare:bradley",
+                    "superbwarfare:lav_150", "superbwarfare:sodayo_pick_up_hmg"}) {
+                try {
+                    vehicle = support.spawnVehicle(orgId, type, vehiclePos);
+                    break;
+                } catch (Exception e) {
+                    lastError = type + " -> " + e.getMessage();
+                }
+            }
+            if (vehicle == null) {
+                record("TA-GUNNER-RESTART", "spawn_vehicle", false, "supported SW vehicle", lastError);
+                cleanupGunner(source, ctx);
+                finishCounted("TA-GUNNER-RESTART");
+                return;
+            }
+            ctx.vehicleId = vehicle.id();
+            ctx.vehicleEntityId = vehicle.entityId();
+            ctx.vehicle = level.getEntity(vehicle.entityId());
+            try {
+                ctx.vehicle.getClass().getMethod("setEngineStart", boolean.class).invoke(ctx.vehicle, true);
+                ctx.vehicle.getClass().getMethod("setEngineStartOver", boolean.class).invoke(ctx.vehicle, true);
+                Object maxE = ctx.vehicle.getClass().getMethod("getMaxEnergy").invoke(ctx.vehicle);
+                if (maxE instanceof Number m && m.intValue() > 0) {
+                    ctx.vehicle.getClass().getMethod("setEnergy", int.class).invoke(ctx.vehicle, m.intValue());
+                }
+            } catch (Throwable ignored) {
+            }
+            int loaded = adapter.replenishAmmo(level, vehicle.entityId(), "superbwarfare:rifle_ammo", 64);
+            if (loaded <= 0) {
+                loaded = adapter.replenishAmmo(level, vehicle.entityId(), "superbwarfare:small_shell_ap", 16);
+            }
+            int filled = replenishGunnerAmmo(adapter, level, vehicle.entityId());
+            SuperbWarfareAdapter.StationState initial = adapter.stationState(level, vehicle.entityId(), "MG1");
+            record("TA-GUNNER-RESTART", "vehicle_station", vehicle != null && initial.available()
+                            && initial.backupAmmo() > 0 && adapter.aiGunnerSeatIndex(level, vehicle.entityId()) > 0,
+                    "real bmp_2 with native gunner station and rifle ammo",
+                    "type=" + vehicle.vehicleTypeId() + " loaded=" + loaded + " filled=" + filled
+                            + " backup=" + initial.backupAmmo() + " weapon=MG1");
+            NpcRecord driverRec = npcService.create(own.id(), "HGunnerRestart Driver", level, vehiclePos, tick);
+            NpcRecord gunnerRec = npcService.create(own.id(), "HGunnerRestart Gunner", level, vehiclePos, tick);
+            NpcRecord observerRec = npcService.create(own.id(), "HGunnerRestart Observer", level, vehiclePos, tick);
+            NpcRecord targetRec = npcService.create(enemy.id(), "HGunnerRestart Target", level,
+                    new BlockPos(vehiclePos.getX() + 50, ctx.groundY, vehiclePos.getZ()), tick);
+            ctx.driverId = driverRec.id();
+            ctx.gunnerId = gunnerRec.id();
+            ctx.observerId = observerRec.id();
+            ctx.targetId = targetRec.id();
+            boolean spawned = true;
+            for (UUID id : new UUID[] {ctx.driverId, ctx.gunnerId, ctx.observerId, ctx.targetId}) {
+                NpcService.ActionResult r = npcService.spawn(source.getServer(), id);
+                spawned &= r.success();
+            }
+            record("TA-GUNNER-RESTART", "spawn_npcs", spawned, "driver+gunner+observer+target spawned", "spawned=" + spawned);
+            ctx.formationId = UUID.randomUUID();
+            data.addMilitaryFormation(new MilitaryFormationRecord(ctx.formationId,
+                    ResourceLocation.parse(OWN_BLOC), own.id(),
+                    MilitaryFormationRecord.FormationType.INFANTRY,
+                    MilitaryFormationRecord.FormationStatus.MOBILIZED,
+                    List.of(new MilitaryFormationRecord.FormationMember(ctx.driverId, "INFANTRY", "miner", tick),
+                            new MilitaryFormationRecord.FormationMember(ctx.gunnerId, "INFANTRY", "miner", tick),
+                            new MilitaryFormationRecord.FormationMember(ctx.observerId, "INFANTRY", "miner", tick)),
+                    List.of(ctx.vehicleId), List.of(),
+                    MilitaryFormationRecord.FormationCommand.MOVE, null, null, vehiclePos,
+                    0, 0, tick, tick, "harness gunner restart formation"));
+            after(source, 4, () -> gunnerRestartWait(source, ctx, 0));
+        } catch (Exception e) {
+            record("TA-GUNNER-RESTART", "setup_exception", false, "no exception",
+                    e.getClass().getSimpleName() + ": " + e.getMessage());
+            cleanupGunner(source, ctx);
+            finishCounted("TA-GUNNER-RESTART");
+        }
+    }
+
+    private static void gunnerRestartWait(CommandSourceStack source, GunnerCtx ctx, int attempt) {
+        FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
+        if (warfare == null) return;
+        NewFrontiersWorldData data = warfare.data();
+        try {
+            ctx.driver = npcEntity(data, ctx.level, ctx.driverId);
+            ctx.gunner = npcEntity(data, ctx.level, ctx.gunnerId);
+            ctx.observer = npcEntity(data, ctx.level, ctx.observerId);
+            ctx.target = npcEntity(data, ctx.level, ctx.targetId);
+            ctx.vehicle = ctx.level.getEntity(ctx.vehicleEntityId);
+        } catch (Exception ignored) {
+        }
+        if (ctx.driver == null || ctx.gunner == null || ctx.observer == null || ctx.target == null
+                || ctx.vehicle == null) {
+            if (attempt < 12) {
+                final int next = attempt + 1;
+                after(source, 2, () -> gunnerRestartWait(source, ctx, next));
+                return;
+            }
+            record("TA-GUNNER-RESTART", "fixture_entities", false, "driver/gunner/observer/target/vehicle",
+                    "missing");
+            cleanupGunner(source, ctx);
+            finishCounted("TA-GUNNER-RESTART");
+            return;
+        }
+        for (NpcEntity npc : new NpcEntity[] {ctx.driver, ctx.gunner, ctx.observer, ctx.target}) {
+            npc.setNoAi(true);
+            if (npc.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH) != null) {
+                npc.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH)
+                        .setBaseValue(4096.0D);
+                npc.setHealth(4096.0F);
+            }
+        }
+        ctx.observer.moveTo(ctx.vehiclePos.getX() + 45, ctx.groundY, ctx.vehiclePos.getZ(), 0.0F, 0.0F);
+        after(source, 40, () -> gunnerRestartSeat(source, ctx, 0));
+    }
+
+    private static void gunnerRestartSeat(CommandSourceStack source, GunnerCtx ctx, int attempt) {
+        FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
+        SuperbWarfareAdapter adapter = gunnerAdapter();
+        if (warfare == null || adapter == null || ctx.vehicle == null || ctx.gunner == null) {
+            record("TA-GUNNER-RESTART", "seat_check", false, "seat mounted", "missing refs");
+            finishCounted("TA-GUNNER-RESTART");
+            return;
+        }
+        int driverSeat = seatOf(ctx.vehicle, ctx.driver);
+        int gunnerSeat = seatOf(ctx.vehicle, ctx.gunner);
+        int aiSeat = adapter.aiGunnerSeatIndex(ctx.level, ctx.vehicleEntityId);
+        if (driverSeat != 0 || gunnerSeat <= 0 || gunnerSeat != aiSeat) {
+            if (attempt < 15) {
+                final int next = attempt + 1;
+                after(source, 4, () -> gunnerRestartSeat(source, ctx, next));
+                return;
+            }
+            record("TA-GUNNER-RESTART", "crew_seated", false, "driver seat0 and gunner native seat",
+                    "driverSeat=" + driverSeat + " gunnerSeat=" + gunnerSeat + " aiSeat=" + aiSeat);
+            cleanupGunner(source, ctx);
+            finishCounted("TA-GUNNER-RESTART");
+            return;
+        }
+        ctx.gunSeat = gunnerSeat;
+        ctx.weaponName = adapter.seatWeaponName(ctx.level, ctx.vehicleEntityId, gunnerSeat).orElse("");
+        record("TA-GUNNER-RESTART", "crew_seated", !ctx.weaponName.isEmpty(),
+                "driver seat0 and gunner native weapon station",
+                "driverSeat=" + driverSeat + " gunnerSeat=" + gunnerSeat + " weapon=" + ctx.weaponName);
+        placeGunnerTarget(ctx, 50.0D, true);
+        after(source, 120, () -> gunnerRestartSave(source, ctx));
+    }
+
+    private static void gunnerRestartSave(CommandSourceStack source, GunnerCtx ctx) {
+        FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
+        SuperbWarfareAdapter adapter = gunnerAdapter();
+        if (warfare == null || adapter == null) return;
+        GunnerSnap snap = snapGunner(ctx);
+        boolean contact = warfare.contactsForFormation(ctx.formationId).stream()
+                .anyMatch(c -> c.targetEntityId().equals(ctx.target.getUUID()));
+        boolean firing = snap.diag != null && snap.diag.fireRequests() > 0;
+        boolean damaged = ctx.target.isAlive() && ctx.target.getHealth() < 4096.0F;
+        record("TA-GUNNER-RESTART", "prepare_contact", contact, "formation contact includes target", "contact=" + contact);
+        record("TA-GUNNER-RESTART", "prepare_ai_damage", firing && damaged && snap.backup > 0 && snap.backup < 4096,
+                "pre-restart AI fire consumes ammo and damages target",
+                "fireRequests=" + (snap.diag == null ? -1 : snap.diag.fireRequests())
+                        + " backup=" + snap.backup + " targetHealth=" + snap.health
+                        + " last=" + (snap.diag == null ? "none" : snap.diag.lastDecision()));
+        if (!contact || !firing || !damaged || snap.backup <= 0) {
+            record("TA-GUNNER-RESTART", "prepare_failed", false, "persistable active gunner state",
+                    "will not restart");
+            cleanupGunner(source, ctx);
+            finishCounted("TA-GUNNER-RESTART");
+            return;
+        }
+        try {
+            String content = "formationId=" + ctx.formationId
+                    + "\nvehicleId=" + ctx.vehicleId
+                    + "\nvehicleEntityId=" + ctx.vehicleEntityId
+                    + "\ndriverId=" + ctx.driverId
+                    + "\ngunnerId=" + ctx.gunnerId
+                    + "\nobserverId=" + ctx.observerId
+                    + "\ntargetId=" + ctx.targetId
+                    + "\nconflictId=" + ctx.conflictId
+                    + "\nownId=" + ctx.ownId
+                    + "\nenemyId=" + ctx.enemyId
+                    + "\ngunSeat=" + ctx.gunSeat
+                    + "\nweapon=" + ctx.weaponName
+                    + "\nbackup=" + snap.backup
+                    + "\ntargetHealth=" + snap.health
+                    + "\n";
+            Path out = source.getServer().getServerDirectory().resolve(GUNNER_RESTART_FILE);
+            Files.writeString(out, content, StandardCharsets.UTF_8);
+            record("TA-GUNNER-RESTART", "state_saved", true, GUNNER_RESTART_FILE, out.toString());
+            finishCounted("TA-GUNNER-RESTART");
+            state = "DONE TA-GUNNER-RESTART";
+        } catch (Exception e) {
+            record("TA-GUNNER-RESTART", "state_saved", false, "file written", e.getMessage());
+            finishCounted("TA-GUNNER-RESTART");
+        }
+    }
+
+    public static void verifyGunnerRestart(CommandSourceStack source) {
+        if (busy()) return;
+        state = "RUNNING gunner-restart-verify";
+        Path file = source.getServer().getServerDirectory().resolve(GUNNER_RESTART_FILE);
+        if (!Files.exists(file)) {
+            record("TA-GUNNER-RESTART-VERIFY", "state_file", false, "restart state file exists", "missing");
+            finish("TA-GUNNER-RESTART-VERIFY", 0, 1);
+            return;
+        }
+        Map<String, String> map = new HashMap<>();
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                int eq = line.indexOf('=');
+                if (eq > 0) map.put(line.substring(0, eq), line.substring(eq + 1));
+            }
+        } catch (Exception e) {
+            record("TA-GUNNER-RESTART-VERIFY", "state_file", false, "state file readable", e.getMessage());
+            finish("TA-GUNNER-RESTART-VERIFY", 0, 1);
+            return;
+        }
+        after(source, 5, () -> gunnerRestartVerifyLoad(source, map, 0));
+    }
+
+    private static void gunnerRestartVerifyLoad(CommandSourceStack source, Map<String, String> map, int attempt) {
+        FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
+        SuperbWarfareAdapter adapter = gunnerAdapter();
+        NpcService npcService = NpcService.current().orElse(null);
+        if (warfare == null || adapter == null || npcService == null) {
+            if (attempt < 10) {
+                final int next = attempt + 1;
+                after(source, 2, () -> gunnerRestartVerifyLoad(source, map, next));
+                return;
+            }
+            record("TA-GUNNER-RESTART-VERIFY", "services", false, "services available", "missing");
+            finish("TA-GUNNER-RESTART-VERIFY", 0, 1);
+            return;
+        }
+        NewFrontiersWorldData data = warfare.data();
+        UUID formationId;
+        UUID vehicleId;
+        UUID vehicleEntityId;
+        UUID driverId;
+        UUID gunnerId;
+        UUID observerId;
+        UUID targetId;
+        UUID conflictId;
+        UUID ownId;
+        UUID enemyId;
+        int savedBackup;
+        float savedHealth;
+        int gunSeat;
+        String weapon;
+        try {
+            formationId = UUID.fromString(map.get("formationId"));
+            vehicleId = UUID.fromString(map.get("vehicleId"));
+            vehicleEntityId = UUID.fromString(map.get("vehicleEntityId"));
+            driverId = UUID.fromString(map.get("driverId"));
+            gunnerId = UUID.fromString(map.get("gunnerId"));
+            observerId = UUID.fromString(map.get("observerId"));
+            targetId = UUID.fromString(map.get("targetId"));
+            conflictId = UUID.fromString(map.get("conflictId"));
+            ownId = UUID.fromString(map.get("ownId"));
+            enemyId = UUID.fromString(map.get("enemyId"));
+            savedBackup = Integer.parseInt(map.get("backup"));
+            savedHealth = Float.parseFloat(map.get("targetHealth"));
+            gunSeat = Integer.parseInt(map.get("gunSeat"));
+            weapon = map.getOrDefault("weapon", "MG1");
+        } catch (Exception e) {
+            record("TA-GUNNER-RESTART-VERIFY", "state_parse", false, "valid state", e.getMessage());
+            finish("TA-GUNNER-RESTART-VERIFY", 0, 1);
+            return;
+        }
+        MilitaryFormationRecord formation = data.militaryFormation(formationId).orElse(null);
+        MilitaryVehicleRecord vehicle = data.militaryVehicle(vehicleId).orElse(null);
+        ServerLevel level = vehicle == null ? null : source.getServer().getLevel(vehicle.dimension());
+        Entity vehicleEntity = level == null ? null : level.getEntity(vehicleEntityId);
+        NpcEntity driver = npcEntity(data, level, driverId);
+        NpcEntity gunner = npcEntity(data, level, gunnerId);
+        NpcEntity observer = npcEntity(data, level, observerId);
+        NpcEntity target = npcEntity(data, level, targetId);
+        if (formation == null || vehicle == null || level == null || vehicleEntity == null
+                || driver == null || gunner == null || observer == null || target == null) {
+            if (attempt < 12) {
+                final int next = attempt + 1;
+                after(source, 4, () -> gunnerRestartVerifyLoad(source, map, next));
+                return;
+            }
+            record("TA-GUNNER-RESTART-VERIFY", "records_loaded", false, "formation/vehicle/crew/target restored",
+                    "formation=" + (formation != null) + " vehicle=" + (vehicle != null)
+                            + " entity=" + (vehicleEntity != null) + " driver=" + (driver != null)
+                            + " gunner=" + (gunner != null) + " observer=" + (observer != null)
+                            + " target=" + (target != null));
+            finish("TA-GUNNER-RESTART-VERIFY", 0, 1);
+            return;
+        }
+        record("TA-GUNNER-RESTART-VERIFY", "records_loaded",
+                vehicle.status() == MilitaryVehicleRecord.Status.ACTIVE && vehicleEntityId.equals(vehicleEntity.getUUID()),
+                "vehicle record and entity restored identically",
+                "vehicle=" + vehicle.vehicleTypeId() + " status=" + vehicle.status()
+                        + " entity=" + vehicleEntityId);
+        int driverSeat = seatOf(vehicleEntity, driver);
+        int gunnerSeat = seatOf(vehicleEntity, gunner);
+        int aiSeat = adapter.aiGunnerSeatIndex(level, vehicleEntityId);
+        long duplicateGunners = level.getEntitiesOfClass(NpcEntity.class,
+                vehicleEntity.getBoundingBox().inflate(48.0D),
+                n -> gunnerId.equals(n.getNpcId())).size();
+        boolean seatsRestored = driverSeat == 0 && gunnerSeat == gunSeat && gunSeat == aiSeat
+                && gunner.getVehicle() == vehicleEntity && driver.getVehicle() == vehicleEntity;
+        boolean noDuplicates = duplicateGunners == 1 && vehicleEntity.getPassengers().size() == 2;
+        record("TA-GUNNER-RESTART-VERIFY", "crew_seats_restored", seatsRestored,
+                "driver seat0, gunner separate native station after restart",
+                "driverSeat=" + driverSeat + " gunnerSeat=" + gunnerSeat + " aiSeat=" + aiSeat
+                        + " weapon=" + weapon);
+        record("TA-GUNNER-RESTART-VERIFY", "no_duplicate_crew_or_vehicle", noDuplicates,
+                "one gunner entity and driver+gunner passengers",
+                "gunnerEntities=" + duplicateGunners + " passengers=" + vehicleEntity.getPassengers().size());
+        SuperbWarfareAdapter.StationState state0 = adapter.stationState(level, vehicleEntityId, weapon);
+        int backup0 = state0.backupAmmo();
+        record("TA-GUNNER-RESTART-VERIFY", "ammo_persisted", state0.available() && backup0 > 0
+                        && backup0 <= savedBackup && backup0 >= Math.max(0, savedBackup - 200),
+                "assigned native ammo persists without duplication",
+                "saved=" + savedBackup + " restored=" + backup0 + " canShoot=" + state0.canShoot());
+        GunnerCtx ctx = new GunnerCtx(level, vehicleEntity.blockPosition(), (int) vehicleEntity.getY());
+        ctx.formationId = formationId;
+        ctx.vehicleId = vehicleId;
+        ctx.vehicleEntityId = vehicleEntityId;
+        ctx.vehicle = vehicleEntity;
+        ctx.driverId = driverId;
+        ctx.gunnerId = gunnerId;
+        ctx.observerId = observerId;
+        ctx.targetId = targetId;
+        ctx.conflictId = conflictId;
+        ctx.ownId = ownId;
+        ctx.enemyId = enemyId;
+        ctx.gunSeat = gunSeat;
+        ctx.weaponName = weapon;
+        ctx.driver = driver;
+        ctx.gunner = gunner;
+        ctx.observer = observer;
+        ctx.target = target;
+        final int baselineBackup = backup0;
+        after(source, 140, () -> gunnerRestartVerifyAfter(source, map, ctx, baselineBackup,
+                savedBackup, savedHealth, gunSeat));
+    }
+
+    private static void gunnerRestartVerifyAfter(CommandSourceStack source, Map<String, String> map,
+            GunnerCtx ctx, int baselineBackup, int savedBackup, float savedHealth, int gunSeat) {
+        FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
+        SuperbWarfareAdapter adapter = gunnerAdapter();
+        NpcService npcService = NpcService.current().orElse(null);
+        if (warfare == null || adapter == null || npcService == null) {
+            record("TA-GUNNER-RESTART-VERIFY", "services_after", false, "services", "missing");
+            finish("TA-GUNNER-RESTART-VERIFY", 0, 1);
+            return;
+        }
+        boolean contact = warfare.contactsForFormation(ctx.formationId).stream()
+                .anyMatch(c -> c.targetEntityId().equals(ctx.target.getUUID()));
+        GunnerSnap snap = snapGunner(ctx);
+        long fireRequests = snap.diag == null ? 0L : snap.diag.fireRequests();
+        boolean damaged = ctx.target.isAlive() && ctx.target.getHealth() < savedHealth;
+        boolean ammoUsed = snap.backup < baselineBackup && snap.backup >= 0 && snap.backup <= savedBackup;
+        record("TA-GUNNER-RESTART-VERIFY", "contact_redetected", contact,
+                "observer re-detects target after restart", "contact=" + contact);
+        record("TA-GUNNER-RESTART-VERIFY", "ai_resumes_with_native_damage",
+                fireRequests > 0 && damaged && ammoUsed,
+                "AI gunner controller resumes and native fire consumes ammo and damages target",
+                "fireRequests=" + fireRequests + " backup=" + baselineBackup + "->" + snap.backup
+                        + " health=" + savedHealth + "->" + snap.health
+                        + " last=" + (snap.diag == null ? "none" : snap.diag.lastDecision()));
+        int driverSeat = seatOf(ctx.vehicle, ctx.driver);
+        int gunnerSeat = seatOf(ctx.vehicle, ctx.gunner);
+        long duplicateGunners = ctx.level.getEntitiesOfClass(NpcEntity.class,
+                ctx.vehicle.getBoundingBox().inflate(48.0D),
+                n -> ctx.gunnerId.equals(n.getNpcId())).size();
+        record("TA-GUNNER-RESTART-VERIFY", "post_restart_crew_stable",
+                driverSeat == 0 && gunnerSeat == gunSeat && duplicateGunners == 1
+                        && ctx.vehicle.getPassengers().size() == 2,
+                "crew remains uniquely seated and mounted after resumed firing",
+                "driverSeat=" + driverSeat + " gunnerSeat=" + gunnerSeat + " gunnerEntities="
+                        + duplicateGunners + " passengers=" + ctx.vehicle.getPassengers().size());
+        try {
+            MilitaryFormationRecord formation = warfare.data().militaryFormation(ctx.formationId).orElse(null);
+            if (formation != null) {
+                warfare.disbandPublic(formation, ctx.level.getGameTime(), "harness gunner restart cleanup");
+            }
+        } catch (Exception ignored) {
+        }
+        after(source, 20, () -> {
+            boolean dismounted = ctx.driver.getVehicle() == null && ctx.gunner.getVehicle() == null;
+            record("TA-GUNNER-RESTART-VERIFY", "cleanup_disband", dismounted,
+                    "restart fixture disband clears crew", "dismounted=" + dismounted);
+            FactionWarfareService currentWarfare = FactionWarfareService.current().orElse(null);
+            NpcService currentNpc = NpcService.current().orElse(null);
+            if (currentWarfare != null) {
+                NewFrontiersWorldData d = currentWarfare.data();
+                try {
+                    d.removeMilitaryFormation(ctx.formationId);
+                } catch (Exception ignored) {
+                }
+                for (UUID id : new UUID[] {ctx.driverId, ctx.gunnerId, ctx.observerId, ctx.targetId}) {
+                    if (currentNpc != null) {
+                        try {
+                            currentNpc.delete(id, source.getServer());
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                try {
+                    d.removeConflict(ctx.conflictId);
+                } catch (Exception ignored) {
+                }
+                try {
+                    d.remove(ctx.ownId);
+                } catch (Exception ignored) {
+                }
+                try {
+                    d.remove(ctx.enemyId);
+                } catch (Exception ignored) {
+                }
+            }
+            try {
+                if (ctx.vehicle != null && !ctx.vehicle.isRemoved()) ctx.vehicle.discard();
+            } catch (Exception ignored) {
+            }
+            for (int cx = 0; cx <= 9; cx++) ctx.level.setChunkForced(cx, 2, false);
+            finishCounted("TA-GUNNER-RESTART-VERIFY");
+        });
+    }
+
     private static void cleanupGunner(CommandSourceStack source, GunnerCtx ctx) {
         FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
         NpcService npcService = NpcService.current().orElse(null);
@@ -1554,6 +2054,9 @@ public final class TacticalHarnessExtra {
         } catch (Exception ignored) {
         }
         for (int cx = 0; cx <= 9; cx++) ctx.level.setChunkForced(cx, 2, false);
+        for (int cz = 0; cz <= 10; cz++) {
+            for (int cx = 0; cx <= 1; cx++) ctx.level.setChunkForced(cx, cz, false);
+        }
         synchronized (TASKS) {
             TASKS.clear();
         }
