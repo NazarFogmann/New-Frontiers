@@ -975,7 +975,7 @@ public final class TacticalHarnessExtra {
                     SettlementStage.TOWN, 1, 0L);
             SettlementRecord neutral = new SettlementRecord(UUID.randomUUID(), "HGunnerNeutral",
                     "newfrontiers:european", "newfrontiers:european_colonial_league",
-                    level.dimension(), vehiclePos, SettlementStage.TOWN, 1, 0L);
+                    level.dimension(), vehiclePos.offset(6000, 0, 0), SettlementStage.TOWN, 1, 0L);
             data.add(own);
             data.ensureEconomy(own.id());
             data.add(enemy);
@@ -1039,14 +1039,16 @@ public final class TacticalHarnessExtra {
                 }
             } catch (Throwable ignored) {
             }
-            int loadedAmmo = adapter.replenishAmmo(level, vehicle.entityId(), "superbwarfare:rifle_ammo", 64);
+            int loadedAmmo = replenishGunnerAmmo(adapter, level, vehicle.entityId());
             if (loadedAmmo <= 0) {
                 loadedAmmo = adapter.replenishAmmo(level, vehicle.entityId(), "superbwarfare:small_shell_ap", 16);
             }
+            SuperbWarfareAdapter.StationState initialStation = adapter.stationState(level, vehicle.entityId(), "MG1");
             record("TA-GUNNER", "spawn_vehicle", vehicle != null,
                     "real SW vehicle with separated gunner station",
                     "type=" + vehicle.vehicleTypeId() + " seats=" + vehicle.seatCapacity()
                             + " roles=" + vehicle.supportedRoles() + " weaponAmmoLoaded=" + loadedAmmo
+                            + " backup=" + initialStation.backupAmmo()
                             + " aiGunnerSeat=" + adapter.aiGunnerSeatIndex(level, vehicle.entityId()));
             NpcRecord driverRec = npcService.create(own.id(), "HGunner Driver", level,
                     vehiclePos, tick);
@@ -1088,6 +1090,16 @@ public final class TacticalHarnessExtra {
                     e.getClass().getSimpleName() + ": " + e.getMessage());
             finish("TA-GUNNER", 0, 1);
         }
+    }
+
+    private static int replenishGunnerAmmo(SuperbWarfareAdapter adapter, ServerLevel level, UUID vehicleEntityId) {
+        int total = 0;
+        for (int i = 0; i < 32; i++) {
+            int added = adapter.replenishAmmo(level, vehicleEntityId, "superbwarfare:rifle_ammo", 64);
+            if (added <= 0) break;
+            total += added;
+        }
+        return total;
     }
 
     private static void gunnerWarmup(CommandSourceStack source, GunnerCtx ctx, int attempt) {
@@ -1135,7 +1147,7 @@ public final class TacticalHarnessExtra {
         ctx.gunner.moveTo(ctx.vehiclePos.getX() + 0.5D, ctx.groundY, ctx.vehiclePos.getZ() + 0.5D, 0.0F, 0.0F);
         ctx.observer.moveTo(ctx.vehiclePos.getX() + 45, ctx.groundY, ctx.vehiclePos.getZ(), 0.0F, 0.0F);
         // Warm-up: mount crew, native SW auto-aim/reload, contact detection.
-        after(source, 140, () -> gunnerWarmupDone(source, ctx));
+        after(source, 60, () -> gunnerWarmupDone(source, ctx));
     }
 
     private static NpcEntity npcEntity(NewFrontiersWorldData data, ServerLevel level, UUID npcId) {
@@ -1163,6 +1175,12 @@ public final class TacticalHarnessExtra {
                 "station available", "canShoot=" + state.canShoot() + " reloading=" + state.reloading()
                         + " loaded=" + state.loadedAmmo() + " backup=" + state.backupAmmo()
                         + " detail=" + state.detail());
+        int topUp = replenishGunnerAmmo(adapter, ctx.level, ctx.vehicleEntityId);
+        SuperbWarfareAdapter.StationState topped = adapter.stationState(ctx.level, ctx.vehicleEntityId, ctx.weaponName);
+        record("TA-GUNNER", "ammo_topup", topped.available() && topped.backupAmmo() > 0 && topped.canShoot(),
+                "native rifle ammunition ready for phase matrix",
+                "added=" + topUp + " loaded=" + topped.loadedAmmo() + " backup=" + topped.backupAmmo()
+                        + " canShoot=" + topped.canShoot() + " reloading=" + topped.reloading());
         StringBuilder cinfo = new StringBuilder();
         for (FormationContact c : warfare.contactsForFormation(ctx.formationId)) {
             Entity ce = ctx.level.getEntity(c.targetEntityId());
@@ -1232,7 +1250,7 @@ public final class TacticalHarnessExtra {
         SuperbWarfareAdapter adapter = gunnerAdapter();
         if (warfare == null || adapter == null) return;
         placeGunnerTarget(ctx, distance, true);
-        after(source, 50, () -> {
+        after(source, 30, () -> {
             // contact should now include the hostile target via the observer member
             var contacts = warfare.contactsForFormation(ctx.formationId);
             boolean hasTargetContact = contacts.stream().anyMatch(c -> c.targetEntityId().equals(ctx.target.getUUID()));
@@ -1242,15 +1260,16 @@ public final class TacticalHarnessExtra {
             GunnerSnap before = snapGunner(ctx);
             Vec3 aimPoint = ctx.target.position().add(0.0D,
                     Math.max(0.1D, ctx.target.getBbHeight() * 0.5D), 0.0D);
-            Vec3 stationVec = adapter.stationShootVec(ctx.level, ctx.vehicleEntityId, ctx.weaponName).orElse(null);
-            Vec3 toTarget = aimPoint.subtract(ctx.gunner.getEyePosition());
-            double dot = stationVec == null ? -2.0D : stationVec.normalize().dot(toTarget.normalize());
+            double dot = adapter.gunnerAimDot(ctx.level, ctx.vehicleEntityId, ctx.gunner, aimPoint).orElse(-2.0D);
+            SuperbWarfareAdapter.StationState phaseState =
+                    adapter.stationState(ctx.level, ctx.vehicleEntityId, ctx.weaponName);
             record("TA-GUNNER", name + "_aimdiag", true, "diagnostic",
                     "gunnerYaw=" + fmt(ctx.gunner.getYRot()) + " gunnerPitch=" + fmt(ctx.gunner.getXRot())
-                            + " stationVec=" + stationVec + " dotToTarget=" + fmt(dot)
+                            + " aimDot=" + fmt(dot) + " state=" + phaseState.canShoot() + "/"
+                            + phaseState.reloading() + "/" + phaseState.loadedAmmo() + "/" + phaseState.backupAmmo()
                             + " last=" + before.diag.lastDecision());
             double actualDistance = Math.sqrt(WeaponRangeRegistry.engagementDistanceSqr(ctx.gunner, ctx.target));
-            after(source, 240, () -> {
+            after(source, 100, () -> {
                 GunnerSnap after = snapGunner(ctx);
                 long fireDelta = after.diag.fireRequests() - before.diag.fireRequests();
                 long rangeDelta = after.diag.rangeRejected() - before.diag.rangeRejected();
@@ -1326,7 +1345,7 @@ public final class TacticalHarnessExtra {
         FactionWarfareService warfare = FactionWarfareService.current().orElse(null);
         if (warfare == null) return;
         placeGunnerTarget(ctx, 30.0D, true);
-        after(source, 60, () -> {
+        after(source, 40, () -> {
             GunnerSnap before = snapGunner(ctx);
             int wallX = (int) Math.floor(ctx.gunner.getX()) + 12;
             int z0 = (int) Math.floor(ctx.gunner.getZ());
@@ -1336,9 +1355,9 @@ public final class TacticalHarnessExtra {
                             Blocks.STONE.defaultBlockState(), 2);
                 }
             }
-            after(source, 40, () -> {
+            after(source, 30, () -> {
                 GunnerSnap wallBase = snapGunner(ctx);
-                after(source, 160, () -> {
+                after(source, 100, () -> {
                     GunnerSnap during = snapGunner(ctx);
                     long fireDelta = during.diag.fireRequests() - wallBase.diag.fireRequests();
                     long losDelta = during.diag.losRejected() - wallBase.diag.losRejected();
@@ -1355,7 +1374,7 @@ public final class TacticalHarnessExtra {
                                     Blocks.AIR.defaultBlockState(), 2);
                         }
                     }
-                    after(source, 220, () -> {
+                    after(source, 120, () -> {
                         GunnerSnap resumed = snapGunner(ctx);
                         long resumedFire = resumed.diag.fireRequests() - during.diag.fireRequests();
                         record("TA-GUNNER", "los_wall_removed_resumes", resumedFire > 0,
@@ -1373,7 +1392,7 @@ public final class TacticalHarnessExtra {
         SuperbWarfareAdapter adapter = gunnerAdapter();
         if (warfare == null || adapter == null) return;
         placeGunnerTarget(ctx, 120.0D, true);
-        after(source, 80, () -> {
+        after(source, 50, () -> {
             GunnerSnap before = snapGunner(ctx);
             ctx.sawFireRequestsAtManual = before.diag.fireRequests();
             Vec3 aimPoint = ctx.target.position().add(0.0D,
@@ -1381,7 +1400,7 @@ public final class TacticalHarnessExtra {
             // Direct native vehicleShoot call (manual/native path, bypassing the NF AI decision gate).
             SuperbWarfareAdapter.FireResult direct = adapter.fireStation(ctx.level, ctx.vehicleEntityId,
                     ctx.gunner, ctx.weaponName, aimPoint);
-            after(source, 170, () -> {
+            after(source, 100, () -> {
                 GunnerSnap after = snapGunner(ctx);
                 long aiFireDelta = after.diag.fireRequests() - ctx.sawFireRequestsAtManual;
                 int ammoBefore = before.loaded + before.backup;
