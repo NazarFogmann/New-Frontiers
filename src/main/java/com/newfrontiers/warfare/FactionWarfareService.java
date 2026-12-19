@@ -1974,12 +1974,12 @@ public final class FactionWarfareService {
                 }
                 SuperbWarfareAdapter.StationState state =
                         adapter.stationState(level, vehicle.entityId(), weaponName);
-                if (!state.available() || !state.canShoot() || state.reloading()
-                        || state.loadedAmmo() <= 0) {
+                // Native GunData.canShoot already accounts for magazine, backup ammunition and
+                // reload state (vehicles such as MG stations fire directly from backup ammo).
+                if (!state.available() || !state.canShoot() || state.reloading()) {
                     vgNotReady++;
                     vgLastDecision = !state.available() ? "station_unavailable"
-                            : state.reloading() ? "reloading"
-                            : state.loadedAmmo() <= 0 ? "no_magazine_ammo" : "not_ready";
+                            : state.reloading() ? "reloading" : "not_ready";
                     continue;
                 }
                 Vec3 aimPoint = target.position().add(0.0D,

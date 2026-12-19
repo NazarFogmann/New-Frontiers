@@ -19,6 +19,7 @@ import com.newfrontiers.military.MilitaryVehicleRecord;
 import com.newfrontiers.military.SuperbWarfareAdapter;
 import com.newfrontiers.warfare.WeaponRangeRegistry;
 import com.newfrontiers.warfare.FormationContact;
+import com.newfrontiers.warfare.FactionCombatRuntime;
 import net.minecraft.world.phys.Vec3;
 import com.newfrontiers.npc.NpcEntity;
 import com.newfrontiers.npc.NpcRecord;
@@ -1145,6 +1146,18 @@ public final class TacticalHarnessExtra {
                 "station available", "canShoot=" + state.canShoot() + " reloading=" + state.reloading()
                         + " loaded=" + state.loadedAmmo() + " backup=" + state.backupAmmo()
                         + " detail=" + state.detail());
+        StringBuilder cinfo = new StringBuilder();
+        for (FormationContact c : warfare.contactsForFormation(ctx.formationId)) {
+            Entity ce = ctx.level.getEntity(c.targetEntityId());
+            cinfo.append(ce == null ? "null" : ce.getName().getString()).append(":bloc=")
+                    .append(ce instanceof NpcEntity ne ? FactionCombatRuntime.blocOf(ne) : "?").append("; ");
+        }
+        record("TA-GUNNER", "contacts_diag", true, "diagnostic",
+                "ownBloc=" + FactionCombatRuntime.blocOf(ctx.observer)
+                        + " targetBloc=" + FactionCombatRuntime.blocOf(ctx.target)
+                        + " neutralBloc=" + FactionCombatRuntime.blocOf(ctx.neutralNpc)
+                        + " friendlyBloc=" + FactionCombatRuntime.blocOf(ctx.friendly)
+                        + " contacts=[" + cinfo + "]");
         record("TA-GUNNER", "warmup_decision", true, "diagnostic", "last=" + diag.lastDecision()
                 + " aimSet=" + diag.aimSet() + " fireRequests=" + diag.fireRequests()
                 + " rangeRejected=" + diag.rangeRejected() + " losRejected=" + diag.losRejected()
