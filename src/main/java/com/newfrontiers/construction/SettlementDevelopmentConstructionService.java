@@ -791,8 +791,8 @@ public final class SettlementDevelopmentConstructionService {
                 evaluated++;
                 int x = center.getX() + offset[0];
                 int z = center.getZ() + offset[1];
-                int highest = Math.min(center.getY() + 8, world.maxBuildHeight(project.dimension()) - height);
-                int lowest = Math.max(world.minBuildHeight(project.dimension()) + 1, center.getY() - 8);
+                int highest = Math.min(center.getY() + 16, world.maxBuildHeight(project.dimension()) - height);
+                int lowest = Math.max(world.minBuildHeight(project.dimension()) + 1, center.getY() - 16);
                 for (int y = highest; y >= lowest; y--) {
                     BlockPos origin = new BlockPos(x, y, z);
                     if (footprintOverlaps(origin, width, depth, occupiedRects)) continue;
