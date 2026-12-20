@@ -365,9 +365,13 @@ public final class CityPlanService {
         TerrainAnalyzer analyzer = new TerrainAnalyzer(
                 new ServerTerrainSampler(level, probeY, protectedColumns, config),
                 Math.min(config.maxCacheCells, 65_536));
+        // Expanded search region: coarse-to-fine is handled by the selector. Here we sample a
+        // larger area (default 128 blocks) at a 16-block interval so that CityPlanner is only
+        // invoked on a bounded set of promising anchors instead of a single 32-block patch.
+        int searchRadius = Math.max(32, Math.min(config.maxCacheCells > 0 ? 128 : 32, 256));
         List<int[]> offsets = new ArrayList<>();
-        for (int dz = -32; dz <= 32; dz += 8) {
-            for (int dx = -32; dx <= 32; dx += 8) offsets.add(new int[] {dx, dz});
+        for (int dz = -searchRadius; dz <= searchRadius; dz += 16) {
+            for (int dx = -searchRadius; dx <= searchRadius; dx += 16) offsets.add(new int[] {dx, dz});
         }
         offsets.sort(Comparator.comparingInt((int[] o) -> o[0] * o[0] + o[1] * o[1])
                 .thenComparingInt(o -> o[1]).thenComparingInt(o -> o[0]));
@@ -414,7 +418,7 @@ public final class CityPlanService {
         for (Candidate c : candidates) {
             Point3 p = new Point3(c.x(), c.y(), c.z());
             if (out.stream().noneMatch(q -> q.x() == p.x() && q.z() == p.z())) out.add(p);
-            if (out.size() >= 6) break;
+            if (out.size() >= 12) break;
         }
         return out;
     }
