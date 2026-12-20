@@ -302,7 +302,7 @@ public final class CityPlanner {
         // Each attempt resets placement state to the post-barn/post-main-road snapshot.
         boolean placementOk = false;
         int strategyAttempts = 0;
-        int maxStrategies = 1;
+        int maxStrategies = 2;
         int achieved = 0;
         while (!placementOk && strategyAttempts < maxStrategies) {
             strategyAttempts++;
@@ -624,7 +624,8 @@ public final class CityPlanner {
 
     private List<PlotBuilding> mainSequence(List<PlotBuilding> catalog, int count) {
         List<PlotBuilding> ordered = new ArrayList<>(catalog);
-        ordered.sort(Comparator.comparingInt(PlotBuilding::priority)
+        // Place larger/more constrained buildings first so they claim space before smaller ones.
+        ordered.sort(Comparator.comparingInt((PlotBuilding b) -> b.width() * b.depth()).reversed()
                 .thenComparing(PlotBuilding::id));
         List<PlotBuilding> nonUnique = ordered.stream().filter(b -> !b.unique()).toList();
         List<PlotBuilding> pool = nonUnique.isEmpty() ? ordered : nonUnique;
