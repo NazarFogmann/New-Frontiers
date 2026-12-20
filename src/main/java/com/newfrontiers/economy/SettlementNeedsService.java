@@ -158,7 +158,11 @@ public class SettlementNeedsService {
         SettlementNeedsState state = new SettlementNeedsState(settlementId, pop, foodDemand, essentialDemand,
                 reserveTarget, shortage, surplus, previous == null ? tick : previous.lastConsumptionTick(),
                 tick, tick);
-        persist(state);
+        try {
+            persist(state);
+        } catch (RuntimeException e) {
+            // Needs computation is advisory; do not abort the scheduler tick.
+        }
         return state;
     }
 
@@ -169,7 +173,11 @@ public class SettlementNeedsService {
         long rt = Math.max(0L, reserveTarget);
         SettlementNeedsState state = new SettlementNeedsState(settlementId, pop, foodDemand, essentialDemand,
                 rt, 0, 0, tick, tick, tick);
-        persist(state);
+        try {
+            persist(state);
+        } catch (RuntimeException e) {
+            // Needs computation is advisory; do not abort the scheduler tick.
+        }
         return state;
     }
 
@@ -180,7 +188,8 @@ public class SettlementNeedsService {
             } else {
                 data.addNeedsState(state);
             }
-        } catch (SettlementDataException ignored) {
+        } catch (SettlementDataException e) {
+            throw new RuntimeException("settlement-needs persist failed for " + state.settlementId(), e);
         }
         data.markDirty();
     }
@@ -231,7 +240,8 @@ public class SettlementNeedsService {
             try {
                 economy.ledger().remove(resource, take);
                 removed += take;
-            } catch (EconomyDataException ignored) {
+            } catch (EconomyDataException e) {
+                // Insufficient/unavailable stock for this resource; skip it rather than aborting.
             }
         }
         int shortage = (int) Math.max(0L, (long) demand - removed);
@@ -241,10 +251,15 @@ public class SettlementNeedsService {
                 tick);
         try {
             data.updateEconomy(economy);
-        } catch (SettlementDataException ignored) {
+        } catch (SettlementDataException e) {
+            throw new RuntimeException("settlement-needs consume: failed to update economy for " + settlementId, e);
         }
         persist(updated);
-        try { data.recordOperationApplied(key, "settlement-needs-consume", tick); } catch (SettlementDataException ignored) { }
+        try {
+            data.recordOperationApplied(key, "settlement-needs-consume", tick);
+        } catch (SettlementDataException e) {
+            throw new RuntimeException("settlement-needs consume: failed to record operation receipt for " + settlementId, e);
+        }
         return updated;
     }
 

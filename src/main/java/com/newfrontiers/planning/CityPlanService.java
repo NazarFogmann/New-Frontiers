@@ -263,7 +263,15 @@ public final class CityPlanService {
                     + " no legacy fallback performed");
         } catch (SettlementDataException | RuntimeException e) {
             if (data.get(id).isPresent()) {
-                try { settlements.delete(id); } catch (RuntimeException ignored) { }
+                try {
+                    settlements.delete(id);
+                } catch (RuntimeException cleanupFailure) {
+                    // Preserve the original failure; attach cleanup failure as suppressed.
+                    e.addSuppressed(cleanupFailure);
+                    // Record the orphan for recovery instead of silently swallowing.
+                    LOGGER.warn("CityPlanService: cleanup of settlement {} failed during rollback: {}",
+                            id, cleanupFailure.toString());
+                }
             }
             throw e;
         }
