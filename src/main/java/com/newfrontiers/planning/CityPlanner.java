@@ -373,7 +373,7 @@ public final class CityPlanner {
             boolean mainOk = true;
             // Snapshot-based backtracking: save full state before each placement, restore on failure.
             int backtracks = 0;
-            int maxBacktracks = 10;
+            int maxBacktracks = Math.max(0, config.backtrackingBudget);
             int i = 0;
             // State snapshots for each placed plot (for exact rollback).
             List<Map<Long, String>> fpSnapshots = new ArrayList<>();

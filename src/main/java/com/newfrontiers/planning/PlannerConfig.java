@@ -44,6 +44,7 @@ public final class PlannerConfig {
     public int candidateMinRadius = 58;
     public int candidateMaxRadius = 100;
     public int candidateCount = 5;
+    public int backtrackingBudget = 10;
     public int plannerSearchRadius = 156;
     public int maxCacheCells = 131_072;
 
@@ -156,6 +157,7 @@ public final class PlannerConfig {
         o.addProperty("candidateMinRadius", candidateMinRadius);
         o.addProperty("candidateMaxRadius", candidateMaxRadius);
         o.addProperty("candidateCount", candidateCount);
+        o.addProperty("backtrackingBudget", backtrackingBudget);
         o.addProperty("plannerSearchRadius", plannerSearchRadius);
         o.addProperty("weightTerrain", weightTerrain);
         o.addProperty("weightRoad", weightRoad);

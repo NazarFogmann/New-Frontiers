@@ -341,6 +341,46 @@ class CityPlannerTest {
     }
 
     @Test
+    void backtrackingFindsSolutionGreedyCannot() {
+        // Terrain: a narrow corridor near the barn forces the first plot into a position
+        // that blocks the second plot. Backtracking (skipValid) finds an alternative.
+        TerrainAnalyzer.Sampler sampler = (x, z) -> {
+            // Create a "wall" of unusable cells that splits the search area.
+            // Small usable area near barn (|x|<=4, |z|<=4) and larger usable area further out (|x|>=8, |z|>=8).
+            // Ring 5-7 is blocked, creating a gap that forces backtracking.
+            int ax = Math.abs(x), az = Math.abs(z);
+            // Region 1: small usable area near barn (fits 1 plot but not 2).
+            if (ax <= 5 && az <= 5) return new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:grass_block", 0, false, false, false);
+            // Region 2: larger usable area further out (fits 2 plots).
+            if (ax <= 20 && az <= 20 && ax >= 12 && az >= 12) return new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:grass_block", 0, false, false, false);
+            // Everything else: steep (blocks plots, allows roads).
+            return new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:stone", 180, false, false, false);
+        };
+        PlannerConfig config = new PlannerConfig();
+        config.mainBuildingPlots = 2;
+        config.productionPlots = 1;
+        config.candidateMinRadius = 22;
+        config.candidateMaxRadius = 28;
+        config.candidateCount = 2;
+        config.plannerSearchRadius = 75;
+        config.maxPreparationCost = 2_000_000;
+        config.maxTerrainCost = 2_000_000;
+        // Greedy-only (backtracking disabled).
+        PlannerConfig greedyConfig = config.copy();
+        greedyConfig.backtrackingBudget = 0;
+        CityPlanner.Outcome greedyOutcome = CityPlanner.plan(new TerrainAnalyzer(sampler), request(greedyConfig, sampler));
+        assertFalse(greedyOutcome.feasible(), "greedy first-fit should fail on this terrain");
+
+        // Backtracking-enabled.
+        CityPlanner.Outcome btOutcome = CityPlanner.plan(new TerrainAnalyzer(sampler), request(config, sampler));
+        assertTrue(btOutcome.feasible(), "backtracking should find a valid plan: " + String.join("\n", btOutcome.diagnostics()));
+        CityBlueprint bp = btOutcome.blueprint();
+        assertEquals(2, bp.plots().size());
+        assertEquals(1, bp.productionPlots().size());
+        assertTrue(bp.validation().valid(), String.join("; ", bp.validation().errors()));
+    }
+
+    @Test
     void backtrackingRecoversFromGreedyDeadEnd() {
         // Terrain with a hole near the barn: the first valid placement for plot-01 is blocked
         // for subsequent plots, but backtracking finds an alternative that fits all plots.
