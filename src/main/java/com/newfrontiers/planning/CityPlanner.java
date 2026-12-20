@@ -302,7 +302,7 @@ public final class CityPlanner {
         // Each attempt resets placement state to the post-barn/post-main-road snapshot.
         boolean placementOk = false;
         int strategyAttempts = 0;
-        int maxStrategies = 2;
+        int maxStrategies = 1;
         int achieved = 0;
         while (!placementOk && strategyAttempts < maxStrategies) {
             strategyAttempts++;
@@ -366,19 +366,54 @@ public final class CityPlanner {
             }
             if (!prodOk) continue;
 
-            // Place main plots.
+            // Place main plots with bounded backtracking using skip counts.
             List<PlotBuilding> sequence = mainSequence(seqCatalog, config.mainBuildingPlots);
+            int[] skipCounts = new int[config.mainBuildingPlots];
             achieved = 0;
             boolean mainOk = true;
-            for (int i = 0; i < config.mainBuildingPlots; i++) {
+            // Snapshot-based backtracking: save full state before each placement, restore on failure.
+            int backtracks = 0;
+            int maxBacktracks = 10;
+            int i = 0;
+            // State snapshots for each placed plot (for exact rollback).
+            List<Map<Long, String>> fpSnapshots = new ArrayList<>();
+            List<Double> costSnapshots = new ArrayList<>();
+            while (i < config.mainBuildingPlots && backtracks < maxBacktracks) {
                 PlotBuilding spec = sequence.get(i);
+                // Snapshot before attempting placement.
+                Map<Long, String> fpSnap = new HashMap<>(footprintOwner);
+                double costSnap = terrainCost;
                 Plot plot = placePlot("plot-" + String.format("%02d", i + 1), "MAIN", spec, envelope, barn, placed,
-                        false, candidateDiags);
-                if (plot == null) { mainOk = false; break; }
-                placed.add(plot);
-                terrainCost += plot.estimatedPadCost();
-                achieved++;
+                        false, candidateDiags, skipCounts[i]);
+                if (plot != null) {
+                    fpSnapshots.add(fpSnap);
+                    costSnapshots.add(costSnap);
+                    placed.add(plot);
+                    plotsById.put(plot.id(), plot);
+                    terrainCost += plot.estimatedPadCost();
+                    achieved++;
+                    i++;
+                } else {
+                    if (i > 0) {
+                        // Backtrack: restore state to before plot i was placed, then retry plot i-1.
+                        i--;
+                        // Restore state.
+                        Plot last = placed.remove(placed.size() - 1);
+                        plotsById.remove(last.id());
+                        footprintOwner.clear();
+                        footprintOwner.putAll(fpSnapshots.remove(fpSnapshots.size() - 1));
+                        terrainCost = costSnapshots.remove(costSnapshots.size() - 1);
+                        achieved--;
+                        skipCounts[i]++;
+                        backtracks++;
+                        candidateDiags.add("backtrack at plot " + (i + 2) + ", retrying plot " + (i + 1));
+                    } else {
+                        mainOk = false;
+                        break;
+                    }
+                }
             }
+            if (i < config.mainBuildingPlots) mainOk = false;
             if (!mainOk || achieved < config.mainBuildingPlots || production.size() < config.productionPlots) continue;
             if (terrainCost > config.maxTerrainCost) continue;
             placementOk = true;
@@ -507,7 +542,13 @@ public final class CityPlanner {
 
     private Plot placePlot(String id, String kind, PlotBuilding spec, Envelope envelope, Plot barn,
             List<Plot> others, boolean nearAnchor, List<String> candidateDiags) {
+        return placePlot(id, kind, spec, envelope, barn, others, nearAnchor, candidateDiags, 0);
+    }
+
+    private Plot placePlot(String id, String kind, PlotBuilding spec, Envelope envelope, Plot barn,
+            List<Plot> others, boolean nearAnchor, List<String> candidateDiags, int skipValid) {
         List<Origin> origins = originSearchOrder(envelope, barn);
+        int validCount = 0;
         for (Origin origin : origins) {
             for (int rotation : rotationOrder(origin, barn)) {
                 int[] size = rotatedSize(spec, rotation);
@@ -585,6 +626,10 @@ public final class CityPlanner {
                                 + " requires_create=" + spec.requiresCreate()
                                 + "; physically constructed after preparation via explicit plot project")
                         : "entrance-facing plot reserved before population; " + spec.sourceMetadata());
+                if (validCount < skipValid) {
+                    validCount++;
+                    continue;
+                }
                 markFootprint(worldFp, id);
                 markClearance(worldFp, front, 0, id);
                 int perpExtent = front[0] == 0 ? w : d;
@@ -740,6 +785,17 @@ public final class CityPlanner {
         for (int x = fp.minX(); x <= fp.maxX(); x++) {
             for (int z = fp.minZ(); z <= fp.maxZ(); z++) {
                 footprintOwner.put(key(x, z), owner);
+            }
+        }
+    }
+
+    private void unmarkFootprint(Box fp, String owner) {
+        for (int x = fp.minX(); x <= fp.maxX(); x++) {
+            for (int z = fp.minZ(); z <= fp.maxZ(); z++) {
+                Long k = key(x, z);
+                if (owner.equals(footprintOwner.get(k))) {
+                    footprintOwner.remove(k);
+                }
             }
         }
     }
