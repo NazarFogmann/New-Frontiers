@@ -3607,14 +3607,16 @@ public final class NewFrontiersCommands {
                 fullPlanReason[0] = "CityPlanService unavailable or chunk not loaded";
             }
             source.sendSuccess(() -> Component.literal(PREFIX + "feasibility center=" + center.toShortString()
-                    + " approved=" + result.approved() + " warehouse=" + (result.warehouseOrigin() == null ? "<none>"
+                    + " approved=" + fullPlanFeasible[0] + " barnFeasible=" + result.approved()
+                    + " warehouse=" + (result.warehouseOrigin() == null ? "<none>"
                     : result.warehouseOrigin().toShortString()) + " rotation=" + result.warehouseRotation()
                     + " buildingZones=" + result.buildingZones() + " roadFeasible=" + result.roadFeasible()
                     + " perimeterFeasible=" + result.perimeterFeasible() + " foundationOps=" + result.foundationOps()
                     + " estimatedMaterialBlocks=" + result.estimatedMaterialBlocks()
-                    + " reason=" + result.rejectionReason() + " diagnostics=" + String.join(" | ", result.diagnostics())
-                    + " fullPlanFeasible=" + fullPlanFeasible[0] + " fullPlanReason=" + fullPlanReason[0]), false);
-            return result.approved() && fullPlanFeasible[0] ? 1 : 0;
+                    + " reason=" + (fullPlanFeasible[0] ? "full plan accepted" : fullPlanReason[0])
+                    + " barnReason=" + result.rejectionReason()
+                    + " diagnostics=" + String.join(" | ", result.diagnostics())), false);
+            return fullPlanFeasible[0] ? 1 : 0;
         } catch (RuntimeException e) {
             source.sendFailure(Component.literal(PREFIX + "feasibility failed: " + e.getMessage()));
             return 0;
