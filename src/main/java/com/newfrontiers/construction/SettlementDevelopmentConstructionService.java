@@ -769,6 +769,11 @@ public final class SettlementDevelopmentConstructionService {
         BlockPos center = settlement.center();
         int height = definition.structure().size().getY();
         List<FootprintRect> occupiedRects = occupancyRects(project);
+        int totalCandidates = 0;
+        int rejectedOverlap = 0;
+        int rejectedValidate = 0;
+        int rejectedHeight = 0;
+        int unloadedChunks = 0;
         for (int rotation = 0; rotation < 4; rotation++) {
             int width = BlueprintRotation.rotatedWidth(definition.structure().size().getX(),
                     definition.structure().size().getZ(), rotation);
@@ -789,20 +794,38 @@ public final class SettlementDevelopmentConstructionService {
             for (int[] offset : offsets) {
                 if (evaluated >= SITE_MAX_CANDIDATES) break;
                 evaluated++;
+                totalCandidates++;
                 int x = center.getX() + offset[0];
                 int z = center.getZ() + offset[1];
                 int highest = Math.min(center.getY() + 16, world.maxBuildHeight(project.dimension()) - height);
                 int lowest = Math.max(world.minBuildHeight(project.dimension()) + 1, center.getY() - 16);
+                boolean anyLoaded = false;
                 for (int y = highest; y >= lowest; y--) {
                     BlockPos origin = new BlockPos(x, y, z);
-                    if (footprintOverlaps(origin, width, depth, occupiedRects)) continue;
+                    if (!world.isChunkLoaded(project.dimension(), origin)) {
+                        unloadedChunks++;
+                        continue;
+                    }
+                    anyLoaded = true;
+                    if (footprintOverlaps(origin, width, depth, occupiedRects)) {
+                        rejectedOverlap++;
+                        continue;
+                    }
                     if (SiteSelector.validate(origin, new Vec3i(width, height, depth),
                             definition.placementPolicy(), siteWorld)) {
                         return new SiteChoice(origin, rotation);
                     }
+                    rejectedValidate++;
                 }
+                if (!anyLoaded) rejectedHeight++;
             }
         }
+        LOGGER.warn("Gen3 site search failed for project {} (building={}): center={} radius={} candidates={} "
+                + "overlap={} validateFail={} unloaded={} heightRange={}-{}",
+                project.id(), definition.id(), center.toShortString(), SITE_RADIUS, totalCandidates,
+                rejectedOverlap, rejectedValidate, unloadedChunks,
+                Math.max(world.minBuildHeight(project.dimension()) + 1, center.getY() - 16),
+                Math.min(center.getY() + 16, world.maxBuildHeight(project.dimension()) - height));
         return null;
     }
 
