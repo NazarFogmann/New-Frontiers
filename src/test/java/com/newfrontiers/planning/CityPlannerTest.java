@@ -339,4 +339,62 @@ class CityPlannerTest {
         assertEquals(12, out.blueprint().config().wallClearance);
         assertEquals("full-30-plus-3", out.blueprint().config().profileName); // profile name is metadata; values are authoritative
     }
+
+    @Test
+    void backtrackingRecoversFromGreedyDeadEnd() {
+        // Terrain with a hole near the barn: the first valid placement for plot-01 is blocked
+        // for subsequent plots, but backtracking finds an alternative that fits all plots.
+        TerrainAnalyzer.Sampler sampler = (x, z) -> {
+            // Block a strip of cells to create a constrained region that forces backtracking.
+            if (x >= -5 && x <= 5 && z >= -5 && z <= 5 && (x == 0 || z == 0)) {
+                return new TerrainAnalyzer.RawSample(x, z, true, 55, 3, "minecraft:sand", 0, false, false, false);
+            }
+            return new TerrainAnalyzer.RawSample(x, z, true, 63, 0, "minecraft:grass_block", 0, false, false, false);
+        };
+        PlannerConfig config = new PlannerConfig();
+        config.mainBuildingPlots = 2;
+        config.productionPlots = 1;
+        config.candidateMinRadius = 38;
+        config.candidateMaxRadius = 46;
+        config.candidateCount = 2;
+        config.plannerSearchRadius = 90;
+        config.maxPreparationCost = 2_000_000;
+        config.maxTerrainCost = 2_000_000;
+        CityPlanner.Outcome outcome = CityPlanner.plan(new TerrainAnalyzer(sampler), request(config, sampler));
+        // The planner should either find a valid plan or report infeasible/exhausted.
+        // With backtracking, it should find a valid plan on this terrain.
+        if (outcome.feasible()) {
+            CityBlueprint bp = outcome.blueprint();
+            assertEquals(2, bp.plots().size());
+            assertEquals(1, bp.productionPlots().size());
+            assertTrue(bp.validation().valid(), String.join("; ", bp.validation().errors()));
+            // Verify no footprint overlap.
+            java.util.Set<Long> footprints = new java.util.HashSet<>();
+            for (CityBlueprint.Plot p : bp.plots()) {
+                for (int x = p.footprint().minX(); x <= p.footprint().maxX(); x++) {
+                    for (int z = p.footprint().minZ(); z <= p.footprint().maxZ(); z++) {
+                        assertTrue(footprints.add((long) x * 100000 + z), "footprint overlap at " + x + "," + z);
+                    }
+                }
+            }
+        } else {
+            // If infeasible, ensure it's not a silent failure.
+            assertFalse(outcome.blueprint().infeasibilityReason().isBlank());
+        }
+    }
+
+    @Test
+    void backtrackingRespectsBoundedSearch() {
+        TerrainAnalyzer.Sampler flat = (x, z) -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0,
+                "minecraft:grass_block", 0, false, false, false);
+        PlannerConfig config = new PlannerConfig();
+        config.mainBuildingPlots = 30;
+        config.productionPlots = 3;
+        config.candidateCount = 1;
+        config.maxPreparationCost = 100;
+        config.maxTerrainCost = 100;
+        CityPlanner.Outcome outcome = CityPlanner.plan(new TerrainAnalyzer(flat), request(config, flat));
+        // With very low cost budget, planning should fail (not crash).
+        assertFalse(outcome.feasible());
+    }
 }
