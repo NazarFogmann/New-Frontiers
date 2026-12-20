@@ -3584,14 +3584,37 @@ public final class NewFrontiersCommands {
     private static int sendFeasibility(CommandSourceStack source, BlockPos center) {
         try {
             var result = evaluateSiteFeasibility(source, center);
+            // Full-plan evaluation using the same CityPlanner + SettlementPlanEvaluator as Create.
+            final boolean[] fullPlanFeasible = {false};
+            final String[] fullPlanReason = {"not evaluated"};
+            var cityPlan = com.newfrontiers.planning.CityPlanService.current().orElse(null);
+            if (cityPlan != null && source.getLevel().isLoaded(center)) {
+                try {
+                    com.newfrontiers.planning.PlannerConfig cfg = new com.newfrontiers.planning.PlannerConfig();
+                    var preview = cityPlan.previewAt(source.getLevel(), center,
+                            "newfrontiers:north_american", "newfrontiers:new_world_union", cfg);
+                    com.newfrontiers.planning.SettlementPlanEvaluator eval =
+                            new com.newfrontiers.planning.SettlementPlanEvaluator(cfg);
+                    com.newfrontiers.planning.SettlementPlanEvaluator.Result evalResult =
+                            eval.evaluate(new com.newfrontiers.planning.CityPlanner.Outcome(
+                                    preview.blueprint(), preview.feasible(), null, null, java.util.List.of()));
+                    fullPlanFeasible[0] = evalResult.accepted();
+                    fullPlanReason[0] = evalResult.status() + ": " + evalResult.reason() + " - " + evalResult.message();
+                } catch (Exception e) {
+                    fullPlanReason[0] = "full-plan evaluation failed: " + e.getMessage();
+                }
+            } else {
+                fullPlanReason[0] = "CityPlanService unavailable or chunk not loaded";
+            }
             source.sendSuccess(() -> Component.literal(PREFIX + "feasibility center=" + center.toShortString()
                     + " approved=" + result.approved() + " warehouse=" + (result.warehouseOrigin() == null ? "<none>"
                     : result.warehouseOrigin().toShortString()) + " rotation=" + result.warehouseRotation()
                     + " buildingZones=" + result.buildingZones() + " roadFeasible=" + result.roadFeasible()
                     + " perimeterFeasible=" + result.perimeterFeasible() + " foundationOps=" + result.foundationOps()
                     + " estimatedMaterialBlocks=" + result.estimatedMaterialBlocks()
-                    + " reason=" + result.rejectionReason() + " diagnostics=" + String.join(" | ", result.diagnostics())), false);
-            return result.approved() ? 1 : 0;
+                    + " reason=" + result.rejectionReason() + " diagnostics=" + String.join(" | ", result.diagnostics())
+                    + " fullPlanFeasible=" + fullPlanFeasible[0] + " fullPlanReason=" + fullPlanReason[0]), false);
+            return result.approved() && fullPlanFeasible[0] ? 1 : 0;
         } catch (RuntimeException e) {
             source.sendFailure(Component.literal(PREFIX + "feasibility failed: " + e.getMessage()));
             return 0;
