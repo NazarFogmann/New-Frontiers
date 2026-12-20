@@ -297,43 +297,96 @@ public final class CityPlanner {
                 "MAIN".equals("MAIN") ? mainRoute.reason : mainRoute.reason);
         reserveRoadCorridorForPacking(mainRoute.path, config.mainRoadWidth + 2);
 
-        // Reserve service loading apron footprint already blocked; place production plots nearest anchor.
-        List<Origin> searchOrigins = originSearchOrder(envelope, barn);
-        for (int i = 0; i < config.productionPlots; i++) {
-            PlotBuilding spec;
-            if (i < request.productionCatalog().size()) {
-                spec = request.productionCatalog().get(i);
-            } else {
-                spec = new PlotBuilding("newfrontiers:create_production_reserved_" + (i + 1),
-                        "CREATE_PRODUCTION_RESERVED", config.productionPlotWidth, 8, config.productionPlotDepth,
-                        config.productionPlotWidth / 2, 0, 0, false, false, Map.of(),
-                        List.of("reserved production plot blocked: no compatible non-duplicate Create production "
-                                + "facility definition available; reserved capacity only, not a fabricated factory"),
-                        50, "configurable capacity default");
-            }
-            Plot plot = placePlot("production-" + (i + 1), "PRODUCTION", spec, envelope, barn, placed,
-                    true, candidateDiags);
-            if (plot == null) {
-                return BlueprintCandidate.failed(cid, 0, i, Double.MAX_VALUE,
-                        "could only reserve " + i + "/" + config.productionPlots + " production plots");
-            }
-            production.add(plot);
-            terrainCost += plot.estimatedPadCost();
-        }
-        // Main 30 building plots from authoritative catalog; cycle non-unique definitions deterministically.
-        List<PlotBuilding> sequence = mainSequence(catalog, config.mainBuildingPlots);
+        // Bounded multi-start placement: try multiple deterministic placement orders so that a
+        // locally valid but globally blocking early placement can be undone and retried.
+        // Each attempt resets placement state to the post-barn/post-main-road snapshot.
+        boolean placementOk = false;
+        int strategyAttempts = 0;
+        int maxStrategies = 1;
         int achieved = 0;
-        for (int i = 0; i < config.mainBuildingPlots; i++) {
-            PlotBuilding spec = sequence.get(i);
-            Plot plot = placePlot("plot-" + String.format("%02d", i + 1), "MAIN", spec, envelope, barn, placed,
-                    false, candidateDiags);
-            if (plot == null) {
-                return BlueprintCandidate.failed(cid, i, production.size(), Double.MAX_VALUE,
-                        "packed " + i + "/" + config.mainBuildingPlots + " main plots; occupancy/corridor/terrain limited");
+        while (!placementOk && strategyAttempts < maxStrategies) {
+            strategyAttempts++;
+            // Reset placement state for this attempt.
+            plotsById.keySet().removeIf(k -> !k.equals("barn"));
+            footprintOwner.clear();
+            markFootprint(barn.footprint(), "barn");
+            markPadding(barn.footprint(), config.barnClearance, "barn#clear");
+            barnFront = rotatedFront(request.barn(), 0);
+            barnFrontCell = barn.entrance().frontCell();
+            markEntranceApron(barnFrontCell.x(), barnFrontCell.z(), barnFront, barn.sizeX(), barn.sizeZ(),
+                    config.serviceAreaWidth, config.serviceAreaDepth, "service-loading");
+            // Re-reserve main road corridor.
+            roadClassByCell.clear();
+            roadCellsByPos.clear();
+            roadCenterPoint.clear();
+            segments.clear();
+            entranceRoadCell.clear();
+            entranceSegment.clear();
+            addRoadSegment("road-main-gate-1", "MAIN", config.mainRoadWidth, mainRoute, "barn",
+                    mainRoute.reason);
+            reserveRoadCorridorForPacking(mainRoute.path, config.mainRoadWidth + 2);
+
+            placed.clear();
+            production.clear();
+            terrainCost = barn.estimatedPadCost();
+            candidateDiags.clear();
+
+            // Strategy-dependent main sequence ordering.
+            List<PlotBuilding> seqCatalog = new ArrayList<>(catalog);
+            if (strategyAttempts == 2) {
+                seqCatalog.sort(Comparator.comparingInt(PlotBuilding::priority).reversed()
+                        .thenComparing(PlotBuilding::id));
+            } else if (strategyAttempts == 3) {
+                seqCatalog.sort(Comparator.comparingInt(PlotBuilding::width).reversed()
+                        .thenComparing(PlotBuilding::id));
+            } else if (strategyAttempts == 4) {
+                seqCatalog.sort(Comparator.comparingInt(PlotBuilding::depth).reversed()
+                        .thenComparing(PlotBuilding::id));
             }
-            placed.add(plot);
-            terrainCost += plot.estimatedPadCost();
-            achieved++;
+
+            // Place production plots.
+            boolean prodOk = true;
+            for (int i = 0; i < config.productionPlots; i++) {
+                PlotBuilding spec;
+                if (i < request.productionCatalog().size()) {
+                    spec = request.productionCatalog().get(i);
+                } else {
+                    spec = new PlotBuilding("newfrontiers:create_production_reserved_" + (i + 1),
+                            "CREATE_PRODUCTION_RESERVED", config.productionPlotWidth, 8, config.productionPlotDepth,
+                            config.productionPlotWidth / 2, 0, 0, false, false, Map.of(),
+                            List.of("reserved production plot blocked: no compatible non-duplicate Create production "
+                                    + "facility definition available; reserved capacity only, not a fabricated factory"),
+                            50, "configurable capacity default");
+                }
+                Plot plot = placePlot("production-" + (i + 1), "PRODUCTION", spec, envelope, barn, placed,
+                        true, candidateDiags);
+                if (plot == null) { prodOk = false; break; }
+                production.add(plot);
+                terrainCost += plot.estimatedPadCost();
+            }
+            if (!prodOk) continue;
+
+            // Place main plots.
+            List<PlotBuilding> sequence = mainSequence(seqCatalog, config.mainBuildingPlots);
+            achieved = 0;
+            boolean mainOk = true;
+            for (int i = 0; i < config.mainBuildingPlots; i++) {
+                PlotBuilding spec = sequence.get(i);
+                Plot plot = placePlot("plot-" + String.format("%02d", i + 1), "MAIN", spec, envelope, barn, placed,
+                        false, candidateDiags);
+                if (plot == null) { mainOk = false; break; }
+                placed.add(plot);
+                terrainCost += plot.estimatedPadCost();
+                achieved++;
+            }
+            if (!mainOk || achieved < config.mainBuildingPlots || production.size() < config.productionPlots) continue;
+            if (terrainCost > config.maxTerrainCost) continue;
+            placementOk = true;
+        }
+        if (!placementOk) {
+            return BlueprintCandidate.failed(cid, 0, 0, Double.MAX_VALUE,
+                    "no placement strategy achieved full " + config.mainBuildingPlots + "+" + config.productionPlots
+                            + " capacity; strategies=" + strategyAttempts);
         }
         if (achieved < config.mainBuildingPlots || production.size() < config.productionPlots) {
             return BlueprintCandidate.failed(cid, achieved, production.size(), Double.MAX_VALUE, "capacity incomplete");
