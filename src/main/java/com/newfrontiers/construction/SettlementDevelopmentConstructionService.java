@@ -248,7 +248,7 @@ public final class SettlementDevelopmentConstructionService {
         Map<ItemResource, Integer> required = requiredMaterials(definition);
         long safeTick = Math.max(0L, tick);
         SettlementDevelopmentProject project = new SettlementDevelopmentProject(UUID.randomUUID(), requestId,
-                settlement.id(), definition.id(), settlement.dimension(), BlockPos.ZERO, 0,
+                settlement.id(), definition.id(), settlement.dimension(), settlement.center(), 0,
                 SettlementDevelopmentProject.Status.PROPOSED, 0, required, Map.of(), Map.of(),
                 definition.structure().blocks().size(), safeTick, safeTick,
                 "proposed from development request " + requestId);

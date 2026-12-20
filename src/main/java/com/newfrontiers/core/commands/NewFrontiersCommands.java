@@ -1406,7 +1406,11 @@ public final class NewFrontiersCommands {
                         .then(Commands.argument("settlement", UuidArgument.uuid())
                                 .then(Commands.argument("resource", ResourceLocationArgument.id())
                                         .then(Commands.argument("amount", IntegerArgumentType.integer(1))
-                                                .executes(NewFrontiersCommands::removeStock)))));
+                                                .executes(NewFrontiersCommands::removeStock)))))
+                .then(Commands.literal("provisionAll")
+                        .then(Commands.argument("resource", ResourceLocationArgument.id())
+                                .then(Commands.argument("amount", IntegerArgumentType.integer(1))
+                                        .executes(NewFrontiersCommands::provisionAllStock))));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> economyNode() {
@@ -4057,6 +4061,36 @@ public final class NewFrontiersCommands {
                     + " to abstract stock of " + settlementId).withStyle(ChatFormatting.YELLOW), false);
             return 1;
         } catch (SettlementDataException | EconomyDataException | IllegalArgumentException e) {
+            source.sendFailure(Component.literal(PREFIX + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int provisionAllStock(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        EconomyService economyService = economyServiceOrFail(source);
+        if (economyService == null) {
+            return 0;
+        }
+        try {
+            ItemResource resource = ItemResource.of(ResourceLocationArgument.getId(context, "resource"));
+            int amount = IntegerArgumentType.getInteger(context, "amount");
+            var settlementService = settlementServiceOrFail(source);
+            if (settlementService == null) return 0;
+            final java.util.List<java.util.UUID> settlements = settlementService.list().stream().map(s -> s.id()).toList();
+            int count = 0;
+            for (UUID sid : settlements) {
+                try {
+                    economyService.addStock(sid, resource, amount);
+                    count++;
+                } catch (Exception ignored) {
+                }
+            }
+            final int finalCount = count;
+            source.sendSuccess(() -> Component.literal(PREFIX + "DEBUG: provisioned " + amount + " " + resource
+                    + " to " + finalCount + " settlement(s)").withStyle(ChatFormatting.YELLOW), false);
+            return finalCount > 0 ? 1 : 0;
+        } catch (Exception e) {
             source.sendFailure(Component.literal(PREFIX + e.getMessage()));
             return 0;
         }
