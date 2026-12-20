@@ -240,7 +240,10 @@ public final class CityPlanService {
                         + requestedCenter.getX() + "," + requestedCenter.getY() + "," + requestedCenter.getZ();
                 CityPlanner.Outcome outcome = runPlan(record, level, config, metadata, anchor, UUID.randomUUID(), 1);
                 CityBlueprint bp = outcome.blueprint();
-                if (outcome.feasible()) {
+                // Authoritative evaluation: the full plan must be accepted, not just feasible.
+                SettlementPlanEvaluator evaluator = new SettlementPlanEvaluator(config);
+                SettlementPlanEvaluator.Result evalResult = evaluator.evaluate(outcome);
+                if (outcome.feasible() && evalResult.accepted()) {
                     String summary = generationSummary(config, outcome, bp, anchor) + " path=GEN2_DEFAULT";
                     CityBlueprintArchive archive = CityBlueprintArchive.empty(id).addRevision(bp, summary);
                     saveArchive(id, archive);
@@ -253,8 +256,10 @@ public final class CityPlanService {
                                     + " anchor=" + anchor.x() + "," + anchor.y() + "," + anchor.z()
                                     + " productionInventory=" + productionInventorySummary(bp));
                 }
+                String reason = outcome.feasible() ? "evaluator rejected: " + evalResult.reason() + " - " + evalResult.message()
+                        : bp.infeasibilityReason();
                 reasons.append("anchor ").append(anchor.x()).append(',').append(anchor.y()).append(',')
-                        .append(anchor.z()).append(": ").append(bp.infeasibilityReason()).append("; ");
+                        .append(anchor.z()).append(": ").append(reason).append("; ");
             }
             settlements.delete(id);
             throw new SettlementDataException("Generation 2.1 default planning infeasible: no candidate anchor "
