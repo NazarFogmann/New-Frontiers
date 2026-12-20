@@ -233,7 +233,7 @@ public final class CityPlanService {
             }
             StringBuilder reasons = new StringBuilder();
             List<Point3> attempted = new ArrayList<>();
-            for (int i = 0; i < Math.min(3, anchors.size()); i++) {
+            for (int i = 0; i < anchors.size(); i++) {
                 Point3 anchor = anchors.get(i);
                 attempted.add(anchor);
                 String metadata = defaultWorldMetadata(record, anchor, "GEN2_DEFAULT") + "; requestedCenter="
@@ -371,10 +371,9 @@ public final class CityPlanService {
         for (int[] off : offsets) {
             int ox = center.getX() + off[0] - w / 2;
             int oz = center.getZ() + off[1] - d / 2;
-            if (center.getX() >= ox && center.getX() < ox + w
-                    && center.getZ() >= oz && center.getZ() < oz + d) {
-                continue; // never place the fixed anchor footprint over the settlement centre marker
-            }
+            // Allow the central barn anchor to be placed at the settlement centre, matching the
+            // cityplan generate path (resolveFixedAnchor). The earlier exclusion caused create to
+            // reject anchors that generate accepts, producing false infeasibility.
             boolean usable = true;
             int minG = Integer.MAX_VALUE, maxG = Integer.MIN_VALUE;
             long sumCostX = 0;
