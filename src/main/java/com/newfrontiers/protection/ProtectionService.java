@@ -76,6 +76,14 @@ public final class ProtectionService {
     public long blockedAttempts() { return blockedAttempts; }
     public long allowedBypasses() { return allowedBypasses; }
 
+    public void recordPlayerPlacement(Level level, BlockPos pos) {
+        if (level == null || pos == null || level.isClientSide()) return;
+        try {
+            data.recordProtectedPlayerBlock(level.dimension(), pos);
+        } catch (Exception ignored) {
+        }
+    }
+
     public void recordBlocked(Level level, BlockPos pos, UUID settlementId, String detail) {
         blockedAttempts++;
         if (blockedAttempts <= 16 || blockedAttempts % 100 == 0) {

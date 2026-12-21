@@ -963,7 +963,12 @@ public final class ConstructionService {
 
     private ConstructionProject createSiteworkProject(SettlementRecord settlement, Map<String, AdaptationOperation> worldOps,
             String message) throws SettlementDataException {
-        if (data.centralWarehouse(settlement.id()).isEmpty()) {
+        return createSiteworkProject(settlement, worldOps, message, false);
+    }
+
+    private ConstructionProject createSiteworkProject(SettlementRecord settlement, Map<String, AdaptationOperation> worldOps,
+            String message, boolean virtualMaterials) throws SettlementDataException {
+        if (!virtualMaterials && data.centralWarehouse(settlement.id()).isEmpty()) {
             throw new SettlementDataException("settlement has no central warehouse record; sitework requires central warehouse supply");
         }
         boolean alreadyActive = data.projectsForSettlement(settlement.id()).stream()
@@ -996,9 +1001,11 @@ public final class ConstructionService {
                 cuts++;
             } else {
                 fills++;
-                ResourceLocation item = ResourceLocation.tryParse(StructureBlueprint.itemIdFor(op.blockState()));
-                if (item != null) {
-                    required.merge(ItemResource.of(item), 1, Integer::sum);
+                if (!virtualMaterials) {
+                    ResourceLocation item = ResourceLocation.tryParse(StructureBlueprint.itemIdFor(op.blockState()));
+                    if (item != null) {
+                        required.merge(ItemResource.of(item), 1, Integer::sum);
+                    }
                 }
             }
         }
@@ -1008,15 +1015,48 @@ public final class ConstructionService {
                 ResourceLocation.parse("newfrontiers:terrain_works"), settlement.dimension(), origin,
                 warehouseStoragePos(settlement.id(), origin), ProjectStatus.PLANNED, 0, required, Map.of(),
                 tick, tick, planDescription, 100, true, List.of(), 0, localOps);
-        project = MaterialSupply.initialReservation(data, world, registry(), project, tick);
-        if (!project.message().contains(planDescription)) {
-            project = project.withMessage(planDescription + " | " + project.message(), tick);
+        if (virtualMaterials) {
+            // Incremental blueprint preparation is bounded site adaptation; it never requires
+            // physical containers or economic stock (StockLedger covers Gen3 buildings only).
+            project = project.withStatus(ProjectStatus.READY, planDescription + " | incremental blueprint preparation",
+                    tick);
+        } else {
+            project = MaterialSupply.initialReservation(data, world, registry(), project, tick);
+            if (!project.message().contains(planDescription)) {
+                project = project.withMessage(planDescription + " | " + project.message(), tick);
+            }
         }
         data.addProject(project);
         LOGGER.info("Planned sitework {} at {} ops={} fill={} cut={} requiredStacksApprox={} status={}",
                 project.id(), origin.toShortString(), localOps.size(), fills, cuts,
                 required.values().stream().mapToInt(Integer::intValue).sum(), project.status());
         return project;
+    }
+
+    /** Plans a bounded, material-free incremental CityPlanner preparation batch. */
+    public SiteworkJobResult planIncrementalSiteworkJob(UUID settlementId, String marker,
+            List<AdaptationOperation> worldOperations, int maxOperations) throws SettlementDataException {
+        SettlementRecord settlement = data.get(settlementId)
+                .orElseThrow(() -> new SettlementDataException("unknown settlement: " + settlementId));
+        if (worldOperations == null || worldOperations.isEmpty()) {
+            throw new SettlementDataException("incremental sitework has no operations");
+        }
+        int bound = Math.max(1_000, Math.min(maxOperations, 200_000));
+        if (worldOperations.size() > bound) {
+            throw new SettlementDataException("incremental sitework exceeds bounded operation budget "
+                    + bound + ": " + worldOperations.size());
+        }
+        Map<String, AdaptationOperation> ops = new LinkedHashMap<>();
+        for (AdaptationOperation op : worldOperations) {
+            if (op == null) continue;
+            ops.put(siteworkKey(op.x(), op.y(), op.z()), op);
+        }
+        String safeMarker = marker == null ? "" : marker.trim();
+        String message = (safeMarker.isBlank() ? "" : safeMarker + " ") + "cityplan incremental preparation";
+        ConstructionProject project = createSiteworkProject(settlement, ops, message, true);
+        return new SiteworkJobResult(project.id(), "cityplan_incremental_preparation",
+                project.adaptationOperations().size(), 0, 0, Map.of(), project.message(),
+                new TerrainSmoothingSummary(0, 0, 0, 0, 0, 0, 0, 0), null);
     }
 
     /** Plans a persisted, material-consuming, resumable ConstructionService terrain smoothing/terracing job. */

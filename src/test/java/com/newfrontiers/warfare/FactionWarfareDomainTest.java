@@ -85,7 +85,7 @@ class FactionWarfareDomainTest {
         tag.remove("battles");
         tag.remove("factionDoctrines");
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(tag, null);
-        assertEquals(27, loaded.schemaVersion());
+        assertEquals(28, loaded.schemaVersion());
         assertTrue(loaded.factionRelations().isEmpty());
         assertTrue(loaded.wars().isEmpty());
         assertTrue(loaded.militaryFormations().isEmpty());
@@ -93,7 +93,7 @@ class FactionWarfareDomainTest {
         assertTrue(loaded.battles().isEmpty());
         assertTrue(loaded.factionDoctrines().isEmpty());
         assertTrue(loaded.get(town.id()).isPresent());
-        assertEquals(27, loaded.save(new CompoundTag(), null).getInt("schemaVersion"));
+        assertEquals(28, loaded.save(new CompoundTag(), null).getInt("schemaVersion"));
     }
 
     @Test

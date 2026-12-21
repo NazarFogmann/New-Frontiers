@@ -16,7 +16,9 @@ import com.newfrontiers.construction.ServerConstructionWorld;
 import com.newfrontiers.construction.SettlementDevelopmentProject;
 import com.newfrontiers.construction.SiteSelector;
 import com.newfrontiers.construction.SiteWorld;
+import com.newfrontiers.construction.StructureBlueprint;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
+import com.newfrontiers.core.persistence.SettlementPreparationLedger;
 import com.newfrontiers.core.simulation.SimulationScheduler;
 import com.newfrontiers.economy.ItemResource;
 import com.newfrontiers.settlement.SettlementDataException;
@@ -225,7 +227,7 @@ public final class CityPlanService {
             ServerLevel level, BlockPos requestedCenter, long foundedTick, PlannerConfig requestedConfig)
             throws SettlementDataException {
         if (level == null) throw new SettlementDataException("settlement level is unavailable");
-        if (!level.isLoaded(requestedCenter)) {
+        if (!blockReady(level, requestedCenter)) {
             throw new SettlementDataException("settlement centre chunk is not loaded; planning never force-loads chunks");
         }
         BuildingRegistry registry = BuildingRegistry.current();
@@ -304,11 +306,303 @@ public final class CityPlanService {
         }
     }
 
+    /** Result of a read-only bootstrap candidate plan attempt. */
+    public record CandidatePlan(boolean accepted, CityBlueprint.Point3 anchor, CityBlueprint blueprint,
+            String reason, int anchorsTried) {
+    }
+
+    /**
+     * Read-only bootstrap anchor pre-selection: same bounded loaded-terrain anchor candidates used
+     * by default creation, without running a full blueprint plan.
+     */
+    public List<CityBlueprint.Point3> bootstrapAnchorCandidates(String name, String cultureId, String blocId,
+            ServerLevel level, BlockPos requestedCenter, PlannerConfig requestedConfig)
+            throws SettlementDataException {
+        if (level == null) throw new SettlementDataException("settlement level is unavailable");
+        if (requestedCenter == null) throw new SettlementDataException("bootstrap candidate center is missing");
+        if (!blockReady(level, requestedCenter)) {
+            throw new SettlementDataException("bootstrap candidate centre chunk is not loaded; planning never force-loads chunks");
+        }
+        BuildingRegistry registry = BuildingRegistry.current();
+        if (registry.definitions().isEmpty()) {
+            throw new SettlementDataException("building registry is empty; bootstrap planning cannot proceed");
+        }
+        PlannerConfig config = requestedConfig == null ? new PlannerConfig() : requestedConfig.copy();
+        config.validate();
+        BuildingDefinition barnDef = selectBarnDefinition(registry);
+        PlotBuilding barn = toPlotBuilding(barnDef);
+        if (!barn.hasValidEntranceMetadata()) {
+            throw new SettlementDataException("central barn definition lacks valid entrance metadata: "
+                    + barn.invalidEntranceReason());
+        }
+        SettlementRecord provisional = new SettlementRecord(UUID.randomUUID(),
+                name == null || name.isBlank() ? "BootstrapPreview" : name, cultureId, blocId,
+                level.dimension(), requestedCenter, SettlementStage.CAMP, 1, 0L);
+        Set<Long> protectedColumns = protectedColumns(provisional);
+        return selectAnchorCandidates(level, provisional, barnDef, config, protectedColumns);
+    }
+
+    /** Pure-input bundle for background bootstrap planning over a main-thread terrain snapshot. */
+    public record PreparedBootstrapPlan(CityPlanner.Request request, TerrainAnalyzer.Sampler sampler,
+            int minX, int maxX, int minZ, int maxZ) {
+    }
+
+    /**
+     * Builds all world/data-dependent planner inputs on the server thread. The returned sampler
+     * may only be used on the server thread to capture raw samples; {@link #runPreparedBootstrapPlan}
+     * then runs the pure planner against the captured snapshot without touching the world.
+     */
+    public PreparedBootstrapPlan prepareBootstrapPlan(String name, String cultureId, String blocId,
+            ServerLevel level, BlockPos requestedCenter, CityBlueprint.Point3 anchor, PlannerConfig requestedConfig)
+            throws SettlementDataException {
+        return prepareBootstrapPlan(name, cultureId, blocId, level, requestedCenter, anchor,
+                requestedConfig, "BOOTSTRAP_PLAN");
+    }
+
+    public PreparedBootstrapPlan prepareBootstrapPlan(String name, String cultureId, String blocId,
+            ServerLevel level, BlockPos requestedCenter, CityBlueprint.Point3 anchor, PlannerConfig requestedConfig,
+            String generationPath) throws SettlementDataException {
+        if (level == null || requestedCenter == null || anchor == null) {
+            throw new SettlementDataException("bootstrap planning arguments are incomplete");
+        }
+        BuildingRegistry registry = BuildingRegistry.current();
+        if (registry.definitions().isEmpty()) {
+            throw new SettlementDataException("building registry is empty; bootstrap planning cannot proceed");
+        }
+        PlannerConfig config = requestedConfig == null ? new PlannerConfig() : requestedConfig.copy();
+        config.validate();
+        BuildingDefinition barnDef = selectBarnDefinition(registry);
+        PlotBuilding barn = toPlotBuilding(barnDef);
+        if (!barn.hasValidEntranceMetadata()) {
+            throw new SettlementDataException("central barn definition lacks valid entrance metadata: "
+                    + barn.invalidEntranceReason());
+        }
+        SettlementRecord provisional = new SettlementRecord(UUID.randomUUID(),
+                name == null || name.isBlank() ? "BootstrapPreview" : name, cultureId, blocId,
+                level.dimension(), requestedCenter, SettlementStage.CAMP, 1, 0L);
+        List<PlotBuilding> catalog = selectCatalog(registry, provisional, barnDef);
+        List<PlotBuilding> productionCatalog = selectProductionCatalog(registry, provisional, barnDef);
+        RoadPalette roadPalette = extractRoadPalette(registry);
+        WallPalette wallPalette = extractWallPalette(registry);
+        Set<Long> protectedColumns = protectedColumns(provisional);
+        String metadata = defaultWorldMetadata(provisional, anchor,
+                generationPath == null || generationPath.isBlank() ? "BOOTSTRAP_PLAN" : generationPath)
+                + "; requestedCenter="
+                + requestedCenter.getX() + "," + requestedCenter.getY() + "," + requestedCenter.getZ();
+        CityPlanner.Request request = new CityPlanner.Request(provisional.id(),
+                provisional.dimension().location().toString(), anchor, barn, catalog, productionCatalog,
+                roadPalette, wallPalette, config, metadata, UUID.randomUUID(), System.currentTimeMillis(), 1);
+        TerrainAnalyzer.Sampler sampler = new ServerTerrainSampler(level, anchor.y() - 1,
+                protectedColumns, config);
+        return new PreparedBootstrapPlan(request, sampler, anchor.x() - 160, anchor.x() + 160,
+                anchor.z() - 160, anchor.z() + 160);
+    }
+
+    /** Pure planner + evaluator execution over a captured terrain snapshot; safe off the server thread. */
+    public static CandidatePlan runPreparedBootstrapPlan(CityPlanner.Request request,
+            TerrainAnalyzer.Sampler snapshot) {
+        TerrainAnalyzer analyzer = new TerrainAnalyzer(snapshot, request.config().maxCacheCells);
+        CityPlanner.Outcome outcome = CityPlanner.plan(analyzer, request);
+        CityBlueprint bp = outcome.blueprint();
+        SettlementPlanEvaluator evaluator = new SettlementPlanEvaluator(request.config());
+        SettlementPlanEvaluator.Result evalResult = evaluator.evaluate(outcome);
+        if (outcome.feasible() && evalResult.accepted()) {
+            return new CandidatePlan(true, request.anchor(), bp, "", 1);
+        }
+        String reason = outcome.feasible()
+                ? "evaluator rejected: " + evalResult.reason() + " - " + evalResult.message()
+                : bp.infeasibilityReason();
+        return new CandidatePlan(false, null, null, reason, 1);
+    }
+
+    /** Read-only full planning + evaluator acceptance at one pre-selected bootstrap anchor. */
+    public CandidatePlan planBootstrapAtAnchor(String name, String cultureId, String blocId, ServerLevel level,
+            BlockPos requestedCenter, CityBlueprint.Point3 anchor, PlannerConfig requestedConfig)
+            throws SettlementDataException {
+        if (level == null || requestedCenter == null || anchor == null) {
+            throw new SettlementDataException("bootstrap planning arguments are incomplete");
+        }
+        BlockPos anchorPos = new BlockPos(anchor.x(), anchor.y(), anchor.z());
+        if (!blockReady(level, requestedCenter) || !blockReady(level, anchorPos)) {
+            return new CandidatePlan(false, null, null, "candidate center/anchor chunk is not loaded", 1);
+        }
+        BuildingRegistry registry = BuildingRegistry.current();
+        PlannerConfig config = requestedConfig == null ? new PlannerConfig() : requestedConfig.copy();
+        config.validate();
+        BuildingDefinition barnDef = selectBarnDefinition(registry);
+        PlotBuilding barn = toPlotBuilding(barnDef);
+        if (!barn.hasValidEntranceMetadata()) {
+            throw new SettlementDataException("central barn definition lacks valid entrance metadata: "
+                    + barn.invalidEntranceReason());
+        }
+        SettlementRecord provisional = new SettlementRecord(UUID.randomUUID(),
+                name == null || name.isBlank() ? "BootstrapPreview" : name, cultureId, blocId,
+                level.dimension(), requestedCenter, SettlementStage.CAMP, 1, 0L);
+        String metadata = defaultWorldMetadata(provisional, anchor, "BOOTSTRAP_PLAN") + "; requestedCenter="
+                + requestedCenter.getX() + "," + requestedCenter.getY() + "," + requestedCenter.getZ();
+        CityPlanner.Outcome outcome = runPlan(provisional, level, config, metadata, anchor,
+                UUID.randomUUID(), 1);
+        CityBlueprint bp = outcome.blueprint();
+        SettlementPlanEvaluator evaluator = new SettlementPlanEvaluator(config);
+        SettlementPlanEvaluator.Result evalResult = evaluator.evaluate(outcome);
+        if (outcome.feasible() && evalResult.accepted()) {
+            return new CandidatePlan(true, anchor, bp, "", 1);
+        }
+        String reason = outcome.feasible()
+                ? "evaluator rejected: " + evalResult.reason() + " - " + evalResult.message()
+                : bp.infeasibilityReason();
+        return new CandidatePlan(false, null, null, reason, 1);
+    }
+
+    /**
+     * Read-only bootstrap candidate planning: evaluates the same full-capacity CityPlanner blueprint
+     * and SettlementPlanEvaluator acceptance used by default creation without creating a settlement.
+     */
+    public CandidatePlan planBootstrapCandidate(String name, String cultureId, String blocId, ServerLevel level,
+            BlockPos requestedCenter, PlannerConfig requestedConfig) throws SettlementDataException {
+        List<CityBlueprint.Point3> anchors = bootstrapAnchorCandidates(name, cultureId, blocId, level,
+                requestedCenter, requestedConfig);
+        if (anchors.isEmpty()) {
+            return new CandidatePlan(false, null, null,
+                    "no loaded, usable, unobstructed central barn anchor candidate within bounded search", 0);
+        }
+        StringBuilder reasons = new StringBuilder();
+        int tried = 0;
+        for (CityBlueprint.Point3 anchor : anchors) {
+            tried++;
+            CandidatePlan attempt = planBootstrapAtAnchor(name, cultureId, blocId, level, requestedCenter,
+                    anchor, requestedConfig);
+            if (attempt.accepted()) {
+                return new CandidatePlan(true, attempt.anchor(), attempt.blueprint(), "", tried);
+            }
+            reasons.append("anchor ").append(anchor.x()).append(',').append(anchor.y()).append(',')
+                    .append(anchor.z()).append(": ").append(attempt.reason()).append("; ");
+        }
+        return new CandidatePlan(false, null, null,
+                "no accepted anchor among " + tried + " candidates: " + reasons, tried);
+    }
+
+    /**
+     * Creates a settlement using the normal validation/planning/evaluator path at an exact
+     * pre-validated bootstrap anchor. Rolls back the provisional settlement on any failure.
+     */
+    public CreateDefaultResult createSettlementAtBootstrapAnchor(String name, String cultureId, String blocId,
+            ServerLevel level, BlockPos requestedCenter, CityBlueprint.Point3 anchor, long foundedTick,
+            PlannerConfig requestedConfig) throws SettlementDataException {
+        if (level == null) throw new SettlementDataException("settlement level is unavailable");
+        if (requestedCenter == null || anchor == null) {
+            throw new SettlementDataException("bootstrap settlement center/anchor is missing");
+        }
+        if (!blockReady(level, requestedCenter) || !blockReady(level, new BlockPos(anchor.x(), anchor.y(), anchor.z()))) {
+            throw new SettlementDataException("bootstrap settlement chunk is not loaded; planning never force-loads chunks");
+        }
+        BuildingRegistry registry = BuildingRegistry.current();
+        if (registry.definitions().isEmpty()) {
+            throw new SettlementDataException("building registry is empty; bootstrap creation refused");
+        }
+        PlannerConfig config = requestedConfig == null ? new PlannerConfig() : requestedConfig.copy();
+        config.validate();
+        BuildingDefinition barnDef = selectBarnDefinition(registry);
+        PlotBuilding barn = toPlotBuilding(barnDef);
+        if (!barn.hasValidEntranceMetadata()) {
+            throw new SettlementDataException("central barn definition lacks valid entrance metadata: "
+                    + barn.invalidEntranceReason());
+        }
+        SettlementRecord record = settlements.create(name, cultureId, blocId, level.dimension(),
+                requestedCenter, foundedTick);
+        UUID id = record.id();
+        try {
+            String metadata = defaultWorldMetadata(record, anchor, "GEN2_BOOTSTRAP") + "; requestedCenter="
+                    + requestedCenter.getX() + "," + requestedCenter.getY() + "," + requestedCenter.getZ();
+            CityPlanner.Outcome outcome = runPlan(record, level, config, metadata, anchor,
+                    UUID.randomUUID(), 1);
+            CityBlueprint bp = outcome.blueprint();
+            SettlementPlanEvaluator evaluator = new SettlementPlanEvaluator(config);
+            SettlementPlanEvaluator.Result evalResult = evaluator.evaluate(outcome);
+            if (!outcome.feasible() || !evalResult.accepted()) {
+                String reason = outcome.feasible()
+                        ? "evaluator rejected: " + evalResult.reason() + " - " + evalResult.message()
+                        : bp.infeasibilityReason();
+                settlements.delete(id);
+                throw new SettlementDataException("bootstrap settlement planning rejected at pre-validated anchor: " + reason);
+            }
+            String summary = generationSummary(config, outcome, bp, anchor) + " path=GEN2_BOOTSTRAP";
+            CityBlueprintArchive archive = CityBlueprintArchive.empty(id).addRevision(bp, summary);
+            saveArchive(id, archive);
+            LOGGER.info("Bootstrap settlement {} created at {} anchor {} revision={} capacity={}+{}",
+                    id, record.center().toShortString(), anchor.x() + "," + anchor.y() + "," + anchor.z(),
+                    archive.currentRevision(), bp.capacity().achievedMain(), bp.capacity().achievedProduction());
+            return new CreateDefaultResult(record, archive, archive.currentBlueprint(), anchor, true,
+                    "generationPath=GEN2_BOOTSTRAP revision=" + archive.currentRevision()
+                            + " capacity=" + bp.capacity().achievedMain() + "+" + bp.capacity().achievedProduction()
+                            + " anchor=" + anchor.x() + "," + anchor.y() + "," + anchor.z());
+        } catch (SettlementDataException | RuntimeException e) {
+            if (data.get(id).isPresent()) {
+                try {
+                    settlements.delete(id);
+                } catch (RuntimeException cleanupFailure) {
+                    e.addSuppressed(cleanupFailure);
+                    LOGGER.warn("CityPlanService: bootstrap cleanup of settlement {} failed: {}",
+                            id, cleanupFailure.toString());
+                }
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Creates a settlement record using normal SettlementService validation and persists a
+     * pre-validated bootstrap blueprint produced by the same CityPlanner/Evaluator on a snapshot.
+     */
+    public CreateDefaultResult createSettlementFromPreparedBlueprint(String name, String cultureId,
+            String blocId, ServerLevel level, BlockPos requestedCenter, CityBlueprint.Point3 anchor,
+            CityBlueprint blueprint, long foundedTick) throws SettlementDataException {
+        if (level == null || requestedCenter == null || anchor == null || blueprint == null) {
+            throw new SettlementDataException("prepared bootstrap settlement arguments are incomplete");
+        }
+        if (blueprint.anchor() == null || !blueprint.anchor().equals(anchor) || blueprint.envelope() == null
+                || blueprint.validation() == null || !blueprint.validation().valid()
+                || "INFEASIBLE".equals(blueprint.status())) {
+            throw new SettlementDataException("prepared bootstrap blueprint is missing accepted anchor/envelope/validation");
+        }
+        SettlementRecord record = settlements.create(name, cultureId, blocId, level.dimension(),
+                requestedCenter, foundedTick);
+        UUID id = record.id();
+        try {
+            CityBlueprint stamped = blueprint.withSettlementId(id);
+            String summary = "generationPath=GEN2_BOOTSTRAP anchor=" + anchor.x() + "," + anchor.y() + ","
+                    + anchor.z() + " capacity=" + blueprint.capacity().achievedMain() + "+"
+                    + blueprint.capacity().achievedProduction() + " backgroundSnapshot=true";
+            CityBlueprintArchive archive = CityBlueprintArchive.empty(id).addRevision(stamped, summary);
+            saveArchive(id, archive);
+            LOGGER.info("Bootstrap settlement {} created from prepared blueprint at {} anchor {} revision={} capacity={}+{}",
+                    id, record.center().toShortString(), anchor.x() + "," + anchor.y() + "," + anchor.z(),
+                    archive.currentRevision(), blueprint.capacity().achievedMain(),
+                    blueprint.capacity().achievedProduction());
+            return new CreateDefaultResult(record, archive, archive.currentBlueprint(), anchor, true,
+                    "generationPath=GEN2_BOOTSTRAP revision=" + archive.currentRevision()
+                            + " capacity=" + blueprint.capacity().achievedMain() + "+"
+                            + blueprint.capacity().achievedProduction()
+                            + " anchor=" + anchor.x() + "," + anchor.y() + "," + anchor.z());
+        } catch (SettlementDataException | RuntimeException e) {
+            if (data.get(id).isPresent()) {
+                try {
+                    settlements.delete(id);
+                } catch (RuntimeException cleanupFailure) {
+                    e.addSuppressed(cleanupFailure);
+                    LOGGER.warn("CityPlanService: prepared bootstrap cleanup of settlement {} failed: {}",
+                            id, cleanupFailure.toString());
+                }
+            }
+            throw e;
+        }
+    }
+
     /** Read-only planner preview at arbitrary loaded coordinates (used for terrain hardening matrix). */
     public PreviewResult previewAt(ServerLevel level, BlockPos requestedCenter, String cultureId, String blocId,
             PlannerConfig requestedConfig) throws SettlementDataException {
         if (level == null) throw new SettlementDataException("level unavailable");
-        if (!level.isLoaded(requestedCenter)) {
+        if (!blockReady(level, requestedCenter)) {
             throw new SettlementDataException("requested preview centre chunk is not loaded; planning never force-loads chunks");
         }
         BuildingRegistry registry = BuildingRegistry.current();
@@ -386,7 +680,7 @@ public final class CityPlanService {
         BlockPos center = settlement.center();
         int w = barnDef.structure().size().getX();
         int d = barnDef.structure().size().getZ();
-        int probeY = level.isLoaded(center)
+        int probeY = blockReady(level, center)
                 ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, center.getX(), center.getZ())
                 : center.getY();
         TerrainAnalyzer analyzer = new TerrainAnalyzer(
@@ -506,11 +800,27 @@ public final class CityPlanService {
         boolean complete = false;
         boolean applied = archive.preparationAppliedOnce();
         String error = "";
+        boolean terminalProject = project.status() == ProjectStatus.COMPLETED
+                || project.status() == ProjectStatus.FAILED || project.status() == ProjectStatus.CANCELLED;
+        SettlementPreparationLedger.Status ledgerStatus = switch (project.status()) {
+            case COMPLETED -> SettlementPreparationLedger.Status.COMPLETED;
+            case FAILED, CANCELLED -> SettlementPreparationLedger.Status.FAILED;
+            default -> SettlementPreparationLedger.Status.PENDING;
+        };
+        if (terminalProject && syncPreparationProjectLedger(settlementId, project, ledgerStatus,
+                archive.currentRevision())) {
+            ctx.changed = true;
+        }
         switch (project.status()) {
             case COMPLETED -> {
-                stage = CityBlueprintArchive.Stage.PREPARED;
-                complete = true;
                 applied = true;
+                if (allSiteworkSatisfied(settlementId, bp)) {
+                    stage = CityBlueprintArchive.Stage.PREPARED;
+                    complete = true;
+                } else {
+                    stage = CityBlueprintArchive.Stage.PREPARING;
+                    complete = false;
+                }
                 ctx.changed = true;
             }
             case FAILED, CANCELLED -> {
@@ -521,9 +831,14 @@ public final class CityPlanService {
             case WAITING_FOR_MATERIALS, READY, IN_PROGRESS, PAUSED -> stage = CityBlueprintArchive.Stage.PREPARING;
             default -> stage = CityBlueprintArchive.Stage.PREPARING;
         }
-        if (stage != archive.stage() || complete != archive.preparationComplete()
+        boolean stateChanged = stage != archive.stage() || complete != archive.preparationComplete()
                 || applied != archive.preparationAppliedOnce()
-                || !error.equals(archive.lastError())) {
+                || !error.equals(archive.lastError());
+        if (stateChanged) {
+            if (!terminalProject && syncPreparationProjectLedger(settlementId, project, ledgerStatus,
+                    archive.currentRevision())) {
+                ctx.changed = true;
+            }
             CityBlueprintArchive next = archive.reconciled(stage, complete, applied, error, null);
             saveArchive(settlementId, next);
             ctx.changed = true;
@@ -568,6 +883,8 @@ public final class CityPlanService {
         public boolean changed;
     }
 
+    public static final int MAX_SITEWORK_BATCH_OPS = 18_000;
+
     public PrepareResult prepare(UUID settlementId) throws SettlementDataException {
         requireSettlement(settlementId);
         Ctx ctx = new Ctx();
@@ -586,43 +903,309 @@ public final class CityPlanService {
         }
         if (!archive.prepProjectId().isBlank() && data.project(parseUuidOrNull(archive.prepProjectId())).isPresent()) {
             ConstructionProject existing = data.project(parseUuidOrNull(archive.prepProjectId())).get();
-            if (!existing.status().isTerminal() || existing.status() == ProjectStatus.COMPLETED) {
+            if (!existing.status().isTerminal()) {
                 return new PrepareResult(archive, existing.id().toString(), archive.stage().name(), true,
                         "preparation already durable/active; idempotent no-op status=" + existing.status());
+            }
+        }
+        // A newer blueprint revision (for example a Gen3 development expansion) may arrive while a
+        // previous revision's preparation batch is still active. Never start a concurrent
+        // terrain_works project: attach to the active batch and wait, then prepare remaining ops.
+        String cityplanPrefix = "cityplan:" + settlementId + ":";
+        for (ConstructionProject activeCandidate : data.projectsForSettlement(settlementId)) {
+            if (activeCandidate.buildingId().getPath().equals("terrain_works")
+                    && !activeCandidate.status().isTerminal()
+                    && activeCandidate.message() != null
+                    && activeCandidate.message().contains(cityplanPrefix)) {
+                CityBlueprintArchive next = archive.withLifecycle(CityBlueprintArchive.Stage.PREPARING,
+                        activeCandidate.id().toString(), false, archive.preparationAppliedOnce(), "", null);
+                saveArchive(settlementId, next);
+                return new PrepareResult(next, activeCandidate.id().toString(), next.stage().name(), true,
+                        "previous preparation batch still active; waiting for idempotent reconciliation status="
+                                + activeCandidate.status());
             }
         }
         // Crash reconciler: attach to an existing marked terrain_works project before creating another.
         String marker = "cityplan:" + settlementId + ":rev" + bp.revision();
         for (ConstructionProject project : data.projectsForSettlement(settlementId)) {
-            if (project.buildingId().getPath().equals("terrain_works")
-                    && project.message() != null
-                    && (project.message().contains(marker)
-                    || (project.message().contains("cityplan:" + settlementId + ":")
-                        && project.adaptationOperations().size() == bp.sitework().operations().size()))
-                    && (!project.status().isTerminal() || project.status() == ProjectStatus.COMPLETED)) {
-                CityBlueprintArchive next = archive.reconciled(
-                        project.status() == ProjectStatus.COMPLETED ? CityBlueprintArchive.Stage.PREPARED
-                                : CityBlueprintArchive.Stage.PREPARING,
-                        project.status() == ProjectStatus.COMPLETED, project.status() == ProjectStatus.COMPLETED,
-                        "", null);
+            if (!project.buildingId().getPath().equals("terrain_works") || project.message() == null) continue;
+            boolean marked = project.message().contains(marker)
+                    || (bp.revision() <= 1 && project.message().contains("cityplan:" + settlementId + ":")
+                        && project.adaptationOperations().size() == bp.sitework().operations().size());
+            if (!marked) continue;
+            if (!project.status().isTerminal()) {
+                CityBlueprintArchive next = archive.reconciled(CityBlueprintArchive.Stage.PREPARING,
+                        false, false, "", null);
                 saveArchive(settlementId, next);
                 return new PrepareResult(next, project.id().toString(), next.stage().name(), true,
                         "re-attached existing marked preparation project; idempotent reconciliation");
             }
+            if (project.status() == ProjectStatus.COMPLETED && allSiteworkSatisfied(settlementId, bp)) {
+                CityBlueprintArchive next = archive.reconciled(CityBlueprintArchive.Stage.PREPARED,
+                        true, true, "", null);
+                saveArchive(settlementId, next);
+                return new PrepareResult(next, project.id().toString(), next.stage().name(), true,
+                        "re-attached completed preparation project with all ledger operations satisfied");
+            }
+        }
+        SettlementRecord settlement = requireSettlement(settlementId);
+        SettlementPreparationLedger ledger = preparationLedger(settlementId);
+        boolean ledgerChanged = false;
+        ServerConstructionWorld world = new ServerConstructionWorld(server);
+        ServerLevel preparationLevel = server.getLevel(settlement.dimension());
+        if (preparationLevel == null) {
+            throw new SettlementDataException("settlement dimension is not loaded: "
+                    + settlement.dimension().location());
+        }
+        Map<String, BlockState> parsedStates = new HashMap<>();
+        Set<String> protectedLedgerCoordinates = new HashSet<>();
+        for (Map.Entry<String, SettlementPreparationLedger.Entry> entry : ledger.entries().entrySet()) {
+            SettlementPreparationLedger.Status status = entry.getValue().status();
+            if (status != SettlementPreparationLedger.Status.APPLIED
+                    && status != SettlementPreparationLedger.Status.COMPLETED) continue;
+            String key = entry.getKey();
+            int split = key.lastIndexOf('|');
+            if (split <= 0) continue;
+            String targetState = key.substring(split + 1);
+            if (!targetState.isBlank() && !StructureBlueprint.isAirState(targetState)) {
+                protectedLedgerCoordinates.add(key.substring(0, split));
+            }
+        }
+        // Explicit provenance protection: occupied NF building/project footprints and previous
+        // revision sitework coordinates that still match their prior target block.
+        Set<Long> protectedStructureColumns = new HashSet<>();
+        BuildingRegistry structureRegistry = BuildingRegistry.current();
+        for (BuildingInstance building : data.buildings()) {
+            if (!building.dimension().equals(settlement.dimension())) continue;
+            BuildingDefinition def = structureRegistry.get(building.buildingId()).orElse(null);
+            if (def == null || def.id().getPath().equals("terrain_works")) continue;
+            int w = BlueprintRotation.rotatedWidth(def.structure().size().getX(), def.structure().size().getZ(),
+                    building.rotation());
+            int d = BlueprintRotation.rotatedDepth(def.structure().size().getX(), def.structure().size().getZ(),
+                    building.rotation());
+            markRect(protectedStructureColumns, building.origin().getX() - 2, building.origin().getZ() - 2,
+                    building.origin().getX() + w + 1, building.origin().getZ() + d + 1);
+        }
+        for (ConstructionProject existingProject : data.projectsForSettlement(settlementId)) {
+            if (!existingProject.dimension().equals(settlement.dimension())
+                    || existingProject.buildingId().getPath().equals("terrain_works")) continue;
+            if (existingProject.status() == ProjectStatus.CANCELLED
+                    || existingProject.status() == ProjectStatus.FAILED) continue;
+            BuildingDefinition def = structureRegistry.get(existingProject.buildingId()).orElse(null);
+            if (def == null || def.isPerimeter()) continue;
+            int w = BlueprintRotation.rotatedWidth(def.structure().size().getX(), def.structure().size().getZ(),
+                    existingProject.rotation());
+            int d = BlueprintRotation.rotatedDepth(def.structure().size().getX(), def.structure().size().getZ(),
+                    existingProject.rotation());
+            markRect(protectedStructureColumns, existingProject.origin().getX() - 2,
+                    existingProject.origin().getZ() - 2, existingProject.origin().getX() + w + 1,
+                    existingProject.origin().getZ() + d + 1);
+        }
+        Set<String> protectedPriorSitework = new HashSet<>();
+        for (CityBlueprintArchive.RevisionEntry revision : archive.revisions()) {
+            if (revision.revision() == archive.currentRevision() || revision.blueprint() == null
+                    || revision.blueprint().sitework() == null) continue;
+            for (SiteOp prior : revision.blueprint().sitework().operations()) {
+                if (StructureBlueprint.isAirState(prior.state())) continue;
+                if (!chunkReady(preparationLevel, prior.x(), prior.z())) continue;
+                BlockState expectedPrior = parseExpectedState(preparationLevel, prior.state(), parsedStates);
+                if (expectedPrior == null) continue;
+                BlockState actualPrior = preparationLevel.getBlockState(
+                        new BlockPos(prior.x(), prior.y(), prior.z()));
+                if (actualPrior.getBlock() == expectedPrior.getBlock()) {
+                    protectedPriorSitework.add(prior.x() + "|" + prior.y() + "|" + prior.z());
+                }
+            }
         }
         List<AdaptationOperation> ops = new ArrayList<>();
+        int skippedSatisfied = 0;
+        int skippedSuperseded = 0;
         for (SiteOp op : bp.sitework().operations()) {
+            String key = SettlementPreparationLedger.key(op.x(), op.y(), op.z(), op.state());
+            if (ledger.blocksRepeat(key)) {
+                if (ledger.isSuperseded(key)) skippedSuperseded++; else skippedSatisfied++;
+                continue;
+            }
+            OpDisposition disposition = classifySiteworkOperation(world, preparationLevel, settlement, op, parsedStates,
+                    protectedLedgerCoordinates, protectedPriorSitework, protectedStructureColumns);
+            if (disposition == OpDisposition.APPLIED) {
+                ledgerChanged |= ledger.put(key, SettlementPreparationLedger.Status.APPLIED, "", bp.revision());
+                skippedSatisfied++;
+                continue;
+            }
+            if (disposition == OpDisposition.SUPERSEDED) {
+                ledgerChanged |= ledger.put(key, SettlementPreparationLedger.Status.SUPERSEDED, "", bp.revision());
+                skippedSuperseded++;
+                continue;
+            }
             ops.add(new AdaptationOperation(op.x(), op.y(), op.z(), op.state()));
         }
-        ConstructionService.SiteworkJobResult result = construction.planCityBlueprintSiteworkJob(
-                settlementId, marker, ops, bp.config().maxSiteworkOps);
+        if (ops.isEmpty()) {
+            if (ledgerChanged) savePreparationLedger(settlementId, ledger);
+            CityBlueprintArchive next = archive.reconciled(CityBlueprintArchive.Stage.PREPARED,
+                    true, true, "", null);
+            saveArchive(settlementId, next);
+            return new PrepareResult(next, archive.prepProjectId(), next.stage().name(), false,
+                    "preparation already satisfied by world/ledger; skippedSatisfied=" + skippedSatisfied
+                            + " skippedSuperseded=" + skippedSuperseded + "; no operations replayed");
+        }
+        // Bound each persisted Preparation project to the existing ConstructionProject adaptation
+        // limit; remaining operations are planned by later incremental batches from the ledger.
+        ops.sort(Comparator.comparingInt((AdaptationOperation op) -> op.isClear() ? 0 : 1)
+                .thenComparingInt(op -> op.isClear() ? -op.y() : op.y())
+                .thenComparingInt(AdaptationOperation::x).thenComparingInt(AdaptationOperation::z)
+                .thenComparing(AdaptationOperation::blockState));
+        int remainingOps = ops.size();
+        List<AdaptationOperation> batch = remainingOps > MAX_SITEWORK_BATCH_OPS
+                ? new ArrayList<>(ops.subList(0, MAX_SITEWORK_BATCH_OPS)) : ops;
+        int newLedgerKeys = 0;
+        long projectedLedgerLength = ledger.approximateJsonLength();
+        for (AdaptationOperation op : batch) {
+            String key = SettlementPreparationLedger.key(op.x(), op.y(), op.z(), op.blockState());
+            if (ledger.entry(key) == null) {
+                newLedgerKeys++;
+                projectedLedgerLength += key.length() + 64L;
+            }
+        }
+        if (!ledger.hasCapacityFor(newLedgerKeys)) {
+            throw new SettlementDataException("preparation ledger entry budget exceeded before planning batch: would add "
+                    + newLedgerKeys + " to " + ledger.size() + " entries (max "
+                    + SettlementPreparationLedger.MAX_ENTRIES + ")");
+        }
+        if (projectedLedgerLength > 7_500_000L) {
+            throw new SettlementDataException("preparation ledger persistence budget exceeded before planning batch: projectedChars="
+                    + projectedLedgerLength);
+        }
+        ConstructionService.SiteworkJobResult result = construction.planIncrementalSiteworkJob(
+                settlementId, marker, batch, bp.config().maxSiteworkOps);
+        String plannedProjectId = result.projectId().toString();
+        for (AdaptationOperation op : batch) {
+            String key = SettlementPreparationLedger.key(op.x(), op.y(), op.z(), op.blockState());
+            ledgerChanged |= ledger.put(key, SettlementPreparationLedger.Status.PLANNED, plannedProjectId,
+                    bp.revision());
+        }
+        if (ledgerChanged) savePreparationLedger(settlementId, ledger);
         CityBlueprintArchive next = archive.withLifecycle(CityBlueprintArchive.Stage.PREPARATION_PLANNED,
-                result.projectId().toString(), false, false, "", null);
+                plannedProjectId, false, false, "", null);
         saveArchive(settlementId, next);
-        return new PrepareResult(next, result.projectId().toString(), next.stage().name(), false,
-                "full reserved footprint preparation planned once ops=" + result.operationCount()
-                        + " materials=" + result.requiredMaterials().values().stream().mapToInt(Integer::intValue).sum()
-                        + "; no automatic building population");
+        return new PrepareResult(next, plannedProjectId, next.stage().name(), false,
+                "incremental blueprint preparation planned ops=" + result.operationCount()
+                        + " remainingAfterBatch=" + (remainingOps - batch.size())
+                        + " skippedSatisfied=" + skippedSatisfied + " skippedSuperseded=" + skippedSuperseded
+                        + " materialFree=true; no automatic building population");
+    }
+
+    private boolean allSiteworkSatisfied(UUID settlementId, CityBlueprint bp) {
+        SettlementPreparationLedger ledger = preparationLedger(settlementId);
+        for (SiteOp op : bp.sitework().operations()) {
+            String key = SettlementPreparationLedger.key(op.x(), op.y(), op.z(), op.state());
+            if (!ledger.blocksRepeat(key)) return false;
+        }
+        return true;
+    }
+
+    private enum OpDisposition { READY, APPLIED, SUPERSEDED }
+
+    /**
+     * Classifies one blueprint sitework operation against current world state before planning.
+     * Satisfied operations are recorded instead of replayed; operations that would destroy or
+     * overwrite non-natural blocks (completed buildings, roads, player blocks) are superseded.
+     */
+    private static OpDisposition classifySiteworkOperation(ServerConstructionWorld world, ServerLevel level,
+            SettlementRecord settlement, SiteOp op, Map<String, BlockState> parsedStates,
+            Set<String> protectedLedgerCoordinates, Set<String> protectedPriorSitework,
+            Set<Long> protectedStructureColumns) {
+        if (!chunkReady(level, op.x(), op.z())) return OpDisposition.READY;
+        BlockPos pos = new BlockPos(op.x(), op.y(), op.z());
+        BlockState actual = level.getBlockState(pos);
+        BlockState expected = parseExpectedState(level, op.state(), parsedStates);
+        if (expected == null) return OpDisposition.SUPERSEDED;
+        if (actual.getBlock() == expected.getBlock()) {
+            return OpDisposition.APPLIED;
+        }
+        // Explicit provenance protection: previously completed/applied sitework coordinates,
+        // prior-revision constructed blocks, and occupied NF structure footprints are never
+        // overwritten or cleared by later preparation revisions.
+        String coordinate = op.x() + "|" + op.y() + "|" + op.z();
+        if (protectedLedgerCoordinates.contains(coordinate) || protectedPriorSitework.contains(coordinate)
+                || protectedStructureColumns.contains(columnKey(op.x(), op.z()))) {
+            return OpDisposition.SUPERSEDED;
+        }
+        BlockKind kind = ServerConstructionWorld.classifyState(actual);
+        if (kind == BlockKind.UNLOADED) return OpDisposition.READY;
+        boolean clear = StructureBlueprint.isAirState(op.state());
+        if (clear) {
+            if (kind == BlockKind.AIR || ServerConstructionWorld.isClearableVegetation(actual)
+                    || ServerConstructionWorld.excavatableNatural(actual)) {
+                return OpDisposition.READY;
+            }
+            return OpDisposition.SUPERSEDED;
+        }
+        if (StructureBlueprint.isFluidState(op.state())) return OpDisposition.SUPERSEDED;
+        if (kind == BlockKind.AIR || kind == BlockKind.REPLACEABLE || kind == BlockKind.FLUID
+                || kind == BlockKind.SOFT_NATURAL || ServerConstructionWorld.isClearableVegetation(actual)
+                || ServerConstructionWorld.excavatableNatural(actual)) {
+            return OpDisposition.READY;
+        }
+        return OpDisposition.SUPERSEDED;
+    }
+
+    private static BlockState parseExpectedState(ServerLevel level, String state,
+            Map<String, BlockState> parsedStates) {
+        return parsedStates.computeIfAbsent(state, raw -> {
+            try {
+                net.minecraft.commands.arguments.blocks.BlockStateParser.BlockResult result =
+                        net.minecraft.commands.arguments.blocks.BlockStateParser.parseForBlock(
+                                level.holderLookup(net.minecraft.core.registries.Registries.BLOCK), raw, false);
+                return result == null ? null : result.blockState();
+            } catch (com.mojang.brigadier.exceptions.CommandSyntaxException | RuntimeException e) {
+                return null;
+            }
+        });
+    }
+
+    public SettlementPreparationLedger preparationLedger(UUID settlementId) {
+        Optional<String> raw = data.settlementPreparationLedgerJson(settlementId);
+        if (raw.isEmpty() || raw.get().isBlank()) return new SettlementPreparationLedger();
+        try {
+            return SettlementPreparationLedger.fromJson(raw.get());
+        } catch (SettlementDataException | RuntimeException e) {
+            LOGGER.error("Corrupt preparation ledger for {}; treating as empty with world-state reconciliation",
+                    settlementId, e);
+            return new SettlementPreparationLedger();
+        }
+    }
+
+    private void savePreparationLedger(UUID settlementId, SettlementPreparationLedger ledger)
+            throws SettlementDataException {
+        data.putSettlementPreparationLedgerJson(settlementId,
+                ledger.size() == 0 ? "" : ledger.toJsonString());
+    }
+
+    private boolean syncPreparationProjectLedger(UUID settlementId, ConstructionProject project,
+            SettlementPreparationLedger.Status status, int revision) throws SettlementDataException {
+        SettlementPreparationLedger ledger = preparationLedger(settlementId);
+        if (ledger.size() == 0 || project == null || status == null) return false;
+        String projectId = project.id().toString();
+        List<String> update = new ArrayList<>();
+        for (Map.Entry<String, SettlementPreparationLedger.Entry> e : ledger.entries().entrySet()) {
+            SettlementPreparationLedger.Entry entry = e.getValue();
+            if (!projectId.equals(entry.projectId())) continue;
+            SettlementPreparationLedger.Status current = entry.status();
+            if (current == SettlementPreparationLedger.Status.APPLIED
+                    || current == SettlementPreparationLedger.Status.SUPERSEDED) continue;
+            if (current == SettlementPreparationLedger.Status.COMPLETED
+                    && status != SettlementPreparationLedger.Status.COMPLETED) continue;
+            if (current == status) continue;
+            update.add(e.getKey());
+        }
+        boolean changed = false;
+        for (String key : update) {
+            SettlementPreparationLedger.Entry entry = ledger.entry(key);
+            changed |= ledger.put(key, status, projectId, Math.max(revision, entry.revision()));
+        }
+        if (changed) savePreparationLedger(settlementId, ledger);
+        return changed;
     }
 
     public PlanPlotResult planBarnProject(UUID settlementId) throws SettlementDataException {
@@ -717,7 +1300,7 @@ public final class CityPlanService {
         if (level == null) {
             return new DevelopmentPlotAllocation(null, "PLOT_ALLOCATION_DEFERRED: dimension not loaded", true);
         }
-        if (!level.isLoaded(settlement.center())) {
+        if (!blockReady(level, settlement.center())) {
             return new DevelopmentPlotAllocation(null, "PLOT_ALLOCATION_DEFERRED: settlement center chunk is not loaded", true);
         }
         CityBlueprintArchive archive = existingArchive(settlementId).orElse(null);
@@ -823,13 +1406,13 @@ public final class CityPlanService {
 
     private static boolean envelopeChunksLoaded(ServerLevel level, SettlementRecord settlement, CityBlueprint blueprint) {
         CityBlueprint.Envelope envelope = blueprint.envelope();
-        if (envelope == null) return level.isLoaded(settlement.center());
+        if (envelope == null) return blockReady(level, settlement.center());
         int probeY = blueprint.anchor() == null ? settlement.center().getY() : blueprint.anchor().y();
         int minCx = envelope.minX() >> 4, maxCx = envelope.maxX() >> 4;
         int minCz = envelope.minZ() >> 4, maxCz = envelope.maxZ() >> 4;
         for (int cx = minCx; cx <= maxCx; cx++) {
             for (int cz = minCz; cz <= maxCz; cz++) {
-                if (!level.isLoaded(new BlockPos(cx << 4, probeY, cz << 4))) return false;
+                if (!chunkReady(level, cx << 4, cz << 4)) return false;
             }
         }
         return true;
@@ -1440,7 +2023,7 @@ public final class CityPlanService {
             return new Point3(o.getX(), o.getY(), o.getZ());
         }
         BlockPos c = settlement.center();
-        int y = level.isLoaded(c)
+        int y = blockReady(level, c)
                 ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c.getX(), c.getZ())
                 : c.getY();
         return new Point3(c.getX(), y, c.getZ());
@@ -1472,6 +2055,14 @@ public final class CityPlanService {
                     p.origin().getX() + w + 2, p.origin().getZ() + d + 2);
         }
         return out;
+    }
+
+    private static boolean chunkReady(ServerLevel level, int blockX, int blockZ) {
+        return level != null && level.getChunkSource().getChunkNow(blockX >> 4, blockZ >> 4) != null;
+    }
+
+    private static boolean blockReady(ServerLevel level, BlockPos pos) {
+        return pos != null && chunkReady(level, pos.getX(), pos.getZ());
     }
 
     private static void markRect(Set<Long> set, int x0, int z0, int x1, int z1) {
@@ -1538,7 +2129,7 @@ public final class CityPlanService {
 
         private Surface probe(int x, int z) {
             BlockPos probe = new BlockPos(x, Math.max(level.getMinBuildHeight(), Math.min(fallbackY, level.getMaxBuildHeight() - 1)), z);
-            if (!level.isLoaded(probe)) return new Surface(0, 0, "", false, 0);
+            if (!chunkReady(level, x, z)) return new Surface(0, 0, "", false, 0);
             int minY = level.getMinBuildHeight();
             int maxY = level.getMaxBuildHeight() - 1;
             int top = Math.max(minY, Math.min(maxY,

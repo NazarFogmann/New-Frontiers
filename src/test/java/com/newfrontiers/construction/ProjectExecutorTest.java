@@ -303,6 +303,45 @@ class ProjectExecutorTest {
         assertEquals(new BlockPos(10, 64, 10), data.farms().getFirst().outputPos());
     }
 
+    @Test
+    void materialFreeIncrementalSiteworkCompletesWithoutContainerOrStock() throws Exception {
+        BlockPos natural = new BlockPos(10, 64, 10);
+        world.blocks.put(natural.asLong(), "minecraft:stone");
+        world.natural.add(natural.asLong());
+        world.store = null;
+        BuildingRegistry mixed = BuildingRegistry.of(Map.of(TERRAIN_WORKS_ID, terrainWorksDefinition()));
+        ConstructionProject project = new ConstructionProject(UUID.randomUUID(), SETTLEMENT_ID,
+                TERRAIN_WORKS_ID, DIMENSION, new BlockPos(10, 64, 10), new BlockPos(0, 64, 0),
+                ProjectStatus.READY, 0, Map.of(), Map.of(), 0, 0, "incremental preparation", 100,
+                true, List.of(), 0,
+                List.of(new AdaptationOperation(0, 0, 0, "minecraft:cobblestone")));
+        data.addProject(project);
+
+        ProjectExecutor.StepResult result = executor.step(data, world, mixed, project, 100, 8);
+
+        assertTrue(result.completed());
+        assertEquals("minecraft:cobblestone", world.blocks.get(natural.asLong()));
+    }
+
+    @Test
+    void materialFreeIncrementalSiteworkNeverClearsNonNaturalBuildings() throws Exception {
+        BlockPos built = new BlockPos(10, 64, 10);
+        world.blocks.put(built.asLong(), "minecraft:stone_bricks");
+        world.store = null;
+        BuildingRegistry mixed = BuildingRegistry.of(Map.of(TERRAIN_WORKS_ID, terrainWorksDefinition()));
+        ConstructionProject project = new ConstructionProject(UUID.randomUUID(), SETTLEMENT_ID,
+                TERRAIN_WORKS_ID, DIMENSION, new BlockPos(10, 64, 10), new BlockPos(0, 64, 0),
+                ProjectStatus.READY, 0, Map.of(), Map.of(), 0, 0, "incremental preparation", 100,
+                true, List.of(), 0,
+                List.of(new AdaptationOperation(0, 0, 0, "minecraft:air")));
+        data.addProject(project);
+
+        ProjectExecutor.StepResult result = executor.step(data, world, mixed, project, 100, 8);
+
+        assertTrue(result.blocked());
+        assertEquals("minecraft:stone_bricks", world.blocks.get(built.asLong()));
+    }
+
     private static final class FakeWorld implements ConstructionWorld {
         private final Map<Long, String> blocks = new HashMap<>();
         private final Set<Long> natural = new java.util.HashSet<>();

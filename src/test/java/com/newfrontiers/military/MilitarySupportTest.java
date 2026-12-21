@@ -184,14 +184,14 @@ class MilitarySupportTest {
         tag.remove("militaryOutposts");
         tag.remove("militarySupplyReceipts");
         NewFrontiersWorldData loaded = NewFrontiersWorldData.load(tag, null);
-        assertEquals(27, loaded.schemaVersion());
+        assertEquals(28, loaded.schemaVersion());
         assertTrue(loaded.militaryVehicles().isEmpty());
         assertTrue(loaded.forwardHeadquarters().isEmpty());
         assertTrue(loaded.militaryOutposts().isEmpty());
         assertTrue(loaded.militarySupplyReceipts().isEmpty());
         assertTrue(loaded.get(town.id()).isPresent());
         CompoundTag saved = loaded.save(new CompoundTag(), null);
-        assertEquals(27, saved.getInt("schemaVersion"));
+        assertEquals(28, saved.getInt("schemaVersion"));
         assertTrue(saved.getList("militaryVehicles", 10).isEmpty());
         assertTrue(saved.getList("militaryForwardHeadquarters", 10).isEmpty());
     }

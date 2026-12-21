@@ -125,7 +125,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class NewFrontiersWorldData extends SavedData {
     public static final String DATA_NAME = "newfrontiers_world";
-    public static final int CURRENT_SCHEMA_VERSION = 27;
+    public static final int CURRENT_SCHEMA_VERSION = 28;
     public static final int MAX_RAILWAY_INFRASTRUCTURES = 2048;
     public static final int MAX_RAILWAY_INCIDENTS = 1024;
     public static final int MAX_RAILWAY_MAINTENANCES = 512;
@@ -262,6 +262,10 @@ public final class NewFrontiersWorldData extends SavedData {
     private static final String TAG_SETTLEMENT_ECONOMIC_HEALTH_STATES = "settlementEconomicHealthStates";
     private static final String TAG_SETTLEMENT_LIQUIDATION_RECORDS = "settlementLiquidationRecords";
     private static final String TAG_SETTLEMENT_DEVELOPMENT_PROJECTS = "settlementDevelopmentProjects";
+    private static final String TAG_PREPARATION_LEDGERS = "settlementPreparationLedgers";
+    private static final String TAG_PROTECTED_PLAYER_BLOCKS = "protectedPlayerBlocks";
+    public static final int MAX_PROTECTED_PLAYER_BLOCKS = 16_384;
+    private static final String TAG_WORLD_BOOTSTRAP_JOB = "worldBootstrapJob";
     private static final String TAG_REJECTED = "rejected";
     private static final String TAG_REJECTED_RECORD = "record";
     private static final String TAG_REJECTED_REASON = "reason";
@@ -296,7 +300,8 @@ public final class NewFrontiersWorldData extends SavedData {
             Map.entry(23, NewFrontiersWorldData::migrateV23ToV24),
             Map.entry(24, NewFrontiersWorldData::migrateV24ToV25),
             Map.entry(25, NewFrontiersWorldData::migrateV25ToV26),
-            Map.entry(26, NewFrontiersWorldData::migrateV26ToV27));
+            Map.entry(26, NewFrontiersWorldData::migrateV26ToV27),
+            Map.entry(27, NewFrontiersWorldData::migrateV27ToV28));
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NewFrontiersWorldData.class);
 
@@ -310,6 +315,9 @@ public final class NewFrontiersWorldData extends SavedData {
     private final Map<UUID, PerimeterSegment> perimeterSegments = new LinkedHashMap<>();
     private final Map<UUID, TerritoryPlan> territoryPlans = new LinkedHashMap<>();
     private final Map<UUID, String> settlementBlueprints = new LinkedHashMap<>();
+    private final Map<UUID, String> settlementPreparationLedgers = new LinkedHashMap<>();
+    private String worldBootstrapJobJson = "";
+    private final java.util.Set<String> protectedPlayerBlocks = new java.util.LinkedHashSet<>();
     private final Map<UUID, FootpathRoute> footpaths = new LinkedHashMap<>();
     private final Map<UUID, SettlementLifecycleRecord> settlementLifecycles = new LinkedHashMap<>();
     private final Map<UUID, DestructionTransaction> destructionTransactions = new LinkedHashMap<>();
@@ -529,6 +537,8 @@ public final class NewFrontiersWorldData extends SavedData {
         readPerimeterSegments(tag);
         readTerritoryPlans(tag);
         readSettlementBlueprints(tag);
+        boolean bootstrapStoresRepaired = readBootstrapStores(tag);
+        bootstrapStoresRepaired |= readProtectedPlayerBlocks(tag);
         readFootpaths(tag);
         readOperationReceipts(tag);
         boolean lifecycleMarkerChanged = readLifecycleStores(tag);
@@ -546,7 +556,7 @@ public final class NewFrontiersWorldData extends SavedData {
         boolean repaired = quarantinesChanged || lifecycleMarkerChanged || retentionTrimmed
                 || productionRepaired || livingSettlementRepaired || liquidationRepaired
                 || developmentProjectsRepaired || legacyFuelMigrated || militarySupportRepaired
-                || factionWarfareRepaired;
+                || factionWarfareRepaired || bootstrapStoresRepaired;
         repaired |= repairMissingEconomies();
         repaired |= repairMissingLifecycleRecords();
         repaired |= trimmedAudits;
@@ -2133,6 +2143,15 @@ public final class NewFrontiersWorldData extends SavedData {
         return migrated;
     }
 
+    /** Real 27->28 migration: preserve all state and add empty preparation ledger/bootstrap store. */
+    private static CompoundTag migrateV27ToV28(CompoundTag tag) {
+        CompoundTag migrated = tag.copy();
+        putEmptyListIfAbsent(migrated, TAG_PREPARATION_LEDGERS);
+        putEmptyListIfAbsent(migrated, TAG_PROTECTED_PLAYER_BLOCKS);
+        migrated.putInt(TAG_SCHEMA_VERSION, 28);
+        return migrated;
+    }
+
     private static boolean isLegacyFuelSiteTag(CompoundTag site) {
         String type = site.contains("typeId", Tag.TAG_STRING) ? site.getString("typeId") : "";
         String building = site.contains("buildingId", Tag.TAG_STRING) ? site.getString("buildingId") : "";
@@ -2226,6 +2245,88 @@ public final class NewFrontiersWorldData extends SavedData {
                 rejected.add(new RejectedRecord(raw, "malformed settlement blueprint archive: " + e.getMessage()));
             }
         });
+    }
+
+    private static void putCompressedJson(CompoundTag tag, String json) {
+        if (tag == null || json == null) return;
+        try {
+            java.io.ByteArrayOutputStream bout = new java.io.ByteArrayOutputStream();
+            try (java.util.zip.GZIPOutputStream gzip = new java.util.zip.GZIPOutputStream(bout)) {
+                gzip.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            tag.putByteArray("jsonGzip", bout.toByteArray());
+        } catch (java.io.IOException e) {
+            if (json.length() <= 60_000) tag.putString("json", json);
+        }
+    }
+
+    private static String readCompressedJson(CompoundTag tag) throws java.io.IOException {
+        if (tag == null) return "";
+        if (tag.contains("jsonGzip", Tag.TAG_BYTE_ARRAY)) {
+            byte[] compressed = tag.getByteArray("jsonGzip");
+            java.io.ByteArrayInputStream bin = new java.io.ByteArrayInputStream(compressed);
+            try (java.util.zip.GZIPInputStream gzip = new java.util.zip.GZIPInputStream(bin)) {
+                return new String(gzip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+        }
+        return tag.contains("json", Tag.TAG_STRING) ? tag.getString("json") : "";
+    }
+
+    private boolean readProtectedPlayerBlocks(CompoundTag tag) {
+        if (!(tag.get(TAG_PROTECTED_PLAYER_BLOCKS) instanceof ListTag list)) return false;
+        boolean dropped = false;
+        for (int index = 0; index < list.size(); index++) {
+            if (!(list.get(index) instanceof net.minecraft.nbt.StringTag stringTag)) {
+                rejected.add(new RejectedRecord(new CompoundTag(), "malformed protected player block entry"));
+                dropped = true;
+                continue;
+            }
+            String key = stringTag.getAsString();
+            if (key.isBlank() || key.length() > 160 || protectedPlayerBlocks.size() >= MAX_PROTECTED_PLAYER_BLOCKS) {
+                dropped = true;
+                continue;
+            }
+            protectedPlayerBlocks.add(key);
+        }
+        return dropped;
+    }
+    private boolean readBootstrapStores(CompoundTag tag) {
+        int rejectedBefore = rejected.size();
+        if (tag.get(TAG_WORLD_BOOTSTRAP_JOB) instanceof CompoundTag bootstrap) {
+            try {
+                String json = readCompressedJson(bootstrap);
+                if (json.isBlank() || json.length() > 2_000_000) {
+                    rejected.add(new RejectedRecord(bootstrap, "world bootstrap job is empty or exceeds bound"));
+                } else {
+                    com.newfrontiers.bootstrap.WorldBootstrapJob.fromJson(json);
+                    worldBootstrapJobJson = json;
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(bootstrap, "malformed world bootstrap job: " + e.getMessage()));
+            }
+        }
+        forEachCompound(tag.get(TAG_PREPARATION_LEDGERS), raw -> {
+            try {
+                UUID settlementId = raw.getUUID("settlementId");
+                String json = readCompressedJson(raw);
+                if (!settlements.containsKey(settlementId)) {
+                    rejected.add(new RejectedRecord(raw, "preparation ledger references unknown settlement"));
+                    return;
+                }
+                if (json.length() > 8_000_000) {
+                    rejected.add(new RejectedRecord(raw, "preparation ledger exceeds bounded size"));
+                    return;
+                }
+                // Validate parse eagerly; malformed records are quarantined rather than accepted.
+                SettlementPreparationLedger.fromJson(json);
+                if (settlementPreparationLedgers.putIfAbsent(settlementId, json) != null) {
+                    rejected.add(new RejectedRecord(raw, "duplicate settlement preparation ledger"));
+                }
+            } catch (Exception e) {
+                rejected.add(new RejectedRecord(raw, "malformed settlement preparation ledger: " + e.getMessage()));
+            }
+        });
+        return rejected.size() > rejectedBefore;
     }
 
     private void readFootpaths(CompoundTag tag) {
@@ -2810,6 +2911,70 @@ public final class NewFrontiersWorldData extends SavedData {
         settlementBlueprints.put(settlementId, json);
         markDirty();
         protectionChanged();
+    }
+
+    public void recordProtectedPlayerBlock(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension,
+            net.minecraft.core.BlockPos pos) throws SettlementDataException {
+        if (dimension == null || pos == null) return;
+        ensureWritable();
+        String key = dimension.location() + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ();
+        if (protectedPlayerBlocks.contains(key)) return;
+        if (protectedPlayerBlocks.size() >= MAX_PROTECTED_PLAYER_BLOCKS) return;
+        protectedPlayerBlocks.add(key);
+        markDirty();
+    }
+
+    public java.util.Set<String> protectedPlayerBlocks() {
+        return java.util.Collections.unmodifiableSet(protectedPlayerBlocks);
+    }
+
+    public String worldBootstrapJobJson() {
+        return worldBootstrapJobJson;
+    }
+
+    public void putWorldBootstrapJobJson(String json) throws SettlementDataException {
+        ensureWritable();
+        if (json == null || json.isBlank()) {
+            if (!worldBootstrapJobJson.isBlank()) {
+                worldBootstrapJobJson = "";
+                markDirty();
+            }
+            return;
+        }
+        if (json.length() > 2_000_000) {
+            throw new SettlementDataException("world bootstrap job exceeds bounded size");
+        }
+        if (!json.equals(worldBootstrapJobJson)) {
+            worldBootstrapJobJson = json;
+            markDirty();
+        }
+    }
+
+    public Optional<String> settlementPreparationLedgerJson(UUID settlementId) {
+        return settlementId == null ? Optional.empty()
+                : Optional.ofNullable(settlementPreparationLedgers.get(settlementId));
+    }
+
+    public void putSettlementPreparationLedgerJson(UUID settlementId, String json) throws SettlementDataException {
+        ensureWritable();
+        if (settlementId == null || !settlements.containsKey(settlementId)) {
+            throw new SettlementDataException("preparation ledger references unknown settlement");
+        }
+        if (json == null || json.isBlank()) {
+            if (settlementPreparationLedgers.remove(settlementId) != null) markDirty();
+            return;
+        }
+        if (json.length() > 8_000_000) {
+            throw new SettlementDataException("preparation ledger exceeds bounded size");
+        }
+        if (!json.equals(settlementPreparationLedgers.get(settlementId))) {
+            settlementPreparationLedgers.put(settlementId, json);
+            markDirty();
+        }
+    }
+
+    public List<UUID> settlementPreparationLedgerSettlementIds() {
+        return List.copyOf(settlementPreparationLedgers.keySet());
     }
 
     public List<FootpathRoute> footpaths() {
@@ -5602,6 +5767,7 @@ public final class NewFrontiersWorldData extends SavedData {
         if (settlementLifecycles.remove(id) != null) removed++;
         if (territoryPlans.remove(id) != null) removed++;
         if (settlementBlueprints.remove(id) != null) removed++;
+        if (settlementPreparationLedgers.remove(id) != null) removed++;
 
         java.util.Set<UUID> removedWaypoints = new java.util.HashSet<>();
         waypoints.values().removeIf(waypoint -> {
@@ -7341,6 +7507,24 @@ public final class NewFrontiersWorldData extends SavedData {
             blueprintList.add(blueprintTag);
         }
         root.put(TAG_SETTLEMENT_BLUEPRINTS, blueprintList);
+        ListTag ledgerList = new ListTag();
+        for (Map.Entry<UUID, String> entry : settlementPreparationLedgers.entrySet()) {
+            CompoundTag ledgerTag = new CompoundTag();
+            ledgerTag.putUUID("settlementId", entry.getKey());
+            putCompressedJson(ledgerTag, entry.getValue());
+            ledgerList.add(ledgerTag);
+        }
+        root.put(TAG_PREPARATION_LEDGERS, ledgerList);
+        ListTag protectedBlockList = new ListTag();
+        for (String protectedBlock : protectedPlayerBlocks) {
+            protectedBlockList.add(net.minecraft.nbt.StringTag.valueOf(protectedBlock));
+        }
+        root.put(TAG_PROTECTED_PLAYER_BLOCKS, protectedBlockList);
+        if (worldBootstrapJobJson != null && !worldBootstrapJobJson.isBlank()) {
+            CompoundTag bootstrapTag = new CompoundTag();
+            putCompressedJson(bootstrapTag, worldBootstrapJobJson);
+            root.put(TAG_WORLD_BOOTSTRAP_JOB, bootstrapTag);
+        }
         ListTag footpathList = new ListTag();
         for (FootpathRoute route : footpaths.values()) {
             footpathList.add(route.toTag());

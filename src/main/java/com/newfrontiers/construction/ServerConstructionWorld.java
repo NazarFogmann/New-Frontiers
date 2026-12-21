@@ -75,6 +75,10 @@ public final class ServerConstructionWorld implements ConstructionWorld {
         return BlockKind.SOLID;
     }
 
+    public static BlockKind classifyState(BlockState state) {
+        return classify(state);
+    }
+
     @Override
     public boolean isNaturalClearable(ResourceKey<Level> dimension, BlockPos pos) {
         ServerLevel level = level(dimension);
@@ -103,10 +107,13 @@ public final class ServerConstructionWorld implements ConstructionWorld {
     public boolean isExcavatableNatural(ResourceKey<Level> dimension, BlockPos pos) {
         ServerLevel level = level(dimension);
         if (level == null || pos == null || !level.isLoaded(pos)) return false;
-        BlockState state = level.getBlockState(pos);
+        return excavatableNatural(level.getBlockState(pos));
+    }
+
+    public static boolean excavatableNatural(BlockState state) {
         return isClearableVegetation(state)
                 || state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.DIRT) || state.is(Blocks.COARSE_DIRT)
-                || state.is(Blocks.STONE) || state.is(Blocks.COBBLESTONE) || state.is(Blocks.SAND)
+                || state.is(Blocks.STONE) || state.is(Blocks.SAND)
                 || state.is(Blocks.RED_SAND) || state.is(Blocks.GRAVEL) || state.is(Blocks.CLAY)
                 || state.is(Blocks.DEEPSLATE) || state.is(Blocks.MUD) || state.is(Blocks.SNOW_BLOCK)
                 || state.is(Blocks.PODZOL) || state.is(Blocks.ANDESITE) || state.is(Blocks.DIORITE)
@@ -114,8 +121,14 @@ public final class ServerConstructionWorld implements ConstructionWorld {
     }
 
     @Override
-    public boolean matches(ResourceKey<Level> dimension, BlockPos pos, String expectedState) {
+    public String blockIdAt(ResourceKey<Level> dimension, BlockPos pos) {
         ServerLevel level = level(dimension);
+        if (level == null || pos == null || !level.isLoaded(pos)) return "";
+        return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).toString();
+    }
+
+    @Override
+    public boolean matches(ResourceKey<Level> dimension, BlockPos pos, String expectedState) {        ServerLevel level = level(dimension);
         if (level == null || pos == null || !level.isLoaded(pos) || expectedState == null) {
             return false;
         }

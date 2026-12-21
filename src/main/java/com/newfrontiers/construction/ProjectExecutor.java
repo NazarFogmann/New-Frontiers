@@ -234,7 +234,7 @@ public final class ProjectExecutor {
                 }
                 return new StepResult(project, placed, true, false, false, "completed");
             }
-            String message = "final validation failed: " + mismatches + " block(s) do not match";
+            String message = "final validation failed: " + mismatches + " block(s) do not match" + firstMismatchDetail(world, project, blocks, definition, repairProject);
             project = transition(project, ProjectStatus.PAUSED, message, tick);
             data.updateProject(project);
             return new StepResult(project, placed, false, true, false, message);
@@ -354,7 +354,9 @@ public final class ProjectExecutor {
             ItemResource resource = null;
             BlockPos chosenSource = null;
             MaterialStore chosenStore = null;
-            if (!StructureBlueprint.isAirState(operation.targetState())) {
+            boolean materialFreeSitework = project.buildingId().getPath().equals("terrain_works")
+                    && project.requiredMaterials().isEmpty();
+            if (!materialFreeSitework && !StructureBlueprint.isAirState(operation.targetState())) {
                 ResourceLocation itemId = ResourceLocation.tryParse(
                         StructureBlueprint.itemIdFor(operation.targetState()));
                 if (itemId == null) {
@@ -462,7 +464,7 @@ public final class ProjectExecutor {
                 }
                 return new StepResult(project, placed, true, false, false, "completed");
             }
-            String message = "final validation failed: " + mismatches + " block(s) do not match";
+            String message = "final validation failed: " + mismatches + " block(s) do not match" + firstMismatchDetail(world, project, blocks, definition, repairProject);
             project = project.withStatusAndReservations(ProjectStatus.PAUSED, List.of(), message, tick);
             data.updateProject(project);
             return new StepResult(project, placed, false, true, false, message);
@@ -498,6 +500,27 @@ public final class ProjectExecutor {
         }
     }
 
+    private static String firstMismatchDetail(
+            ConstructionWorld world, ConstructionProject project, List<StructureBlueprint.BlockPlacement> blocks,
+            BuildingDefinition definition, boolean repairProject) {
+        for (AdaptationOperation operation : project.adaptationOperations()) {
+            BlockPos position = operation.offset(project.origin());
+            if (operation.isClear() && world.kindAt(project.dimension(), position) == BlockKind.AIR) continue;
+            if (!matchesProjectState(world, project.dimension(), position, operation.blockState(), repairProject)) {
+                return " (first at " + position.toShortString() + " expected=" + operation.blockState()
+                        + " actual=" + world.blockIdAt(project.dimension(), position) + ")";
+            }
+        }
+        for (StructureBlueprint.BlockPlacement raw : blocks) {
+            StructureBlueprint.BlockPlacement placement = rotatedPlacement(raw, definition, project.rotation());
+            BlockPos position = project.origin().offset(placement.x(), placement.y(), placement.z());
+            if (!matchesProjectState(world, project.dimension(), position, placement.blockState(), repairProject)) {
+                return " (first at " + position.toShortString() + " expected=" + placement.blockState()
+                        + " actual=" + world.blockIdAt(project.dimension(), position) + ")";
+            }
+        }
+        return "";
+    }
     private static int countMismatches(
             ConstructionWorld world, ConstructionProject project,
             List<StructureBlueprint.BlockPlacement> blocks, BuildingDefinition definition,

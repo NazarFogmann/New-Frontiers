@@ -145,6 +145,7 @@ public final class SettlementDevelopmentConstructionService {
             SettlementRecord settlement = settlements.get((autoCursor + i) % settlements.size());
             if (!data.isSettlementActive(settlement.id()) || data.isSettlementLiquidating(settlement.id())
                     || data.isSettlementDestroyed(settlement.id())) continue;
+            if (com.newfrontiers.bootstrap.WorldBootstrapService.holdsDevelopment(settlement.id())) continue;
             boolean active = data.developmentProjectsForSettlement(settlement.id()).stream()
                     .anyMatch(p -> p.status().isActive());
             boolean activeRequest = data.developmentRequests().stream()
@@ -156,6 +157,11 @@ public final class SettlementDevelopmentConstructionService {
                             .map(SettlementDevelopmentConstructionService::blocksSchedulerSlot)
                             .orElse(true));
             if (active || activeRequest) continue;
+            boolean revisionPreparation = data.developmentProjectsForSettlement(settlement.id()).stream()
+                    .anyMatch(p -> p.status() == SettlementDevelopmentProject.Status.BLOCKED
+                            && p.message() != null && p.message().startsWith("plot allocation deferred")
+                            && p.message().contains("preparation"));
+            if (revisionPreparation) continue;
             Optional<BuildingDefinition> choice = chooseNeedsBuilding(settlement);
             if (choice.isEmpty()) continue;
             UUID requestId = UUID.randomUUID();
@@ -243,6 +249,9 @@ public final class SettlementDevelopmentConstructionService {
         if (data.isSettlementLiquidating(request.settlementId())
                 || data.isSettlementDestroyed(request.settlementId())) {
             throw new SettlementDataException("settlement is not eligible for construction");
+        }
+        if (com.newfrontiers.bootstrap.WorldBootstrapService.holdsDevelopment(request.settlementId())) {
+            throw new SettlementDataException("settlement bootstrap preparation in progress; development deferred");
         }
         SettlementRecord settlement = data.get(request.settlementId())
                 .orElseThrow(() -> new SettlementDataException("unknown settlement: " + request.settlementId()));
@@ -348,6 +357,9 @@ public final class SettlementDevelopmentConstructionService {
                 .orElseThrow(() -> new SettlementDataException("unknown development project: " + projectId));
         if (project.status().isTerminal()) return project;
         long safeTick = Math.max(0L, tick);
+        if (com.newfrontiers.bootstrap.WorldBootstrapService.holdsDevelopment(project.settlementId())) {
+            return block(project, safeTick, "world bootstrap preparation in progress");
+        }
         SettlementRecord settlement = data.get(project.settlementId()).orElse(null);
         if (settlement == null || data.isSettlementLiquidating(project.settlementId())
                 || data.isSettlementDestroyed(project.settlementId()) || !data.isSettlementActive(settlement.id())) {
@@ -410,6 +422,31 @@ public final class SettlementDevelopmentConstructionService {
             return block(project, tick, REASON_MISSING_BLUEPRINT
                     + ": settlement has no CityPlanner blueprint; plot allocation unavailable");
         }
+        CityPlanService sitePlan = CityPlanService.current().orElse(null);
+        boolean realPreparedBlueprint = blueprint.envelope() != null && blueprint.sitework() != null
+                && blueprint.validation() != null && blueprint.validation().valid()
+                && !"INFEASIBLE".equals(blueprint.status());
+        if (sitePlan != null && realPreparedBlueprint) {
+            CityBlueprintArchive siteArchive = sitePlan.archive(settlement.id());
+            if (!siteArchive.preparationComplete()) {
+                try {
+                    sitePlan.prepare(settlement.id());
+                } catch (SettlementDataException | RuntimeException e) {
+                    return block(project, tick, "plot allocation deferred: revision preparation failed: "
+                            + e.getMessage());
+                }
+                siteArchive = sitePlan.archive(settlement.id());
+                if (!siteArchive.preparationComplete()) {
+                    return block(project, tick, "plot allocation deferred: awaiting incremental revision preparation"
+                            + " stage=" + siteArchive.stage() + " project=" + siteArchive.prepProjectId());
+                }
+                blueprint = siteArchive.currentBlueprint();
+                if (blueprint == null) {
+                    return block(project, tick, REASON_MISSING_BLUEPRINT
+                            + ": blueprint missing after revision preparation");
+                }
+            }
+        }
         SiteWorld siteWorld = new WorldSiteView(project.dimension(), List.of(), settlement.center());
         PlotSearch search = searchCompatiblePlot(project, definition, settlement, blueprint, siteWorld, null);
         if (!search.found() && !search.deferred()) {
@@ -429,7 +466,14 @@ public final class SettlementDevelopmentConstructionService {
             if (blueprint == null) {
                 return block(project, tick, REASON_MISSING_BLUEPRINT + ": blueprint missing after plot expansion");
             }
-            search = searchCompatiblePlot(project, definition, settlement, blueprint, siteWorld, allocation.plotId());
+            try {
+                cityPlan.prepare(settlement.id());
+            } catch (SettlementDataException | RuntimeException e) {
+                return block(project, tick, "plot allocation deferred: expansion preparation failed: "
+                        + e.getMessage());
+            }
+            return block(project, tick, "plot allocation deferred: expansion revision allocated; "
+                    + "awaiting incremental plot sitework preparation");
         }
         if (!search.found()) {
             String reason = search.deferred() ? "plot allocation deferred: " + search.reason()
@@ -766,6 +810,9 @@ public final class SettlementDevelopmentConstructionService {
                 .orElseThrow(() -> new SettlementDataException("unknown development project: " + projectId));
         if (project.status() != SettlementDevelopmentProject.Status.BLOCKED) {
             throw new SettlementDataException("only BLOCKED projects can be retried");
+        }
+        if (com.newfrontiers.bootstrap.WorldBootstrapService.holdsDevelopment(project.settlementId())) {
+            return block(project, Math.max(0L, tick), "world bootstrap preparation in progress");
         }
         boolean untouched = project.blockIndex() == 0 && project.consumedResources().isEmpty()
                 && project.reservedResources().isEmpty();
@@ -1275,6 +1322,9 @@ public final class SettlementDevelopmentConstructionService {
         SettlementRecord settlement = data.get(project.settlementId()).orElse(null);
         if (settlement == null || data.isSettlementLiquidating(project.settlementId())
                 || data.isSettlementDestroyed(project.settlementId()) || !data.isSettlementActive(settlement.id())) {
+            return false;
+        }
+        if (com.newfrontiers.bootstrap.WorldBootstrapService.holdsDevelopment(project.settlementId())) {
             return false;
         }
         if (message.startsWith("insufficient resources")) {

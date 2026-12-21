@@ -191,7 +191,46 @@ public final class NewFrontiersCommands {
                 .then(operationsNode())
                 .then(com.newfrontiers.production.ProductionCommands.node())
                 .then(com.newfrontiers.core.commands.TacticalHarnessCommands.node())
+                .then(bootstrapNode())
                 .then(diagnosticsNode()));
+        LiteralArgumentBuilder<CommandSourceStack> nfRoot = Commands.literal("nf")
+                .requires(NewFrontiersCommands::hasPermission);
+        nfRoot.then(Commands.literal("start").executes(NewFrontiersCommands::bootstrapStart));
+        nfRoot.then(Commands.literal("status")
+                .requires(NewFrontiersCommands::hasPermission)
+                .executes(NewFrontiersCommands::bootstrapStatus));
+        event.getDispatcher().register(nfRoot);
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> bootstrapNode() {
+        return Commands.literal("bootstrap")
+                .then(Commands.literal("start").executes(NewFrontiersCommands::bootstrapStart))
+                .then(Commands.literal("status").executes(NewFrontiersCommands::bootstrapStatus));
+    }
+
+    private static int bootstrapStart(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.bootstrap.WorldBootstrapService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "/nf start unavailable: bootstrap service not started"));
+            return 0;
+        }
+        String message = service.get().requestStart();
+        source.sendSuccess(() -> Component.literal(PREFIX + message), false);
+        return 1;
+    }
+
+    private static int bootstrapStatus(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        var service = com.newfrontiers.bootstrap.WorldBootstrapService.current();
+        if (service.isEmpty()) {
+            source.sendFailure(Component.literal(PREFIX + "/nf status unavailable: bootstrap service not started"));
+            return 0;
+        }
+        for (String line : service.get().statusLines()) {
+            source.sendSuccess(() -> Component.literal(PREFIX + line), false);
+        }
+        return 1;
     }
 
     private static boolean hasPermission(CommandSourceStack source) {

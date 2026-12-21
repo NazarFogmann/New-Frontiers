@@ -190,6 +190,14 @@ public record CityBlueprint(
                 candidateComparison, diagnostics, dependencies);
     }
 
+    public CityBlueprint withSettlementId(UUID newSettlementId) {
+        return new CityBlueprint(blueprintId, newSettlementId, dimension, planningVersion, schemaVersion,
+                revision, createdAtEpochMs, seed, configFingerprint, config, status, infeasibilityReason,
+                worldMetadata, anchor, capacity, terrainSummary, envelope, barn, plots, productionPlots,
+                roadPalette, roads, wallPalette, perimeter, sitework, validation, metrics,
+                candidateComparison, diagnostics, dependencies);
+    }
+
     /** Copy of this blueprint with one CityPlanner-allocated development expansion plot appended. */
     public CityBlueprint withExpansion(PlannerConfig newConfig, Capacity newCapacity, Plot newBarn,
             List<Plot> newPlots, List<Plot> newProductionPlots, RoadNetwork newRoads, Sitework newSitework,

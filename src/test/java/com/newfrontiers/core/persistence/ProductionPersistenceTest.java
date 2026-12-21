@@ -76,7 +76,7 @@ class ProductionPersistenceTest {
         assertTrue(loaded.wasMigrated());
         assertEquals(18, loaded.migratedFromVersion());
         assertEquals(com.newfrontiers.core.persistence.NewFrontiersWorldData.CURRENT_SCHEMA_VERSION, loaded.schemaVersion());
-        assertEquals(27, NewFrontiersWorldData.CURRENT_SCHEMA_VERSION);
+        assertEquals(28, NewFrontiersWorldData.CURRENT_SCHEMA_VERSION);
         assertTrue(loaded.isDirty());
         assertEquals(town, loaded.get(town.id()).orElseThrow());
         assertEquals(resident, loaded.npc(resident.id()).orElseThrow());

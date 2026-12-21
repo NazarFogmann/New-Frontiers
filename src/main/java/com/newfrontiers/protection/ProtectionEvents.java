@@ -73,6 +73,9 @@ public final class ProtectionEvents {
                     }
                 }
             }
+            if (player != null) {
+                service.recordPlayerPlacement(level, event.getPos());
+            }
         } catch (Throwable ignored) {
         }
     }

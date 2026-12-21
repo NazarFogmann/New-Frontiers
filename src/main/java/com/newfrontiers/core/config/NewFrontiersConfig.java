@@ -293,6 +293,40 @@ public final class NewFrontiersConfig {
             .comment("Maximum number of persisted production sites.")
             .defineInRange("productionMaxSites", 512, 1, 512);
 
+    // --- World bootstrap (/nf start, /nf status) ---------------------------------------------
+    public static final ModConfigSpec.IntValue BOOTSTRAP_REGION_SIZE = BUILDER
+            .comment("Square world bootstrap region size in blocks centred on BOOTSTRAP_CENTER_X/Z.")
+            .defineInRange("bootstrapRegionSize", 5000, 1500, 30000);
+
+    public static final ModConfigSpec.IntValue BOOTSTRAP_SPACING = BUILDER
+            .comment("Minimum centre-to-centre spacing in blocks between globally planned settlements.")
+            .defineInRange("bootstrapSpacing", 750, 500, 1000);
+
+    public static final ModConfigSpec.BooleanValue BOOTSTRAP_CENTER_AT_SPAWN = BUILDER
+            .comment("Centre the bootstrap region on the Overworld spawn by default; false uses BOOTSTRAP_CENTER_X/Z.")
+            .define("bootstrapCenterAtSpawn", true);
+
+    public static final ModConfigSpec.IntValue BOOTSTRAP_CENTER_X = BUILDER
+            .comment("Explicit world bootstrap region centre X when BOOTSTRAP_CENTER_AT_SPAWN is false.")
+            .defineInRange("bootstrapCenterX", 0, -30_000_000, 30_000_000);
+
+    public static final ModConfigSpec.IntValue BOOTSTRAP_CENTER_Z = BUILDER
+            .comment("Explicit world bootstrap region centre Z when BOOTSTRAP_CENTER_AT_SPAWN is false.")
+            .defineInRange("bootstrapCenterZ", 0, -30_000_000, 30_000_000);
+
+    public static final ModConfigSpec.IntValue BOOTSTRAP_EDGE_MARGIN = BUILDER
+            .comment("Safe inset margin in blocks for candidate centres/anchors/envelopes; must be at least bootstrapPlanRadiusChunks*16+128.")
+            .defineInRange("bootstrapEdgeMargin", 350, 200, 1000);
+
+    public static final ModConfigSpec.IntValue BOOTSTRAP_PLAN_RADIUS_CHUNKS = BUILDER
+            .comment("Bounded chunk ticket radius used while planning/creating/preparing one bootstrap site.")
+            .defineInRange("bootstrapPlanRadiusChunks", 13, 8, 20);
+
+    public static final ModConfigSpec.ConfigValue<String> BOOTSTRAP_TEST_PROVISION_STOCK = BUILDER
+            .comment("TEST ACCELERATION ONLY (default empty): comma-separated resource=amount pairs provisioned "
+                    + "through the real StockLedger after bootstrap creates each settlement. Never set in production.")
+            .define("bootstrapTestProvisionStock", "");
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     private NewFrontiersConfig() {

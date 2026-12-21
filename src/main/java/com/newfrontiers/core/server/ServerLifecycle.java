@@ -5,6 +5,7 @@ package com.newfrontiers.core.server;
 
 import com.newfrontiers.NewFrontiers;
 import com.newfrontiers.background.BackgroundSimulationService;
+import com.newfrontiers.bootstrap.WorldBootstrapService;
 import com.newfrontiers.background.SimulationEventService;
 import com.newfrontiers.background.SimulationRuntime;
 import com.newfrontiers.caravan.CaravanService;
@@ -101,7 +102,9 @@ public final class ServerLifecycle {
             ConstructionService constructionService = ConstructionService.start(settlements, scheduler, event.getServer());
             com.newfrontiers.construction.SettlementDevelopmentConstructionService.start(settlements,
                     event.getServer(), scheduler);
-            com.newfrontiers.planning.CityPlanService.start(settlements, constructionService, scheduler, event.getServer());
+            com.newfrontiers.planning.CityPlanService cityPlanService =
+                    com.newfrontiers.planning.CityPlanService.start(settlements, constructionService, scheduler, event.getServer());
+            WorldBootstrapService.start(settlements, constructionService, cityPlanService, scheduler, event.getServer());
             com.newfrontiers.footpath.FootpathService.start(settlements, constructionService, event.getServer());
             FarmService.start(settlements, scheduler, event.getServer());
 
@@ -242,6 +245,8 @@ public final class ServerLifecycle {
         com.newfrontiers.footpath.FootpathService.current().ifPresent(
                 com.newfrontiers.footpath.FootpathService::stop);
         com.newfrontiers.footpath.FootpathService.clear();
+        WorldBootstrapService.current().ifPresent(WorldBootstrapService::stop);
+        WorldBootstrapService.clear();
         com.newfrontiers.planning.CityPlanService.current().ifPresent(com.newfrontiers.planning.CityPlanService::stop);
         com.newfrontiers.planning.CityPlanService.clear();
         com.newfrontiers.construction.SettlementDevelopmentConstructionService.current().ifPresent(

@@ -21,6 +21,11 @@ public interface ConstructionWorld {
     /** True when the block id at {@code pos} equals the block id in {@code expectedState}. */
     boolean matches(ResourceKey<Level> dimension, BlockPos pos, String expectedState);
 
+    /** Actual registry block id at {@code pos} for bounded validation diagnostics, or empty. */
+    default String blockIdAt(ResourceKey<Level> dimension, BlockPos pos) {
+        return "";
+    }
+
     /**
      * True when the full block state at {@code pos} equals {@code expectedState}, including
      * properties where the implementation can resolve them. Defaults to block-id matching.
