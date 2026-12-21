@@ -168,6 +168,7 @@ public final class NewFrontiersCommands {
                 .then(liquidationNode())
                 .then(developmentNode())
                 .then(protectionNode())
+                .then(debugNode())
                 .then(com.newfrontiers.core.commands.MapCommands.node())
                 .then(com.newfrontiers.core.commands.ArmoryCommands.node())
                 .then(com.newfrontiers.core.commands.DailyLifeCommands.node())
@@ -1385,6 +1386,46 @@ public final class NewFrontiersCommands {
                 .then(Commands.literal("delete")
                         .then(Commands.argument("id", UuidArgument.uuid())
                                 .executes(NewFrontiersCommands::deleteNpc)));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> debugNode() {
+        return Commands.literal("debug")
+                .requires(NewFrontiersCommands::hasPermission)
+                .then(Commands.literal("gen3")
+                        .then(Commands.literal("diagnose")
+                                .then(Commands.argument("settlementName", StringArgumentType.string())
+                                        .executes(NewFrontiersCommands::debugGen3Diagnose))));
+    }
+
+    private static int debugGen3Diagnose(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        String name = StringArgumentType.getString(context, "settlementName");
+        var settlements = settlementServiceOrFail(source);
+        if (settlements == null) return 0;
+        var settlement = settlements.list().stream()
+                .filter(s -> s.name().equalsIgnoreCase(name)).findFirst().orElse(null);
+        if (settlement == null) {
+            source.sendFailure(Component.literal(PREFIX + "No settlement named '" + name + "'"));
+            return 0;
+        }
+        var service = com.newfrontiers.construction.SettlementDevelopmentConstructionService.current().orElse(null);
+        if (service == null) {
+            source.sendFailure(Component.literal(PREFIX + "Development construction service not loaded"));
+            return 0;
+        }
+        // Find up to 3 development projects for this settlement.
+        var projects = service.data().developmentProjects().stream()
+                .filter(p -> p.settlementId().equals(settlement.id()))
+                .limit(3).toList();
+        if (projects.isEmpty()) {
+            source.sendSuccess(() -> Component.literal(PREFIX + "No development projects for " + name), false);
+            return 0;
+        }
+        for (var project : projects) {
+            String result = service.diagnoseSiteSearch(settlement, project);
+            source.sendSuccess(() -> Component.literal(PREFIX + "Diag " + project.id() + ": " + result), false);
+        }
+        return 1;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> stockNode() {

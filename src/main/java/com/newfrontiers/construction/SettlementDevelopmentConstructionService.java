@@ -764,6 +764,29 @@ public final class SettlementDevelopmentConstructionService {
         }
     }
 
+    /**
+     * Read-only diagnostic: run the production findSite logic for a project without mutating state.
+     * Returns a summary string of the search result and rejection counts.
+     */
+    public String diagnoseSiteSearch(SettlementRecord settlement, SettlementDevelopmentProject project) {
+        if (settlement == null || project == null) return "null settlement or project";
+        BuildingDefinition definition = registry.get(project.buildingId()).orElse(null);
+        if (definition == null) return "unknown building: " + project.buildingId();
+        ServerLevel level = server == null ? null : server.getLevel(settlement.dimension());
+        if (level == null || !level.isLoaded(settlement.center())) {
+            return "settlement center chunk not loaded: " + settlement.center().toShortString();
+        }
+        SiteWorld siteWorld = new WorldSiteView(project.dimension(), occupancyRects(project).stream()
+                .map(r -> new BlockPos(r.x, 0, r.z)).toList(), settlement.center());
+        // Use the real findSite logic (read-only, no mutations).
+        SiteChoice choice = findSite(project, definition, settlement, siteWorld);
+        if (choice == null) {
+            return "NO SITE FOUND for " + definition.id() + " at center " + settlement.center().toShortString();
+        }
+        return "SITE FOUND: " + choice.origin().toShortString() + " rotation=" + choice.rotation()
+                + " for " + definition.id();
+    }
+
     private SiteChoice findSite(SettlementDevelopmentProject project, BuildingDefinition definition,
             SettlementRecord settlement, SiteWorld siteWorld) {
         BlockPos center = settlement.center();
@@ -834,6 +857,7 @@ public final class SettlementDevelopmentConstructionService {
         ResourceKey<Level> dimension = currentProject.dimension();
         for (BuildingInstance building : data.buildings()) {
             if (!building.dimension().equals(dimension)) continue;
+            if (!building.settlementId().equals(currentProject.settlementId())) continue;
             int[] size = buildingFootprint(building.buildingId());
             rects.add(new FootprintRect(building.origin().getX(), building.origin().getZ(),
                     BlueprintRotation.rotatedWidth(size[0], size[1], building.rotation()),
