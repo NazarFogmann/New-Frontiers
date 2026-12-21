@@ -27,6 +27,7 @@ public record SettlementDevelopmentProject(
         UUID settlementId,
         ResourceLocation buildingId,
         ResourceKey<Level> dimension,
+        String plotId,
         BlockPos origin,
         int rotation,
         Status status,
@@ -42,6 +43,18 @@ public record SettlementDevelopmentProject(
     public static final int MAX_MESSAGE_LENGTH = 240;
     public static final int MAX_RESOURCE_ENTRIES = 256;
     public static final int MAX_QUANTITY = 1_000_000;
+    public static final int MAX_PLOT_ID_LENGTH = 96;
+
+    /** Backwards-compatible constructor for legacy call sites/tests without a plot assignment. */
+    public SettlementDevelopmentProject(UUID id, UUID requestId, UUID settlementId, ResourceLocation buildingId,
+            ResourceKey<Level> dimension, BlockPos origin, int rotation, Status status, int blockIndex,
+            Map<ItemResource, Integer> requiredResources, Map<ItemResource, Integer> reservedResources,
+            Map<ItemResource, Integer> consumedResources, int totalBlocks, long createdTick, long updatedTick,
+            String message) {
+        this(id, requestId, settlementId, buildingId, dimension, "", origin, rotation, status, blockIndex,
+                requiredResources, reservedResources, consumedResources, totalBlocks, createdTick, updatedTick,
+                message);
+    }
 
     public enum Status {
         PROPOSED,
@@ -91,6 +104,10 @@ public record SettlementDevelopmentProject(
         Objects.requireNonNull(settlementId, "settlementId");
         Objects.requireNonNull(buildingId, "buildingId");
         Objects.requireNonNull(dimension, "dimension");
+        plotId = plotId == null ? "" : plotId.trim();
+        if (plotId.length() > MAX_PLOT_ID_LENGTH) {
+            throw new IllegalArgumentException("plot id exceeds bound");
+        }
         Objects.requireNonNull(origin, "origin");
         Objects.requireNonNull(status, "status");
         rotation = Math.floorMod(rotation, 4);
@@ -136,7 +153,7 @@ public record SettlementDevelopmentProject(
         if (!status.canTransitionTo(next)) {
             throw new IllegalArgumentException("invalid project transition " + status + " -> " + next);
         }
-        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, origin,
+        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, plotId, origin,
                 rotation, next, blockIndex, requiredResources, reservedResources, consumedResources,
                 totalBlocks, createdTick, Math.max(tick, updatedTick), nextMessage);
     }
@@ -146,8 +163,36 @@ public record SettlementDevelopmentProject(
         if (!status.canTransitionTo(next)) {
             throw new IllegalArgumentException("invalid project transition " + status + " -> " + next);
         }
-        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, newOrigin,
+        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, plotId, newOrigin,
                 newRotation, next, blockIndex, requiredResources, reservedResources, consumedResources,
+                totalBlocks, createdTick, Math.max(tick, updatedTick), nextMessage);
+    }
+
+    public SettlementDevelopmentProject withSiteAndPlot(String newPlotId, BlockPos newOrigin, int newRotation,
+            Status next, long tick, String nextMessage) {
+        if (!status.canTransitionTo(next)) {
+            throw new IllegalArgumentException("invalid project transition " + status + " -> " + next);
+        }
+        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, newPlotId,
+                newOrigin, newRotation, next, blockIndex, requiredResources, reservedResources, consumedResources,
+                totalBlocks, createdTick, Math.max(tick, updatedTick), nextMessage);
+    }
+
+    /** Releases only this project's own plot claim while transitioning (for example on block/cancel). */
+    public SettlementDevelopmentProject withClaimReleased(BlockPos resetOrigin, int resetRotation, Status next,
+            long tick, String nextMessage) {
+        if (!status.canTransitionTo(next)) {
+            throw new IllegalArgumentException("invalid project transition " + status + " -> " + next);
+        }
+        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, "",
+                resetOrigin, resetRotation, next, blockIndex, requiredResources, reservedResources, consumedResources,
+                totalBlocks, createdTick, Math.max(tick, updatedTick), nextMessage);
+    }
+
+    /** Adopts a unique matching plot id for legacy projects without changing location or progress. */
+    public SettlementDevelopmentProject withPlotId(String newPlotId, long tick, String nextMessage) {
+        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, newPlotId,
+                origin, rotation, status, blockIndex, requiredResources, reservedResources, consumedResources,
                 totalBlocks, createdTick, Math.max(tick, updatedTick), nextMessage);
     }
 
@@ -156,23 +201,29 @@ public record SettlementDevelopmentProject(
         if (!status.canTransitionTo(next)) {
             throw new IllegalArgumentException("invalid project transition " + status + " -> " + next);
         }
-        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, origin,
+        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, plotId, origin,
                 rotation, next, blockIndex, requiredResources, reserved, consumedResources,
                 totalBlocks, createdTick, Math.max(tick, updatedTick), nextMessage);
     }
 
     public SettlementDevelopmentProject withProgress(int newBlockIndex, Map<ItemResource, Integer> reserved,
             Map<ItemResource, Integer> consumed, Status next, long tick, String nextMessage) {
+        return withProgressAndPlot(newBlockIndex, plotId, reserved, consumed, next, tick, nextMessage);
+    }
+
+    public SettlementDevelopmentProject withProgressAndPlot(int newBlockIndex, String newPlotId,
+            Map<ItemResource, Integer> reserved, Map<ItemResource, Integer> consumed, Status next, long tick,
+            String nextMessage) {
         if (!status.canTransitionTo(next)) {
             throw new IllegalArgumentException("invalid project transition " + status + " -> " + next);
         }
-        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, origin,
+        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, newPlotId, origin,
                 rotation, next, newBlockIndex, requiredResources, reserved, consumed,
                 totalBlocks, createdTick, Math.max(tick, updatedTick), nextMessage);
     }
 
     public SettlementDevelopmentProject withMessage(long tick, String nextMessage) {
-        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, origin,
+        return new SettlementDevelopmentProject(id, requestId, settlementId, buildingId, dimension, plotId, origin,
                 rotation, status, blockIndex, requiredResources, reservedResources, consumedResources,
                 totalBlocks, createdTick, Math.max(tick, updatedTick), nextMessage);
     }
@@ -184,6 +235,7 @@ public record SettlementDevelopmentProject(
         tag.putUUID("settlementId", settlementId);
         tag.putString("buildingId", buildingId.toString());
         tag.putString("dimension", dimension.location().toString());
+        if (!plotId.isBlank()) tag.putString("plotId", plotId);
         tag.putLong("origin", origin.asLong());
         tag.putInt("rotation", rotation);
         tag.putString("status", status.name());
@@ -250,6 +302,7 @@ public record SettlementDevelopmentProject(
             return new SettlementDevelopmentProject(
                     tag.getUUID("id"), requestId, tag.getUUID("settlementId"), building,
                     ResourceKey.create(Registries.DIMENSION, dimensionId),
+                    tag.contains("plotId", Tag.TAG_STRING) ? tag.getString("plotId") : "",
                     BlockPos.of(tag.getLong("origin")),
                     tag.contains("rotation", Tag.TAG_INT) ? tag.getInt("rotation") : 0,
                     Status.require(tag.getString("status")),

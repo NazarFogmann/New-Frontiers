@@ -1413,17 +1413,9 @@ public final class NewFrontiersCommands {
             source.sendFailure(Component.literal(PREFIX + "Development construction service not loaded"));
             return 0;
         }
-        // Find up to 3 development projects for this settlement.
-        var projects = service.data().developmentProjects().stream()
-                .filter(p -> p.settlementId().equals(settlement.id()))
-                .limit(3).toList();
-        if (projects.isEmpty()) {
-            source.sendSuccess(() -> Component.literal(PREFIX + "No development projects for " + name), false);
-            return 0;
-        }
-        for (var project : projects) {
-            String result = service.diagnoseSiteSearch(settlement, project);
-            source.sendSuccess(() -> Component.literal(PREFIX + "Diag " + project.id() + ": " + result), false);
+        var lines = service.diagnoseSettlement(settlement);
+        for (String line : lines) {
+            source.sendSuccess(() -> Component.literal(PREFIX + line), false);
         }
         return 1;
     }

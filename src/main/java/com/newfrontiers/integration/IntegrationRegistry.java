@@ -37,7 +37,8 @@ public final class IntegrationRegistry {
     }
 
     public static boolean isLoaded(String modId) {
-        return ModList.get().isLoaded(modId);
+        ModList modList = ModList.get();
+        return modList != null && modList.isLoaded(modId);
     }
 
     private static String versionOf(ModList modList, String modId) {

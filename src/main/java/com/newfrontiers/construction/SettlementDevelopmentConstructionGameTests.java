@@ -7,6 +7,9 @@ import com.newfrontiers.NewFrontiers;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.core.persistence.SettlementDevelopmentRequest;
 import com.newfrontiers.economy.ItemResource;
+import com.newfrontiers.planning.CityBlueprint;
+import com.newfrontiers.planning.CityBlueprintArchive;
+import com.newfrontiers.planning.PlannerConfig;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
 import com.newfrontiers.settlement.SettlementStage;
@@ -69,6 +72,27 @@ public final class SettlementDevelopmentConstructionGameTests {
                 "newfrontiers:north_american", "newfrontiers:new_world_union", level.dimension(), center,
                 SettlementStage.TOWN, 1, 0L);
         data.add(town);
+        int plotWidth = definition.structure().size().getX();
+        int plotHeight = definition.structure().size().getY();
+        int plotDepth = definition.structure().size().getZ();
+        CityBlueprint.Plot plot = new CityBlueprint.Plot("plot-01", "MAIN", BUILDING.toString(),
+                definition.category().name(), new CityBlueprint.Point3(center.getX(), center.getY(), center.getZ()),
+                0, new CityBlueprint.Box(center.getX(), center.getY(), center.getZ(),
+                        center.getX() + plotWidth - 1, center.getY() + plotHeight - 1, center.getZ() + plotDepth - 1),
+                plotWidth, plotHeight, plotDepth,
+                new CityBlueprint.Entrance(new CityBlueprint.Point3(center.getX(), center.getY(), center.getZ()),
+                        new CityBlueprint.Point3(center.getX(), center.getY(), center.getZ() - 1), "north", null, null,
+                        false),
+                "north", center.getY() - 1, Map.of(), List.of(), Map.of(), false, 0.0, "reserved test plot");
+        PlannerConfig plannerConfig = new PlannerConfig();
+        CityBlueprint blueprint = new CityBlueprint(UUID.randomUUID(), town.id(), level.dimension().location().toString(),
+                PlannerConfig.PLANNING_VERSION, PlannerConfig.SCHEMA_VERSION, 1, 1L, plannerConfig.seed,
+                plannerConfig.fingerprint(), plannerConfig, "PLANNED", "", "gametest",
+                new CityBlueprint.Point3(center.getX(), center.getY(), center.getZ()),
+                new CityBlueprint.Capacity(1, 0, 0, 1, 1, 0, true, true), null, null, null, List.of(plot), List.of(),
+                null, null, null, null, null, null, null, List.of(), List.of(), List.of());
+        data.putSettlementBlueprintArchive(town.id(),
+                CityBlueprintArchive.empty(town.id()).addRevision(blueprint, "gametest").toJsonString());
         data.ensureEconomy(town.id());
         Map<ItemResource, Integer> required = SettlementDevelopmentConstructionService.requiredMaterials(definition);
         for (Map.Entry<ItemResource, Integer> entry : required.entrySet()) {

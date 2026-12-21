@@ -11,12 +11,16 @@ import com.newfrontiers.economy.EconomyDataException;
 import com.newfrontiers.economy.ItemResource;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.integration.IntegrationRegistry;
+import com.newfrontiers.planning.CityBlueprint;
+import com.newfrontiers.planning.CityBlueprintArchive;
+import com.newfrontiers.planning.CityPlanService;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
 import com.newfrontiers.settlement.SettlementStage;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,10 +50,11 @@ public final class SettlementDevelopmentConstructionService {
     public static final String TASK_KEY = "development:construct";
     public static final int BLOCKS_PER_PASS = 64;
     public static final int MAX_PROJECTS_PER_PASS = 8;
-    public static final int SITE_RADIUS = 32;
-    public static final int SITE_STEP = 2;
-    public static final int SITE_MAX_CANDIDATES = 256;
     public static final int MAX_AUTO_REQUESTS_PER_PASS = 8;
+    public static final int AUTO_RETRY_COOLDOWN_TICKS = 100;
+    public static final int MAX_AUTO_RETRIES_PER_PASS = 2;
+    public static final String REASON_MISSING_BLUEPRINT = "MISSING_BLUEPRINT";
+    public static final String REASON_NO_PLOT = "NO_COMPATIBLE_AVAILABLE_PLOT";
     private static SettlementDevelopmentConstructionService current;
 
     private final NewFrontiersWorldData data;
@@ -57,8 +62,12 @@ public final class SettlementDevelopmentConstructionService {
     private final ConstructionWorld world;
     private final BuildingRegistry registry;
     private final SimulationScheduler scheduler;
+    private final Map<UUID, BlueprintCache> blueprintCache = new HashMap<>();
     private boolean active = true;
     private int autoCursor;
+
+    private record BlueprintCache(String raw, CityBlueprint blueprint) {
+    }
 
     public SettlementDevelopmentConstructionService(NewFrontiersWorldData data, MinecraftServer server,
             ConstructionWorld world, BuildingRegistry registry, SimulationScheduler scheduler) {
@@ -107,7 +116,9 @@ public final class SettlementDevelopmentConstructionService {
         if (!active) return;
         try {
             generateNeeds();
-            processOnce(SimulationTick.now(data), MAX_PROJECTS_PER_PASS);
+            long tick = SimulationTick.now(data);
+            processOnce(tick, MAX_PROJECTS_PER_PASS);
+            retryEligibleBlocked(tick, MAX_AUTO_RETRIES_PER_PASS);
         } catch (RuntimeException e) {
             LOGGER.error("Settlement development construction pass failed", e);
         } finally {
@@ -141,7 +152,7 @@ public final class SettlementDevelopmentConstructionService {
                             || r.status() == SettlementDevelopmentRequest.Status.APPROVED
                             || r.status() == SettlementDevelopmentRequest.Status.IN_PROGRESS)
                     .anyMatch(r -> data.developmentProjectForRequest(r.id())
-                            .map(project -> project.status().isActive())
+                            .map(SettlementDevelopmentConstructionService::blocksSchedulerSlot)
                             .orElse(true));
             if (active || activeRequest) continue;
             Optional<BuildingDefinition> choice = chooseNeedsBuilding(settlement);
@@ -348,6 +359,20 @@ public final class SettlementDevelopmentConstructionService {
         } catch (IllegalArgumentException e) {
             return block(project, safeTick, e.getMessage());
         }
+        // Legacy saves without plotId: adopt only an unambiguous matching CityPlanner plot,
+        // otherwise preserve progress/resources and expose an explicit blocked reason.
+        boolean inFlightWithLocation = project.status() == SettlementDevelopmentProject.Status.SITE_RESERVED
+                || project.status() == SettlementDevelopmentProject.Status.MATERIALS_RESERVED
+                || project.status() == SettlementDevelopmentProject.Status.CONSTRUCTING
+                || (project.status() == SettlementDevelopmentProject.Status.BLOCKED
+                    && (project.blockIndex() > 0 || !project.reservedResources().isEmpty()));
+        if (project.plotId().isBlank() && inFlightWithLocation) {
+            SettlementDevelopmentProject adopted = adoptLegacyPlot(project, settlement, safeTick);
+            if (adopted.status() == SettlementDevelopmentProject.Status.BLOCKED && adopted.plotId().isBlank()) {
+                return adopted;
+            }
+            project = adopted;
+        }
         return switch (project.status()) {
             case PROPOSED -> approve(project, definition, settlement, safeTick);
             case APPROVED -> siteAndReserve(project, definition, settlement, safeTick);
@@ -377,19 +402,49 @@ public final class SettlementDevelopmentConstructionService {
             BuildingDefinition definition, SettlementRecord settlement, long tick) throws SettlementDataException {
         ServerLevel level = server == null ? null : server.getLevel(settlement.dimension());
         if (server != null && (level == null || !level.isLoaded(settlement.center()))) {
-            return block(project, tick, "settlement center chunk is not loaded; site selection deferred safely");
+            return block(project, tick, "plot allocation deferred: settlement center chunk is not loaded");
         }
-        SiteWorld siteWorld = new WorldSiteView(project.dimension(), occupiedPositions(project), settlement.center());
-        SiteChoice choice = findSite(project, definition, settlement, siteWorld);
-        if (choice == null) {
-            return block(project, tick, "no valid loaded construction site found within " + SITE_RADIUS
-                    + " blocks for " + definition.id());
+        CityBlueprint blueprint = blueprint(settlement.id()).orElse(null);
+        if (blueprint == null) {
+            return block(project, tick, REASON_MISSING_BLUEPRINT
+                    + ": settlement has no CityPlanner blueprint; plot allocation unavailable");
         }
-        BlockPos chosen = choice.origin();
-        int chosenRotation = choice.rotation();
-        SettlementDevelopmentProject updated = project.withSite(chosen, chosenRotation,
+        SiteWorld siteWorld = new WorldSiteView(project.dimension(), List.of(), settlement.center());
+        PlotSearch search = searchCompatiblePlot(project, definition, settlement, blueprint, siteWorld, null);
+        if (!search.found() && !search.deferred()) {
+            // No usable existing plot: ask the authoritative CityPlanner to allocate one.
+            CityPlanService cityPlan = CityPlanService.current().orElse(null);
+            if (cityPlan == null) {
+                return block(project, tick, REASON_NO_PLOT + ": " + search.reason());
+            }
+            CityPlanService.DevelopmentPlotAllocation allocation =
+                    cityPlan.allocateDevelopmentPlot(settlement.id(), definition.id());
+            if (!allocation.allocated()) {
+                String reason = allocation.reason() == null || allocation.reason().isBlank()
+                        ? REASON_NO_PLOT + ": CityPlanner expansion failed" : allocation.reason();
+                return block(project, tick, reason);
+            }
+            blueprint = blueprint(settlement.id()).orElse(null);
+            if (blueprint == null) {
+                return block(project, tick, REASON_MISSING_BLUEPRINT + ": blueprint missing after plot expansion");
+            }
+            search = searchCompatiblePlot(project, definition, settlement, blueprint, siteWorld, allocation.plotId());
+        }
+        if (!search.found()) {
+            String reason = search.deferred() ? "plot allocation deferred: " + search.reason()
+                    : REASON_NO_PLOT + ": " + search.reason();
+            return block(project, tick, reason);
+        }
+        CityBlueprint.Plot plot = search.plot();
+        if (plotOwnedByOther(project.settlementId(), project.id(), plot.id())) {
+            return block(project, tick, REASON_NO_PLOT + ": plot " + plot.id() + " claimed concurrently");
+        }
+        BlockPos chosen = new BlockPos(plot.origin().x(), plot.origin().y(), plot.origin().z());
+        int chosenRotation = Math.floorMod(plot.rotation(), 4);
+        SettlementDevelopmentProject updated = project.withSiteAndPlot(plot.id(), chosen, chosenRotation,
                 SettlementDevelopmentProject.Status.SITE_RESERVED, tick,
-                "site reserved at " + chosen.toShortString() + " rotation=" + chosenRotation);
+                "assigned CityPlanner plot " + plot.id() + " at " + chosen.toShortString()
+                        + " rotation=" + chosenRotation);
         data.updateDevelopmentProject(updated);
         updateRequest(project.requestId(), SettlementDevelopmentRequest.Status.IN_PROGRESS, updated.message());
         return updated;
@@ -403,7 +458,8 @@ public final class SettlementDevelopmentConstructionService {
         }
         List<String> missing = missingResources(economy, project.requiredResources());
         if (!missing.isEmpty()) {
-            return block(project, tick, "insufficient resources: " + String.join(",", missing));
+            // Do not keep a plot claimed while the resources to build on it are unavailable.
+            return blockAndReleasePlot(project, settlement, tick, "insufficient resources: " + String.join(",", missing));
         }
         Map<ItemResource, Integer> reserved = new LinkedHashMap<>();
         try {
@@ -419,7 +475,7 @@ public final class SettlementDevelopmentConstructionService {
                 } catch (RuntimeException | EconomyDataException ignored) {
                 }
             }
-            return block(project, tick, "resource reservation failed: " + e.getMessage());
+            return blockAndReleasePlot(project, settlement, tick, "resource reservation failed: " + e.getMessage());
         }
         SettlementDevelopmentProject updated = project.withReservations(reserved,
                 SettlementDevelopmentProject.Status.MATERIALS_RESERVED, tick,
@@ -590,6 +646,13 @@ public final class SettlementDevelopmentConstructionService {
     private SettlementDevelopmentProject complete(SettlementDevelopmentProject project, BuildingDefinition definition,
             SettlementRecord settlement, long tick, SettlementEconomy economy, Map<ItemResource, Integer> reserved)
             throws SettlementDataException {
+        if (project.plotId().isBlank()) {
+            return block(project, tick, "PLOT_ASSIGNMENT_MISSING: cannot complete without CityPlanner plot ownership");
+        }
+        if (plotOwnedByOther(project.settlementId(), project.id(), project.plotId())) {
+            return block(project, tick, "PLOT_OWNERSHIP_CONFLICT: plot " + project.plotId()
+                    + " is claimed by another project");
+        }
         if (definition.countsTowardSettlementBuildingCap()
                 && buildingUsage(settlement.id()) > SettlementBuildingCap.limitFor(data, settlement.id())) {
             return block(project, tick, "settlement building cap exceeded at completion");
@@ -661,8 +724,9 @@ public final class SettlementDevelopmentConstructionService {
             String reason) {
         try {
             releaseReservations(project);
-            SettlementDevelopmentProject cancelled = project.withProgress(project.blockIndex(), Map.of(),
-                    project.consumedResources(), SettlementDevelopmentProject.Status.CANCELLED, tick, reason);
+            // Cancellation releases only this project's own plot claim.
+            SettlementDevelopmentProject cancelled = project.withProgressAndPlot(project.blockIndex(), "",
+                    Map.of(), project.consumedResources(), SettlementDevelopmentProject.Status.CANCELLED, tick, reason);
             data.updateDevelopmentProject(cancelled);
             updateRequest(project.requestId(), SettlementDevelopmentRequest.Status.CANCELLED, cancelled.message());
             return cancelled;
@@ -754,7 +818,16 @@ public final class SettlementDevelopmentConstructionService {
         else map.put(resource, current - 1);
     }
 
-    private record SiteChoice(BlockPos origin, int rotation) {
+    private record PlotSearch(CityBlueprint.Plot plot, String reason, boolean deferred) {
+        boolean found() {
+            return plot != null;
+        }
+    }
+
+    private record PlotCheck(boolean valid, boolean deferred, String reason) {
+        static PlotCheck ok() { return new PlotCheck(true, false, ""); }
+        static PlotCheck invalid(String reason) { return new PlotCheck(false, false, reason); }
+        static PlotCheck deferred(String reason) { return new PlotCheck(false, true, reason); }
     }
 
     private record FootprintRect(int x, int z, int width, int depth) {
@@ -764,100 +837,305 @@ public final class SettlementDevelopmentConstructionService {
         }
     }
 
-    /**
-     * Read-only diagnostic: run the production findSite logic for a project without mutating state.
-     * Returns a summary string of the search result and rejection counts.
-     */
-    public String diagnoseSiteSearch(SettlementRecord settlement, SettlementDevelopmentProject project) {
-        if (settlement == null || project == null) return "null settlement or project";
+    private Optional<CityBlueprint> blueprint(UUID settlementId) {
+        String raw = settlementId == null ? null : data.settlementBlueprintArchive(settlementId).orElse(null);
+        if (raw == null) {
+            blueprintCache.remove(settlementId);
+            return Optional.empty();
+        }
+        BlueprintCache cached = blueprintCache.get(settlementId);
+        if (cached != null && cached.raw() == raw) return Optional.ofNullable(cached.blueprint());
+        CityBlueprint parsed = null;
+        try {
+            parsed = CityBlueprintArchive.fromJson(raw).currentBlueprint();
+        } catch (RuntimeException e) {
+            LOGGER.warn("Development construction could not read CityPlanner blueprint for {}: {}",
+                    settlementId, e.getMessage());
+        }
+        blueprintCache.put(settlementId, new BlueprintCache(raw, parsed));
+        return Optional.ofNullable(parsed);
+    }
+
+    private boolean plotCompatible(CityBlueprint.Plot plot, BuildingDefinition definition) {
+        if (plot == null || plot.origin() == null || plot.footprint() == null || definition == null) return false;
+        if (!definition.id().toString().equals(plot.buildingId())) return false;
+        int rotation = Math.floorMod(plot.rotation(), 4);
+        int w = definition.structure().size().getX(), h = definition.structure().size().getY(),
+                d = definition.structure().size().getZ();
+        int rw = BlueprintRotation.rotatedWidth(w, d, rotation);
+        int rd = BlueprintRotation.rotatedDepth(w, d, rotation);
+        if (plot.sizeX() != rw || plot.sizeZ() != rd || plot.sizeY() != h) return false;
+        CityBlueprint.Box fp = plot.footprint();
+        return fp.minX() == plot.origin().x() && fp.minZ() == plot.origin().z()
+                && fp.minY() == plot.origin().y() && fp.width() == rw && fp.depth() == rd
+                && (fp.maxY() - fp.minY() + 1) == h;
+    }
+
+    private boolean plotOwnedByOther(UUID settlementId, UUID projectId, String plotId) {
+        if (plotId == null || plotId.isBlank()) return false;
+        for (SettlementDevelopmentProject project : data.developmentProjectsForSettlement(settlementId)) {
+            if (project.id().equals(projectId)) continue;
+            if (project.status() == SettlementDevelopmentProject.Status.CANCELLED) continue;
+            if (plotId.equals(project.plotId())) return true;
+        }
+        return false;
+    }
+
+    private boolean plotHasCompletedOrLegacyStructure(CityBlueprint.Plot plot, SettlementRecord settlement) {
+        if (plot == null || plot.footprint() == null) return true;
+        int minX = plot.footprint().minX(), minZ = plot.footprint().minZ();
+        int width = plot.footprint().width(), depth = plot.footprint().depth();
+        for (BuildingInstance building : data.buildings()) {
+            if (!building.dimension().equals(settlement.dimension())) continue;
+            int[] size = buildingFootprint(building.buildingId());
+            int w = BlueprintRotation.rotatedWidth(size[0], size[1], building.rotation());
+            int d = BlueprintRotation.rotatedDepth(size[0], size[1], building.rotation());
+            if (rectanglesOverlap(minX, minZ, width, depth, building.origin().getX(), building.origin().getZ(), w, d)) {
+                return true;
+            }
+        }
+        for (ConstructionProject project : data.projects()) {
+            if (!project.dimension().equals(settlement.dimension())) continue;
+            if (project.status() == ProjectStatus.CANCELLED || project.status() == ProjectStatus.FAILED) continue;
+            int[] size = buildingFootprint(project.buildingId());
+            int w = BlueprintRotation.rotatedWidth(size[0], size[1], project.rotation());
+            int d = BlueprintRotation.rotatedDepth(size[0], size[1], project.rotation());
+            if (rectanglesOverlap(minX, minZ, width, depth, project.origin().getX(), project.origin().getZ(), w, d)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean rectanglesOverlap(int ax, int az, int aw, int ad, int bx, int bz, int bw, int bd) {
+        return ax < bx + bw && ax + aw > bx && az < bz + bd && az + ad > bz;
+    }
+
+    private PlotSearch searchCompatiblePlot(SettlementDevelopmentProject project, BuildingDefinition definition,
+            SettlementRecord settlement, CityBlueprint blueprint, SiteWorld siteWorld, String restrictPlotId) {
+        List<CityBlueprint.Plot> plots = new ArrayList<>();
+        if (blueprint.barn() != null) plots.add(blueprint.barn());
+        plots.addAll(blueprint.plots());
+        plots.addAll(blueprint.productionPlots());
+        plots.sort(Comparator.comparing(CityBlueprint.Plot::id));
+        boolean anyCompatible = false;
+        boolean anyDeferred = false;
+        String failure = null;
+        String deferredReason = null;
+        for (CityBlueprint.Plot plot : plots) {
+            if (restrictPlotId != null && !restrictPlotId.equals(plot.id())) continue;
+            if (!plotCompatible(plot, definition)) continue;
+            anyCompatible = true;
+            if (plotOwnedByOther(project.settlementId(), project.id(), plot.id())) continue;
+            if (plotHasCompletedOrLegacyStructure(plot, settlement)) continue;
+            PlotCheck check = validatePlotSite(project, definition, settlement, blueprint, plot, siteWorld);
+            if (check.deferred()) {
+                anyDeferred = true;
+                deferredReason = check.reason();
+                continue;
+            }
+            if (!check.valid()) {
+                if (failure == null) failure = check.reason();
+                continue;
+            }
+            return new PlotSearch(plot, "", false);
+        }
+        if (anyDeferred) {
+            return new PlotSearch(null, deferredReason == null ? "awaiting loaded chunks for compatible plot"
+                    : deferredReason, true);
+        }
+        String reason;
+        if (!anyCompatible) reason = "no compatible plots reserved for " + definition.id();
+        else if (failure != null) reason = failure;
+        else reason = "no available compatible plot for " + definition.id() + " (all owned or occupied)";
+        return new PlotSearch(null, reason, false);
+    }
+
+    private PlotCheck validatePlotSite(SettlementDevelopmentProject project, BuildingDefinition definition,
+            SettlementRecord settlement, CityBlueprint blueprint, CityBlueprint.Plot plot, SiteWorld siteWorld) {
+        BlockPos origin = new BlockPos(plot.origin().x(), plot.origin().y(), plot.origin().z());
+        int width = plot.sizeX(), height = plot.sizeY(), depth = plot.sizeZ();
+        // Identity-based exemption: only this project's own assigned plot id is excluded from obstacles.
+        List<FootprintRect> obstacles = occupancyRects(project, blueprint, plot.id());
+        if (footprintOverlaps(origin, width, depth, obstacles)) {
+            return PlotCheck.invalid("no valid construction site: footprint overlaps another structure, reservation, "
+                    + "or project on plot " + plot.id());
+        }
+        if (!chunksLoadedForFootprint(project.dimension(), origin, width, depth)) {
+            return PlotCheck.deferred("awaiting loaded chunks for plot " + plot.id());
+        }
+        if (!SiteSelector.validate(origin, new Vec3i(width, height, depth), definition.placementPolicy(), siteWorld)) {
+            return PlotCheck.invalid("no valid construction site: terrain/ground-support/fluid/placement validation "
+                    + "failed on plot " + plot.id());
+        }
+        return PlotCheck.ok();
+    }
+
+    private boolean chunksLoadedForFootprint(ResourceKey<Level> dimension, BlockPos origin, int width, int depth) {
+        if (!world.isChunkLoaded(dimension, origin)) return false;
+        int minChunkX = origin.getX() >> 4, maxChunkX = (origin.getX() + width - 1) >> 4;
+        int minChunkZ = origin.getZ() >> 4, maxChunkZ = (origin.getZ() + depth - 1) >> 4;
+        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
+            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
+                if (!world.isChunkLoaded(dimension, new BlockPos(cx << 4, origin.getY(), cz << 4))) return false;
+            }
+        }
+        return true;
+    }
+
+    private SettlementDevelopmentProject adoptLegacyPlot(SettlementDevelopmentProject project,
+            SettlementRecord settlement, long tick) {
+        CityBlueprint blueprint = blueprint(settlement.id()).orElse(null);
         BuildingDefinition definition = registry.get(project.buildingId()).orElse(null);
-        if (definition == null) return "unknown building: " + project.buildingId();
-        ServerLevel level = server == null ? null : server.getLevel(settlement.dimension());
-        if (level == null || !level.isLoaded(settlement.center())) {
-            return "settlement center chunk not loaded: " + settlement.center().toShortString();
-        }
-        SiteWorld siteWorld = new WorldSiteView(project.dimension(), occupancyRects(project).stream()
-                .map(r -> new BlockPos(r.x, 0, r.z)).toList(), settlement.center());
-        // Use the real findSite logic (read-only, no mutations).
-        SiteChoice choice = findSite(project, definition, settlement, siteWorld);
-        if (choice == null) {
-            return "NO SITE FOUND for " + definition.id() + " at center " + settlement.center().toShortString();
-        }
-        return "SITE FOUND: " + choice.origin().toShortString() + " rotation=" + choice.rotation()
-                + " for " + definition.id();
-    }
-
-    private SiteChoice findSite(SettlementDevelopmentProject project, BuildingDefinition definition,
-            SettlementRecord settlement, SiteWorld siteWorld) {
-        BlockPos center = settlement.center();
-        int height = definition.structure().size().getY();
-        List<FootprintRect> occupiedRects = occupancyRects(project);
-        int totalCandidates = 0;
-        int rejectedOverlap = 0;
-        int rejectedValidate = 0;
-        int rejectedHeight = 0;
-        int unloadedChunks = 0;
-        for (int rotation = 0; rotation < 4; rotation++) {
-            int width = BlueprintRotation.rotatedWidth(definition.structure().size().getX(),
-                    definition.structure().size().getZ(), rotation);
-            int depth = BlueprintRotation.rotatedDepth(definition.structure().size().getX(),
-                    definition.structure().size().getZ(), rotation);
-            List<int[]> offsets = new ArrayList<>();
-            for (int dx = -SITE_RADIUS; dx <= SITE_RADIUS; dx += SITE_STEP) {
-                for (int dz = -SITE_RADIUS; dz <= SITE_RADIUS; dz += SITE_STEP) {
-                    offsets.add(new int[] {dx, dz});
+        CityBlueprint.Plot match = null;
+        boolean ambiguous = false;
+        if (blueprint != null) {
+            List<CityBlueprint.Plot> plots = new ArrayList<>();
+            if (blueprint.barn() != null) plots.add(blueprint.barn());
+            plots.addAll(blueprint.plots());
+            plots.addAll(blueprint.productionPlots());
+            for (CityBlueprint.Plot plot : plots) {
+                if (definition != null) {
+                    if (!plotCompatible(plot, definition)) continue;
+                    if (Math.floorMod(plot.rotation(), 4) != Math.floorMod(project.rotation(), 4)) continue;
+                    if (plot.origin().x() != project.origin().getX()
+                            || plot.origin().y() != project.origin().getY()
+                            || plot.origin().z() != project.origin().getZ()) continue;
+                } else if (!(plot.buildingId().equals(project.buildingId().toString())
+                        && Math.floorMod(plot.rotation(), 4) == Math.floorMod(project.rotation(), 4)
+                        && plot.origin().x() == project.origin().getX()
+                        && plot.origin().y() == project.origin().getY()
+                        && plot.origin().z() == project.origin().getZ())) {
+                    continue;
+                }
+                if (!plotOwnedByOther(project.settlementId(), project.id(), plot.id())) {
+                    if (match != null) { ambiguous = true; break; }
+                    match = plot;
                 }
             }
-            offsets.sort(Comparator.comparingInt((int[] o) -> o[0] * o[0] + o[1] * o[1])
-                    .thenComparingInt(o -> Math.abs(o[0]))
-                    .thenComparingInt(o -> Math.abs(o[1]))
-                    .thenComparingInt(o -> o[0])
-                    .thenComparingInt(o -> o[1]));
-            int evaluated = 0;
-            for (int[] offset : offsets) {
-                if (evaluated >= SITE_MAX_CANDIDATES) break;
-                evaluated++;
-                totalCandidates++;
-                int x = center.getX() + offset[0];
-                int z = center.getZ() + offset[1];
-                int highest = Math.min(center.getY() + 16, world.maxBuildHeight(project.dimension()) - height);
-                int lowest = Math.max(world.minBuildHeight(project.dimension()) + 1, center.getY() - 16);
-                boolean anyLoaded = false;
-                for (int y = highest; y >= lowest; y--) {
-                    BlockPos origin = new BlockPos(x, y, z);
-                    if (!world.isChunkLoaded(project.dimension(), origin)) {
-                        unloadedChunks++;
-                        continue;
-                    }
-                    anyLoaded = true;
-                    if (footprintOverlaps(origin, width, depth, occupiedRects)) {
-                        rejectedOverlap++;
-                        continue;
-                    }
-                    if (SiteSelector.validate(origin, new Vec3i(width, height, depth),
-                            definition.placementPolicy(), siteWorld)) {
-                        return new SiteChoice(origin, rotation);
-                    }
-                    rejectedValidate++;
-                }
-                if (!anyLoaded) rejectedHeight++;
+        }
+        if (match != null && !ambiguous) {
+            try {
+                SettlementDevelopmentProject adopted = project.withPlotId(match.id(), tick,
+                        "adopted existing CityPlanner plot " + match.id() + " for legacy project");
+                data.updateDevelopmentProject(adopted);
+                return adopted;
+            } catch (SettlementDataException e) {
+                LOGGER.warn("Could not adopt CityPlanner plot for legacy project {}: {}", project.id(), e.getMessage());
             }
         }
-        LOGGER.warn("Gen3 site search failed for project {} (building={}): center={} radius={} candidates={} "
-                + "overlap={} validateFail={} unloaded={} heightRange={}-{}",
-                project.id(), definition.id(), center.toShortString(), SITE_RADIUS, totalCandidates,
-                rejectedOverlap, rejectedValidate, unloadedChunks,
-                Math.max(world.minBuildHeight(project.dimension()) + 1, center.getY() - 16),
-                Math.min(center.getY() + 16, world.maxBuildHeight(project.dimension()) - height));
-        return null;
+        String reason = "LEGACY_PLOT_ASSIGNMENT_UNRESOLVED: " + (blueprint == null ? "no blueprint archive"
+                : ambiguous ? "ambiguous matching plots" : "no matching unassigned CityPlanner plot")
+                + " for legacy project origin " + project.origin().toShortString();
+        try {
+            SettlementDevelopmentProject blocked = project.status() == SettlementDevelopmentProject.Status.BLOCKED
+                    ? project.withMessage(tick, reason) : project.withStatus(
+                            SettlementDevelopmentProject.Status.BLOCKED, tick, reason);
+            data.updateDevelopmentProject(blocked);
+            updateRequest(project.requestId(), null, reason);
+            return blocked;
+        } catch (SettlementDataException | RuntimeException e) {
+            LOGGER.warn("Could not persist unresolved legacy plot assignment for project {}: {}",
+                    project.id(), e.getMessage());
+            return project;
+        }
     }
 
-    private List<FootprintRect> occupancyRects(SettlementDevelopmentProject currentProject) {
+    /** Read-only lifecycle diagnosis for one settlement (used by the debug command). */
+    public List<String> diagnoseSettlement(SettlementRecord settlement) {
+        List<String> out = new ArrayList<>();
+        if (settlement == null) return List.of("null settlement");
+        out.add("settlement=" + settlement.name() + " id=" + settlement.id() + " dim="
+                + settlement.dimension().location() + " center=" + settlement.center().toShortString()
+                + " stage=" + settlement.stage().id());
+        List<SettlementDevelopmentProject> projects = data.developmentProjectsForSettlement(settlement.id()).stream()
+                .sorted(Comparator.comparing(p -> p.id().toString())).toList();
+        CityBlueprint blueprint = blueprint(settlement.id()).orElse(null);
+        if (blueprint == null) {
+            out.add("blueprint=missing");
+        } else {
+            int reserved = blueprint.capacity() == null ? 0 : blueprint.capacity().totalReserved();
+            out.add("blueprint=present revision=" + blueprint.revision() + " status=" + blueprint.status()
+                    + " plots=" + blueprint.plots().size() + "+" + blueprint.productionPlots().size()
+                    + " totalReserved=" + reserved);
+            List<CityBlueprint.Plot> plots = new ArrayList<>();
+            if (blueprint.barn() != null) plots.add(blueprint.barn());
+            plots.addAll(blueprint.plots());
+            plots.addAll(blueprint.productionPlots());
+            plots.sort(Comparator.comparing(CityBlueprint.Plot::id));
+            for (CityBlueprint.Plot plot : plots) {
+                SettlementDevelopmentProject owner = null;
+                for (SettlementDevelopmentProject p : projects) {
+                    if (p.status() != SettlementDevelopmentProject.Status.CANCELLED
+                            && plot.id().equals(p.plotId())) { owner = p; break; }
+                }
+                String state;
+                if (owner != null) {
+                    state = (owner.status() == SettlementDevelopmentProject.Status.COMPLETED ? "COMPLETED"
+                            : "ASSIGNED") + ":" + owner.id() + ":" + owner.status();
+                } else if (plotHasCompletedOrLegacyStructure(plot, settlement)) {
+                    state = "OCCUPIED_BY_STRUCTURE";
+                } else {
+                    state = "AVAILABLE";
+                }
+                out.add("plot " + plot.id() + " kind=" + plot.kind() + " building=" + plot.buildingId()
+                        + " origin=" + plot.origin().x() + "," + plot.origin().y() + "," + plot.origin().z()
+                        + " rotation=" + plot.rotation() + " size=" + plot.sizeX() + "x" + plot.sizeY() + "x"
+                        + plot.sizeZ() + " state=" + state);
+            }
+        }
+        long active = projects.stream().filter(p -> p.status().isActive()).count();
+        long blocked = projects.stream().filter(p -> p.status() == SettlementDevelopmentProject.Status.BLOCKED).count();
+        long completed = projects.stream().filter(p -> p.status() == SettlementDevelopmentProject.Status.COMPLETED).count();
+        long cancelled = projects.stream().filter(p -> p.status() == SettlementDevelopmentProject.Status.CANCELLED).count();
+        out.add("projects count=" + projects.size() + " active=" + active + " blocked=" + blocked
+                + " completed=" + completed + " cancelled=" + cancelled);
+        List<SettlementDevelopmentRequest> requests = data.developmentRequests().stream()
+                .filter(r -> r.settlementId().equals(settlement.id()))
+                .sorted(Comparator.comparing(r -> r.id().toString())).toList();
+        Map<String, Integer> requestCounts = new LinkedHashMap<>();
+        for (SettlementDevelopmentRequest request : requests) {
+            requestCounts.merge(request.status().name(), 1, Integer::sum);
+            if (request.status() == SettlementDevelopmentRequest.Status.PENDING
+                    || request.status() == SettlementDevelopmentRequest.Status.APPROVED
+                    || request.status() == SettlementDevelopmentRequest.Status.IN_PROGRESS) {
+                SettlementDevelopmentProject linked = data.developmentProjectForRequest(request.id()).orElse(null);
+                boolean slotBlocking = linked == null || blocksSchedulerSlot(linked);
+                if (slotBlocking) {
+                    out.add("slotBlockingRequest " + request.id() + " building=" + request.buildingId()
+                            + " status=" + request.status() + " project="
+                            + (linked == null ? "none" : linked.status().name()));
+                }
+            }
+        }
+        out.add("requests count=" + requests.size() + " byStatus=" + requestCounts);
+        for (SettlementDevelopmentProject p : projects) {
+            if (out.size() > 160) {
+                out.add("... project output truncated ...");
+                break;
+            }
+            out.add("project " + p.id() + " building=" + p.buildingId() + " status=" + p.status()
+                    + " plot=" + (p.plotId().isBlank() ? "none" : p.plotId())
+                    + " origin=" + p.origin().toShortString() + " rotation=" + p.rotation()
+                    + " progress=" + p.blockIndex() + "/" + p.totalBlocks()
+                    + " reserved=" + p.reservedResources() + " consumed=" + p.consumedResources()
+                    + " message=" + p.message());
+        }
+        SettlementEconomy economy = data.economy(settlement.id()).orElse(null);
+        if (economy != null) {
+            out.add("ledger locked=" + economy.ledger().isLocked() + " balances=" + economy.ledger().balances()
+                    + " reservations=" + economy.ledger().reservations());
+        }
+        return out;
+    }
+
+    private List<FootprintRect> occupancyRects(SettlementDevelopmentProject currentProject, CityBlueprint blueprint,
+            String exemptPlotId) {
         List<FootprintRect> rects = new ArrayList<>();
         ResourceKey<Level> dimension = currentProject.dimension();
         for (BuildingInstance building : data.buildings()) {
             if (!building.dimension().equals(dimension)) continue;
-            if (!building.settlementId().equals(currentProject.settlementId())) continue;
+            if (building.id().equals(currentProject.id())) continue; // own completed structure identity
             int[] size = buildingFootprint(building.buildingId());
             rects.add(new FootprintRect(building.origin().getX(), building.origin().getZ(),
                     BlueprintRotation.rotatedWidth(size[0], size[1], building.rotation()),
@@ -872,13 +1150,31 @@ public final class SettlementDevelopmentConstructionService {
         }
         for (SettlementDevelopmentProject other : data.developmentProjects()) {
             if (other.id().equals(currentProject.id()) || !other.dimension().equals(dimension)) continue;
-            if (other.status() == SettlementDevelopmentProject.Status.CANCELLED
-                    || other.status() == SettlementDevelopmentProject.Status.COMPLETED) continue;
+            if (other.status() == SettlementDevelopmentProject.Status.CANCELLED) continue;
+            if (other.status() == SettlementDevelopmentProject.Status.PROPOSED
+                    || other.status() == SettlementDevelopmentProject.Status.APPROVED) continue;
             if (other.origin().equals(BlockPos.ZERO)) continue;
+            boolean untouchedBlocked = other.status() == SettlementDevelopmentProject.Status.BLOCKED
+                    && other.blockIndex() == 0 && other.consumedResources().isEmpty()
+                    && (other.plotId() == null || other.plotId().isBlank());
+            if (untouchedBlocked) continue;
             int[] size = buildingFootprint(other.buildingId());
             rects.add(new FootprintRect(other.origin().getX(), other.origin().getZ(),
                     BlueprintRotation.rotatedWidth(size[0], size[1], other.rotation()),
                     BlueprintRotation.rotatedDepth(size[0], size[1], other.rotation())));
+        }
+        if (blueprint != null) {
+            List<CityBlueprint.Plot> plots = new ArrayList<>();
+            if (blueprint.barn() != null) plots.add(blueprint.barn());
+            plots.addAll(blueprint.plots());
+            plots.addAll(blueprint.productionPlots());
+            for (CityBlueprint.Plot plot : plots) {
+                if (plot == null || plot.footprint() == null) continue;
+                // Identity-based exemption: exclude only this project's own assigned plot id.
+                if (exemptPlotId != null && exemptPlotId.equals(plot.id())) continue;
+                rects.add(new FootprintRect(plot.footprint().minX(), plot.footprint().minZ(),
+                        plot.footprint().width(), plot.footprint().depth()));
+            }
         }
         for (SettlementRecord other : data.settlements()) {
             if (other.id().equals(currentProject.settlementId()) || !other.dimension().equals(dimension)) continue;
@@ -902,25 +1198,97 @@ public final class SettlementDevelopmentConstructionService {
         return new int[] {def.structure().size().getX(), def.structure().size().getZ()};
     }
 
-    private List<BlockPos> occupiedPositions(SettlementDevelopmentProject currentProject) {
-        List<BlockPos> positions = new ArrayList<>();
-        ResourceKey<Level> dimension = currentProject.dimension();
-        for (BuildingInstance building : data.buildings()) {
-            if (building.dimension().equals(dimension)) positions.add(building.origin());
+    private SettlementDevelopmentProject blockAndReleasePlot(SettlementDevelopmentProject project,
+            SettlementRecord settlement, long tick, String reason) {
+        try {
+            SettlementDevelopmentProject released = project.withClaimReleased(settlement.center(), 0,
+                    SettlementDevelopmentProject.Status.BLOCKED, tick, reason);
+            data.updateDevelopmentProject(released);
+            updateRequest(project.requestId(), null, reason);
+            return released;
+        } catch (SettlementDataException | RuntimeException e) {
+            LOGGER.warn("Could not release plot claim for development project {}: {}", project.id(), e.getMessage());
+            return block(project, tick, reason);
         }
-        for (ConstructionProject project : data.projects()) {
-            if (project.dimension().equals(dimension)) positions.add(project.origin());
+    }
+
+    /**
+     * A permanently or plot-blocked project must not monopolize a settlement's autonomous
+     * development slot; resource-shortage and temporary-deferral blocks do wait for retry.
+     */
+    private static boolean blocksSchedulerSlot(SettlementDevelopmentProject project) {
+        if (project == null) return false;
+        if (project.status().isActive()) return true;
+        if (project.status() != SettlementDevelopmentProject.Status.BLOCKED) return false;
+        if (!isRetryableBlock(project)) return false;
+        String message = project.message() == null ? "" : project.message();
+        return !message.startsWith(REASON_NO_PLOT);
+    }
+
+    private static boolean isRetryableBlock(SettlementDevelopmentProject project) {
+        if (project == null || project.status() != SettlementDevelopmentProject.Status.BLOCKED) return false;
+        String message = project.message() == null ? "" : project.message();
+        return message.startsWith("insufficient resources")
+                || message.startsWith(REASON_NO_PLOT)
+                || message.startsWith("plot allocation deferred")
+                || message.startsWith("settlement center chunk is not loaded");
+    }
+
+    /**
+     * Bounded reason-aware retry pass: wakes retryable BLOCKED projects only after the cooldown and
+     * only when a cheap pre-flight shows the blocking condition may have changed.
+     */
+    public int retryEligibleBlocked(long tick, int maxRetries) {
+        if (!data.isWritable() || maxRetries <= 0) return 0;
+        List<SettlementDevelopmentProject> blocked = data.developmentProjects().stream()
+                .filter(SettlementDevelopmentConstructionService::isRetryableBlock)
+                .filter(p -> tick < p.updatedTick() // session clock reset after restart: prior-session block is cooled
+                        || tick - p.updatedTick() >= AUTO_RETRY_COOLDOWN_TICKS)
+                .sorted(Comparator.comparing(p -> p.id().toString()))
+                .toList();
+        int retried = 0;
+        for (SettlementDevelopmentProject project : blocked) {
+            if (retried >= maxRetries) break;
+            try {
+                if (!retryPrerequisitesMet(project)) continue;
+                retryProject(project.id(), tick);
+                retried++;
+            } catch (SettlementDataException | RuntimeException e) {
+                LOGGER.debug("Auto-retry skipped for development project {}: {}", project.id(), e.getMessage());
+            }
         }
-        for (SettlementDevelopmentProject project : data.developmentProjects()) {
-            if (project.id().equals(currentProject.id())) continue;
-            if (project.dimension().equals(dimension) && project.status().isActive()
-                    && !project.origin().equals(BlockPos.ZERO)) positions.add(project.origin());
+        return retried;
+    }
+
+    private boolean retryPrerequisitesMet(SettlementDevelopmentProject project) {
+        String message = project.message() == null ? "" : project.message();
+        SettlementRecord settlement = data.get(project.settlementId()).orElse(null);
+        if (settlement == null || data.isSettlementLiquidating(project.settlementId())
+                || data.isSettlementDestroyed(project.settlementId()) || !data.isSettlementActive(settlement.id())) {
+            return false;
         }
-        for (SettlementRecord settlement : data.settlements()) {
-            if (settlement.id().equals(currentProject.settlementId())) continue;
-            if (settlement.dimension().equals(dimension)) positions.add(settlement.center());
+        if (message.startsWith("insufficient resources")) {
+            SettlementEconomy economy = data.economy(project.settlementId()).orElse(null);
+            if (economy == null || economy.ledger().isLocked()) return false;
+            if (project.blockIndex() > 0 || !project.reservedResources().isEmpty()) return true;
+            return missingResources(economy, project.requiredResources()).isEmpty();
         }
-        return positions;
+        if (message.startsWith(REASON_NO_PLOT)) {
+            // A persistence failure recorded under the old blocked reason is re-evaluated once the
+            // archive bound handling changes; ordinary NO_PLOT waits for a constructible plot.
+            if (message.contains("expansion persistence failed")) return true;
+            BuildingDefinition definition = registry.get(project.buildingId()).orElse(null);
+            if (definition == null) return false;
+            CityBlueprint blueprint = blueprint(project.settlementId()).orElse(null);
+            if (blueprint == null) return false;
+            SiteWorld siteWorld = new WorldSiteView(project.dimension(), List.of(), settlement.center());
+            return searchCompatiblePlot(project, definition, settlement, blueprint, siteWorld, null).found();
+        }
+        if (message.startsWith("plot allocation deferred") || message.startsWith("settlement center chunk not loaded")) {
+            ServerLevel level = server == null ? null : server.getLevel(project.dimension());
+            return level != null && level.isLoaded(settlement.center());
+        }
+        return false;
     }
 
     /** Static hook used by destruction boundary to cancel active projects and release reservations. */
@@ -943,8 +1311,8 @@ public final class SettlementDevelopmentConstructionService {
                 }
             }
             try {
-                SettlementDevelopmentProject cancelled = project.withProgress(project.blockIndex(), Map.of(),
-                        project.consumedResources(), SettlementDevelopmentProject.Status.CANCELLED,
+                SettlementDevelopmentProject cancelled = project.withProgressAndPlot(project.blockIndex(), "",
+                        Map.of(), project.consumedResources(), SettlementDevelopmentProject.Status.CANCELLED,
                         Math.max(0L, tick), reason == null ? "settlement destruction" : reason);
                 data.updateDevelopmentProject(cancelled);
                 SettlementDevelopmentRequest request = project.requestId() == null ? null

@@ -437,4 +437,55 @@ class CityPlannerTest {
         // With very low cost budget, planning should fail (not crash).
         assertFalse(outcome.feasible());
     }
+
+    @Test
+    void developmentExpansionAppendsValidatedPlotWithoutMovingExistingLayout() {
+        TerrainAnalyzer.Sampler flat = (x, z) -> new TerrainAnalyzer.RawSample(x, z, true, 63, 0,
+                "minecraft:grass_block", 0, false, false, false);
+        PlannerConfig config = new PlannerConfig();
+        config.mainBuildingPlots = 4;
+        config.productionPlots = 2;
+        config.candidateMinRadius = 30;
+        config.candidateMaxRadius = 44;
+        config.candidateCount = 2;
+        config.plannerSearchRadius = 96;
+        config.maxPreparationCost = 2_000_000;
+        config.maxTerrainCost = 2_000_000;
+        CityPlanner.Request template = request(config, flat);
+        CityPlanner.Outcome outcome = CityPlanner.plan(new TerrainAnalyzer(flat), template);
+        assertTrue(outcome.feasible(), String.join("\n", outcome.diagnostics()));
+        CityBlueprint before = outcome.blueprint();
+        List<String> beforeIds = before.plots().stream().map(CityBlueprint.Plot::id).toList();
+        List<CityBlueprint.Point3> beforeOrigins = before.plots().stream().map(CityBlueprint.Plot::origin).toList();
+        PlotBuilding expansion = new PlotBuilding("newfrontiers:test_expansion_mine", "WORKSHOP", 6, 5, 5, 3, 1, 0,
+                true, false, Map.of("minecraft:oak_planks", 4), List.of("test"), 65, "expansion test");
+        CityPlanner.ExpansionResult result = CityPlanner.expandPlot(new TerrainAnalyzer(flat), template, before,
+                expansion, "MAIN", plot -> true);
+        assertNotNull(result.blueprint(), result.reason());
+        CityBlueprint after = result.blueprint();
+        assertEquals(before.plots().size() + 1, after.plots().size());
+        assertEquals("plot-05", result.plot().id());
+        assertEquals("newfrontiers:test_expansion_mine", result.plot().buildingId());
+        int originalCount = before.plots().size();
+        assertEquals(beforeIds, after.plots().subList(0, originalCount).stream().map(CityBlueprint.Plot::id).toList());
+        assertEquals(beforeOrigins,
+                after.plots().subList(0, originalCount).stream().map(CityBlueprint.Plot::origin).toList());
+        assertEquals(config.mainBuildingPlots + 1, after.config().mainBuildingPlots);
+        assertEquals(config.mainBuildingPlots + config.productionPlots + 2, after.capacity().totalReserved());
+        assertTrue(after.validation().valid(), String.join("; ", after.validation().errors()));
+        assertTrue(after.roads().connected() && after.roads().reachesBarn());
+        assertEquals(after.roads().entrancesTotal(), after.roads().entrancesServed());
+        CityBlueprint.Plot expanded = after.plots().stream().filter(p -> p.id().equals("plot-05")).findFirst()
+                .orElseThrow();
+        assertTrue(expanded.entrance().accessible() && expanded.entrance().roadCell() != null);
+        assertTrue(after.roads().segments().stream().anyMatch(s -> s.id().equals("road-main-plot-05")));
+        assertTrue(CityPlanService.revalidate(after).valid(),
+                String.join("; ", CityPlanService.revalidate(after).errors()));
+
+        // Rejected candidates are not appended.
+        CityPlanner.ExpansionResult rejected = CityPlanner.expandPlot(new TerrainAnalyzer(flat), template, before,
+                expansion, "MAIN", plot -> false);
+        assertTrue(rejected.blueprint() == null && rejected.plot() == null);
+        assertTrue(rejected.reason().contains("no compatible free flat plot location"), rejected.reason());
+    }
 }

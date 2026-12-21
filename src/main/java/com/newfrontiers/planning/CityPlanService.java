@@ -4,12 +4,18 @@
 package com.newfrontiers.planning;
 
 import com.newfrontiers.construction.AdaptationOperation;
+import com.newfrontiers.construction.BlueprintRotation;
+import com.newfrontiers.construction.BlockKind;
 import com.newfrontiers.construction.BuildingDefinition;
 import com.newfrontiers.construction.BuildingInstance;
 import com.newfrontiers.construction.BuildingRegistry;
 import com.newfrontiers.construction.ConstructionProject;
 import com.newfrontiers.construction.ConstructionService;
 import com.newfrontiers.construction.ProjectStatus;
+import com.newfrontiers.construction.ServerConstructionWorld;
+import com.newfrontiers.construction.SettlementDevelopmentProject;
+import com.newfrontiers.construction.SiteSelector;
+import com.newfrontiers.construction.SiteWorld;
 import com.newfrontiers.core.persistence.NewFrontiersWorldData;
 import com.newfrontiers.core.simulation.SimulationScheduler;
 import com.newfrontiers.economy.ItemResource;
@@ -60,7 +66,17 @@ import org.slf4j.LoggerFactory;
  */
 public final class CityPlanService {
     private static final Logger LOGGER = LoggerFactory.getLogger(CityPlanService.class);
+    /** Development expansion trims archived revisions rather than exceeding the world-data archive bound. */
+    static final int MAX_DEVELOPMENT_ARCHIVE_CHARS = 10_000_000;
     private static CityPlanService current;
+
+    static CityBlueprintArchive fitArchiveWithin(CityBlueprintArchive archive, int maxChars) {
+        CityBlueprintArchive current = archive;
+        while (current.revisions().size() > 1 && current.toJsonString().length() > maxChars) {
+            current = current.keepLatestRevisions(current.revisions().size() - 1);
+        }
+        return current;
+    }
 
     private final SettlementService settlements;
     private final NewFrontiersWorldData data;
@@ -141,6 +157,12 @@ public final class CityPlanService {
 
     public record PlanPlotResult(CityBlueprintArchive archive, String projectId, String plotId, String buildingId,
             String message) {
+    }
+
+    public record DevelopmentPlotAllocation(String plotId, String reason, boolean deferred) {
+        public boolean allocated() {
+            return plotId != null && !plotId.isBlank();
+        }
     }
 
     public AnalyzeResult analyze(UUID settlementId, int radius) throws SettlementDataException {
@@ -673,6 +695,169 @@ public final class CityPlanService {
         return new PlanPlotResult(next, project.id().toString(), plotId, def.id().toString(),
                 "plot construction planned after completed preparation; status=" + project.status()
                         + " empty reserved plots unaffected (no auto-expansion)");
+    }
+
+    /**
+     * Authoritative settlement plot allocation for a Gen3 development project: asks the existing
+     * CityPlanner to append one compatible, free, construction-valid plot to the settlement's
+     * blueprint archive and persists the resulting revision. Never reuses an occupied plot.
+     */
+    public DevelopmentPlotAllocation allocateDevelopmentPlot(UUID settlementId, ResourceLocation buildingId) {
+        if (settlementId == null || buildingId == null) {
+            return new DevelopmentPlotAllocation(null, "MISSING_BLUEPRINT: settlement/building id missing", false);
+        }
+        SettlementRecord settlement = data.get(settlementId).orElse(null);
+        if (settlement == null) {
+            return new DevelopmentPlotAllocation(null, "NO_COMPATIBLE_AVAILABLE_PLOT: unknown settlement " + settlementId, false);
+        }
+        if (data.isSettlementLiquidating(settlementId) || data.isSettlementDestroyed(settlementId)) {
+            return new DevelopmentPlotAllocation(null, "NO_COMPATIBLE_AVAILABLE_PLOT: settlement unavailable", false);
+        }
+        ServerLevel level = server == null ? null : server.getLevel(settlement.dimension());
+        if (level == null) {
+            return new DevelopmentPlotAllocation(null, "PLOT_ALLOCATION_DEFERRED: dimension not loaded", true);
+        }
+        if (!level.isLoaded(settlement.center())) {
+            return new DevelopmentPlotAllocation(null, "PLOT_ALLOCATION_DEFERRED: settlement center chunk is not loaded", true);
+        }
+        CityBlueprintArchive archive = existingArchive(settlementId).orElse(null);
+        CityBlueprint bp = archive == null ? null : archive.currentBlueprint();
+        if (bp == null) {
+            return new DevelopmentPlotAllocation(null, "MISSING_BLUEPRINT: settlement has no CityPlanner blueprint", false);
+        }
+        if (bp.envelope() == null || bp.barn() == null || bp.barn().footprint() == null) {
+            return new DevelopmentPlotAllocation(null, "MISSING_BLUEPRINT: blueprint geometry incomplete for expansion", false);
+        }
+        BuildingRegistry registry = BuildingRegistry.current();
+        BuildingDefinition definition = registry.get(buildingId).orElse(null);
+        if (definition == null) {
+            return new DevelopmentPlotAllocation(null, "NO_COMPATIBLE_AVAILABLE_PLOT: unknown building definition " + buildingId, false);
+        }
+        PlotBuilding spec = toPlotBuilding(definition);
+        if (!spec.hasValidEntranceMetadata()) {
+            return new DevelopmentPlotAllocation(null, "NO_COMPATIBLE_AVAILABLE_PLOT: building definition lacks valid entrance metadata: "
+                    + spec.invalidEntranceReason(), false);
+        }
+        BuildingDefinition barnDef = registry.get(ResourceLocation.tryParse(bp.barn().buildingId())).orElse(null);
+        if (barnDef == null) {
+            return new DevelopmentPlotAllocation(null, "MISSING_BLUEPRINT: barn definition unavailable " + bp.barn().buildingId(), false);
+        }
+        PlotBuilding barnSpec = toPlotBuilding(barnDef);
+        PlannerConfig config = bp.config() == null ? new PlannerConfig() : bp.config().copy();
+        config.validate();
+        TerrainAnalyzer analyzer = new TerrainAnalyzer(
+                new ServerTerrainSampler(level, bp.anchor().y() - 1, protectedColumns(settlement), config),
+                config.maxCacheCells);
+        List<PlotBuilding> catalog = selectCatalog(registry, settlement, barnDef);
+        List<PlotBuilding> productionCatalog = selectProductionCatalog(registry, settlement, barnDef);
+        RoadPalette roadPalette = bp.roadPalette() != null ? bp.roadPalette() : extractRoadPalette(registry);
+        WallPalette wallPalette = bp.wallPalette() != null ? bp.wallPalette() : extractWallPalette(registry);
+        CityPlanner.Request template = new CityPlanner.Request(settlement.id(), bp.dimension(), bp.anchor(), barnSpec,
+                catalog, productionCatalog, roadPalette, wallPalette, config, bp.worldMetadata(), bp.blueprintId(),
+                System.currentTimeMillis(), archive.currentRevision() + 1);
+        String kind = definition.requiresCreate() && definition.farmSpec() != null ? "PRODUCTION" : "MAIN";
+        List<int[]> obstacles = expansionObstacleRects(settlement);
+        CityPlanner.ExpansionResult result = CityPlanner.expandPlot(analyzer, template, bp, spec, kind,
+                plot -> expansionSiteValid(settlement, definition, plot, obstacles));
+        if (result.blueprint() == null) {
+            return new DevelopmentPlotAllocation(null,
+                    "NO_COMPATIBLE_AVAILABLE_PLOT: CityPlanner expansion failed: " + result.reason(), false);
+        }
+        CityBlueprintArchive next = archive.addRevision(result.blueprint(), "development expansion: plot "
+                        + result.plot().id() + " building=" + definition.id() + " kind=" + kind)
+                .withLifecycle(archive.stage(), archive.prepProjectId(), archive.preparationComplete(),
+                        archive.preparationAppliedOnce(), archive.lastError(), null);
+        next = fitArchiveWithin(next, MAX_DEVELOPMENT_ARCHIVE_CHARS);
+        try {
+            String json = next.toJsonString();
+            if (json.length() > MAX_DEVELOPMENT_ARCHIVE_CHARS) {
+                throw new SettlementDataException("blueprint archive exceeds bounded development size");
+            }
+            data.putSettlementBlueprintArchive(settlementId, json);
+        } catch (SettlementDataException | RuntimeException e) {
+            return new DevelopmentPlotAllocation(null, "plot allocation deferred: expansion persistence failed: "
+                    + e.getMessage(), true);
+        }
+        LOGGER.info("CityPlan development expansion settlement={} revision={} plot={} building={} origin={},{},{}",
+                settlementId, next.currentRevision(), result.plot().id(), definition.id(),
+                result.plot().origin().x(), result.plot().origin().y(), result.plot().origin().z());
+        return new DevelopmentPlotAllocation(result.plot().id(), "", false);
+    }
+
+    /** Real-world site verification used only to accept a newly expanded plot. */
+    private boolean expansionSiteValid(SettlementRecord settlement, BuildingDefinition definition, Plot plot,
+            List<int[]> obstacles) {
+        if (plot == null || plot.origin() == null || plot.footprint() == null) return false;
+        BlockPos origin = new BlockPos(plot.origin().x(), plot.origin().y(), plot.origin().z());
+        int width = plot.sizeX(), height = plot.sizeY(), depth = plot.sizeZ();
+        if (definition.structure().size().getY() != height) return false;
+        if (BlueprintRotation.rotatedWidth(definition.structure().size().getX(),
+                definition.structure().size().getZ(), plot.rotation()) != width) return false;
+        if (BlueprintRotation.rotatedDepth(definition.structure().size().getX(),
+                definition.structure().size().getZ(), plot.rotation()) != depth) return false;
+        if (footprintOverlaps(origin.getX(), origin.getZ(), width, depth, obstacles)) return false;
+        ServerConstructionWorld world = new ServerConstructionWorld(server);
+        SiteWorld siteWorld = new SiteWorld() {
+            @Override
+            public BlockKind kindAt(BlockPos pos) {
+                return world.kindAt(settlement.dimension(), pos);
+            }
+
+            @Override
+            public int minBuildHeight() {
+                return world.minBuildHeight(settlement.dimension());
+            }
+
+            @Override
+            public int maxBuildHeight() {
+                return world.maxBuildHeight(settlement.dimension());
+            }
+        };
+        return SiteSelector.validate(origin, new net.minecraft.core.Vec3i(width, height, depth),
+                definition.placementPolicy(), siteWorld);
+    }
+
+    private List<int[]> expansionObstacleRects(SettlementRecord settlement) {
+        List<int[]> rects = new ArrayList<>();
+        BuildingRegistry registry = BuildingRegistry.current();
+        for (BuildingInstance building : data.buildings()) {
+            if (!building.dimension().equals(settlement.dimension())) continue;
+            int[] size = footprint(registry, building.buildingId(), building.rotation());
+            rects.add(new int[] {building.origin().getX(), building.origin().getZ(), size[0], size[1]});
+        }
+        for (ConstructionProject project : data.projects()) {
+            if (!project.dimension().equals(settlement.dimension())) continue;
+            if (project.status() == ProjectStatus.CANCELLED || project.status() == ProjectStatus.FAILED) continue;
+            int[] size = footprint(registry, project.buildingId(), project.rotation());
+            rects.add(new int[] {project.origin().getX(), project.origin().getZ(), size[0], size[1]});
+        }
+        for (SettlementDevelopmentProject project : data.developmentProjects()) {
+            if (!project.dimension().equals(settlement.dimension())) continue;
+            if (project.status() == SettlementDevelopmentProject.Status.CANCELLED) continue;
+            if (project.plotId() == null || project.plotId().isBlank()) continue;
+            if (project.origin().equals(BlockPos.ZERO)) continue;
+            int[] size = footprint(registry, project.buildingId(), project.rotation());
+            rects.add(new int[] {project.origin().getX(), project.origin().getZ(), size[0], size[1]});
+        }
+        for (SettlementRecord other : data.settlements()) {
+            if (other.id().equals(settlement.id()) || !other.dimension().equals(settlement.dimension())) continue;
+            rects.add(new int[] {other.center().getX(), other.center().getZ(), 1, 1});
+        }
+        return rects;
+    }
+
+    private static int[] footprint(BuildingRegistry registry, ResourceLocation buildingId, int rotation) {
+        BuildingDefinition def = registry == null || buildingId == null ? null : registry.get(buildingId).orElse(null);
+        if (def == null) return new int[] {1, 1};
+        int w = def.structure().size().getX(), d = def.structure().size().getZ();
+        return new int[] {BlueprintRotation.rotatedWidth(w, d, rotation), BlueprintRotation.rotatedDepth(w, d, rotation)};
+    }
+
+    private static boolean footprintOverlaps(int x, int z, int w, int d, List<int[]> rects) {
+        for (int[] r : rects) {
+            if (x < r[0] + r[2] && x + w > r[0] && z < r[1] + r[3] && z + d > r[1]) return true;
+        }
+        return false;
     }
 
     public Map<String, String> compare(UUID settlementId, int fromRevision, int toRevision) throws SettlementDataException {

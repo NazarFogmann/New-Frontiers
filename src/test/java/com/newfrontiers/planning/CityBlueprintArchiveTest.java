@@ -93,6 +93,28 @@ class CityBlueprintArchiveTest {
     }
 
     @Test
+    void developmentExpansionArchiveTrimsByBoundButKeepsNewestRevision() {
+        UUID sid = UUID.randomUUID();
+        CityBlueprint bp = plan(new PlannerConfig(), sid, 444);
+        CityBlueprintArchive one = CityBlueprintArchive.empty(sid).addRevision(bp, "one");
+        CityBlueprintArchive archive = one;
+        for (int i = 2; i <= 6; i++) archive = archive.addRevision(bp, "rev" + i);
+        assertEquals(6, archive.revisions().size());
+        assertEquals(6, archive.currentRevision());
+        int oneRevisionJson = one.toJsonString().length();
+        CityBlueprintArchive fitted = CityPlanService.fitArchiveWithin(archive, oneRevisionJson + 500);
+        assertTrue(fitted.revisions().size() < 6 && fitted.revisions().size() >= 1);
+        assertTrue(fitted.toJsonString().length() <= oneRevisionJson + 500);
+        assertEquals(6, fitted.currentRevision());
+        assertEquals(archive.currentBlueprint().blueprintId(), fitted.currentBlueprint().blueprintId());
+        assertEquals(CityBlueprintArchive.Stage.PLANNED, fitted.stage());
+        CityBlueprintArchive latestOnly = archive.keepLatestRevisions(1);
+        assertEquals(1, latestOnly.revisions().size());
+        assertEquals(6, latestOnly.currentRevision());
+        assertEquals(archive.currentBlueprint().revision(), latestOnly.currentBlueprint().revision());
+    }
+
+    @Test
     void revalidationDetectsTamperedCapacityAndEntranceConstraints() {
         UUID sid = UUID.randomUUID();
         CityBlueprint bp = plan(new PlannerConfig(), sid, 333);

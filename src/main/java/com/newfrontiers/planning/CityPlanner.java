@@ -117,6 +117,235 @@ public final class CityPlanner {
         return planner.run();
     }
 
+    public record ExpansionResult(CityBlueprint blueprint, Plot plot, String reason) {
+        static ExpansionResult failed(String reason) {
+            return new ExpansionResult(null, null, reason == null ? "expansion failed" : reason);
+        }
+    }
+
+    /**
+     * Allocates and appends one additional plot to an existing blueprint using the same envelope,
+     * footprint/clearance, terrain, entrance, road and sitework rules as full planning. Returns a
+     * new validated blueprint (not persisted here). Must run on the server thread.
+     */
+    public static ExpansionResult expandPlot(TerrainAnalyzer analyzer, Request template, CityBlueprint existing,
+            PlotBuilding spec, String kind, java.util.function.Predicate<Plot> candidateCheck) {
+        if (existing == null || existing.envelope() == null || existing.barn() == null
+                || existing.barn().footprint() == null) {
+            return ExpansionResult.failed("blueprint geometry incomplete");
+        }
+        if (template == null || template.barn() == null) return ExpansionResult.failed("planner request template incomplete");
+        if (spec == null || !spec.hasValidEntranceMetadata()) {
+            return ExpansionResult.failed("building definition lacks valid entrance metadata");
+        }
+        String normalizedKind = "PRODUCTION".equalsIgnoreCase(kind) ? "PRODUCTION" : "MAIN";
+        boolean production = "PRODUCTION".equals(normalizedKind);
+        PlannerConfig cfg = existing.config() == null ? template.config().copy() : existing.config().copy();
+        if (production) cfg.productionPlots = cfg.productionPlots + 1;
+        else cfg.mainBuildingPlots = cfg.mainBuildingPlots + 1;
+        cfg.validate();
+        Request req = new Request(template.settlementId() == null ? existing.settlementId() : template.settlementId(),
+                existing.dimension(), existing.anchor(), template.barn(), template.catalog(),
+                template.productionCatalog(), template.roadPalette(), template.wallPalette(), cfg,
+                existing.worldMetadata(), existing.blueprintId(), System.currentTimeMillis(),
+                existing.revision() + 1);
+        CityPlanner planner = new CityPlanner(req, analyzer);
+        Envelope env = existing.envelope();
+        planner.currentEnvelope = env;
+        Plot barn = existing.barn();
+        planner.plotsById.clear();
+        planner.plotsById.put(barn.id(), barn);
+        planner.footprintOwner.clear();
+        planner.roadClassByCell.clear();
+        planner.roadCellsByPos.clear();
+        planner.roadCenterPoint.clear();
+        planner.segments.clear();
+        planner.entranceRoadCell.clear();
+        planner.entranceSegment.clear();
+        int[] barnFront = plotFrontDirection(barn, template.barn());
+        Point3 barnFrontCell = barn.entrance() != null && barn.entrance().frontCell() != null
+                ? barn.entrance().frontCell()
+                : new Point3(barn.origin().x() + barnFront[0], barn.origin().y(), barn.origin().z() + barnFront[1]);
+        planner.markFootprint(barn.footprint(), "barn");
+        planner.markPadding(barn.footprint(), cfg.barnClearance, "barn#clear");
+        planner.markEntranceApron(barnFrontCell.x(), barnFrontCell.z(), barnFront, barn.sizeX(), barn.sizeZ(),
+                cfg.serviceAreaWidth, cfg.serviceAreaDepth, "service-loading");
+        List<Plot> existingPlots = new ArrayList<>();
+        existingPlots.addAll(existing.plots());
+        existingPlots.addAll(existing.productionPlots());
+        for (Plot p : existingPlots) {
+            if (p == null || p.footprint() == null) return ExpansionResult.failed("existing plot geometry missing");
+            planner.plotsById.put(p.id(), p);
+            planner.markFootprint(p.footprint(), p.id());
+            int[] front = plotFrontDirection(p, spec);
+            planner.markClearance(p.footprint(), front, 0, p.id());
+            Point3 frontCell = p.entrance() != null && p.entrance().frontCell() != null
+                    ? p.entrance().frontCell() : new Point3(p.footprint().minX(), p.origin().y(), p.footprint().minZ());
+            int perpExtent = front[0] == 0 ? p.sizeX() : p.sizeZ();
+            planner.markEntranceApron(frontCell.x(), frontCell.z(), front, p.sizeX(), p.sizeZ(),
+                    perpExtent + 2 * cfg.plotClearanceSide, cfg.plotClearanceFront, p.id() + "-entrance");
+            planner.entranceSegment.put(p.id(), p.entrance() != null && p.entrance().roadSegmentId() != null
+                    ? p.entrance().roadSegmentId() : "");
+        }
+        if (existing.roads() != null) {
+            for (RoadSegment seg : existing.roads().segments()) {
+                planner.segments.add(seg);
+                for (Point3 pt : seg.centerline()) {
+                    planner.roadCenterPoint.putIfAbsent(key(pt.x(), pt.z()), pt);
+                    planner.roadClassByCell.putIfAbsent(key(pt.x(), pt.z()), seg.roadClass());
+                }
+                for (RoadCell cell : seg.cells()) {
+                    long k = key(cell.x(), cell.z());
+                    planner.roadCellsByPos.putIfAbsent(k, cell);
+                    planner.roadClassByCell.putIfAbsent(k, seg.roadClass());
+                }
+            }
+        }
+        String newId = nextPlotId(existing, production);
+        List<String> candidateDiags = new ArrayList<>();
+        Plot placed = planner.placePlot(newId, normalizedKind, spec, env, barn, existingPlots, false,
+                candidateDiags, 0, candidateCheck);
+        if (placed == null) {
+            String detail = candidateDiags.isEmpty() ? "" : ": " + candidateDiags.get(candidateDiags.size() - 1);
+            return ExpansionResult.failed("no compatible free flat plot location inside envelope for " + spec.id() + detail);
+        }
+        Point3 front = placed.entrance().frontCell();
+        RoadRoute route = planner.planConnector(env, front, placed.id(), barn, existingPlots, false);
+        if (route == null) return ExpansionResult.failed("connecting road infeasible for expansion plot " + placed.id());
+        String segId = "road-" + normalizedKind.toLowerCase(java.util.Locale.ROOT) + "-" + placed.id();
+        planner.addRoadSegment(segId, production ? "SERVICE" : "DRIVEWAY",
+                production ? Math.max(3, cfg.districtRoadWidth) : cfg.drivewayWidth, route, placed.id(), route.reason);
+        planner.reserveRoadCorridorForPacking(route.path, 1);
+        planner.entranceRoadCell.put(placed.id(), planner.roadCellAt(front.x(), front.z()));
+        planner.entranceSegment.put(placed.id(), segId);
+        Plot withEntrance = planner.withEntrance(placed, front, segId);
+        List<Plot> main = new ArrayList<>(existing.plots());
+        List<Plot> prod = new ArrayList<>(existing.productionPlots());
+        if (production) prod.add(withEntrance); else main.add(withEntrance);
+        List<Plot> allPlots = new ArrayList<>();
+        allPlots.addAll(prod);
+        allPlots.addAll(main);
+        List<String> gates = existing.roads() != null && existing.roads().gates() != null
+                ? new ArrayList<>(existing.roads().gates()) : new ArrayList<>();
+        if (gates.isEmpty()) gates.add("gate-main");
+        RoadNetwork network = planner.finalizeRoadNetwork(barnFrontCell, allPlots, barn, gates, existing.perimeter());
+        if (!network.connected() || !network.reachesBarn() || network.entrancesServed() < network.entrancesTotal()) {
+            return ExpansionResult.failed("expanded road network disconnected: served="
+                    + network.entrancesServed() + "/" + network.entrancesTotal());
+        }
+        List<Plot> finalMain = planner.refreshPlotEntrances(main, barn);
+        List<Plot> finalProd = planner.refreshPlotEntrances(prod, barn);
+        Plot finalPlot = null;
+        for (Plot p : production ? finalProd : finalMain) if (p.id().equals(placed.id())) finalPlot = p;
+        if (finalPlot == null) return ExpansionResult.failed("expanded plot missing after entrance refresh");
+        Sitework sitework = planner.appendPlotSitework(existing.sitework(), finalPlot, cfg);
+        if (sitework == null) return ExpansionResult.failed("sitework preparation exceeds configured maxSiteworkOps");
+        double terrainCost = (existing.metrics() == null ? 0.0 : existing.metrics().terrainCost())
+                + finalPlot.estimatedPadCost();
+        double prepCost = sitework.operations().stream().filter(op -> !"plot_prep".equals(op.phase())).count() * 0.25;
+        double compactness = env.compactness();
+        double score = terrainCost * cfg.weightTerrain + network.totalLength() * cfg.weightRoad
+                + existing.perimeter().wallLength() * cfg.weightWall + env.area() * cfg.weightArea
+                + (1.0 - Math.min(1.0, compactness)) * 10_000.0 * cfg.weightCompactness;
+        Metrics oldMetrics = existing.metrics();
+        Metrics metrics = new Metrics(env.area(), compactness, existing.perimeter().wallLength(),
+                existing.perimeter().wallBlocks(), network.totalLength(), network.cellCount(), network.bridgeCells(),
+                network.shallowFillCells(), finalMain.size(), finalProd.size(), network.entrancesServed(),
+                terrainCost, prepCost, score,
+                network.entrancesTotal() == 0 ? 1.0 : (double) network.entrancesServed() / network.entrancesTotal(),
+                oldMetrics == null ? 0.0 : oldMetrics.maxWallClearanceViolation(),
+                oldMetrics == null ? Map.of("terrainCostBudget", cfg.maxTerrainCost,
+                        "prepCostBudget", cfg.maxPreparationCost) : oldMetrics.extras());
+        Validation validation = planner.validate(env, barn, finalMain, finalProd, network, existing.perimeter());
+        if (!validation.valid()) {
+            return ExpansionResult.failed("expanded blueprint validation failed: "
+                    + String.join("; ", validation.errors()));
+        }
+        Capacity capacity = new Capacity(cfg.mainBuildingPlots, cfg.productionPlots, 1,
+                cfg.mainBuildingPlots + cfg.productionPlots + 1, finalMain.size(), finalProd.size(),
+                finalMain.size() == cfg.mainBuildingPlots && finalProd.size() == cfg.productionPlots, true);
+        List<String> diagnostics = new ArrayList<>(existing.diagnostics());
+        diagnostics.add("developmentExpansion plot=" + finalPlot.id() + " kind=" + normalizedKind
+                + " building=" + finalPlot.buildingId() + " origin=" + finalPlot.origin().x() + ","
+                + finalPlot.origin().y() + "," + finalPlot.origin().z() + " rotation=" + finalPlot.rotation());
+        CityBlueprint blueprint = existing.withExpansion(cfg, capacity, barn, finalMain, finalProd, network,
+                sitework, validation, metrics, diagnostics);
+        return new ExpansionResult(blueprint, finalPlot, "");
+    }
+
+    private static int[] plotFrontDirection(Plot plot, PlotBuilding fallbackSpec) {
+        if (plot != null && plot.entrance() != null && plot.entrance().worldOffset() != null
+                && plot.entrance().frontCell() != null) {
+            int dx = plot.entrance().frontCell().x() - plot.entrance().worldOffset().x();
+            int dz = plot.entrance().frontCell().z() - plot.entrance().worldOffset().z();
+            if (Math.abs(dx) + Math.abs(dz) == 1) return new int[] {dx, dz};
+        }
+        if (plot != null && plot.frontage() != null) {
+            switch (plot.frontage().toLowerCase(java.util.Locale.ROOT)) {
+                case "north": return new int[] {0, -1};
+                case "south": return new int[] {0, 1};
+                case "east": return new int[] {1, 0};
+                case "west": return new int[] {-1, 0};
+                default: break;
+            }
+        }
+        if (fallbackSpec != null) {
+            int[] local = fallbackSpec.localFrontDirection();
+            if (local != null && Math.abs(local[0]) + Math.abs(local[1]) == 1) return local;
+        }
+        return new int[] {0, -1};
+    }
+
+    private static String nextPlotId(CityBlueprint existing, boolean production) {
+        String prefix = production ? "production-" : "plot-";
+        Set<String> used = new HashSet<>();
+        if (existing.barn() != null) used.add(existing.barn().id());
+        for (Plot p : existing.plots()) used.add(p.id());
+        for (Plot p : existing.productionPlots()) used.add(p.id());
+        int max = production ? existing.productionPlots().size() : existing.plots().size();
+        for (String id : used) {
+            if (id != null && id.startsWith(prefix)) {
+                try {
+                    max = Math.max(max, Integer.parseInt(id.substring(prefix.length())));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        String candidate;
+        do {
+            max++;
+            candidate = production ? "production-" + max
+                    : String.format(java.util.Locale.ROOT, "plot-%02d", max);
+        } while (used.contains(candidate));
+        return candidate;
+    }
+
+    private Sitework appendPlotSitework(Sitework existing, Plot plot, PlannerConfig cfg) {
+        if (existing == null) return null;
+        Map<Long, SiteOp> ops = new LinkedHashMap<>();
+        for (SiteOp op : existing.operations()) ops.put(blockKey(op.x(), op.y(), op.z()), op);
+        int[] fillCut = {0, 0};
+        RoadPalette rp = request.roadPalette();
+        String fillBlock = rp == null || rp.fillBlock().isBlank() ? "minecraft:cobblestone" : rp.fillBlock();
+        addPlotPadOps(ops, plot, fillBlock, fillCut);
+        addPlotApronOps(ops, plot, fillCut);
+        if (ops.size() > cfg.maxSiteworkOps) return null;
+        List<SiteOp> sorted = new ArrayList<>(ops.values());
+        sorted.sort(Comparator.comparingInt(SiteOp::y).thenComparingInt(SiteOp::x).thenComparingInt(SiteOp::z)
+                .thenComparing(SiteOp::state));
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        Map<String, Integer> materials = new LinkedHashMap<>();
+        for (SiteOp op : sorted) {
+            counts.merge(op.phase(), 1, Integer::sum);
+            if (!op.state().equals("minecraft:air")) {
+                String item = com.newfrontiers.construction.StructureBlueprint.itemIdFor(op.state());
+                materials.merge(item, 1, Integer::sum);
+            }
+        }
+        return new Sitework(existing.profile(), sorted, counts, materials, existing.fillOps() + fillCut[0],
+                existing.cutOps() + fillCut[1], sorted.size(), existing.note());
+    }
+
     private Outcome run() {
         long started = System.nanoTime();
         TerrainAnalyzer.Summary summary = analyzer.summarize(minX, minZ, maxX, maxZ);
@@ -542,11 +771,17 @@ public final class CityPlanner {
 
     private Plot placePlot(String id, String kind, PlotBuilding spec, Envelope envelope, Plot barn,
             List<Plot> others, boolean nearAnchor, List<String> candidateDiags) {
-        return placePlot(id, kind, spec, envelope, barn, others, nearAnchor, candidateDiags, 0);
+        return placePlot(id, kind, spec, envelope, barn, others, nearAnchor, candidateDiags, 0, null);
     }
 
     private Plot placePlot(String id, String kind, PlotBuilding spec, Envelope envelope, Plot barn,
             List<Plot> others, boolean nearAnchor, List<String> candidateDiags, int skipValid) {
+        return placePlot(id, kind, spec, envelope, barn, others, nearAnchor, candidateDiags, skipValid, null);
+    }
+
+    private Plot placePlot(String id, String kind, PlotBuilding spec, Envelope envelope, Plot barn,
+            List<Plot> others, boolean nearAnchor, List<String> candidateDiags, int skipValid,
+            java.util.function.Predicate<Plot> candidateCheck) {
         List<Origin> origins = originSearchOrder(envelope, barn);
         int validCount = 0;
         for (Origin origin : origins) {
@@ -575,6 +810,9 @@ public final class CityPlanner {
                     }
                 }
                 if (!usable) continue;
+                // Development expansion requires a naturally flat, construction-valid pad; the
+                // supplied candidate check verifies the real world footprint before acceptance.
+                if (candidateCheck != null && maxGround != minGround) continue;
                 // Fill-biased pad level: never excavate underground solid/ore blocks; shallow fills only.
                 int targetSurface = maxGround;
                 if (maxGround - minGround > Math.max(config.maxPadAdjust * 2, 8)) {
@@ -630,6 +868,7 @@ public final class CityPlanner {
                     validCount++;
                     continue;
                 }
+                if (candidateCheck != null && !candidateCheck.test(plot)) continue;
                 markFootprint(worldFp, id);
                 markClearance(worldFp, front, 0, id);
                 int perpExtent = front[0] == 0 ? w : d;
@@ -1613,93 +1852,14 @@ public final class CityPlanner {
         all.add(barn);
         all.addAll(main);
         all.addAll(production);
-        int fills = 0, cuts = 0;
         RoadPalette rp = request.roadPalette();
         String fillBlock = rp == null || rp.fillBlock().isBlank() ? "minecraft:cobblestone" : rp.fillBlock();
-        for (Plot plot : all) {
-            Box fp = plot.footprint();
-            int target = plot.terrainTargetY();
-            for (int x = fp.minX(); x <= fp.maxX(); x++) {
-                for (int z = fp.minZ(); z <= fp.maxZ(); z++) {
-                    TerrainAnalyzer.Cell c = analyzer.analyze(x, z);
-                    int g = c.groundY();
-                    if (g < target) {
-                        for (int y = g + 1; y <= target; y++) {
-                            putOp(ops, x, y, z, y == target ? "minecraft:coarse_dirt" : fillBlock,
-                                    "plot_prep", "level reserved plot pad " + plot.id());
-                            fills++;
-                        }
-                    } else if (g > target) {
-                        // Excavate above the target plane; leave the natural block at target in place
-                        // so adaptation never has to replace unexcavatable solid/ore blocks underground.
-                        for (int y = target + 1; y <= g; y++) {
-                            putOp(ops, x, y, z, "minecraft:air", "plot_prep", "cut reserved plot pad " + plot.id());
-                            cuts++;
-                        }
-                    }
-                    // Clear measured trees/stumps/foliage/vegetation above leveled pad only.
-                    int obstructionTop = g + Math.max(0, c.obstructionHeight());
-                    if (c.obstructionHeight() > 0 && obstructionTop >= Math.max(g, target) + 1) {
-                        int clearFrom = Math.max(g, target) + 1;
-                        for (int y = clearFrom; y <= obstructionTop; y++) {
-                            putOp(ops, x, y, z, "minecraft:air", "plot_prep",
-                                    "clear vegetation/tree obstruction inside reserved plot " + plot.id());
-                            cuts++;
-                        }
-                    }
-                }
-            }
-        }
+        int[] fillCut = {0, 0};
+        for (Plot plot : all) addPlotPadOps(ops, plot, fillBlock, fillCut);
         // Prepare the three-cell entrance apron outside each plot footprint: construction
         // adaptation requires level ground and open door headroom on sloped terrain.
-        for (Plot plot : all) {
-            if (plot.entrance() == null || plot.entrance().frontCell() == null) continue;
-            Point3 frontCell = plot.entrance().frontCell();
-            int dx = 0, dz = 0;
-            switch (plot.frontage() == null ? "" : plot.frontage().toLowerCase(java.util.Locale.ROOT)) {
-                case "north" -> dz = -1;
-                case "south" -> dz = 1;
-                case "west" -> dx = -1;
-                case "east" -> dx = 1;
-                default -> { continue; }
-            }
-            int tangentX = dz != 0 ? 1 : 0;
-            int tangentZ = dx != 0 ? 1 : 0;
-            int target = plot.terrainTargetY();
-            for (int k = -1; k <= 1; k++) {
-                int ax = frontCell.x() + tangentX * k;
-                int az = frontCell.z() + tangentZ * k;
-                if (roadCellsByPos.containsKey(key(ax, az))) {
-                    continue; // road ops own support/fill for these cells
-                }
-                TerrainAnalyzer.Cell c = analyzer.analyze(ax, az);
-                if (c.terrainClass() == TerrainClass.UNCLASSIFIED || c.terrainClass() == TerrainClass.UNSAFE_GROUND) {
-                    continue;
-                }
-                int g = c.groundY();
-                if (g < target) {
-                    for (int y = g + 1; y <= target; y++) {
-                        putOp(ops, ax, y, az, y == target ? "minecraft:coarse_dirt" : fillBlock,
-                                "plot_entrance_apron", "level reserved entrance apron " + plot.id());
-                        fills++;
-                    }
-                } else if (g > target) {
-                    for (int y = target + 1; y <= g; y++) {
-                        putOp(ops, ax, y, az, "minecraft:air", "plot_entrance_apron",
-                                "cut reserved entrance apron " + plot.id());
-                        cuts++;
-                    }
-                }
-                int obstructionTop = g + Math.max(0, c.obstructionHeight());
-                if (c.obstructionHeight() > 0 && obstructionTop > Math.max(g, target)) {
-                    for (int y = Math.max(g, target) + 1; y <= obstructionTop; y++) {
-                        putOp(ops, ax, y, az, "minecraft:air", "plot_entrance_apron",
-                                "clear entrance apron obstruction " + plot.id());
-                        cuts++;
-                    }
-                }
-            }
-        }
+        for (Plot plot : all) addPlotApronOps(ops, plot, fillCut);
+        int fills = fillCut[0], cuts = fillCut[1];
         // Roads (block-level surface, supports, shallow fill, deep bridge deck/pillars/rail).
         if (config.includeRoadsPhysical) {
             Set<Long> bridgeSupportSlices = bridgeSupportSlices();
@@ -1814,6 +1974,92 @@ public final class CityPlanner {
         }
         return new Sitework("single_full_footprint_preparation", sorted, counts, materials, fills, cuts,
                 sorted.size(), "Whole reserved development footprint prepared once: all plot pads, integrated roads and continuous wall; external terrain outside reserved pads preserved.");
+    }
+
+    private void addPlotPadOps(Map<Long, SiteOp> ops, Plot plot, String fillBlock, int[] fillCut) {
+        Box fp = plot.footprint();
+        int target = plot.terrainTargetY();
+        for (int x = fp.minX(); x <= fp.maxX(); x++) {
+            for (int z = fp.minZ(); z <= fp.maxZ(); z++) {
+                TerrainAnalyzer.Cell c = analyzer.analyze(x, z);
+                int g = c.groundY();
+                if (g < target) {
+                    for (int y = g + 1; y <= target; y++) {
+                        putOp(ops, x, y, z, y == target ? "minecraft:coarse_dirt" : fillBlock,
+                                "plot_prep", "level reserved plot pad " + plot.id());
+                        fillCut[0]++;
+                    }
+                } else if (g > target) {
+                    // Excavate above the target plane; leave the natural block at target in place
+                    // so adaptation never has to replace unexcavatable solid/ore blocks underground.
+                    for (int y = target + 1; y <= g; y++) {
+                        putOp(ops, x, y, z, "minecraft:air", "plot_prep", "cut reserved plot pad " + plot.id());
+                        fillCut[1]++;
+                    }
+                }
+                // Clear measured trees/stumps/foliage/vegetation above leveled pad only.
+                int obstructionTop = g + Math.max(0, c.obstructionHeight());
+                if (c.obstructionHeight() > 0 && obstructionTop >= Math.max(g, target) + 1) {
+                    int clearFrom = Math.max(g, target) + 1;
+                    for (int y = clearFrom; y <= obstructionTop; y++) {
+                        putOp(ops, x, y, z, "minecraft:air", "plot_prep",
+                                "clear vegetation/tree obstruction inside reserved plot " + plot.id());
+                        fillCut[1]++;
+                    }
+                }
+            }
+        }
+    }
+
+    private void addPlotApronOps(Map<Long, SiteOp> ops, Plot plot, int[] fillCut) {
+        if (plot.entrance() == null || plot.entrance().frontCell() == null) return;
+        String fillBlock = request.roadPalette() == null || request.roadPalette().fillBlock().isBlank()
+                ? "minecraft:cobblestone" : request.roadPalette().fillBlock();
+        Point3 frontCell = plot.entrance().frontCell();
+        int dx = 0, dz = 0;
+        switch (plot.frontage() == null ? "" : plot.frontage().toLowerCase(java.util.Locale.ROOT)) {
+            case "north" -> dz = -1;
+            case "south" -> dz = 1;
+            case "west" -> dx = -1;
+            case "east" -> dx = 1;
+            default -> { return; }
+        }
+        int tangentX = dz != 0 ? 1 : 0;
+        int tangentZ = dx != 0 ? 1 : 0;
+        int target = plot.terrainTargetY();
+        for (int k = -1; k <= 1; k++) {
+            int ax = frontCell.x() + tangentX * k;
+            int az = frontCell.z() + tangentZ * k;
+            if (roadCellsByPos.containsKey(key(ax, az))) {
+                continue; // road ops own support/fill for these cells
+            }
+            TerrainAnalyzer.Cell c = analyzer.analyze(ax, az);
+            if (c.terrainClass() == TerrainClass.UNCLASSIFIED || c.terrainClass() == TerrainClass.UNSAFE_GROUND) {
+                continue;
+            }
+            int g = c.groundY();
+            if (g < target) {
+                for (int y = g + 1; y <= target; y++) {
+                    putOp(ops, ax, y, az, y == target ? "minecraft:coarse_dirt" : fillBlock,
+                            "plot_entrance_apron", "level reserved entrance apron " + plot.id());
+                    fillCut[0]++;
+                }
+            } else if (g > target) {
+                for (int y = target + 1; y <= g; y++) {
+                    putOp(ops, ax, y, az, "minecraft:air", "plot_entrance_apron",
+                            "cut reserved entrance apron " + plot.id());
+                    fillCut[1]++;
+                }
+            }
+            int obstructionTop = g + Math.max(0, c.obstructionHeight());
+            if (c.obstructionHeight() > 0 && obstructionTop > Math.max(g, target)) {
+                for (int y = Math.max(g, target) + 1; y <= obstructionTop; y++) {
+                    putOp(ops, ax, y, az, "minecraft:air", "plot_entrance_apron",
+                            "clear entrance apron obstruction " + plot.id());
+                    fillCut[1]++;
+                }
+            }
+        }
     }
 
     private void putOp(Map<Long, SiteOp> ops, int x, int y, int z, String state, String phase, String reason) {

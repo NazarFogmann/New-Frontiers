@@ -29,23 +29,26 @@ public final class SettlementBuildingCap {
     }
 
     /**
-     * Legacy settlements keep the hard 30 cap. A Generation 2 blueprint explicitly reserves
-     * 30 main plots plus central anchor and production plots, so its persisted capacity total is
-     * the enforceable cap (34 for the default 30+1+3 profile) without loosening legacy policy.
+     * Legacy settlements keep the hard 30 cap. A Generation 2 blueprint explicitly reserves plot
+     * capacity (30 main + central barn + 3 production by default); the persisted plot count is the
+     * enforceable cap and grows when CityPlanner appends development expansion plots.
      */
     public static int limitFor(NewFrontiersWorldData data, UUID settlementId) {
         if (data == null || settlementId == null) return MAX_SETTLEMENT_BUILDINGS;
         String archive = data.settlementBlueprintArchive(settlementId).orElse(null);
         if (archive == null || archive.isBlank()) return MAX_SETTLEMENT_BUILDINGS;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\\"totalReserved\\\"\\s*:\\s*(\\d+)")
-                .matcher(archive);
-        if (m.find()) {
+        // Revisions are serialized oldest-first and only blueprints carry totalReserved, so the
+        // last match is the current blueprint capacity (cheaper than reparsing a multi-MB archive).
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("\\\"totalReserved\\\"\\s*:\\s*(\\d+)").matcher(archive);
+        int current = -1;
+        while (matcher.find()) {
             try {
-                int reserved = Integer.parseInt(m.group(1));
-                if (reserved > MAX_SETTLEMENT_BUILDINGS && reserved <= 64) return reserved;
+                current = Integer.parseInt(matcher.group(1));
             } catch (NumberFormatException ignored) {
             }
         }
+        if (current > MAX_SETTLEMENT_BUILDINGS) return Math.min(current, 2048);
         return MAX_SETTLEMENT_BUILDINGS;
     }
 

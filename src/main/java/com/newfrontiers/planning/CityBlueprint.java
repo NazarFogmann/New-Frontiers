@@ -190,6 +190,17 @@ public record CityBlueprint(
                 candidateComparison, diagnostics, dependencies);
     }
 
+    /** Copy of this blueprint with one CityPlanner-allocated development expansion plot appended. */
+    public CityBlueprint withExpansion(PlannerConfig newConfig, Capacity newCapacity, Plot newBarn,
+            List<Plot> newPlots, List<Plot> newProductionPlots, RoadNetwork newRoads, Sitework newSitework,
+            Validation newValidation, Metrics newMetrics, List<String> newDiagnostics) {
+        return new CityBlueprint(blueprintId, settlementId, dimension, planningVersion, schemaVersion,
+                revision, createdAtEpochMs, newConfig.seed, newConfig.fingerprint(), newConfig, "PLANNED", "",
+                worldMetadata, anchor, newCapacity, terrainSummary, envelope, newBarn, newPlots, newProductionPlots,
+                roadPalette, newRoads, wallPalette, perimeter, newSitework, newValidation, newMetrics,
+                candidateComparison, newDiagnostics, dependencies);
+    }
+
     public JsonObject toJson() {
         JsonObject o = new JsonObject();
         o.addProperty("schemaVersion", schemaVersion);

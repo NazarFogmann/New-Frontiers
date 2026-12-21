@@ -14,11 +14,15 @@ import com.newfrontiers.core.persistence.SettlementDevelopmentRequest;
 import com.newfrontiers.economy.ItemResource;
 import com.newfrontiers.economy.SettlementEconomy;
 import com.newfrontiers.lifecycle.SettlementLiquidationService;
+import com.newfrontiers.planning.CityBlueprint;
+import com.newfrontiers.planning.CityBlueprintArchive;
+import com.newfrontiers.planning.PlannerConfig;
 import com.newfrontiers.settlement.SettlementDataException;
 import com.newfrontiers.settlement.SettlementRecord;
 import com.newfrontiers.settlement.SettlementService;
 import com.newfrontiers.settlement.SettlementStage;
 import java.lang.reflect.Constructor;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,11 +69,43 @@ class SettlementDevelopmentConstructionTest {
         return BuildingRegistry.of(Map.of(BUILDING, definition));
     }
 
+    static CityBlueprint blueprint(UUID settlementId, String buildingId, int width, int height, int depth,
+            int plotCount, int rotation) {
+        List<CityBlueprint.Plot> plots = new ArrayList<>();
+        for (int i = 0; i < plotCount; i++) {
+            int x = i * 4;
+            int rw = rotation % 2 == 0 ? width : depth;
+            int rd = rotation % 2 == 0 ? depth : width;
+            plots.add(new CityBlueprint.Plot(String.format(java.util.Locale.ROOT, "plot-%02d", i + 1), "MAIN",
+                    buildingId, "HOUSING", new CityBlueprint.Point3(x, 64, 0), rotation,
+                    new CityBlueprint.Box(x, 64, 0, x + rw - 1, 64 + height - 1, rd - 1),
+                    rw, height, rd,
+                    new CityBlueprint.Entrance(new CityBlueprint.Point3(x, 64, 0),
+                            new CityBlueprint.Point3(x, 64, -1), "north", null, null, false),
+                    "north", 63, Map.of(), List.of(), Map.of(), false, 0.0, "reserved test plot"));
+        }
+        PlannerConfig config = new PlannerConfig();
+        CityBlueprint.Capacity capacity = new CityBlueprint.Capacity(plotCount, 0, 0, plotCount, plotCount, 0,
+                true, true);
+        return new CityBlueprint(UUID.randomUUID(), settlementId, "minecraft:overworld",
+                PlannerConfig.PLANNING_VERSION, PlannerConfig.SCHEMA_VERSION, 1, 1_000L, config.seed,
+                config.fingerprint(), config, "PLANNED", "", "test", new CityBlueprint.Point3(0, 64, 0), capacity,
+                null, null, null, plots, List.of(), null, null, null, null, null, null, null, List.of(), List.of(),
+                List.of());
+    }
+
+    static void putBlueprint(NewFrontiersWorldData data, SettlementRecord record, CityBlueprint blueprint)
+            throws Exception {
+        CityBlueprintArchive archive = CityBlueprintArchive.empty(record.id()).addRevision(blueprint, "test");
+        data.putSettlementBlueprintArchive(record.id(), archive.toJsonString());
+    }
+
     private static SettlementRecord settlement(NewFrontiersWorldData data) throws Exception {
         SettlementRecord record = new SettlementRecord(UUID.randomUUID(), "ConstructionTown",
                 "newfrontiers:north_american", OWNER, Level.OVERWORLD, new BlockPos(0, 64, 0),
                 SettlementStage.CAMP, 1, 0L);
         data.add(record);
+        putBlueprint(data, record, blueprint(record.id(), BUILDING.toString(), 2, 1, 1, 6, 0));
         return record;
     }
 

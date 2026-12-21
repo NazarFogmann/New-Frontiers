@@ -116,6 +116,16 @@ public record CityBlueprintArchive(
                 "", false, false, "", Instant.now().toString(), reconciliationCount, next);
     }
 
+    /** Retains only the newest {@code keep} revisions, preserving archive lifecycle metadata. */
+    public CityBlueprintArchive keepLatestRevisions(int keep) {
+        int bounded = Math.max(1, Math.min(keep, revisions.size()));
+        List<RevisionEntry> kept = revisions.size() <= bounded ? revisions
+                : List.copyOf(revisions.subList(revisions.size() - bounded, revisions.size()));
+        return new CityBlueprintArchive(archiveSchemaVersion, settlementId, currentRevision, stage,
+                prepProjectId, preparationComplete, preparationAppliedOnce, lastError, updatedAt,
+                reconciliationCount, kept);
+    }
+
     public CityBlueprintArchive withLifecycle(Stage nextStage, String projectId, boolean prepComplete,
             boolean appliedOnce, String error, String updated) {
         return new CityBlueprintArchive(archiveSchemaVersion, settlementId, currentRevision, nextStage,
