@@ -461,10 +461,11 @@ class SettlementPlotLifecycleTest {
                         .anyMatch(l -> l.startsWith("plot plot-02") && l.contains("state=AVAILABLE")),
                 "released plot must be available again");
 
-        // No auto-retry until the resource condition changes.
+        // No auto-retry until the resource condition changes; then respect the retry cooldown.
         assertEquals(0, service.retryEligibleBlocked(12L + 1000L, 4));
         stock(data, town, 2L);
-        assertEquals(1, service.retryEligibleBlocked(12L + 1000L, 4));
+        assertEquals(0, service.retryEligibleBlocked(12L + 1050L, 4));
+        assertEquals(1, service.retryEligibleBlocked(12L + 1100L, 4));
         assertEquals(SettlementDevelopmentProject.Status.PROPOSED,
                 data.developmentProject(p2.id()).orElseThrow().status());
 
@@ -498,6 +499,28 @@ class SettlementPlotLifecycleTest {
         assertEquals(SettlementDevelopmentProject.Status.COMPLETED, completed.status(), completed.message());
         assertEquals(2, completed.consumedResources().get(PLANKS));
         assertEquals(3L, data.ensureEconomy(town.id()).ledger().balance(PLANKS));
+    }
+
+    @Test
+    void retryCooldownPreventsStormAndIsSessionLocal() throws Exception {
+        NewFrontiersWorldData data = NewFrontiersWorldData.empty();
+        SettlementRecord town = settlement(data, "CooldownTown", plot("plot-01", ROT, 10, 0, 0, 3, 1, 2));
+        stock(data, town, 10L);
+        SettlementDevelopmentConstructionService service =
+                new SettlementDevelopmentConstructionService(data, null, new FakeWorld(), registry(), null);
+        SettlementDevelopmentProject project = propose(service, town, HOUSE, 1L);
+        project = step(service, project, 10L);
+        project = step(service, project, 11L);
+        assertEquals(SettlementDevelopmentProject.Status.BLOCKED, project.status());
+        assertTrue(project.message().contains(SettlementDevelopmentConstructionService.REASON_NO_PLOT));
+
+        // First evaluation with no plot records the session-local cooldown.
+        assertEquals(0, service.retryEligibleBlocked(20L, 4));
+        putBlueprint(data, town, blueprint(town.id(), List.of(plot("plot-01", HOUSE, 0, 0, 0, 2, 1, 1))));
+        assertEquals(0, service.retryEligibleBlocked(50L, 4), "cooldown must suppress per-pass retry storms");
+        assertEquals(1, service.retryEligibleBlocked(20L + 100L, 4));
+        SettlementDevelopmentProject completed = runToTerminal(service, project.id(), 130L);
+        assertEquals(SettlementDevelopmentProject.Status.COMPLETED, completed.status(), completed.message());
     }
 
     @Test

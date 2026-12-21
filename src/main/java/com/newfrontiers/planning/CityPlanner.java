@@ -199,6 +199,9 @@ public final class CityPlanner {
                     planner.roadCellsByPos.putIfAbsent(k, cell);
                     planner.roadClassByCell.putIfAbsent(k, seg.roadClass());
                 }
+                // Preserve the full planner's road corridor clearance from expansion plots.
+                planner.reserveRoadCorridorForPacking(seg.centerline(),
+                        "MAIN".equals(seg.roadClass()) ? cfg.mainRoadWidth + 2 : 1);
             }
         }
         String newId = nextPlotId(existing, production);
@@ -238,11 +241,22 @@ public final class CityPlanner {
         Plot finalPlot = null;
         for (Plot p : production ? finalProd : finalMain) if (p.id().equals(placed.id())) finalPlot = p;
         if (finalPlot == null) return ExpansionResult.failed("expanded plot missing after entrance refresh");
-        Sitework sitework = planner.appendPlotSitework(existing.sitework(), finalPlot, cfg);
+        RoadSegment connector = null;
+        for (RoadSegment segment : network.segments()) if (segment.id().equals(segId)) connector = segment;
+        if (connector == null) return ExpansionResult.failed("expanded connector road segment missing");
+        Sitework sitework = planner.appendPlotSitework(existing.sitework(), finalPlot, cfg, connector);
         if (sitework == null) return ExpansionResult.failed("sitework preparation exceeds configured maxSiteworkOps");
         double terrainCost = (existing.metrics() == null ? 0.0 : existing.metrics().terrainCost())
                 + finalPlot.estimatedPadCost();
+        if (terrainCost > cfg.maxTerrainCost) {
+            return ExpansionResult.failed("terrain adaptation cost " + Math.round(terrainCost)
+                    + " exceeds budget " + cfg.maxTerrainCost);
+        }
         double prepCost = sitework.operations().stream().filter(op -> !"plot_prep".equals(op.phase())).count() * 0.25;
+        if (prepCost > cfg.maxPreparationCost) {
+            return ExpansionResult.failed("preparation cost " + Math.round(prepCost)
+                    + " exceeds budget " + cfg.maxPreparationCost);
+        }
         double compactness = env.compactness();
         double score = terrainCost * cfg.weightTerrain + network.totalLength() * cfg.weightRoad
                 + existing.perimeter().wallLength() * cfg.weightWall + env.area() * cfg.weightArea
@@ -320,7 +334,7 @@ public final class CityPlanner {
         return candidate;
     }
 
-    private Sitework appendPlotSitework(Sitework existing, Plot plot, PlannerConfig cfg) {
+    private Sitework appendPlotSitework(Sitework existing, Plot plot, PlannerConfig cfg, RoadSegment connector) {
         if (existing == null) return null;
         Map<Long, SiteOp> ops = new LinkedHashMap<>();
         for (SiteOp op : existing.operations()) ops.put(blockKey(op.x(), op.y(), op.z()), op);
@@ -329,6 +343,13 @@ public final class CityPlanner {
         String fillBlock = rp == null || rp.fillBlock().isBlank() ? "minecraft:cobblestone" : rp.fillBlock();
         addPlotPadOps(ops, plot, fillBlock, fillCut);
         addPlotApronOps(ops, plot, fillCut);
+        if (config.includeRoadsPhysical && connector != null) {
+            Set<Long> bridgeSupportSlices = bridgeSupportSlices();
+            for (RoadCell cell : connector.cells()) {
+                RoadCell finalCell = roadCellsByPos.get(key(cell.x(), cell.z()));
+                addRoadSiteOps(ops, finalCell == null ? cell : finalCell, bridgeSupportSlices, fillBlock, fillCut);
+            }
+        }
         if (ops.size() > cfg.maxSiteworkOps) return null;
         List<SiteOp> sorted = new ArrayList<>(ops.values());
         sorted.sort(Comparator.comparingInt(SiteOp::y).thenComparingInt(SiteOp::x).thenComparingInt(SiteOp::z)
@@ -1864,58 +1885,10 @@ public final class CityPlanner {
         if (config.includeRoadsPhysical) {
             Set<Long> bridgeSupportSlices = bridgeSupportSlices();
             Set<Long> keys = new LinkedHashSet<>(roadCellsByPos.keySet());
-            for (Long k : keys) {
-                RoadCell rc = roadCellsByPos.get(k);
-                TerrainAnalyzer.Cell c = analyzer.analyze(rc.x(), rc.z());
-                boolean bridge = rc.role().equals("bridge") || rc.role().equals("bridge_edge");
-                if (bridge) {
-                    putOp(ops, rc.x(), rc.y(), rc.z(), rc.state(), "road", "deep bridge deck");
-                    String pillar = rp == null || rp.bridgePillar().isBlank()
-                            ? "minecraft:stone_bricks" : rp.bridgePillar();
-                    // Every deck cell has a solid deck-support block directly beneath it; abutments
-                    // and periodic piers below that reach the terrain/water bed.
-                    putOp(ops, rc.x(), rc.y() - 1, rc.z(), pillar, "road", "deep bridge deck support");
-                    if (rc.role().equals("bridge_edge")) {
-                        String rail = rp == null || rp.bridgeRail().isBlank() ? "minecraft:oak_fence" : rp.bridgeRail();
-                        putOp(ops, rc.x(), rc.y() + 1, rc.z(), rail, "road", "deep bridge railing");
-                    }
-                    if (bridgeSupportSlices.contains(key(rc.x(), rc.z()))) {
-                        int groundTop = c.groundY();
-                        for (int y = groundTop + 1; y < rc.y() - 1; y++) {
-                            putOp(ops, rc.x(), y, rc.z(), pillar, "road", "deep bridge support pillar");
-                            fills++;
-                        }
-                    }
-                } else {
-                    int groundTop = c.waterDepth() > 0 ? c.groundY() : c.groundY();
-                    if (groundTop >= rc.y()) {
-                        for (int y = rc.y() + 1; y <= groundTop + 1; y++) {
-                            putOp(ops, rc.x(), y, rc.z(), "minecraft:air", "road", "cut road surface to grade");
-                            cuts++;
-                        }
-                        putOp(ops, rc.x(), rc.y(), rc.z(), rc.state(), "road", "road surface cut/edge blend");
-                        fills++;
-                    } else {
-                        for (int y = groundTop + 1; y < rc.y(); y++) {
-                            putOp(ops, rc.x(), y, rc.z(), fillBlock, "road", "shallow fill/support road bed");
-                            fills++;
-                        }
-                        putOp(ops, rc.x(), rc.y(), rc.z(), rc.state(), "road", "road block-level surface");
-                        fills++;
-                    }
-                    if (c.terrainClass() == TerrainClass.WATER) {
-                        putOp(ops, rc.x(), rc.y(), rc.z(), rc.state(), "road", "shallow water road fill deck");
-                    }
-                }
-                int obstructionTop = c.groundY() + Math.max(0, c.obstructionHeight());
-                if (c.obstructionHeight() > 0 && obstructionTop > rc.y()) {
-                    for (int y = rc.y() + 1; y <= obstructionTop; y++) {
-                        putOp(ops, rc.x(), y, rc.z(), "minecraft:air", "road",
-                                "clear road vegetation/tree obstruction");
-                        cuts++;
-                    }
-                }
-            }
+            int[] fillCutCounts = {fills, cuts};
+            for (Long k : keys) addRoadSiteOps(ops, roadCellsByPos.get(k), bridgeSupportSlices, fillBlock, fillCutCounts);
+            fills = fillCutCounts[0];
+            cuts = fillCutCounts[1];
         }
         // Continuous wall foundation/body/cap and semantic opening posts.
         if (config.includeWallPhysical && perimeter != null) {
@@ -2058,6 +2031,60 @@ public final class CityPlanner {
                             "clear entrance apron obstruction " + plot.id());
                     fillCut[1]++;
                 }
+            }
+        }
+    }
+
+    private void addRoadSiteOps(Map<Long, SiteOp> ops, RoadCell rc, Set<Long> bridgeSupportSlices,
+            String fillBlock, int[] fillCut) {
+        RoadPalette rp = request.roadPalette();
+        TerrainAnalyzer.Cell c = analyzer.analyze(rc.x(), rc.z());
+        boolean bridge = rc.role().equals("bridge") || rc.role().equals("bridge_edge");
+        if (bridge) {
+            putOp(ops, rc.x(), rc.y(), rc.z(), rc.state(), "road", "deep bridge deck");
+            String pillar = rp == null || rp.bridgePillar().isBlank()
+                    ? "minecraft:stone_bricks" : rp.bridgePillar();
+            // Every deck cell has a solid deck-support block directly beneath it; abutments
+            // and periodic piers below that reach the terrain/water bed.
+            putOp(ops, rc.x(), rc.y() - 1, rc.z(), pillar, "road", "deep bridge deck support");
+            if (rc.role().equals("bridge_edge")) {
+                String rail = rp == null || rp.bridgeRail().isBlank() ? "minecraft:oak_fence" : rp.bridgeRail();
+                putOp(ops, rc.x(), rc.y() + 1, rc.z(), rail, "road", "deep bridge railing");
+            }
+            if (bridgeSupportSlices.contains(key(rc.x(), rc.z()))) {
+                int groundTop = c.groundY();
+                for (int y = groundTop + 1; y < rc.y() - 1; y++) {
+                    putOp(ops, rc.x(), y, rc.z(), pillar, "road", "deep bridge support pillar");
+                    fillCut[0]++;
+                }
+            }
+        } else {
+            int groundTop = c.waterDepth() > 0 ? c.groundY() : c.groundY();
+            if (groundTop >= rc.y()) {
+                for (int y = rc.y() + 1; y <= groundTop + 1; y++) {
+                    putOp(ops, rc.x(), y, rc.z(), "minecraft:air", "road", "cut road surface to grade");
+                    fillCut[1]++;
+                }
+                putOp(ops, rc.x(), rc.y(), rc.z(), rc.state(), "road", "road surface cut/edge blend");
+                fillCut[0]++;
+            } else {
+                for (int y = groundTop + 1; y < rc.y(); y++) {
+                    putOp(ops, rc.x(), y, rc.z(), fillBlock, "road", "shallow fill/support road bed");
+                    fillCut[0]++;
+                }
+                putOp(ops, rc.x(), rc.y(), rc.z(), rc.state(), "road", "road block-level surface");
+                fillCut[0]++;
+            }
+            if (c.terrainClass() == TerrainClass.WATER) {
+                putOp(ops, rc.x(), rc.y(), rc.z(), rc.state(), "road", "shallow water road fill deck");
+            }
+        }
+        int obstructionTop = c.groundY() + Math.max(0, c.obstructionHeight());
+        if (c.obstructionHeight() > 0 && obstructionTop > rc.y()) {
+            for (int y = rc.y() + 1; y <= obstructionTop; y++) {
+                putOp(ops, rc.x(), y, rc.z(), "minecraft:air", "road",
+                        "clear road vegetation/tree obstruction");
+                fillCut[1]++;
             }
         }
     }

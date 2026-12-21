@@ -478,7 +478,14 @@ class CityPlannerTest {
         CityBlueprint.Plot expanded = after.plots().stream().filter(p -> p.id().equals("plot-05")).findFirst()
                 .orElseThrow();
         assertTrue(expanded.entrance().accessible() && expanded.entrance().roadCell() != null);
-        assertTrue(after.roads().segments().stream().anyMatch(s -> s.id().equals("road-main-plot-05")));
+        CityBlueprint.RoadSegment connector = after.roads().segments().stream()
+                .filter(s -> s.id().equals("road-main-plot-05")).findFirst().orElseThrow();
+        assertFalse(connector.cells().isEmpty());
+        for (CityBlueprint.RoadCell cell : connector.cells()) {
+            assertTrue(after.sitework().operations().stream().anyMatch(op -> op.x() == cell.x() && op.y() == cell.y()
+                            && op.z() == cell.z() && op.state().equals(cell.state()) && op.phase().equals("road")),
+                    "expanded connector road cell missing from sitework at " + cell.x() + "," + cell.y() + "," + cell.z());
+        }
         assertTrue(CityPlanService.revalidate(after).valid(),
                 String.join("; ", CityPlanService.revalidate(after).errors()));
 

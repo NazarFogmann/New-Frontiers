@@ -38,17 +38,29 @@ public final class SettlementBuildingCap {
         String archive = data.settlementBlueprintArchive(settlementId).orElse(null);
         if (archive == null || archive.isBlank()) return MAX_SETTLEMENT_BUILDINGS;
         // Revisions are serialized oldest-first and only blueprints carry totalReserved, so the
-        // last match is the current blueprint capacity (cheaper than reparsing a multi-MB archive).
-        java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("\\\"totalReserved\\\"\\s*:\\s*(\\d+)").matcher(archive);
-        int current = -1;
-        while (matcher.find()) {
-            try {
-                current = Integer.parseInt(matcher.group(1));
-            } catch (NumberFormatException ignored) {
+        // last unescaped occurrence is the current blueprint capacity. Linear index scanning avoids
+        // reparsing (or regex-scanning) multi-MB archives on the server thread.
+        String marker = "\"totalReserved\"";
+        int index = archive.lastIndexOf(marker);
+        while (index > 0 && archive.charAt(index - 1) == '\\') {
+            index = archive.lastIndexOf(marker, index - 1);
+        }
+        if (index >= 0) {
+            int colon = archive.indexOf(':', index + marker.length());
+            if (colon > 0) {
+                int p = colon + 1;
+                while (p < archive.length() && Character.isWhitespace(archive.charAt(p))) p++;
+                int start = p;
+                while (p < archive.length() && Character.isDigit(archive.charAt(p))) p++;
+                if (p > start) {
+                    try {
+                        int current = Integer.parseInt(archive.substring(start, p));
+                        if (current > MAX_SETTLEMENT_BUILDINGS) return Math.min(current, 2048);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
             }
         }
-        if (current > MAX_SETTLEMENT_BUILDINGS) return Math.min(current, 2048);
         return MAX_SETTLEMENT_BUILDINGS;
     }
 

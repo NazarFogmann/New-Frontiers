@@ -728,6 +728,10 @@ public final class CityPlanService {
         if (bp.envelope() == null || bp.barn() == null || bp.barn().footprint() == null) {
             return new DevelopmentPlotAllocation(null, "MISSING_BLUEPRINT: blueprint geometry incomplete for expansion", false);
         }
+        if (!envelopeChunksLoaded(level, settlement, bp)) {
+            return new DevelopmentPlotAllocation(null,
+                    "plot allocation deferred: CityPlanner envelope chunks are not fully loaded", true);
+        }
         BuildingRegistry registry = BuildingRegistry.current();
         BuildingDefinition definition = registry.get(buildingId).orElse(null);
         if (definition == null) {
@@ -763,10 +767,10 @@ public final class CityPlanService {
             return new DevelopmentPlotAllocation(null,
                     "NO_COMPATIBLE_AVAILABLE_PLOT: CityPlanner expansion failed: " + result.reason(), false);
         }
+        // A new revision starts a fresh PLANNED lifecycle so the appended plot's sitework can be
+        // prepared once; stale PREPARED/POPULATED/FAILED flags must not suppress that preparation.
         CityBlueprintArchive next = archive.addRevision(result.blueprint(), "development expansion: plot "
-                        + result.plot().id() + " building=" + definition.id() + " kind=" + kind)
-                .withLifecycle(archive.stage(), archive.prepProjectId(), archive.preparationComplete(),
-                        archive.preparationAppliedOnce(), archive.lastError(), null);
+                + result.plot().id() + " building=" + definition.id() + " kind=" + kind);
         next = fitArchiveWithin(next, MAX_DEVELOPMENT_ARCHIVE_CHARS);
         try {
             String json = next.toJsonString();
@@ -815,6 +819,20 @@ public final class CityPlanService {
         };
         return SiteSelector.validate(origin, new net.minecraft.core.Vec3i(width, height, depth),
                 definition.placementPolicy(), siteWorld);
+    }
+
+    private static boolean envelopeChunksLoaded(ServerLevel level, SettlementRecord settlement, CityBlueprint blueprint) {
+        CityBlueprint.Envelope envelope = blueprint.envelope();
+        if (envelope == null) return level.isLoaded(settlement.center());
+        int probeY = blueprint.anchor() == null ? settlement.center().getY() : blueprint.anchor().y();
+        int minCx = envelope.minX() >> 4, maxCx = envelope.maxX() >> 4;
+        int minCz = envelope.minZ() >> 4, maxCz = envelope.maxZ() >> 4;
+        for (int cx = minCx; cx <= maxCx; cx++) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                if (!level.isLoaded(new BlockPos(cx << 4, probeY, cz << 4))) return false;
+            }
+        }
+        return true;
     }
 
     private List<int[]> expansionObstacleRects(SettlementRecord settlement) {

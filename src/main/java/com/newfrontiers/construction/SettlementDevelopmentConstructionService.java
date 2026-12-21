@@ -63,6 +63,7 @@ public final class SettlementDevelopmentConstructionService {
     private final BuildingRegistry registry;
     private final SimulationScheduler scheduler;
     private final Map<UUID, BlueprintCache> blueprintCache = new HashMap<>();
+    private final Map<UUID, Long> retryEvaluatedAt = new HashMap<>();
     private boolean active = true;
     private int autoCursor;
 
@@ -1016,8 +1017,13 @@ public final class SettlementDevelopmentConstructionService {
         }
         if (match != null && !ambiguous) {
             try {
-                SettlementDevelopmentProject adopted = project.withPlotId(match.id(), tick,
-                        "adopted existing CityPlanner plot " + match.id() + " for legacy project");
+                String adoptedMessage = "adopted existing CityPlanner plot " + match.id() + " for legacy project";
+                SettlementDevelopmentProject adopted = project.withPlotId(match.id(), tick, adoptedMessage);
+                if (project.status() == SettlementDevelopmentProject.Status.BLOCKED
+                        && (project.blockIndex() > 0 || !project.reservedResources().isEmpty())) {
+                    adopted = adopted.withStatus(SettlementDevelopmentProject.Status.CONSTRUCTING, tick,
+                            adoptedMessage + "; resuming construction");
+                }
                 data.updateDevelopmentProject(adopted);
                 return adopted;
             } catch (SettlementDataException e) {
@@ -1231,7 +1237,8 @@ public final class SettlementDevelopmentConstructionService {
         return message.startsWith("insufficient resources")
                 || message.startsWith(REASON_NO_PLOT)
                 || message.startsWith("plot allocation deferred")
-                || message.startsWith("settlement center chunk is not loaded");
+                || message.startsWith("settlement center chunk")
+                || message.startsWith("no valid loaded construction site found within ");
     }
 
     /**
@@ -1242,13 +1249,16 @@ public final class SettlementDevelopmentConstructionService {
         if (!data.isWritable() || maxRetries <= 0) return 0;
         List<SettlementDevelopmentProject> blocked = data.developmentProjects().stream()
                 .filter(SettlementDevelopmentConstructionService::isRetryableBlock)
-                .filter(p -> tick < p.updatedTick() // session clock reset after restart: prior-session block is cooled
-                        || tick - p.updatedTick() >= AUTO_RETRY_COOLDOWN_TICKS)
                 .sorted(Comparator.comparing(p -> p.id().toString()))
                 .toList();
         int retried = 0;
         for (SettlementDevelopmentProject project : blocked) {
+            Long last = retryEvaluatedAt.get(project.id());
+            // Session-local cooldown: survives session-clock reset safely (first pass after restart
+            // evaluates once) while preventing per-pass retry storms or expansion loops.
+            if (last != null && tick >= last && tick - last < AUTO_RETRY_COOLDOWN_TICKS) continue;
             if (retried >= maxRetries) break;
+            retryEvaluatedAt.put(project.id(), tick);
             try {
                 if (!retryPrerequisitesMet(project)) continue;
                 retryProject(project.id(), tick);
@@ -1284,9 +1294,23 @@ public final class SettlementDevelopmentConstructionService {
             SiteWorld siteWorld = new WorldSiteView(project.dimension(), List.of(), settlement.center());
             return searchCompatiblePlot(project, definition, settlement, blueprint, siteWorld, null).found();
         }
-        if (message.startsWith("plot allocation deferred") || message.startsWith("settlement center chunk not loaded")) {
+        if (message.startsWith("no valid loaded construction site found within ")) {
+            return true; // one bounded re-evaluation of a pre-plot-selection legacy block
+        }
+        if (message.startsWith("plot allocation deferred") || message.startsWith("settlement center chunk")) {
             ServerLevel level = server == null ? null : server.getLevel(project.dimension());
-            return level != null && level.isLoaded(settlement.center());
+            if (level == null || !level.isLoaded(settlement.center())) return false;
+            CityBlueprint blueprint = blueprint(project.settlementId()).orElse(null);
+            if (blueprint != null && blueprint.envelope() != null) {
+                CityBlueprint.Envelope envelope = blueprint.envelope();
+                int probeY = blueprint.anchor() == null ? settlement.center().getY() : blueprint.anchor().y();
+                for (int cx = (envelope.minX() >> 4); cx <= (envelope.maxX() >> 4); cx++) {
+                    for (int cz = (envelope.minZ() >> 4); cz <= (envelope.maxZ() >> 4); cz++) {
+                        if (!level.isLoaded(new BlockPos(cx << 4, probeY, cz << 4))) return false;
+                    }
+                }
+            }
+            return true;
         }
         return false;
     }
